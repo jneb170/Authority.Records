@@ -135,7 +135,8 @@ internal static class InterfaceAcceptanceStopReading
         if (!connection.AcceptanceIsStopped)
             return null;
         // What the engine found clean since the stop and left, and that waits as it was decided: the decision is of the suggestion's
-        // revision, and nobody has answered it or started the call's report another way (as Incoming review counts). Only of a kind that
+        // revision, the engine has not decided otherwise about that revision since (the report went to review, and dispatch repeated the
+        // call), and nobody has answered it or started the call's report another way (as Incoming review counts). Only of a kind that
         // is on: what one on trial decides waits with or without the stop. A suggestion left with nothing said has no decision, so it is
         // never counted (the specification, "Counts never tell of a court order").
         var since = connection.AcceptanceStoppedUtc ?? DateTime.MinValue;
@@ -146,6 +147,8 @@ internal static class InterfaceAcceptanceStopReading
                       && decision.Position == nameof(InterfaceAcceptancePosition.On)
                       && decision.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && decision.DecidedUtc >= since && decision.PersonDid == null
                       && suggestion.Revision == decision.SuggestionRevision
+                      && !db.InterfaceAcceptanceDecisions.Any(d => d.SuggestionId == decision.SuggestionId && d.AgencyId == decision.AgencyId
+                                                                   && d.SuggestionRevision == decision.SuggestionRevision && d.DecidedUtc > decision.DecidedUtc)
                 select decision.SuggestionId)
             .Distinct().CountAsync(cancellationToken);
         var read = InterfaceAcceptanceRegistry.All.Select(k => k.MessageTypeKey).Distinct().ToList();

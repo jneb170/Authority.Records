@@ -80,7 +80,8 @@ public sealed class CallDraftMaker(
         var access = await userAccess.ForAsync(agencyId, officerId, cancellationToken);
         if (officer is null || !access.CanReadIncidents || !await access.SeesUnlinkedCallAsync(db, call, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.OfficerCannotStart, Now, cancellationToken);
-        if ((await RepeatedCallsAsync(db, call, officerId, cancellationToken)).Count > 0)
+        if ((await RepeatedCallsAsync(db, call, officerId, cancellationToken)).Count > 0
+            || (rule.WritesNothing && await WouldRepeatAsync(db, call, officerId, cancellationToken)))
             return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.CallMayRepeat, Now, cancellationToken);
 
         // Clean. On trial, and while acceptance is stopped, that is all that is kept (PR 23, A10, A16); otherwise the limits are counted
@@ -137,6 +138,27 @@ public sealed class CallDraftMaker(
                 select new { other.Id, other.Address, other.City })
             .ToListAsync(cancellationToken);
         return others.Where(o => SameAddress(o.Address, o.City, call.Address, call.City)).Select(o => o.Id).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// The same where the rule writes nothing (PR 23, A10): another call for the officer at the address, of which the engine decided that it
+    /// would start the draft. With the kind on it would have, and this call would wait as one that may repeat it. The officer is the one
+    /// dispatch lists on that call now. One a person rejected or undid is not counted, as a draft that was undone is not.
+    /// </summary>
+    private static async Task<bool> WouldRepeatAsync(IApplicationDbContext db, CallForService call, Guid officerId, CancellationToken cancellationToken)
+    {
+        if (AddressKey(call.Address) is null)
+            return false;
+        var (since, until) = (call.CallReceivedUtc - RepeatWithin, call.CallReceivedUtc + RepeatWithin);
+        var others = await (
+                from asked in EngineAnswer.WouldHaveAccepted(db, call.JurisdictionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft)
+                join other in db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on asked.CallId equals other.Id
+                where asked.ConnectionId == call.ConnectionId && other.AgencyId == call.AgencyId && other.JurisdictionId == call.JurisdictionId
+                      && other.Id != call.Id && other.OfficerUserId == officerId
+                      && other.CallReceivedUtc >= since && other.CallReceivedUtc <= until
+                select new { other.Address, other.City })
+            .ToListAsync(cancellationToken);
+        return others.Exists(o => SameAddress(o.Address, o.City, call.Address, call.City));
     }
 
     /// <summary>

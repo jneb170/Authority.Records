@@ -139,6 +139,34 @@ internal static class EngineAnswer
     }
 
     /// <summary>
+    /// The considerations of the agency's suggestions that were clean under a rule of <paramref name="kind"/> that wrote nothing (a trial, or
+    /// acceptance was stopped), one for each revision of a suggestion, however often the engine looked at it. A check that asks what the
+    /// engine did before (a call that may repeat another, a report corrected often) counts these too where the rule writes nothing: with
+    /// the kind on they would have been made (A10). Left out is one that was made after all, and one a person rejected or undid.
+    /// </summary>
+    public static IQueryable<WouldHaveAccepted> WouldHaveAccepted(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, InterfaceAcceptanceKind kind, DateTime? sinceUtc = null)
+    {
+        var key = kind.Key;
+        var earliest = sinceUtc ?? DateTime.MinValue;
+        var decisions = db.InterfaceAcceptanceDecisions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(d => d.JurisdictionId == jurisdictionId && d.AgencyId == agencyId && d.Kind == key);
+        return (
+            from decision in decisions
+            join asked in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on decision.SuggestionId equals asked.Id
+            where decision.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && decision.DecidedUtc >= earliest
+                  && asked.JurisdictionId == jurisdictionId && asked.AgencyId == agencyId
+                  && asked.Status != InterfaceSuggestionStatus.Rejected && asked.Status != InterfaceSuggestionStatus.Undone
+                  && !decisions.Any(made => made.SuggestionId == decision.SuggestionId && made.SuggestionRevision == decision.SuggestionRevision
+                                            && made.Outcome == InterfaceAcceptanceOutcomes.Accepted)
+            select new WouldHaveAccepted
+            {
+                SuggestionId = asked.Id, Revision = decision.SuggestionRevision, ConnectionId = asked.ConnectionId,
+                CallId = asked.CallId, RecordId = asked.RecordId,
+            }).Distinct();
+    }
+
+    /// <summary>
     /// Whether what asked for the suggestion's answer is live traffic: a connected system sent it with its key. What a person uploaded in a
     /// file is not, and does not count toward the limit on acceptances in an hour (A16; the owner, 28 December 2026). By the message that
     /// asked last (<see cref="InterfaceSuggestion.AskedLive"/>), whichever proposed it first.
@@ -146,6 +174,16 @@ internal static class EngineAnswer
     public static async Task<bool> IsLiveAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken) =>
         suggestion.AskedLive ?? await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .AnyAsync(m => m.Id == suggestion.MessageId && m.AgencyId == suggestion.AgencyId && m.ReceivedByUserId == null, cancellationToken);
+}
+
+/// <summary>One revision of a suggestion the engine found clean and wrote nothing of (<see cref="EngineAnswer.WouldHaveAccepted"/>).</summary>
+internal sealed record WouldHaveAccepted
+{
+    public required Guid SuggestionId { get; init; }
+    public required int Revision { get; init; }
+    public required Guid ConnectionId { get; init; }
+    public required Guid CallId { get; init; }
+    public required Guid? RecordId { get; init; }
 }
 
 /// <summary>

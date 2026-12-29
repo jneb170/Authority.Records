@@ -199,7 +199,7 @@ export function LimitsPart({
           />
           <TextField
             label={`Undone or overruled, of the latest ${limits.overruledOfLatest}`}
-            description={`${limits.overruledMinimum} to ${limits.overruledMaximum}. ${limits.overruledDefault} unless changed. This many of the latest ${limits.overruledOfLatest} automatic changes undone or overruled by a person within 7 days stop acceptance.`}
+            description={`${limits.overruledMinimum} to ${limits.overruledMaximum}. ${limits.overruledDefault} unless changed. This many of the latest ${limits.overruledOfLatest} automatic changes stop acceptance when a person undid them within 7 days, typed another value over them or deleted the draft.`}
             value={overruledText}
             onChange={setOverruledText}
             inputMode="numeric"

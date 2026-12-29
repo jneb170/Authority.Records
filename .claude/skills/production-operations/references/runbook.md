@@ -825,9 +825,10 @@ stops that connection's acceptance: nothing is lost, the connection keeps receiv
 review for a person. No log line marks a stop. It is one row of the audit log and of the connection's history (by the
 system, with what was found), a banner for whoever may switch acceptance on, and a notification on their Home; a person
 starts it again on the connection's page with a reason, and nothing here needs an operator. Five tries that failed on
-our side stop it too (`could not be answered automatically` error lines, one a try): read those lines for the cause
-before anyone starts it again. A deploy or a rollback neither stops nor starts a connection: the stop is stored, and the
-image before this one honours it.
+our side stop it too: read the log for the cause before anyone starts it again. A failed try is an error line
+(`could not be answered automatically`), or an information line (`changed, or its report did, while it was being
+answered automatically`) where its save met somebody else's. A deploy or a rollback neither stops nor starts a
+connection: the stop is stored, and the image before this one honours it.
 
 If list pages are stale: check for dead-lettered events, then run the read-model rebuild
 from the Admin page (`RebuildReadModelsCommand`, Admin only).

@@ -24,10 +24,10 @@ internal sealed record AcceptanceLimitReached(string Reason, string Found);
 /// <item><b>In an hour</b>: only live traffic, what a connected system sent with its key, by the message that asked last. A file a person
 /// uploaded is not counted, and its own acceptances do not ask this limit (the owner, 28 December 2026).</item>
 /// <item><b>Undone or overruled</b>, of the latest <see cref="InterfaceConnection.OverruledOfLatest"/>: a person undid it within
-/// <see cref="InterfaceConnection.OverruledWithin"/> of the acceptance, typed another value over the one it wrote
-/// (<see cref="TypedOverAsync"/>), or deleted the draft it started. The last two count whenever that was: a report does not say when. Only the
-/// acceptance a person went against counts, once: not the others of the same report, and not a change the engine never made and a person
-/// rejected.</item>
+/// <see cref="InterfaceConnection.OverruledWithin"/> of the acceptance, typed another value over the one it wrote, and not
+/// dispatch's own later one (<see cref="TypedOverAsync"/>), or deleted the draft it started. The last two count whenever that was: a
+/// report does not say when. Only the acceptance a person went against counts, once: not the others of the same report, and not a change
+/// the engine never made and a person rejected.</item>
 /// <item><b>Errors of ours in a row</b>: suggestions of the connection whose try failed and is to be made again, or failed for the last
 /// time, since the latest acceptance. By the suggestion's own count of tries, never by the word <c>NotMade</c> alone, which also stands
 /// for reasons a reader may not know.</item>
@@ -113,7 +113,8 @@ internal static class AcceptanceLimits
 
     /// <summary>
     /// Which of the <paramref name="latest"/> acceptances are corrections a person typed another value over (A16): the report no longer says
-    /// what the correction wrote, and nobody accepted another value of the field since. The report itself is asked, because dispatch's next
+    /// what the correction wrote, nobody accepted another value of the field since, and what it says is not dispatch's own later word that
+    /// waited for a person, who typed it in and did not answer the suggestion. The report itself is asked, because dispatch's next
     /// message of the call mostly shows nothing: where a report holds a person's own value nothing is suggested for it any more.
     /// </summary>
     private static async Task<HashSet<Guid>> TypedOverAsync(
@@ -136,17 +137,24 @@ internal static class AcceptanceLimits
         if (otherwise.Count == 0)
             return [];
 
-        // Whoever accepted it: a value accepted since, dispatch's or the reviewer's own, is a newer word and no overruling of this one.
+        // Whoever accepted it: a value accepted since, dispatch's or the reviewer's own, is a newer word and no overruling of this one. So is
+        // one dispatch proposed for the call since, when the report says it.
         records = otherwise.Select(x => x.Correction.RecordId!.Value).Distinct().ToList();
         var since = otherwise.Min(x => x.Correction.AnsweredUtc!.Value);
-        var accepted = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+        var later = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(s => s.AgencyId == agencyId && s.RecordId != null && records.Contains(s.RecordId.Value)
-                        && s.Kind == InterfaceSuggestionKind.ReportChange && s.Status == InterfaceSuggestionStatus.Accepted && s.AnsweredUtc >= since)
+                        && s.Kind == InterfaceSuggestionKind.ReportChange
+                        && ((s.Status == InterfaceSuggestionStatus.Accepted && s.AnsweredUtc >= since) || s.MadeUtc >= since || s.RefreshedUtc >= since))
             .ToListAsync(cancellationToken);
         return otherwise
-            .Where(x => x.Fields.Exists(field => !accepted.Exists(a => a.RecordId == x.Correction.RecordId && a.Id != x.Correction.Id
-                                                                       && a.AnsweredUtc >= x.Correction.AnsweredUtc && a.Proposed.Any(p => p.Field == field))))
+            .Where(x => x.Fields.Exists(field => !later.Exists(s => s.RecordId == x.Correction.RecordId && s.Id != x.Correction.Id
+                                                                    && s.Proposed.Any(p => p.Field == field && IsNewerWord(x.Correction, s, p)))))
             .Select(x => x.Correction.Id).ToHashSet();
+
+        bool IsNewerWord(InterfaceSuggestion correction, InterfaceSuggestion other, InterfaceProposedValue value) =>
+            (other.Status == InterfaceSuggestionStatus.Accepted && other.AnsweredUtc >= correction.AnsweredUtc)
+            || (other.CallId == correction.CallId && (other.RefreshedUtc ?? other.MadeUtc) >= correction.AnsweredUtc
+                && reports[correction.RecordId!.Value].Says(value.Field, value.Value));
     }
 
     private static bool Within(DateTime? happenedUtc, DateTime acceptedUtc) =>

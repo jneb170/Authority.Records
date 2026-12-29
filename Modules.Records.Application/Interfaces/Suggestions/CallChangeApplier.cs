@@ -128,7 +128,7 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             return await EngineAnswer.LeaveAsync(
                 db, suggestion, rule, open ? InterfaceNoDraftReason.NumberInUse : InterfaceNoDraftReason.NotMade, Now, cancellationToken);
         }
-        if (await CorrectionsTakenAsync(db, suggestion, report, cancellationToken) >= CorrectionsBeforeOften)
+        if (await CorrectionsTakenAsync(db, suggestion, report, rule.WritesNothing, cancellationToken) >= CorrectionsBeforeOften)
             return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.CorrectedOften, Now, cancellationToken);
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
@@ -203,12 +203,19 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     /// <summary>
     /// How many corrections the report has taken from this call by itself within <see cref="OftenWithin"/>, those undone aside: a value
     /// that keeps changing is not settled, and the next one waits for a person. One a later release answered counts whatever kind or status
-    /// it gave it (automatic acceptance, A26): only the call is read of it here.
+    /// it gave it (automatic acceptance, A26): only the call is read of it here. Where the rule writes nothing
+    /// (<paramref name="writesNothing"/>), those the engine would have written are counted with them, each word of dispatch once and this
+    /// one aside: with the kind on the report would have taken them (PR 23, A10).
     /// </summary>
-    private async Task<int> CorrectionsTakenAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
+    private async Task<int> CorrectionsTakenAsync(
+        IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, bool writesNothing, CancellationToken cancellationToken)
     {
         var since = Now - OftenWithin;
-        return await (
+        var wouldHave = !writesNothing ? 0 : await EngineAnswer
+            .WouldHaveAccepted(db, report.JurisdictionId, report.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, since)
+            .CountAsync(w => w.RecordId == report.Id && w.CallId == suggestion.CallId
+                             && !(w.SuggestionId == suggestion.Id && w.Revision == suggestion.Revision), cancellationToken);
+        return wouldHave + await (
                 from source in db.InterfaceRecordSources.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
                 join answered in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
                     on source.SuggestionId equals answered.Id

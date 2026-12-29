@@ -69,7 +69,10 @@ public sealed partial class InterfaceConnection
     /// <summary>How many of the latest automatic acceptances <see cref="AcceptanceOverruledLimit"/> is counted over.</summary>
     public const int OverruledOfLatest = 20;
 
-    /// <summary>Within how long of its acceptance an undoing or overruling counts.</summary>
+    /// <summary>
+    /// Within how long of its acceptance an undoing counts. A value typed over and a deleted draft count whenever that was: a report does
+    /// not say when.
+    /// </summary>
     public static readonly TimeSpan OverruledWithin = TimeSpan.FromDays(7);
 
     /// <summary>How many tries in a row may fail on our side before acceptance stops. Fixed.</summary>
