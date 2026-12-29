@@ -265,6 +265,7 @@ controls:
       - test: SeparationApiTests.Under_Enforce_a_role_save_that_adds_to_a_conflict_is_refused_and_one_that_leaves_it_is_not
       - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
       - test: AcceptanceRuleTests.With_a_second_person_required_what_accepts_more_waits_and_what_accepts_less_does_not
+      - test: AcceptanceTrialAndStopTests.Where_a_second_person_is_required_a_higher_limit_waits_for_one_and_a_lower_holds_at_once
 
   - id: "AC-6"
     title: Least privilege
@@ -596,6 +597,7 @@ controls:
       - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
       - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
       - test: AcceptanceRuleTests.Setting_a_rule_is_kept_in_the_history_and_the_audit_log_and_the_column_follows_both_kinds
+      - test: AcceptanceStopToldTests.The_stop_is_one_row_of_the_audit_log_by_nobody_and_starting_again_is_one_by_the_person_who_did
 
   - id: "AU-3"
     title: Each record says what, when, where, from where, the outcome and who
@@ -779,6 +781,7 @@ controls:
     evidence:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
       - test: AuditSettingsTests.Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off
+      - test: AcceptanceStopToldTests.The_stop_is_one_row_of_the_audit_log_by_nobody_and_starting_again_is_one_by_the_person_who_did
 
   # Assessment, authorization, and monitoring (CA)
 
@@ -833,6 +836,7 @@ controls:
     evidence:
       - owner: O13
       - owner: O15
+      - test: AcceptanceTrialAndStopTests.An_agreement_whose_review_date_has_passed_stops_acceptance_at_the_next_act
 
   - id: "CA-3 d"
     title: Secondary dissemination of criminal history is logged and the requestor validated

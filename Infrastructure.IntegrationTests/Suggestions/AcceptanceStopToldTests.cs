@@ -103,6 +103,40 @@ public sealed class AcceptanceStopToldTests : AcceptanceStopHarness
     }
 
     [Fact]
+    public async Task The_stop_is_one_row_of_the_audit_log_by_nobody_and_starting_again_is_one_by_the_person_who_did()
+    {
+        var connection = await DraftsOnWithLimitAsync(hourly: 5);
+        async Task<List<(Guid? User, string Message)>> AuditAsync()
+        {
+            await using var db = CreateDb();
+            return [.. (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => a.AggregateId == connection.Id && a.Message.Contains("automatic acceptance"))
+                    .OrderBy(a => a.OccurredOnUtc).ToListAsync())
+                .Select(a => (a.UserId, a.Message))];
+        }
+
+        for (var call = 1; call <= 5; call++)
+            await SystemSendsAsync(connection, Call(call));
+        Assert.Empty(await AuditAsync());
+
+        // The engine's pass stops it: the notification beside it adds no row, and names nobody.
+        await SystemSendsAsync(connection, Call(6));
+        var stop = Assert.Single(await AuditAsync());
+        Assert.True(stop.User is null || stop.User == Guid.Empty, $"The stop names {stop.User}.");
+        Assert.Contains("automatic acceptance stopped", stop.Message, StringComparison.OrdinalIgnoreCase);
+        // What arrives while it is stopped is no second stop.
+        await SystemSendsAsync(connection, Call(7));
+        Assert.Single(await AuditAsync());
+
+        AsAdmin();
+        await Send(new ResumeInterfaceAcceptanceCommand(connection.Id, InterfaceAcceptanceResumeReasons.CauseFixed));
+        var rows = await AuditAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(UserA, rows[1].User);
+        Assert.Contains("automatic acceptance started again", rows[1].Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Only_who_may_open_the_connection_and_start_it_again_reads_the_notification()
     {
         var connection = await StoppedByTheHourAsync();
