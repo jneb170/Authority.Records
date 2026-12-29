@@ -53,6 +53,8 @@ const areas: Record<string, string> = {
 
 /** The record's route in this app, by its id; none for a type that has no screen. */
 export function recordRoute(item: Pick<PinnedRecord, 'recordType' | 'recordId'>): string | undefined {
+  // No record: a notification that a connection's automatic acceptance stopped leads to the connection (home/notices.ts).
+  if (item.recordType === 'InterfaceConnection') return `/admin/interfaces/connections/${item.recordId}`;
   const area = areas[item.recordType];
   return area ? `/${area}/${item.recordId}` : undefined;
 }

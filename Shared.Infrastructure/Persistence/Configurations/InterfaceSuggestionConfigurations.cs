@@ -52,6 +52,8 @@ public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => x.CallId);
         // The drafts the engine is to make (D17): a few rows at a time, asked for every few seconds.
         builder.HasIndex(x => x.DraftDueUtc).HasFilter("\"DraftDueUtc\" IS NOT NULL");
+        // The connection's latest acceptances, which its limits count before each act of the engine (PR 23, A16).
+        builder.HasIndex(x => new { x.ConnectionId, x.AnsweredUtc });
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

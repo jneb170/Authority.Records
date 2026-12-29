@@ -133,11 +133,12 @@ export const saveLines = (id: string, mappingId: string, lines: MappingLine[], e
     }),
   );
 
-export const putLive = (id: string, mappingId: string, expectedRevision: number) =>
+/** `acceptanceGoesOn`: the connection's automatic acceptance goes on under the new version; without it, it stops. */
+export const putLive = (id: string, mappingId: string, expectedRevision: number, acceptanceGoesOn = false) =>
   unwrap(() =>
     api.POST('/api/v1/interfaces/connections/{id}/mappings/{mappingId}/put-live', {
       params: { path: { id, mappingId } },
-      body: { expectedRevision },
+      body: { expectedRevision, acceptanceGoesOn },
     }),
   );
 

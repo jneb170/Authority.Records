@@ -95,7 +95,9 @@ public abstract class MasterIndexHarness : IDisposable
         // class registers it: it needs an accounts database for its key.
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
             .UseSqlite(_connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]));
+            // And a class's own, where it registers one: what happens between a read and its save (a write that meets another's).
+            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>(),
+                .. sp.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor>()]));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));

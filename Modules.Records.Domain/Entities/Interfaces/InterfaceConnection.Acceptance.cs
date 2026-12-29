@@ -24,10 +24,9 @@ public sealed partial class InterfaceConnection
     public const string SecondPersonCode = "interface.second-person";
     public const string NoProposalCode = "interface.acceptance.no-proposal";
     public const string ProposalStaleCode = "interface.acceptance.proposal-stale";
-    public const string TrialNotYetCode = "interface.acceptance.trial-not-yet";
 
     /// <summary>
-    /// Sets the rule of one kind (A2): its position and options. A change that accepts more (a higher position, a looser option) is, where
+    /// Sets the rule of one kind (A2): its position and options. A change that accepts more (on from another position, a looser option) is, where
     /// the agency requires a second person, only proposed: the rule stands as it was until someone else confirms it
     /// (<see cref="ConfirmAcceptance"/>). Anything else takes effect at once and clears a proposal that waited; so does a lower position that
     /// comes with a looser option, of which only the option waits. The connection is not paused for any of it, whatever its status; a retired
@@ -45,13 +44,12 @@ public sealed partial class InterfaceConnection
         var rule = RuleOf(rules, setting.Kind);
         if ((rule?.Revision ?? 0) != setting.ExpectedRevision)
             throw new RecordVersionConflictException("rule");
-        if (setting.Position == InterfaceAcceptancePosition.Trial)
-            throw new DomainException(TrialNotYetCode, "A kind of incoming data cannot be put on trial yet. Choose that a person decides, or that clean ones are accepted.");
         if (!Enum.IsDefined(setting.Position))
-            throw new DomainException("interface.acceptance.position", "Choose that a person decides, or that clean ones are accepted.");
+            throw new DomainException("interface.acceptance.position", "Choose that a person decides, a trial, or that clean ones are accepted.");
 
+        // A trial accepts nothing, so it is set like "a person decides", from either side (A12): only "on" is a higher position.
         var now = rule?.PositionNow ?? InterfaceAcceptancePosition.Off;
-        var acceptsMore = setting.Position > now || setting.OptionsAcceptMore;
+        var acceptsMore = (setting.Position == InterfaceAcceptancePosition.On && now != InterfaceAcceptancePosition.On) || setting.OptionsAcceptMore;
         if (acceptsMore && setting.SecondPersonRequired)
         {
             // Accepting less never waits for anybody: the lower position holds from now, at the options as they stand.
@@ -103,8 +101,6 @@ public sealed partial class InterfaceConnection
         if (rule.Revision != rule.ProposedAtRevision || rule.ProposedAtMappingId != liveMappingId)
             throw new DomainException(ProposalStaleCode,
                 "The connection's matching was changed since this was proposed, so the rule may bring in other data than was meant. Take the proposal back and make it again.");
-        if (proposal.Position == InterfaceAcceptancePosition.Trial)
-            throw new DomainException(TrialNotYetCode, "A kind of incoming data cannot be put on trial yet.");
 
         rule.Set(proposal.Position, optionsJson, byUserId, atUtc);
         KeepTheCheckboxTrue(rules);
@@ -187,9 +183,11 @@ public sealed partial class InterfaceConnection
     }
 
     /// <summary>One change of a rule: the audit row and the history line say the same, the line with a capital and a full stop.</summary>
-    private void Say(string what, Guid byUserId, DateTime atUtc)
+    /// <param name="turn">Set by a stop and by a start again, which the home page's notifications hear.</param>
+    /// <param name="stoppedFor">Whose request a stop followed, when it followed one.</param>
+    private void Say(string what, Guid byUserId, DateTime atUtc, InterfaceAcceptanceTurn? turn = null, Guid? stoppedFor = null)
     {
-        AddDomainEvent(new InterfaceConnectionChangedDomainEvent(Id, AgencyId, Name, what));
+        AddDomainEvent(new InterfaceConnectionChangedDomainEvent(Id, AgencyId, Name, what, turn, stoppedFor));
         Record(InterfaceConnectionChangeKinds.AutomaticAcceptance, char.ToUpperInvariant(what[0]) + what[1..] + ".", byUserId, atUtc);
     }
 

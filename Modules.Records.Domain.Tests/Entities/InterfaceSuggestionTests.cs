@@ -274,19 +274,27 @@ public sealed class InterfaceSuggestionTests
     {
         var suggestion = Change();
         var file = suggestion.MessageId;
+        Assert.Null(suggestion.AskedLive);
         suggestion.AskEngine(Now, Message());
-        Assert.Equal(file, suggestion.MessageId);
+        Assert.Equal((file, false), (suggestion.MessageId, suggestion.AskedLive));
 
         var system = InterfaceMessage.Receive(Jurisdiction, Agency, Connection, "call-for-service", 1, false, Now, null, Digest, Guid.NewGuid(), null);
         // Not under a person's running accept, whose save would fail on it.
         suggestion.Claim(Reviewer, Now);
         suggestion.AskEngine(Now, system);
-        Assert.Equal(file, suggestion.MessageId);
+        Assert.Equal((file, false), (suggestion.MessageId, suggestion.AskedLive));
         suggestion.Release(Reviewer, InterfaceSuggestionRefusal.Locked, Now);
         suggestion.AskEngine(Now, system);
-        Assert.Equal((system.Id, 1), (suggestion.MessageId, suggestion.Revision));
+        Assert.Equal((system.Id, true, 1), (suggestion.MessageId, suggestion.AskedLive, suggestion.Revision));
+        // A file that repeats it asks as a file, and the word stays the system's.
         suggestion.AskEngine(Now, Message());
-        Assert.Equal(system.Id, suggestion.MessageId);
+        Assert.Equal((system.Id, false), (suggestion.MessageId, suggestion.AskedLive));
+
+        // A new report is nobody's word on a record: who asked is kept, and the message that first proposed it.
+        var report = NewReport();
+        var first = report.MessageId;
+        report.AskEngine(Now, system);
+        Assert.Equal((first, true), (report.MessageId, report.AskedLive));
     }
 
     [Fact]

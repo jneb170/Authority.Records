@@ -132,7 +132,7 @@ test.describe('on a touch screen', () => {
     await hours.fill('100');
     await expect(incoming.getByText('Enter a whole number from 1 to 72.')).toBeVisible();
     await hours.fill('36');
-    await incoming.getByRole('button', { name: 'Save' }).click();
+    await incoming.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(
       page
         .getByText('Dispatch’s corrections to reports: saved.')

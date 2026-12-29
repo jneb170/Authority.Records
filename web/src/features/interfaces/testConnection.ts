@@ -220,6 +220,41 @@ export const correctionRule = (change: Partial<AcceptanceRule> = {}): Acceptance
     ...change,
   });
 
+/** The limits a connection's acceptance stops itself at, as a new connection has them. */
+export const theLimits = (change: Partial<Acceptance['limits']> = {}): Acceptance['limits'] => ({
+  hourlyLimit: 30,
+  hourlyMinimum: 5,
+  hourlyMaximum: 1000,
+  hourlyDefault: 30,
+  overruledLimit: 3,
+  overruledMinimum: 1,
+  overruledMaximum: 10,
+  overruledDefault: 3,
+  overruledOfLatest: 20,
+  errorsInARow: 5,
+  revision: 0,
+  proposal: null,
+  ...change,
+});
+
+/** A stop of a connection's acceptance: too many in an hour unless said otherwise. */
+export const aStop = (change: Partial<NonNullable<Acceptance['stop']>> = {}): NonNullable<Acceptance['stop']> => ({
+  stoppedUtc: '2026-11-03T15:00:00Z',
+  reason: 'TooMany',
+  agreementDue: false,
+  agreementReviewDue: null,
+  leftWaiting: 0,
+  matchingChangedSince: false,
+  resumeReasons: [
+    { key: 'CauseFixed', words: 'what caused it was found and fixed' },
+    { key: 'VolumeWasRight', words: 'that much data was expected, and what was accepted is right' },
+    { key: 'DecisionsChecked', words: 'the latest decisions were read and are right' },
+    { key: 'MappingChecked', words: 'the new matching was checked against real messages' },
+    { key: 'AgreementReviewed', words: 'the agreement was reviewed and its date changed' },
+  ],
+  ...change,
+});
+
 /** What a connection accepts without a person; nothing to accept unless kinds are given. */
 export const anAcceptance = (change: Partial<Acceptance> = {}): Acceptance => ({
   connectionId: aConnection().id,
@@ -228,6 +263,8 @@ export const anAcceptance = (change: Partial<Acceptance> = {}): Acceptance => ({
   stopped: false,
   stoppedUtc: null,
   retired: false,
+  limits: theLimits(),
+  stop: null,
   ...change,
 });
 

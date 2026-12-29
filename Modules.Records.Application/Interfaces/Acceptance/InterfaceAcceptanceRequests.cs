@@ -60,13 +60,17 @@ public sealed record InterfaceAcceptanceRuleDto(
 /// <param name="SecondPersonRequired">The agency's setting (D35): a change that accepts more waits for a second person.</param>
 /// <param name="Stopped">Automatic acceptance is stopped on this connection: nothing is accepted, whatever the rules say (A16).</param>
 /// <param name="Retired">A retired connection takes no rule.</param>
+/// <param name="Limits">The limits that stop the connection's acceptance (PR 23).</param>
+/// <param name="Stop">What stopped it and what the stop left; null while it is not stopped (PR 23).</param>
 public sealed record InterfaceAcceptanceDto(
     Guid ConnectionId,
     IReadOnlyList<InterfaceAcceptanceRuleDto> Kinds,
     bool SecondPersonRequired,
     bool Stopped,
     DateTime? StoppedUtc,
-    bool Retired);
+    bool Retired,
+    InterfaceAcceptanceLimitsDto Limits,
+    InterfaceAcceptanceStopDto? Stop);
 
 /// <summary>What a connection accepts without a person: its rule for each kind its connector offers, a proposal that waits, and a stop.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
@@ -213,7 +217,8 @@ public sealed class GetInterfaceAcceptanceHandler(
                 .Where(k => offered.All(o => o.Key != k.Key)),
         ];
         var names = await users.GetDisplayNamesAsync(
-            rules.SelectMany(r => new[] { r.ChangedByUserId, r.ProposedByUserId }).OfType<Guid>().Distinct(), cancellationToken);
+            rules.SelectMany(r => new[] { r.ChangedByUserId, r.ProposedByUserId }).Append(connection.LimitsProposedByUserId).OfType<Guid>().Distinct(),
+            cancellationToken);
         var me = tenant.GetUserId();
 
         List<InterfaceAcceptanceRuleDto> kinds = [];
@@ -235,7 +240,10 @@ public sealed class GetInterfaceAcceptanceHandler(
         }
         return new InterfaceAcceptanceDto(
             connection.Id, kinds, InterfaceConnectionRules.SecondPersonRequired(settings), connection.AcceptanceIsStopped,
-            connection.AcceptanceStoppedUtc, connection.Status == InterfaceConnectionStatus.Retired);
+            connection.AcceptanceStoppedUtc, connection.Status == InterfaceConnectionStatus.Retired,
+            InterfaceAcceptanceStopReading.LimitsOf(
+                connection, connection.LimitsProposedByUserId is { } proposer ? names.GetValueOrDefault(proposer) : null, me, now),
+            await InterfaceAcceptanceStopReading.StopOfAsync(db, connection, settings, now, cancellationToken));
     }
 }
 

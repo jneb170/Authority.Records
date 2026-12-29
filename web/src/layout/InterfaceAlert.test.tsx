@@ -10,8 +10,22 @@ let pathname = '/';
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
   useRouterState: () => pathname,
-  Link: ({ children, to, search }: { children: ReactNode; to: string; search: { connection?: string } }) => (
-    <a href={`/app${to}${search.connection ? `?connection=${search.connection}` : ''}`}>{children}</a>
+  Link: ({
+    children,
+    to,
+    search,
+    params,
+  }: {
+    children: ReactNode;
+    to: string;
+    search?: { connection?: string };
+    params?: { connectionId: string };
+  }) => (
+    <a
+      href={`/app${to.replace('$connectionId', params?.connectionId ?? '')}${search?.connection ? `?connection=${search.connection}` : ''}`}
+    >
+      {children}
+    </a>
   ),
 }));
 const read = vi.fn();
@@ -32,8 +46,13 @@ const problem = (change: Partial<InterfaceProblem> = {}): InterfaceProblem => ({
   notSent: 0,
   sendLate: 0,
   sendNeeds: [],
+  acceptanceStopped: false,
+  acceptanceStopReason: null,
   ...change,
 });
+/** A connection with nothing wrong but that its automatic acceptance stopped. */
+const stopped = (change: Partial<InterfaceProblem> = {}) =>
+  problem({ held: 0, acceptanceStopped: true, acceptanceStopReason: 'TooMany', ...change });
 const holding = (...permissions: string[]) => ({ permissions }) as unknown as CurrentUser;
 const replayer = holding('interface.read', 'interface.replay');
 
@@ -119,6 +138,99 @@ it('shows a reader the count alone', async () => {
   await mount(holding('interface.read'));
   expect(await screen.findByRole('link', { name: '1 connection needs attention' })).toBeInTheDocument();
   expect(screen.queryByTestId('interface-alert')).toBeNull();
+});
+
+describe('a connection whose automatic acceptance stopped (roadmap 1G.0 PR 23)', () => {
+  const activator = holding('interface.read', 'interface.activate');
+
+  it('tells who may start it again why, and leads to the connection', async () => {
+    read.mockReturnValue([stopped()]);
+    await mount(activator);
+    expect(await screen.findByRole('link', { name: '1 connection needs attention' })).toBeInTheDocument();
+    expect(screen.getByTestId('interface-alert')).toHaveTextContent(
+      'County dispatch needs attention. Automatic acceptance stopped: more arrived within an hour than it may accept. What it brings waits for a person in Incoming review.',
+    );
+    expect(screen.getByRole('link', { name: 'Open the connection' })).toHaveAttribute(
+      'href',
+      '/app/admin/interfaces/connections/c1',
+    );
+  });
+
+  it('is counted for a reader who can only have messages processed again, with no banner of it', async () => {
+    read.mockReturnValue([stopped()]);
+    await mount(replayer);
+    expect(await screen.findByRole('link', { name: '1 connection needs attention' })).toBeInTheDocument();
+    expect(screen.queryByTestId('interface-alert')).toBeNull();
+  });
+
+  it('says both where messages are held too, each to who can act on it, and then leads to the messages', async () => {
+    read.mockReturnValue([stopped({ held: 2 })]);
+    await mount(holding('interface.read', 'interface.activate', 'interface.replay'));
+    expect(await screen.findByTestId('interface-alert')).toHaveTextContent(
+      'Automatic acceptance stopped: more arrived within an hour than it may accept. What it brings waits for a person in Incoming review. 2 messages are held.',
+    );
+    expect(screen.getByRole('link', { name: 'See the messages' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the connection' })).toBeNull();
+  });
+
+  it('shows the one who can only start it again the stop alone', async () => {
+    read.mockReturnValue([stopped({ held: 2 })]);
+    await mount(activator);
+    const banner = await screen.findByTestId('interface-alert');
+    expect(banner).toHaveTextContent('Automatic acceptance stopped');
+    expect(banner).not.toHaveTextContent('held');
+    expect(screen.getByRole('link', { name: 'Open the connection' })).toBeInTheDocument();
+  });
+
+  it('stays on the messages page, which says nothing of a stop, and leaves out what that page says itself', async () => {
+    const both = holding('interface.read', 'interface.activate', 'interface.replay');
+    read.mockReturnValue([stopped({ held: 2 })]);
+    pathname = '/admin/interfaces/messages';
+    const { again } = await mount(both);
+    const banner = await screen.findByTestId('interface-alert');
+    expect(banner).toHaveTextContent('Automatic acceptance stopped');
+    expect(banner).not.toHaveTextContent('held');
+    expect(screen.getByRole('link', { name: 'Open the connection' })).toBeInTheDocument();
+    // And the other way round on the connection's page.
+    pathname = '/admin/interfaces/connections/c1';
+    again();
+    expect(screen.getByTestId('interface-alert')).toHaveTextContent('County dispatch needs attention. 2 messages are held.');
+    expect(screen.getByRole('link', { name: 'See the messages' })).toBeInTheDocument();
+  });
+
+  it('leads to each stopped connection where there are several, and to the messages only for what is there', async () => {
+    const both = holding('interface.read', 'interface.activate', 'interface.replay');
+    read.mockReturnValue([stopped(), stopped({ connectionId: 'c2', connectionName: 'Jail' })]);
+    const { client } = await mount(both);
+    expect(await screen.findByTestId('interface-alert')).toHaveTextContent(
+      '2 interface connections need attention: County dispatch, Jail.',
+    );
+    expect(screen.getByRole('link', { name: 'Jail' })).toHaveAttribute('href', '/app/admin/interfaces/connections/c2');
+    expect(screen.queryByRole('link', { name: 'See the messages' })).toBeNull();
+    await act(async () => {
+      client.setQueryData(interfaceAlertQuery.queryKey, {
+        problems: [stopped(), problem({ connectionId: 'c2', connectionName: 'Jail' })],
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('link', { name: 'See the messages' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'County dispatch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Jail' })).toBeNull();
+  });
+
+  it('is not on the connection it leads to, and says less for a reason it does not know', async () => {
+    read.mockReturnValue([stopped()]);
+    pathname = '/admin/interfaces/connections/c1';
+    await mount(activator);
+    await screen.findByRole('link', { name: '1 connection needs attention' });
+    expect(screen.queryByTestId('interface-alert')).toBeNull();
+
+    const { stopText } = await import('./InterfaceAlert');
+    expect(stopText({ acceptanceStopReason: 'SomethingNewer' })).toBe(
+      'Automatic acceptance stopped. What it brings waits for a person in Incoming review.',
+    );
+    expect(stopText({ acceptanceStopReason: 'AgreementDue' })).toContain('the review date of its agreement has passed');
+  });
 });
 
 it('shows nothing when no connection has a problem', async () => {

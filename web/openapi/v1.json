@@ -25800,11 +25800,24 @@
             },
             "type": "array"
           },
+          "limits": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceLimitsDto"
+          },
           "retired": {
             "type": "boolean"
           },
           "secondPersonRequired": {
             "type": "boolean"
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceStopDto"
+              }
+            ]
           },
           "stopped": {
             "type": "boolean"
@@ -25823,7 +25836,117 @@
           "secondPersonRequired",
           "stopped",
           "stoppedUtc",
-          "retired"
+          "retired",
+          "limits",
+          "stop"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceLimitsDto": {
+        "properties": {
+          "errorsInARow": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hourlyDefault": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hourlyLimit": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hourlyMaximum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hourlyMinimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overruledDefault": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overruledLimit": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overruledMaximum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overruledMinimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overruledOfLatest": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proposal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceLimitsProposalDto"
+              }
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hourlyLimit",
+          "hourlyMinimum",
+          "hourlyMaximum",
+          "hourlyDefault",
+          "overruledLimit",
+          "overruledMinimum",
+          "overruledMaximum",
+          "overruledDefault",
+          "overruledOfLatest",
+          "errorsInARow",
+          "revision",
+          "proposal"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceLimitsProposalDto": {
+        "properties": {
+          "hourlyLimit": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lapsesUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "overruledLimit": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedByMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hourlyLimit",
+          "overruledLimit",
+          "proposedBy",
+          "proposedByMe",
+          "proposedAtUtc",
+          "lapsesUtc"
         ],
         "type": "object"
       },
@@ -25913,6 +26036,21 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceResumeReasonDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "words": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "words"
+        ],
+        "type": "object"
+      },
       "InterfaceAcceptanceRuleDto": {
         "properties": {
           "carriedOverFrom": {
@@ -25993,6 +26131,56 @@
         "required": [
           "outcome",
           "acceptance"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceStopDto": {
+        "properties": {
+          "agreementDue": {
+            "type": "boolean"
+          },
+          "agreementReviewDue": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leftWaiting": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "matchingChangedSince": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resumeReasons": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceResumeReasonDto"
+            },
+            "type": "array"
+          },
+          "stoppedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "stoppedUtc",
+          "reason",
+          "agreementDue",
+          "agreementReviewDue",
+          "leftWaiting",
+          "matchingChangedSince",
+          "resumeReasons"
         ],
         "type": "object"
       },
@@ -28585,6 +28773,16 @@
       },
       "InterfaceProblemDto": {
         "properties": {
+          "acceptanceStopReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptanceStopped": {
+            "default": false,
+            "type": "boolean"
+          },
           "connectionId": {
             "format": "uuid",
             "type": "string"
@@ -45942,6 +46140,25 @@
         ],
         "type": "object"
       },
+      "PutMappingLiveRequest": {
+        "properties": {
+          "acceptanceGoesOn": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "expectedRevision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "acceptanceGoesOn"
+        ],
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -53900,6 +54117,20 @@
         ],
         "type": "object"
       },
+      "ResumeAcceptanceRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RetireAgencyRoleRequest": {
         "properties": {
           "expectedVersion": {
@@ -56101,6 +56332,34 @@
           "unlockNeedsCode",
           "demo",
           "canUnlock"
+        ],
+        "type": "object"
+      },
+      "SetAcceptanceLimitsRequest": {
+        "properties": {
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hourlyLimit": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "overruledLimit": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "hourlyLimit",
+          "overruledLimit",
+          "expectedRevision"
         ],
         "type": "object"
       },
@@ -85653,7 +85912,7 @@
     },
     "/api/v1/interfaces/alert": {
       "get": {
-        "description": "Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than the agency's minutes before an alert; held and failed ones only for its days in the alert. sendProblem while its other system has not been answering, or has refused us, for that long, notSent for records that could not be sent and sendLate for those that should have been. For the menu's count and the banner. Counts only.",
+        "description": "Needs interface.read. One entry per live connection with messages held or failed, or not processed, for longer than the agency's minutes before an alert; held and failed ones only for its days in the alert. sendProblem while its other system has not been answering, or has refused us, for that long, notSent for records that could not be sent and sendLate for those that should have been. acceptanceStopped, from the moment it stops, while the connection's automatic acceptance is stopped, with why in acceptanceStopReason. For the menu's count and the banner. Names no record.",
         "responses": {
           "200": {
             "content": {
@@ -85800,7 +86059,7 @@
     },
     "/api/v1/interfaces/connections/{id}/acceptance": {
       "get": {
-        "description": "Needs interface.read. kinds lists the kinds the connection's connector offers, each with the connection's rule: position Off (a person decides; also a kind nobody set, at revision 0) or On (what is clean is accepted, the rest waits in the review queue), its options with their bounds, and a proposal that waits for a second person, if any. stopped says that nothing is accepted whatever the rules say. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox or agency setting.",
+        "description": "Needs interface.read. kinds lists the kinds the connection's connector offers, each with the connection's rule: position Off (a person decides; also a kind nobody set, at revision 0) or On (what is clean is accepted, the rest waits in the review queue), its options with their bounds, and a proposal that waits for a second person, if any. stopped says that nothing is accepted whatever the rules say; stop then says what stopped it (TooMany, OftenOverruled, OurErrors, MappingChanged, AgreementDue, or a word a later version stored), since when, how many changes the engine found clean since and left for a person, and the reasons a person may give to start it again. limits holds the two numbers that stop acceptance, their bounds and a proposal that waits. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox or agency setting.",
         "parameters": [
           {
             "in": "path",
@@ -85862,9 +86121,176 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/acceptance/limits": {
+      "put": {
+        "description": "Needs interface.activate. hourlyLimit: more automatic acceptances of live data than this within 60 minutes stop acceptance (5 to 1,000). overruledLimit: this many of the latest 20 undone or overruled by a person stop it (1 to 10). outcome is Set when the limits stand as asked, and Proposed when one is higher and the agency requires a second person: what is lower holds at once and what is higher waits for someone else to confirm it, for 7 days. Where the agency requires no second person every change holds at once. Refused (400) for a number out of its bounds, (422) for a retired connection (interface.connection.retired); 409 concurrency when the limits changed since expectedRevision (limits.revision of GET).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAcceptanceLimitsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceSetDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set the limits that stop a connection's automatic acceptance",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/limits/confirm": {
+      "post": {
+        "description": "Needs interface.activate. Refused (422) to the person who proposed them (interface.second-person), and when nothing waits or the proposal is older than 7 days (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, as the second person, the limits that were proposed",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/limits/proposal": {
+      "delete": {
+        "description": "Needs interface.activate. The proposer or anyone else who may set the limits; they stand as they were. expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take back the limits that were proposed",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/resume": {
+      "post": {
+        "description": "Needs interface.activate. reason is one of stop.resumeReasons. The stop is cleared and the limits count from now; what waited meanwhile stays in the review queue for a person. It takes no second person. Refused (422) when acceptance is not stopped (interface.acceptance.not-stopped), while the review date of the connection's agreement is past (interface.acceptance.agreement-due: record the review first), and for a retired connection.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Start a connection's automatic acceptance again after a stop",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/acceptance/{kind}": {
       "put": {
-        "description": "Needs interface.activate. position is Off or On; options left out stay as they are. outcome is Set when the rule stands as asked, and Proposed when it would accept more (Off to On, a larger option) and the agency requires a second person: it then waits for someone else to confirm it, for 7 days. Off and a stricter option always take effect at once and clear a proposal; Off with a larger option turns the kind off at once and proposes the option. What already waits in the review queue stays for a person. Refused (422) for a kind this version does not have (interface.acceptance.kind), On for a connection whose messages bring nothing of that kind (interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options), a trial (interface.acceptance.trial-not-yet) and a retired connection (interface.connection.retired); 409 concurrency when the rule changed since expectedRevision.",
+        "description": "Needs interface.activate. position is Off, Trial or On; options left out stay as they are. On trial the engine decides as with On, keeps its decision and changes nothing. outcome is Set when the rule stands as asked, and Proposed when it would accept more (to On, a larger option) and the agency requires a second person: it then waits for someone else to confirm it, for 7 days. Off and a stricter option always take effect at once and clear a proposal; Off with a larger option turns the kind off at once and proposes the option. What already waits in the review queue stays for a person. Refused (422) for a kind this version does not have (interface.acceptance.kind), On for a connection whose messages bring nothing of that kind (interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options) and a retired connection (interface.connection.retired); 409 concurrency when the rule changed since expectedRevision.",
         "parameters": [
           {
             "in": "path",
@@ -86865,7 +87291,7 @@
     },
     "/api/v1/interfaces/connections/{id}/mappings/{mappingId}/put-live": {
       "post": {
-        "description": "Needs interface.activate. The live version before it becomes an earlier one, and the sample of its message type is deleted. Refused while incomplete (interface.mapping.incomplete), and to the person who last edited it when the agency requires a second person (interface.second-person).",
+        "description": "Needs interface.activate. The live version before it becomes an earlier one, and the sample of its message type is deleted. Refused while incomplete (interface.mapping.incomplete), and to the person who last edited it when the agency requires a second person (interface.second-person). acceptanceGoesOn says that the connection's automatic acceptance goes on under the new matching; left out or false, a connection that accepts a kind of this message type automatically stops accepting (stop reason MappingChanged) until someone starts it again, and its incoming data waits for a person meanwhile.",
         "parameters": [
           {
             "in": "path",
@@ -86890,7 +87316,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MappingRevisionRequest"
+                "$ref": "#/components/schemas/PutMappingLiveRequest"
               }
             }
           },
@@ -90087,7 +90513,7 @@
         ]
       },
       "get": {
-        "description": "Needs records.read. What others did to your work in this agency, the latest first: a report returned or approved, one you returned that is back for review, an answer to a request of yours, a case or a task given to you, a task you gave that is done. take asks for the first so many of totalCount. At most 100, for the agency's number of days (keptDays). Only about records you may see now, and nothing says what was left out. Nobody else can read them. kind is one of Returned, Approved, BackForReview, SupplementReturned, SupplementApproved, SupplementBackForReview, ReopenApproved, ReopenDeclined, CaseAssigned, CaseRequestApproved, CaseRequestReturned, TaskAssigned, TaskDone; recordType one of Incident, Arrest, Case, FieldContact.",
+        "description": "Needs records.read. What others did to your work in this agency, the latest first: a report returned or approved, one you returned that is back for review, an answer to a request of yours, a case or a task given to you, a task you gave that is done; and, for who holds interface.read and interface.activate, an interface connection whose automatic acceptance stopped (its identifier is the connection's name, its recordNumber 0), while the stop stands. take asks for the first so many of totalCount. At most 100, for the agency's number of days (keptDays). Only about records you may see now, and nothing says what was left out. Nobody else can read them. kind is one of Returned, Approved, BackForReview, SupplementReturned, SupplementApproved, SupplementBackForReview, ReopenApproved, ReopenDeclined, CaseAssigned, CaseRequestApproved, CaseRequestReturned, TaskAssigned, TaskDone, AcceptanceStopped; recordType one of Incident, Arrest, Case, FieldContact, InterfaceConnection.",
         "parameters": [
           {
             "in": "query",

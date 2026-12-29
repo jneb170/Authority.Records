@@ -11,7 +11,7 @@ public enum InterfaceAcceptancePosition
     /// <summary>A person decides. The default, and what a kind with no rule is.</summary>
     Off = 0,
 
-    /// <summary>A person decides, and the engine notes what it would have accepted. Set from PR 23; until then it is read, and accepts nothing.</summary>
+    /// <summary>A person decides, and the engine notes what it would have accepted (PR 23, A10). The release before reads it as off.</summary>
     Trial,
 
     /// <summary>The engine accepts what is clean and leaves the rest to a person.</summary>
@@ -132,6 +132,9 @@ public sealed class InterfaceConnectionAcceptance : IMultiTenant, IAgencyOwned
 
     /// <summary>True only for <see cref="InterfaceAcceptancePosition.On"/>: a trial, and a position of a later release, accept nothing here.</summary>
     public bool IsOn => PositionNow == InterfaceAcceptancePosition.On;
+
+    /// <summary>True for a trial and for on: the engine considers what arrives, and in a trial writes only its decision.</summary>
+    public bool IsAsked => PositionNow != InterfaceAcceptancePosition.Off;
 
     /// <summary>The position a stored name stands for; <see cref="InterfaceAcceptancePosition.Off"/> for one this release does not know.</summary>
     public static InterfaceAcceptancePosition PositionOf(string? stored) =>

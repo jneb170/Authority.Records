@@ -145,9 +145,15 @@ public sealed record InterfaceMessageDto(
 /// <param name="NotSent">Records that could not be sent and wait for a person.</param>
 /// <param name="SendLate">Records that should have been sent and were not, though the other system answers and the connection lacks nothing: the engine's worker is behind or stopped.</param>
 /// <param name="SendNeeds">What the connection lacks to send at all (PR 13), or what holds all sending up (the check after a restore, PR 14), in plain words that finish "Nothing can be sent now:"; empty when nothing. Whether or not anything waits.</param>
+/// <param name="AcceptanceStopped">
+/// Its automatic acceptance stopped itself, or a new matching stopped it (PR 23, A16 to A18): what it brings waits for a person until
+/// someone with <c>interface.activate</c> starts it again. Told from the moment it stops, with no wait.
+/// </param>
+/// <param name="AcceptanceStopReason">Why, by one of <c>InterfaceAcceptanceStopReasons</c>, or a word a later release stored; the page has the words.</param>
 public sealed record InterfaceProblemDto(
     Guid ConnectionId, string ConnectionName, int Held, int Failed, int NotProcessed, DateTime SinceUtc, DateTime LatestUtc,
-    InterfaceFailureCause? SendProblem, int NotSent, int SendLate, IReadOnlyList<string> SendNeeds);
+    InterfaceFailureCause? SendProblem, int NotSent, int SendLate, IReadOnlyList<string> SendNeeds,
+    bool AcceptanceStopped = false, string? AcceptanceStopReason = null);
 
 /// <summary>What the menu and the banner show: one line per connection, never one per message.</summary>
 public sealed record InterfaceAlertDto(IReadOnlyList<InterfaceProblemDto> Problems);
@@ -183,7 +189,7 @@ public sealed record GetInterfaceMessageQuery(Guid MessageId) : IRequest<Interfa
 
 /// <summary>
 /// The problems of the agency's live connections that have lasted the agency's minutes before an alert, for the menu and the
-/// banner. In the application only: it wakes nobody.
+/// banner, and each one whose automatic acceptance is stopped, from the moment it stops (PR 23). In the application only: it wakes nobody.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceRead)]
 [Audited(AuditKind.Reference)]
@@ -538,14 +544,25 @@ public sealed class GetInterfaceAlertHandler(
         var sending = await InterfaceSendReading.ProblemsAsync(
             db, deliveryWatch, agencyId, InterfaceSendReading.WithTheRestoreHold(stopped, live, deliveryWatch, by), by, recent, cancellationToken);
 
+        // A stop of automatic acceptance (PR 23, A18) is a state a person ends, not a delay that may pass: told at once, until someone
+        // starts it again. The connection still runs, so its other problems are counted beside it as ever.
+        var liveIds = live.Select(c => c.Id).ToList();
+        var stops = await db.InterfaceConnections.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && liveIds.Contains(c.Id) && (c.AcceptanceStoppedUtc != null || c.AcceptanceStopReason != null))
+            .Select(c => new { c.Id, c.AcceptanceStoppedUtc, c.AcceptanceStopReason })
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
+
         return new InterfaceAlertDto(live
-            .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id)))
-            .Where(p => p.Ended is not null || p.Late is not null || p.Sending is not null)
+            .Select(c => (Connection: c, Ended: ended.GetValueOrDefault(c.Id), Late: late.GetValueOrDefault(c.Id), Sending: sending.GetValueOrDefault(c.Id),
+                Stop: stops.GetValueOrDefault(c.Id)))
+            .Where(p => p.Ended is not null || p.Late is not null || p.Sending is not null || p.Stop is not null)
+            .Select(p => (Problem: p, StoppedUtc: p.Stop is null ? (DateTime?)null : p.Stop.AcceptanceStoppedUtc ?? now))
             .Select(p => new InterfaceProblemDto(
-                p.Connection.Id, p.Connection.Name, p.Ended?.Held ?? 0, p.Ended?.Failed ?? 0, p.Late?.Messages ?? 0,
-                new[] { p.Ended?.Since, p.Late?.Since, p.Sending?.SinceUtc }.Min()!.Value,
-                new[] { p.Ended?.Latest, p.Late?.Latest, p.Sending?.LatestUtc }.Max()!.Value,
-                p.Sending?.Cause, p.Sending?.NotSent ?? 0, p.Sending?.Late ?? 0, p.Sending?.Needs ?? []))
+                p.Problem.Connection.Id, p.Problem.Connection.Name, p.Problem.Ended?.Held ?? 0, p.Problem.Ended?.Failed ?? 0, p.Problem.Late?.Messages ?? 0,
+                new[] { p.Problem.Ended?.Since, p.Problem.Late?.Since, p.Problem.Sending?.SinceUtc, p.StoppedUtc }.Min()!.Value,
+                new[] { p.Problem.Ended?.Latest, p.Problem.Late?.Latest, p.Problem.Sending?.LatestUtc, p.StoppedUtc }.Max()!.Value,
+                p.Problem.Sending?.Cause, p.Problem.Sending?.NotSent ?? 0, p.Problem.Sending?.Late ?? 0, p.Problem.Sending?.Needs ?? [],
+                p.Problem.Stop is not null, p.Problem.Stop?.AcceptanceStopReason))
             .OrderBy(p => p.SinceUtc).ThenBy(p => p.ConnectionId)
             .ToList());
     }

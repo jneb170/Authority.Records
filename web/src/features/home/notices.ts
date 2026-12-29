@@ -14,6 +14,7 @@ const recordWords: Record<string, string> = {
   Arrest: 'Arrest report',
   FieldContact: 'Field contact',
   Case: 'Case',
+  InterfaceConnection: 'Interface connection',
 };
 
 /** "Report 26-004512"; within a sentence the kind is in lower case. */
@@ -56,6 +57,12 @@ const sentences: Record<string, (notice: Notice, today: string) => Piece[]> = {
     ...(n.dueOn ? [{ text: 'due' }, { text: dayOf(n.dueOn, today), value: true as const }] : []),
   ],
   TaskDone: (n) => [{ text: 'The task you gave on' }, ...record(n, false), { text: 'was done' }, ...by(n)],
+  // Roadmap 1G.0 PR 23: told to who may start it again. The record is the connection, by its name; its page says why.
+  AcceptanceStopped: (n) => [
+    { text: 'Automatic acceptance of incoming data stopped on' },
+    { text: n.identifier, value: true },
+    { text: 'and waits for someone to start it again' },
+  ],
 };
 
 /** @param today The agency's day ("2026-12-27"), for a due date that needs no year. */
