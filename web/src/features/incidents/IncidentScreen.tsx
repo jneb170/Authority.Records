@@ -715,7 +715,7 @@ function IncidentEditor({
 
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
-    new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
+    new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/start' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver ? () => void modify() : undefined,
     save: editing && !formState.isSubmitting && !sending && !saveBlocked ? () => void submit() : undefined,

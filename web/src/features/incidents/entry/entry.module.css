@@ -1,0 +1,230 @@
+/* "What happened?" (roadmap 4.13, E7): the default twelve on one screen at 1366x768, one column on a phone. */
+.narrow {
+  max-width: 28rem;
+  margin-bottom: var(--space-4);
+}
+
+.group {
+  margin: 0 0 var(--space-4);
+}
+
+.groupTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-300);
+}
+
+.types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+  align-items: start;
+  gap: 0 var(--space-2);
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  text-decoration: none;
+}
+
+.type:hover,
+.type[data-first='true'] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-sunken);
+}
+
+.type kbd {
+  grid-row: span 2;
+  align-self: center;
+  justify-self: center;
+}
+
+.typeName {
+  grid-column: 2;
+  font-weight: 600;
+}
+
+.typeHint {
+  grid-column: 2;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  border-top: var(--border-width) solid var(--color-border);
+  list-style: none;
+}
+
+/* The entry page (E9). Entered values are bold and the page's own words quiet (the entered-data look). */
+.quiet {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.entryError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+}
+
+.who {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.who > * {
+  max-width: 100%;
+}
+
+.people {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.personName {
+  display: grid;
+  flex: 1 1 12rem;
+  align-self: center;
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roles li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.newPerson,
+.described {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.newPerson {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.newPerson > p {
+  margin: 0;
+}
+
+.newPersonFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.newPersonActions,
+.questionActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.typeCharge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.notOn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.questions {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.questions h2 {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.questions > p {
+  margin: 0;
+}
+
+.question {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.question p {
+  margin: 0;
+}
+
+.reports {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* As a candidate's link (DuplicateReview.module.css): the line takes the link target's height. */
+.reports a {
+  display: inline-block;
+  min-height: var(--link-target);
+  padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+}

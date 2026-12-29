@@ -171,6 +171,11 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004512', clicks: ['[role="row"][data-href]', 'button:has-text("Preview")'], waitFor: '[role="dialog"] img', as: 'incident attachment preview' },
     { route: '/app/cases/by-incident/10008', waitFor: 'text=Consent to search', as: 'case with an attachment' },
     { route: '/app/incidents/new' },
+    // Roadmap 4.13, entry by type: "What happened?", a type's entry page, and the page with every part and form it can open.
+    { route: '/app/incidents/start', waitFor: 'a:has-text("Other information report")' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")'], waitFor: '#entry-description', as: 'entry page' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")', 'button:text-is("Charges")', 'button:text-is("Report numbers")', 'button:has-text("Add a person who is not on file")'], waitFor: 'legend:has-text("A person not on file")', as: 'entry page every part' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")', 'button:has-text("Add somebody not identified")'], waitFor: 'legend:has-text("Somebody not identified")', as: 'entry page somebody not identified' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
@@ -397,7 +402,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incoming', clicks: ['a:has-text("New report")', 'button:has-text("Reject")'], waitFor: '[role="dialog"]', as: 'reject dialog' },
     { route: '/app/calls', admin: true, waitFor: '[role="row"][data-href]' },
     { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")'], waitFor: 'h1:has-text("Call N")', as: 'call' },
-    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")', 'a:has-text("Start a report")'], waitFor: 'h2:has-text("Call N")', as: 'report beside its call' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")', 'a:has-text("Start a report")', 'a:has-text("Start with a blank report")'], waitFor: 'h2:has-text("Call N")', as: 'report beside its call' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")', 'a:has-text("Start a report")', 'a:has-text("Other information report")'], waitFor: 'h2:has-text("Call N")', as: 'entry page beside its call' },
     { route: '/app/calls/import', admin: true },
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },

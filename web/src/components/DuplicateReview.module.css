@@ -45,6 +45,13 @@
   gap: var(--space-3);
 }
 
+/* The record's link is a target of its own: its padding gives the line the link target's height, wrapped or not. */
+.matchHead a {
+  display: inline-block;
+  min-height: var(--link-target);
+  padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+}
+
 .recordNumber {
   font-family: var(--record-number-font);
   font-weight: 600;

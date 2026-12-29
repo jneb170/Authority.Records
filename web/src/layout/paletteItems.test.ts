@@ -37,6 +37,20 @@ describe('paletteItems', () => {
     expect(to(some, ' 007 ')).toEqual(['/incidents/by-number/7', '/search']);
     expect(to(some, '42')).toEqual(['/incidents/by-number/42']);
   });
+  it('offers a new report, after the screens, to somebody who may write one', () => {
+    const offered = (text: string, may: boolean) =>
+      paletteItems(some, text, [], [], may)
+        .filter((i) => i.kind === 'screen')
+        .map((i) => i.label);
+    expect(offered('', true)).toEqual(['Home', 'Search', 'Incidents', 'My settings', 'Help', 'New incident report']);
+    // "incidents" still opens the list on Enter, and "new" finds the report alone.
+    expect(offered('incident', true)).toEqual(['Incidents', 'New incident report']);
+    expect(offered('new', true)).toEqual(['New incident report']);
+    expect(offered('new', false)).toEqual([]);
+    expect(offered('42', true)).toEqual([]);
+    const item = paletteItems(some, 'new', [], [], true)[0];
+    expect(item).toMatchObject({ to: '/incidents/start' });
+  });
   it('does not treat a number too long to be exact as a record number', () => {
     expect(to(all, '1234567890123456')).toEqual(['/search']);
   });

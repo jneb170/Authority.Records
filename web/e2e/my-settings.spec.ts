@@ -134,7 +134,7 @@ test('a shortcut of the user’s own is refused where it cannot work, and presse
   await page.keyboard.press('Alt+n');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
   await page.keyboard.press('Alt+m');
-  await expect(page).toHaveURL(/\/app\/incidents\/new/);
+  await expect(page).toHaveURL(/\/app\/incidents\/start/);
 
   await page.goto('/app/settings');
   await page.getByRole('button', { name: 'Reset all shortcuts' }).click();

@@ -11,8 +11,8 @@ import { expect, test } from './test';
  */
 export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
   await page.goto('/account/login');
-  // The name beside the radio button, as a user would press it.
-  if (role) await page.getByRole('group', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
+  // The radio button itself: on a phone it lies over the role's name, which then takes no press.
+  if (role) await page.getByRole('group', { name: 'Choose your role' }).getByRole('radio', { name: role }).check();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
@@ -639,4 +639,45 @@ export async function fillDateTime(scope: Page | Locator, label: string, value: 
 /** Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it. */
 export async function standsStill(part: Locator): Promise<void> {
   await part.evaluate((el) => Promise.all(el.getAnimations().map((move) => move.finished)));
+}
+
+/** Types into a picker and chooses the first result with the keyboard. */
+export async function chooseFirst(page: Page, picker: string, text: string) {
+  const box = page.getByRole('combobox', { name: picker });
+  // Focus, then type as a user does: fill() may scroll the page after the list has opened, and React Aria closes a
+  // popover when the page under it scrolls.
+  await box.clear();
+  // The lookup's answer for the whole term, attached on failure with the signed-in user: an empty answer is the
+  // server (or its data), a result not shown the picker.
+  const term = `=${encodeURIComponent(text).toLowerCase()}`;
+  const answered = page
+    .waitForResponse((r) => r.url().includes('/api/v1/') && new URL(r.url()).search.toLowerCase().includes(term))
+    .catch(() => undefined);
+  await page.keyboard.type(text);
+  try {
+    // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too). Not the picker's
+    // own action ("New location from “Ave”…"), which matches the typed text and is listed before the answer comes:
+    // ArrowDown and Enter would then start a new location instead of choosing one.
+    await expect(
+      page
+        .getByRole('option')
+        .filter({ hasText: new RegExp(text, 'i') })
+        .filter({ hasNotText: /^New \w+ from “/ })
+        .first(),
+    ).toBeVisible();
+  } catch (e) {
+    const r = await answered;
+    const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
+    await test.info().attach(`The ${picker} lookup for "${text}"`, {
+      body: r ? `${r.status()} ${r.url()}\n${await r.text()}` : 'No lookup response with the term was seen.',
+      contentType: 'text/plain',
+    });
+    await test.info().attach('GET /auth/me', {
+      body: me ? `${me.status()} ${await me.text()}` : 'No answer.',
+      contentType: 'text/plain',
+    });
+    throw e;
+  }
+  await box.press('ArrowDown');
+  await box.press('Enter');
 }
