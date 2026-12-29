@@ -383,10 +383,11 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h2:has-text("Incoming data") ~ ul li', as: 'connection incoming data' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button[aria-label="Turn on Draft reports from calls"]'], waitFor: '[role="alertdialog"]', as: 'accept automatically question' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
-    // Automatic acceptance's limits and its stop (roadmap 1G.0 PR 23). The limits are the live connection's own; a stop is answered
-    // here (`acceptanceStopped`), because nothing in the demo's data stops one: the connection's page with "Start again", the
-    // question behind it, the banner every page shows whoever may start it again, and the notification on Home.
-    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'form[aria-label="Limits of automatic acceptance"]', as: 'acceptance limits' },
+    // Automatic acceptance's limits and its stop (roadmap 1G.0 PR 23), answered here (`acceptanceStopped`) because the demo has no
+    // kind on and nothing in its data stops a connection: the limits with a proposal that waits for a second person, the
+    // connection's page with "Start again", the question behind it, the banner every page shows whoever may start it again, and
+    // the notification on Home.
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: 'limits', clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'button[aria-label="Confirm the limits"]', as: 'acceptance limits proposed' },
     { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'button:has-text("Start again")', as: 'acceptance stopped' },
     { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button:has-text("Start again")'], waitFor: '[role="alertdialog"]', as: 'start acceptance again question' },
     { route: '/app/', admin: true, acceptanceStopped: true, waitFor: 'text=Automatic acceptance of incoming data stopped', as: 'home with acceptance stopped' },
@@ -589,9 +590,11 @@ const DEFAULT_PAGES = [
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 
+// A11Y_ONLY=text keeps the entries of the list whose route or name holds the text, to try a new entry without the whole crawl.
+const ONLY = (process.env.A11Y_ONLY || '').trim();
 const pages = process.argv.slice(2).length
   ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app'), unthemed: a === '/account/logout' || a === '/account/set-password' }))
-  : DEFAULT_PAGES;
+  : ONLY ? DEFAULT_PAGES.filter((p) => `${p.route} (${p.as || ''})`.includes(ONLY)) : DEFAULT_PAGES;
 const runAdmin = process.env.A11Y_ADMIN !== '0';
 
 const isReact = (route) => route.startsWith('/app');
@@ -805,8 +808,30 @@ async function stopShowingNotices(page) {
 // connection to dispatch as its page, the interfaces alert and the signed-in person's notifications would say it. Each answer is
 // the server's own with the stop added. Nothing is saved.
 const STOP_ROUTES = [/\/api\/v1\/interfaces\/connections\/[0-9a-f-]{36}\/acceptance$/, '**/api/v1/interfaces/alert', /\/api\/v1\/me\/notices(\?|$)/];
-async function showAcceptanceStopped(page) {
+async function showAcceptanceStopped(page, what) {
   const stoppedUtc = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+  if (what === 'limits') {
+    // Not stopped: higher limits somebody else proposed, which is what shows the limits while no kind is on.
+    await page.route(STOP_ROUTES[0], async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const shown = await response.json();
+      return route.fulfill({
+        response,
+        json: {
+          ...shown,
+          limits: {
+            ...shown.limits,
+            proposal: {
+              hourlyLimit: 60, overruledLimit: shown.limits.overruledLimit, proposedBy: 'Dana Whitfield', proposedByMe: false,
+              proposedAtUtc: stoppedUtc, lapsesUtc: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
+            },
+          },
+        },
+      });
+    });
+    return;
+  }
   const live = async (route) => {
     const list = await (await page.request.get(new URL('/api/v1/interfaces/connections?includeRetired=false', route.request().url()).href)).json();
     return (Array.isArray(list) ? list : list.items).find((c) => c.status === 'Live' && c.connectorName.includes('Northline'));
@@ -863,7 +888,7 @@ async function showAcceptanceStopped(page) {
   });
 }
 async function stopShowingAcceptanceStopped(page) {
-  for (const url of STOP_ROUTES) await page.unroute(url);
+  for (const url of STOP_ROUTES) await page.unroute(url).catch(() => {});
 }
 
 // Records' check after approval, for `recordsCheck` entries: the setting the demo keeps off, the permission the crawl's
@@ -1185,7 +1210,7 @@ async function runAxe(page) {
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
-          if (p.acceptanceStopped) await showAcceptanceStopped(t.page);
+          if (p.acceptanceStopped) await showAcceptanceStopped(t.page, p.acceptanceStopped);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.affidavitDraft) await showAffidavitDraft(t.page);
           if (p.asksPassword) await askForPassword(t.page);

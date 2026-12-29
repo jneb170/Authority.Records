@@ -559,7 +559,7 @@ describe('a connection', () => {
 
     acceptance = anAcceptance({ kinds: [draftRule({ position: 'Trial', revision: 1 })] });
     setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
-    await userEvent.click(within(section).getByRole('button', { name: `Try ${drafts} first` }));
+    await userEvent.click(within(section).getByRole('button', { name: `Try it first: ${drafts}` }));
     // No question is asked: a trial accepts nothing.
     expect(setAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 'Trial', 0, undefined);
     expect(await screen.findByText(`${drafts} is on trial.`)).toBeInTheDocument();

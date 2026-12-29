@@ -403,7 +403,12 @@ function Rule({
             </Button>
           )}
           {rule.position !== 'Trial' && (
-            <Button isDisabled={isBusy || doesNotFit} onPress={onTrial} aria-label={`Try ${rule.name} first`}>
+            <Button
+              isDisabled={isBusy || doesNotFit}
+              onPress={onTrial}
+              // The name a screen reader says holds the words on the button, so that speech control finds it by them.
+              aria-label={rule.position === 'On' ? `Back to a trial of ${rule.name}` : `Try it first: ${rule.name}`}
+            >
               {rule.position === 'On' ? 'Back to a trial' : 'Try it first'}
             </Button>
           )}
