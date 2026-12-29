@@ -121,6 +121,18 @@ it('warns before creating without what was typed in the location box', async () 
   await waitFor(() => expect(created).toHaveBeenCalled());
 });
 
+it('does not warn once the call’s place is used instead of what was typed', async () => {
+  mount(call.id);
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole('combobox', { name: /^Location/ }), '100 Main');
+  await user.keyboard('{Escape}');
+  await user.tab();
+  await user.click(await screen.findByRole('button', { name: 'Use this place: 100 Main St' }));
+  await user.click(screen.getByRole('button', { name: /Create report/ }));
+  await waitFor(() => expect(created).toHaveBeenCalled());
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
 it('offers to start without a call it cannot read', async () => {
   callFails = true;
   mount(call.id);

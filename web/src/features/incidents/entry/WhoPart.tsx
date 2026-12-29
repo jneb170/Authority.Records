@@ -104,7 +104,8 @@ export function WhoPart({
     onChange(people.map((p) => (p.ref === ref ? { ...p, ...with_ } : p)));
 
   const open = (next: TypedPerson) => {
-    if (next.ref === undefined) startedFrom.current = next.kind === 'person' ? searchText() : '';
+    // Not an identifier typed in the box: the new person is not started from one (`lastTyped` holds name terms only).
+    if (next.ref === undefined) startedFrom.current = next.kind === 'person' && lastTyped.current ? searchText() : '';
     onTyping(next);
     setTypingError(undefined);
     setIssues({});
@@ -160,7 +161,11 @@ export function WhoPart({
       focusWhenPresent(() => document.getElementById(`${searchId}-change-${ref}`));
     } else {
       add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
-      if (typing.kind === 'person' && startedFrom.current && searchText() === startedFrom.current) {
+      // Emptied only for the person searched for: the box as it was, and the last name still beginning as it did.
+      const { lastName } = splitTyped(startedFrom.current);
+      const searchedFor =
+        typing.kind === 'person' && typing.values.lastName.trim().toLowerCase().startsWith(lastName.toLowerCase());
+      if (searchedFor && startedFrom.current && searchText() === startedFrom.current) {
         lastTyped.current = '';
         setSearchEmptied((n) => n + 1);
       }

@@ -338,6 +338,8 @@ function EntryForm({
   // While a save runs the page's fields are closed (`inert`), so the report holds all that is on the page.
   const [busy, setBusy] = useState<'draft' | 'finish'>();
   const inFlight = useRef(false);
+  // A place taken from the call beside the page empties the location box.
+  const [placesFromCall, setPlacesFromCall] = useState(0);
   const unpicked = useUnpickedText<{ then: 'draft' | 'finish'; answered: Answered }>('Save without it');
   const [problem, setProblem] = useState<{ error: unknown; part?: EntryPart | undefined }>();
   const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<string, string[]>>(new Map());
@@ -892,7 +894,10 @@ function EntryForm({
             settings={settings}
             canSearchPlaces={hasPermission(user, Permissions.locationRead)}
             chosenPlace={location.value}
-            onUsePlace={location.onChange}
+            onUsePlace={(id) => {
+              location.onChange(id);
+              setPlacesFromCall((n) => n + 1);
+            }}
           />
         )}
         <Form
@@ -937,6 +942,7 @@ function EntryForm({
               </div>
               <LocationPicker
                 id={fieldId(formId, 'locationId')}
+                given={placesFromCall}
                 value={location.value}
                 onChange={location.onChange}
                 canRead={hasPermission(user, Permissions.locationRead)}

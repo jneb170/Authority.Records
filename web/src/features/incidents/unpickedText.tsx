@@ -12,7 +12,7 @@ export interface SearchBox {
 
 interface Pending<T> {
   boxes: readonly SearchBox[];
-  typed: string;
+  typed: ReadonlyMap<string, string>;
   context: T;
 }
 
@@ -24,7 +24,8 @@ interface Pending<T> {
  */
 export function useUnpickedText<T = void>(confirmLabel: string) {
   const [pending, setPending] = useState<Pending<T>>();
-  const accepted = useRef('');
+  // By box, the text the officer has said to leave out.
+  const accepted = useRef(new Map<string, string>());
 
   const hold = (boxes: readonly SearchBox[], context: T) => {
     const filled = boxes
@@ -32,9 +33,9 @@ export function useUnpickedText<T = void>(confirmLabel: string) {
         const element = document.getElementById(box.id);
         return { box, text: element instanceof HTMLInputElement ? element.value.trim() : '' };
       })
-      .filter((f) => f.text !== '');
-    const typed = JSON.stringify(filled.map((f) => [f.box.id, f.text]));
-    if (filled.length === 0 || typed === accepted.current) return false;
+      .filter((f) => f.text !== '' && f.text !== accepted.current.get(f.box.id));
+    if (filled.length === 0) return false;
+    const typed = new Map(filled.map((f) => [f.box.id, f.text]));
     setPending({ boxes: filled.map((f) => f.box), typed, context });
     return true;
   };
@@ -54,10 +55,11 @@ export function useUnpickedText<T = void>(confirmLabel: string) {
       }}
       onConfirm={() => {
         if (!pending) return;
-        accepted.current = pending.typed;
-        // Typing in a box again makes it a new question, even where it ends up holding the same words.
-        for (const box of pending.boxes)
-          document.getElementById(box.id)?.addEventListener('input', () => (accepted.current = ''), { once: true });
+        for (const [id, text] of pending.typed) {
+          accepted.current.set(id, text);
+          // Typing in the box again makes it a new question, even where it ends up holding the same words.
+          document.getElementById(id)?.addEventListener('input', () => accepted.current.delete(id), { once: true });
+        }
         setPending(undefined);
         proceed(pending.context);
       }}

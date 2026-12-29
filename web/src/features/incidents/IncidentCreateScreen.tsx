@@ -198,6 +198,8 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
   const duplicatesConfirmed = useRef(false);
   const [askDuplicates, setAskDuplicates] = useState(false);
   const inFlight = useRef(false);
+  // A place taken from the call beside the form empties the location box.
+  const [placesFromCall, setPlacesFromCall] = useState(0);
   const createRef = useRef<HTMLButtonElement>(null);
   const unpicked = useUnpickedText('Create without it');
   const submit = handleSubmit(
@@ -314,7 +316,10 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
             settings={settings}
             canSearchPlaces={hasPermission(user, Permissions.locationRead)}
             chosenPlace={location.value}
-            onUsePlace={location.onChange}
+            onUsePlace={(id) => {
+              location.onChange(id);
+              setPlacesFromCall((n) => n + 1);
+            }}
           />
         )}
         <Form id={formId} label="New incident" onSubmit={(e) => void submit(e)} className={styles.column}>
@@ -369,6 +374,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
               </div>
               <LocationPicker
                 id={fieldId(formId, 'locationId')}
+                given={placesFromCall}
                 value={location.value}
                 onChange={location.onChange}
                 canRead={hasPermission(user, Permissions.locationRead)}

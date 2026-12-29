@@ -955,6 +955,39 @@ describe('who', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
   });
 
+  it('goes on with what was pressed, and asks again only after typing', async () => {
+    mount();
+    await description();
+    const box = () => screen.getByRole('combobox', { name: /^Location/ });
+    await user.type(box(), '100 Main');
+    await user.tab();
+    answers = [refuse(400, { errors: { description: ['Too short.'] } })];
+    await user.click(button(/^Save and submit/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Refused: the same press again is not warned about twice, and it still submits.
+    await user.click(await screen.findByRole('button', { name: /^Save and submit/ }));
+    await waitFor(() => expect(secondSent).toHaveBeenCalled());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks again once the box is typed in', async () => {
+    mount();
+    await description();
+    const box = () => screen.getByRole('combobox', { name: /^Location/ });
+    await user.type(box(), '100 Main');
+    await user.tab();
+    answers = [refuse(400, { errors: { description: ['Too short.'] } })];
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.type(box(), 's{Backspace}');
+    await user.tab();
+    await user.click(await screen.findByRole('button', { name: /^Save as draft/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('“Location”');
+    expect(sent).toHaveLength(1);
+  });
+
   it('keeps what was typed for somebody else while a new person was being added', async () => {
     mount();
     await description();
