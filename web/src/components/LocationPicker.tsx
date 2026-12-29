@@ -126,6 +126,7 @@ function LocationSearch({
         label={value ? `Change the ${label.toLowerCase()}` : label}
         isRequired={Boolean(isRequired) && !value}
         placeholder="Part of the address or the place's name"
+        autoCapitalize="words"
         description={search.isError ? 'Could not search the locations. Try again.' : undefined}
         error={error}
         inputValue={text}

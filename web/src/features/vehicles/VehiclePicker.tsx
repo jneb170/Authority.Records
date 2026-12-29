@@ -184,6 +184,7 @@ export function VehiclePicker({
           <SearchComboBox<ChosenVehicle>
             id={id}
             label="Vehicle in the index"
+            autoCapitalize="characters"
             isRequired={isRequired}
             description={
               by === 'plate'

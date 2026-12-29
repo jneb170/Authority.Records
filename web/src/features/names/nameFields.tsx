@@ -201,7 +201,7 @@ export function SsnField({
         label="SSN"
         id={fieldId(formId, 'ssn')}
         mono
-        placeholder="XXX-XX-XXXX"
+        placeholder="Nine digits"
         {...typedInDigits}
         maxLength={11}
         autoComplete="off"

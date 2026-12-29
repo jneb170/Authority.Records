@@ -24,6 +24,8 @@ export interface SearchComboBoxProps<T> {
   /** The input's id, for links to it (an error summary, a readiness item). */
   id?: string;
   placeholder?: string;
+  /** What the on-screen keyboard starts with (roadmap 1.23, D11): `words` for a name or a place, `characters` for a plate or serial. */
+  autoCapitalize?: 'words' | 'characters' | undefined;
   inputValue: string;
   onInputChange: (value: string) => void;
   items: readonly T[];
@@ -60,6 +62,7 @@ export function SearchComboBox<T>({
   isDisabled,
   id,
   placeholder,
+  autoCapitalize,
   inputValue,
   onInputChange,
   items,
@@ -103,7 +106,8 @@ export function SearchComboBox<T>({
       className={[fieldStyles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
-      <Input id={id} className={fieldStyles.control} placeholder={placeholder} />
+      {/* React Aria turns the corrections of a combobox's input off itself. */}
+      <Input id={id} className={fieldStyles.control} placeholder={placeholder} autoCapitalize={autoCapitalize} />
       <FieldDescription description={description} help={help} />
       <FieldError className={fieldStyles.error}>{error}</FieldError>
       <Popover className={`${fieldStyles.popover} ${styles.popover}`}>

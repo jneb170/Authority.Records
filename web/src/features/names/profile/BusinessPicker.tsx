@@ -70,6 +70,7 @@ export function BusinessPicker({
         held ? 'Search by name. A number is never searched here.' : tooMany ? tooManyNameWordsText : undefined
       }
       placeholder={`The start of the ${noun}'s name`}
+      autoCapitalize="words"
       inputValue={text}
       onInputChange={(value) => {
         setText(value);
