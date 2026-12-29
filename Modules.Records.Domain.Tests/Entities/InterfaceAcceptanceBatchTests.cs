@@ -144,7 +144,8 @@ public sealed class InterfaceAcceptanceBatchTests
         var change = connection.SetFileRule(any, number, revision, secondPersonRequired: true, Admin, Now);
 
         Assert.Equal(waits ? InterfaceAcceptanceChange.Proposed : InterfaceAcceptanceChange.Set, change);
-        Assert.Equal(waits ? (anyNow, numberNow) : (any, number), (connection.AcceptsFilesOfAnySize, connection.LargestFileUnasked));
+        // What accepts less holds at once, also beside what accepts more.
+        Assert.Equal((any && anyNow, Math.Min(number, numberNow)), (connection.AcceptsFilesOfAnySize, connection.LargestFileUnasked));
         Assert.Equal(waits, connection.FileRuleProposalAt(Now) is not null);
         if (!waits)
             return;

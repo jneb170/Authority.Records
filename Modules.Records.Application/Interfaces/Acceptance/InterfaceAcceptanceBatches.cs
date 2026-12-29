@@ -90,7 +90,7 @@ public sealed record ConfirmInterfaceBacklogCountCommand(Guid ConnectionId, Guid
 
 /// <summary>
 /// Sets how large a file may be before a person confirms its count (the owner, 28 and 29 December 2026). What lets larger files through accepts more: where the
-/// agency requires a second person (<c>InterfaceSecondPersonActivates</c>) it is only proposed, and the answer says so.
+/// agency requires a second person (<c>InterfaceSecondPersonActivates</c>) it is only proposed, and the answer says so. What accepts less holds at once.
 /// </summary>
 /// <param name="AnySize">Files of any size are accepted without asking anyone.</param>
 /// <param name="LargestUnasked">Otherwise, the most records a file may hold and be accepted with nobody asked.</param>
@@ -175,15 +175,21 @@ internal static class AcceptanceBatches
     /// count. What such a file proposes waits for a person, also where a kind is switched on while it is being processed (A14).
     /// </summary>
     /// <param name="id">For a file, the id its messages share.</param>
+    /// <param name="waitedSinceUtc">
+    /// For what waited, when the first of it came. A kind that was switched on or changed after that answers none of it by its size: a person confirms the
+    /// count (A14).
+    /// </param>
     public static async Task<InterfaceAcceptanceBatch?> MakeAsync(
         IApplicationDbContext db, InterfaceConnection connection, string origin, int size, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken,
-        Guid? id = null)
+        Guid? id = null, DateTime? waitedSinceUtc = null)
     {
         var rules = await db.InterfaceConnectionAcceptances.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(r => r.ConnectionId == connection.Id && r.AgencyId == connection.AgencyId).ToListAsync(cancellationToken);
         if (size < 1 || !rules.Exists(r => r.IsAsked && InterfaceAcceptanceRegistry.Find(r.Kind) is not null))
             return null;
         var batch = InterfaceAcceptanceBatch.Of(connection, origin, size, byUserId, nowUtc, id);
+        if (rules.Exists(r => r.IsOn && r.ChangedAtUtc > waitedSinceUtc))
+            batch.AskAgain();
         db.InterfaceAcceptanceBatches.Add(batch);
         // Nobody was asked though it is large: the audit log says so, and by which choice (the owner's any-size files). A trial accepts nothing, and nor
         // does a stop: what comes meanwhile is asked about once somebody starts acceptance again (A17).
@@ -197,7 +203,8 @@ internal static class AcceptanceBatches
 
     /// <summary>
     /// What <paramref name="connection"/> held while it was paused becomes one batch as it goes live again: messages not processed yet, and changes the engine
-    /// was asked about and had not answered. What is of a batch already keeps to that. The caller saves.
+    /// was asked about and had not answered. What is of a batch already keeps to that. It asks a person, however small it is, where a kind was switched on or
+    /// changed since the first of it came. The caller saves.
     /// </summary>
     public static async Task OfWhatWaitedAsync(
         IApplicationDbContext db, InterfaceConnection connection, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
@@ -208,7 +215,9 @@ internal static class AcceptanceBatches
         var suggestions = await db.InterfaceSuggestions
             .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.DraftDueUtc != null && s.AcceptanceBatchId == null
                         && (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted)).ToListAsync(cancellationToken);
-        if (await MakeAsync(db, connection, InterfaceAcceptanceBatchOrigins.PutLive, messages.Count + suggestions.Count, byUserId, nowUtc, cancellationToken) is not { } batch)
+        var came = messages.Select(m => m.ReceivedUtc).Concat(suggestions.Select(s => s.RefreshedUtc ?? s.MadeUtc)).DefaultIfEmpty(nowUtc).Min();
+        if (await MakeAsync(db, connection, InterfaceAcceptanceBatchOrigins.PutLive, messages.Count + suggestions.Count, byUserId, nowUtc, cancellationToken,
+                waitedSinceUtc: came) is not { } batch)
             return;
         messages.ForEach(m => m.JoinBatch(batch));
         suggestions.ForEach(s => s.JoinBatch(batch));
@@ -262,7 +271,8 @@ internal static class AcceptanceBatches
 
     /// <summary>
     /// Those of which the engine's latest decision, of the revision that waits, is that it would accept them, under a kind of <paramref name="kinds"/> that was on.
-    /// One left with nothing said has no decision, so it is in no count (the specification, "Counts never tell of a court order").
+    /// One left with nothing said has no decision, so it is in no count (the specification, "Counts never tell of a court order"): nor is one that a person
+    /// confirmed and the engine then left so, whose decision is from before the confirmation.
     /// </summary>
     public static IQueryable<InterfaceSuggestion> WhereFoundClean(
         this IQueryable<InterfaceSuggestion> query, IApplicationDbContext db, IReadOnlyCollection<string> kinds, DateTime? sinceUtc = null)
@@ -271,7 +281,7 @@ internal static class AcceptanceBatches
         return query.Where(s => db.InterfaceAcceptanceDecisions.Any(d =>
             d.SuggestionId == s.Id && d.AgencyId == s.AgencyId && d.SuggestionRevision == s.Revision
             && d.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && d.Position == nameof(InterfaceAcceptancePosition.On) && kinds.Contains(d.Kind)
-            && d.DecidedUtc >= since && d.PersonDid == null
+            && d.DecidedUtc >= since && (s.BatchConfirmedUtc == null || d.DecidedUtc >= s.BatchConfirmedUtc) && d.PersonDid == null
             && !db.InterfaceAcceptanceDecisions.Any(later => later.SuggestionId == s.Id && later.AgencyId == s.AgencyId
                                                              && later.SuggestionRevision == s.Revision && later.DecidedUtc > d.DecidedUtc)));
     }

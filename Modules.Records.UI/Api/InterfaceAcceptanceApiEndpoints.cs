@@ -93,7 +93,7 @@ public static class InterfaceAcceptanceApiEndpoints
             .WithDescription("Needs interface.activate. anySize: files of any size are accepted automatically with nobody asked. largestUnasked (1 to "
                 + "1,000): otherwise, and for messages processed again or held while the connection was paused, more records than this wait until a "
                 + "person confirms the count. outcome is Set when it stands as asked, and Proposed when it lets larger files through and the agency "
-                + "requires a second person: it then waits for someone else to confirm it, for 7 days. The stops for undone acceptances and for errors "
+                + "requires a second person: it then waits for someone else to confirm it, for 7 days, and only what accepts less of it holds at once. The stops for undone acceptances and for errors "
                 + "hold for files of any size. Refused (400) for a number out of its bounds, (422) for a retired connection "
                 + "(interface.connection.retired); 409 concurrency when it changed since expectedRevision (files.revision of GET).");
 

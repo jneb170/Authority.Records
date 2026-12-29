@@ -3,6 +3,8 @@ using Modules.Records.Application.Calls;
 using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Infrastructure.IntegrationTests.Suggestions;
@@ -125,5 +127,42 @@ public sealed class AcceptanceBatchReviewTests : AcceptanceBatchHarness
         Assert.Equal(1, await MadeAsync());
         AsAdmin();
         Assert.Equal((1, 0), ((await ShownAsync(connection)).Week is var then ? (then.Accepted, then.LeftToPerson) : default));
+    }
+
+    [Fact]
+    public async Task One_confirmed_and_left_with_nothing_said_is_in_no_later_count_of_its_batch()
+    {
+        var connection = await DispatchAsync();
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection);
+        await FileRuleAsync(connection, anySize: false, unasked: 1);
+        AsAdmin();
+        await ImportAsync(connection, Calls(2));
+        var closed = await StartAsync(Officer, "26-0001");
+        await StartAsync(Officer, "26-0002");
+        var id = await UploadAsync(connection, [.. Calls(2).Select(c => c with { Seq = "2", Received = "12/20/2026 13:45" })]);
+        AsAdmin();
+        Assert.Equal(2, (await BatchAsync(connection, id)).Corrections);
+        Time.Advance(TimeSpan.FromSeconds(5));
+        await Send(new ConfirmInterfaceFileCountCommand(id, 0, 2));
+
+        // A court order closes one of the two reports before the engine comes to it.
+        await using (var db = CreateDb())
+        {
+            db.Add(new RestrictedRecord(closed, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await WorkAsync();
+        Assert.Equal(1, await MadeAsync());
+
+        // Its batch asks again, as one does that a stop came between.
+        await using (var db = CreateDb())
+        {
+            (await db.InterfaceAcceptanceBatches.IgnoreQueryFilters().SingleAsync(b => b.Id == id)).AskAgain();
+            await db.SaveChangesAsync();
+        }
+        AsAdmin();
+        var read = await BatchAsync(connection, id);
+        Assert.Equal((0, 1), (read.Corrections, read.ForAPerson));
+        Assert.NotEqual(InterfaceAcceptanceBatchState.WaitsForConfirmation, read.State);
     }
 }

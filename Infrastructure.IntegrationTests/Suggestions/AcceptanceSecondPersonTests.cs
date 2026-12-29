@@ -106,6 +106,29 @@ public sealed class AcceptanceSecondPersonTests : AcceptanceBatchHarness
     }
 
     [Fact]
+    public async Task A_save_that_accepts_less_of_one_and_more_of_the_other_holds_the_less_at_once_and_says_both()
+    {
+        var connection = await DispatchAsync();
+        await SecondPersonAsync(required: false);
+        await FileRuleAsync(connection, anySize: true, unasked: 30);
+        await SecondPersonAsync(required: true);
+
+        // Files of any size are no longer wanted; the larger number waits for someone else.
+        Assert.Equal(InterfaceAcceptanceChange.Proposed, await FileRuleAsync(connection, anySize: false, unasked: 200));
+
+        var files = await FilesAsync(connection);
+        Assert.Equal((false, 30, false, 200), (files.AnySize, files.LargestUnasked, files.Proposal!.AnySize, files.Proposal.LargestUnasked));
+        Assert.False((await StoredAsync(connection)).AcceptsFilesOfAnySize);
+        var history = await HistoryOfAsync(connection);
+        Assert.Contains(history, l => l.Contains("30", StringComparison.Ordinal) && !l.Contains("any size", StringComparison.Ordinal) && !l.Contains("proposed", StringComparison.Ordinal));
+        Assert.Contains(history, l => l.Contains("200", StringComparison.Ordinal) && l.Contains("proposed", StringComparison.Ordinal));
+
+        AsSecondAdmin();
+        await Send(new ConfirmInterfaceFileRuleCommand(connection.Id, files.Revision));
+        Assert.Equal((false, 200), (await FilesAsync(connection) is var now ? (now.AnySize, now.LargestUnasked) : default));
+    }
+
+    [Fact]
     public async Task One_person_cannot_switch_the_requirement_off_in_any_way()
     {
         await DispatchAsync();

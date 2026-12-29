@@ -53,8 +53,9 @@ public sealed partial class InterfaceConnection
 
     /// <summary>
     /// Sets how large a file may be before a person confirms its count. Any size, or a larger number, accepts more: where the agency requires a
-    /// second person the whole change is only proposed, and what holds stands until someone else confirms (<see cref="ConfirmFileRule"/>). What accepts
-    /// less holds at once, and clears a proposal that waited. A request that changes nothing records nothing.
+    /// second person it is only proposed, until someone else confirms it (<see cref="ConfirmFileRule"/>). What accepts less holds at once, also beside
+    /// something that accepts more (as <see cref="SetAcceptanceLimits"/>); alone, it clears a proposal that waited. A request that changes nothing records
+    /// nothing.
     /// </summary>
     /// <exception cref="RecordVersionConflictException">They were changed since <paramref name="expectedRevision"/>.</exception>
     public InterfaceAcceptanceChange SetFileRule(
@@ -71,6 +72,13 @@ public sealed partial class InterfaceConnection
         // The number is also that of what is processed again or waited in a pause, which "any size" is not said of: raising it accepts more either way.
         if (secondPersonRequired && ((anySize && !AcceptsFilesOfAnySize) || largestUnasked > LargestFileUnasked))
         {
+            // What accepts less holds from now; only what accepts more waits.
+            var (anyNow, largestNow) = (anySize && AcceptsFilesOfAnySize, Math.Min(largestUnasked, LargestFileUnasked));
+            if (anyNow != AcceptsFilesOfAnySize || largestNow != LargestFileUnasked)
+            {
+                (AcceptsFilesOfAnySize, LargestFileUnasked, FileRuleSetByUserId) = (anyNow, largestNow, byUserId);
+                Say($"files: {FileRuleInWords(anyNow, largestNow)}", byUserId, atUtc);
+            }
             ProposedAnySize = anySize;
             ProposedLargestFile = largestUnasked;
             FileRuleProposedByUserId = byUserId;

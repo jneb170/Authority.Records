@@ -77,10 +77,10 @@ public sealed class AcceptanceBatchOriginsTests : AcceptanceBatchHarness
     }
 
     [Fact]
-    public async Task What_the_system_sent_while_the_connection_was_paused_waits_for_one_count_when_it_is_put_live()
+    public async Task What_waited_while_the_connection_was_paused_waits_for_one_count_when_it_is_put_live()
     {
         var connection = await DraftsOnAskingAboveAsync(3);
-        // One the engine was asked about and had not answered, and three that came to a paused connection.
+        // One the engine was asked about and had not answered, and three received before the pause and not processed.
         await SystemSendsOnlyAsync(connection, Call(1));
         AsAdmin();
         await Send(new PauseInterfaceConnectionCommand(connection.Id, (await StoredAsync(connection)).Version));
@@ -112,7 +112,37 @@ public sealed class AcceptanceBatchOriginsTests : AcceptanceBatchHarness
         Assert.Equal(5, await MadeAsync());
     }
 
-    /// <summary>What the system hands in while the connection is paused: received, and not processed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_waited_through_a_pause_is_asked_about_however_small_where_a_kind_was_switched_on_meanwhile(bool onBefore)
+    {
+        var connection = onBefore ? await DraftsOnAskingAboveAsync(30) : await DispatchAsync();
+        AsAdmin();
+        await Send(new PauseInterfaceConnectionCommand(connection.Id, (await StoredAsync(connection)).Version));
+        await HeldWhilePausedAsync(connection, 3);
+        Time.Advance(TimeSpan.FromSeconds(5));
+        if (!onBefore)
+            await DraftsOnAsync(connection);
+
+        AsAdmin();
+        await Send(new ActivateInterfaceConnectionCommand(connection.Id, (await StoredAsync(connection)).Version));
+        await RunWorkerAsync();
+        await WorkAsync();
+
+        // A kind switched on answers no backlog (A14): the three wait for a person, by a count. Under the rule they came under, three are few.
+        var batch = Assert.Single(await StoredBatchesAsync());
+        Assert.Equal((InterfaceAcceptanceBatchOrigins.PutLive, 3, onBefore ? InterfaceAcceptanceLetThrough.Small : null), (batch.Origin, batch.Size, batch.LetThrough));
+        Assert.Equal(onBefore ? 3 : 0, await MadeAsync());
+        if (onBefore)
+            return;
+        AsAdmin();
+        await Send(new ConfirmInterfaceBacklogCountCommand(connection.Id, batch.Id, 3, 0));
+        await WorkAsync();
+        Assert.Equal(3, await MadeAsync());
+    }
+
+    /// <summary>What the system sent and the pause held: received, and not processed.</summary>
     private async Task HeldWhilePausedAsync(InterfaceConnection connection, int count)
     {
         // The file importer takes no file while paused, so the messages come as they would from a system with a key: received before the pause is over.

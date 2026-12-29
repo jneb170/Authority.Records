@@ -206,6 +206,25 @@ describe('what came together', () => {
     expect(empty.container).toBeEmptyDOMElement();
   });
 
+  it('does not say that nobody was asked of a file that came while acceptance was stopped, once it is started again', async () => {
+    const ofAnySize = {
+      letThrough: 'NoPersonNeeded',
+      letThroughUtc: '2026-12-29T15:05:00Z',
+      reports: null,
+      corrections: null,
+    } as const;
+    batches = [
+      aBatch({ ...ofAnySize, state: 'Done', size: 45, reportsMade: 0, correctionsMade: 0, forAPerson: 45 }),
+      aBatch({ ...ofAnySize, id: 'x', state: 'Accepting', size: 46, toDo: 46, reportsMade: 0, correctionsMade: 0 }),
+    ];
+    list();
+    expect(await card('A file of 46 records')).toHaveTextContent('Nobody was asked');
+    await userEvent.click(await screen.findByText(/^Earlier files and groups/));
+    const file = await card('A file of 45 records');
+    expect(file).toHaveTextContent('45 are left to a person');
+    expect(file).not.toHaveTextContent('Nobody was asked');
+  });
+
   it('looks again while the engine is at work and stops after a while, when the person asks', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     batches = [aBatch({ state: 'Counting', toDo: 45, reports: 0, corrections: 0, forAPerson: 0 })];

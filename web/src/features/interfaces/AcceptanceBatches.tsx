@@ -144,9 +144,12 @@ export function BatchCard({
           <strong>{batch.confirmedBy}</strong> on {when(batch.letThroughUtc)}.
         </p>
       )}
-      {batch.letThrough === 'NoPersonNeeded' && !batch.acceptanceStopped && (
-        <p className={styles.note}>Nobody was asked: this connection accepts files of any size.</p>
-      )}
+      {/* One that came while acceptance was stopped was accepted by nobody's size: nothing of it was, and nothing is to come. */}
+      {batch.letThrough === 'NoPersonNeeded' &&
+        !batch.acceptanceStopped &&
+        (batch.state === 'Accepting' || batch.reportsMade + batch.correctionsMade > 0) && (
+          <p className={styles.note}>Nobody was asked: this connection accepts files of any size.</p>
+        )}
       {!batch.connectionLive && (waits || batch.toDo > 0) && (
         <p>The connection is not turned on. It goes on, and a count can be confirmed, once it is.</p>
       )}
