@@ -3,7 +3,7 @@
 // would refuse never preselected.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -58,6 +58,33 @@ vi.mock('../arrests/api', async (original) => ({
     queryKey: ['incidents', 'detail', iid],
     queryFn: () => Promise.resolve(fromIncident),
   }),
+}));
+let scanAnswer: unknown;
+/** Holds the next card read until the test lets it go. */
+let holdScan: ((answer: unknown) => void) | 'next' | undefined;
+let matchesAnswer: unknown[] = [];
+let createAnswer: unknown;
+const matched: unknown[] = [];
+const createdNames: unknown[] = [];
+const addresses: unknown[] = [];
+vi.mock('../names/api', async (original) => ({
+  ...(await original<typeof import('../names/api')>()),
+  readLicenceScan: () =>
+    holdScan === 'next' ? new Promise((resolve) => (holdScan = resolve)) : Promise.resolve(scanAnswer),
+  addLicenceAddress: (...args: unknown[]) => {
+    addresses.push(args);
+    return Promise.resolve({});
+  },
+}));
+vi.mock('../../api/names', () => ({
+  findMatches: (body: unknown) => {
+    matched.push(body);
+    return Promise.resolve(matchesAnswer);
+  },
+  createName: (body: unknown) => {
+    createdNames.push(body);
+    return Promise.resolve(createAnswer);
+  },
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -297,5 +324,138 @@ describe('a new citation', () => {
   it('offers no field to a role that cannot search names or places', () => {
     mount();
     expect([recent.offers('person'), recent.offers('place')]).toEqual([[], []]);
+  });
+});
+
+const card = {
+  success: true,
+  documentType: 'DL',
+  lastName: 'Sample',
+  firstName: 'John',
+  dateOfBirth: '1990-01-31T00:00:00',
+  driversLicenseNumber: '12345678',
+  driversLicenseStateId: 'tx',
+  heightInches: 70,
+  issueDate: '2022-04-15T00:00:00',
+  address: { street1: '123 Main St', city: 'Austin', oneLine: '123 Main St, Austin' },
+  fields: [
+    { label: 'Last name', value: 'Sample', filled: true },
+    { label: 'DL number', value: '12345678', filled: true },
+  ],
+  warnings: [],
+};
+
+describe('a defendant from a scanned licence', () => {
+  beforeEach(() => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'name.read', 'name.write'] };
+    posted.length = matched.length = createdNames.length = addresses.length = 0;
+    postAnswer = { id: 'cccc0000-0000-4000-8000-000000000009', recordNumber: 40009 };
+    scanAnswer = card;
+    matchesAnswer = [];
+    holdScan = undefined;
+  });
+
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+  };
+
+  const scanCard = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /Scan licence/ }));
+    const box = screen.getByRole('textbox', { name: /Scanned barcode/ });
+    expect(box).toHaveFocus();
+    await userEvent.type(box, 'card');
+    await userEvent.click(screen.getByRole('button', { name: 'Read scan' }));
+  };
+
+  it('checks the index first, and chooses nobody until a person on file is pressed', async () => {
+    matchesAnswer = [
+      {
+        nameId: 'n1',
+        recordNumber: 7,
+        nameType: 'Person',
+        lastOrBusinessName: 'Sample',
+        firstName: 'John',
+        score: 100,
+        strength: 3,
+        evidence: [],
+      },
+    ];
+    const { container } = mount();
+    await scanCard();
+    await screen.findByRole('button', { name: 'Choose Sample, John' });
+    expect(matched[0]).toMatchObject({
+      lastOrBusinessName: 'Sample',
+      dateOfBirth: '1990-01-31',
+      driversLicenseNumber: '12345678',
+      driversLicenseStateId: 'tx',
+    });
+    expect((await axe(container)).violations).toEqual([]);
+    await press('Choose Sample, John');
+    expect(screen.queryByRole('textbox', { name: /Scanned barcode/ })).toBeNull();
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ defendantNameId: 'n1' });
+    expect(createdNames).toHaveLength(0);
+    expect(addresses).toHaveLength(0);
+  });
+
+  it('adds a person nobody on file matches, from the card, after the officer has seen it', async () => {
+    createAnswer = { recordNumber: 8, name: { id: 'n2', lastOrBusinessName: 'Sample', firstName: 'John' } };
+    mount();
+    await scanCard();
+    await press('Add this person…');
+    const dialog = screen.getByRole('dialog', { name: 'New name' });
+    expect(within(dialog).getByRole('textbox', { name: /Last name/ })).toHaveValue('Sample');
+    expect(within(dialog).getByText(/Also saved from the card: DL number 12345678/)).toBeInTheDocument();
+    expect(createdNames).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Find or create the name' }));
+    await waitFor(() => expect(createdNames).toHaveLength(1));
+    expect(createdNames[0]).toMatchObject({ driversLicenseNumber: '12345678', heightInches: 70 });
+    await waitFor(() => expect(addresses).toHaveLength(1));
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ defendantNameId: 'n2' });
+  });
+
+  it('leaves an existing record the agency linked to as it was', async () => {
+    createAnswer = { recordNumber: 8, linkedToExisting: true, name: { id: 'n3', lastOrBusinessName: 'Sample' } };
+    mount();
+    await scanCard();
+    await press('Add this person…');
+    await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(addresses).toHaveLength(0);
+  });
+
+  it('offers nobody from the card before while another is being read, and holds the create', async () => {
+    mount();
+    await scanCard();
+    await screen.findByRole('button', { name: 'Add this person…' });
+    holdScan = 'next';
+    await userEvent.type(screen.getByRole('textbox', { name: /Scanned barcode/ }), 'card two');
+    await userEvent.click(screen.getByRole('button', { name: 'Read scan' }));
+    expect(screen.queryByRole('button', { name: 'Add this person…' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Create the citation/ })).toBeDisabled();
+    act(() => (holdScan as (answer: unknown) => void)({ ...card, lastName: 'Other' }));
+    await waitFor(() => expect(matched.at(-1)).toMatchObject({ lastOrBusinessName: 'Other' }));
+    await press('Add this person…');
+    expect(screen.getByRole('textbox', { name: /Last name/ })).toHaveValue('Other');
+  });
+
+  it('says why a card could not be read, and searches for nobody', async () => {
+    scanAnswer = { success: false, error: 'That is not a licence barcode.' };
+    mount();
+    await scanCard();
+    expect(await screen.findByText('That is not a licence barcode.')).toBeInTheDocument();
+    expect(matched).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Add this person…' })).toBeNull();
+  });
+
+  it('is not offered to a role that cannot add names, which the server would refuse the read', () => {
+    user = { ...user, permissions: ['citation.write', 'name.read'] };
+    mount();
+    expect(screen.queryByRole('button', { name: /Scan licence/ })).toBeNull();
   });
 });

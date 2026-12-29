@@ -21,6 +21,10 @@ export interface LicenceScanPanelProps {
   locked?: boolean;
   addAddress: boolean;
   onAddAddress: (add: boolean) => void;
+  /** Inside another card (the citation's defendant): no card of its own, a lower heading, and what happens next. */
+  nested?: { intro: string } | undefined;
+  /** The box takes the cursor when the panel appears, for a panel the user has just asked for. */
+  focusOnOpen?: boolean;
 }
 
 /** What a wedge scanner's burst looks like: at least this many characters, then this long a pause. */
@@ -34,6 +38,8 @@ export function LicenceScanPanel({
   locked = false,
   addAddress,
   onAddAddress,
+  nested,
+  focusOnOpen = false,
 }: LicenceScanPanelProps) {
   const [text, setText] = useState('');
   // A scan pasted or typed and not yet read counts as unsaved input (classic B0, D17), with no prompt on leaving.
@@ -47,6 +53,14 @@ export function LicenceScanPanel({
   // A read that finishes after Clear, or after a later scan, is dropped.
   const sequence = useRef(0);
 
+  // A read still out when the panel closes is dropped: nothing is done with a scan the user left.
+  useEffect(
+    () => () => {
+      sequence.current++;
+    },
+    [],
+  );
+
   // The scan box is never spell-checked or completed by the browser: its text is a person's details.
   useEffect(() => {
     const el = box.current;
@@ -54,7 +68,8 @@ export function LicenceScanPanel({
     el.spellcheck = false;
     el.setAttribute('autocapitalize', 'off');
     el.setAttribute('autocomplete', 'off');
-  }, []);
+    if (focusOnOpen) el.focus();
+  }, [focusOnOpen]);
 
   const read = async () => {
     const payload = text;
@@ -113,14 +128,15 @@ export function LicenceScanPanel({
   }, [pending, onPending]);
 
   const address = result?.address;
+  const Title = nested ? 'h3' : 'h2';
   return (
-    <section className={styles.card} aria-labelledby="licence-scan-title">
-      <h2 id="licence-scan-title" className={styles.cardTitle}>
+    <section className={nested ? undefined : styles.card} aria-labelledby="licence-scan-title">
+      <Title id="licence-scan-title" className={nested ? undefined : styles.cardTitle}>
         Scan licence
-      </h2>
+      </Title>
       <p className={styles.muted}>
-        Click in the box and scan the barcode on the back of the licence or ID card, or paste the scanned text. The form
-        is filled for you to check; nothing is saved until you create the name.
+        Click in the box and scan the barcode on the back of the licence or ID card, or paste the scanned text.{' '}
+        {nested ? nested.intro : 'The form is filled for you to check; nothing is saved until you create the name.'}
       </p>
       <TextField
         label="Scanned barcode"
@@ -165,12 +181,12 @@ export function LicenceScanPanel({
             </StatusMessage>
           ))}
           <table className={styles.scanTable}>
-            <caption className="sr-only">What the scan filled</caption>
+            <caption className="sr-only">{nested ? 'What the card says' : 'What the scan filled'}</caption>
             <thead>
               <tr>
                 <th scope="col">Field</th>
                 <th scope="col">From the card</th>
-                <th scope="col">Filled</th>
+                {!nested && <th scope="col">Filled</th>}
               </tr>
             </thead>
             <tbody>
@@ -181,7 +197,7 @@ export function LicenceScanPanel({
                     {f.value}
                     {f.note && <div className={styles.muted}>{f.note}</div>}
                   </td>
-                  <td>{f.filled ? 'Filled' : 'Not filled'}</td>
+                  {!nested && <td>{f.filled ? 'Filled' : 'Not filled'}</td>}
                 </tr>
               ))}
             </tbody>
