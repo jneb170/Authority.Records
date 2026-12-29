@@ -186,6 +186,17 @@ internal static class InterfaceAcceptanceRules
             .Select(m => (Guid?)m.Id).FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>The options <paramref name="kind"/> is on with, or null when it is not on: what is read before a change, for <see cref="AcceptsMoreThan"/>.</summary>
+    public static string? InForce(IEnumerable<InterfaceConnectionAcceptance> rules, InterfaceAcceptanceKind kind) =>
+        rules.SingleOrDefault(r => r.Kind == kind.Key) is { IsOn: true } rule ? rule.OptionsJson : null;
+
+    /// <summary>
+    /// Whether <paramref name="kind"/> accepts more now than it did <paramref name="before"/>. Then it answers nothing of what came earlier (A14), and a file
+    /// still being worked through asks a person about the rest of it.
+    /// </summary>
+    public static bool AcceptsMoreThan(string? before, IEnumerable<InterfaceConnectionAcceptance> rules, InterfaceAcceptanceKind kind) =>
+        InForce(rules, kind) is { } now && (before is null || kind.AcceptsMore(before, now));
+
     public static IReadOnlyList<InterfaceAcceptanceOptionDto> OptionsOf(InterfaceAcceptanceKind kind, string? json)
     {
         var values = kind.ReadOptions(json);
@@ -274,6 +285,7 @@ public sealed class SetInterfaceAcceptanceHandler(
         var options = kind.Canonical(request.Options, standing, out var problem)
                       ?? throw new DomainException(InterfaceAcceptanceRules.OptionsCode, problem ?? "An option of this kind is not valid.");
         var held = rules.Count;
+        var before = InterfaceAcceptanceRules.InForce(rules, kind);
         var change = connection.SetAcceptance(
             rules,
             new InterfaceAcceptanceSetting(
@@ -283,7 +295,9 @@ public sealed class SetInterfaceAcceptanceHandler(
             tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         // A kind's first rule is new: the connection added it to the list.
         db.InterfaceConnectionAcceptances.AddRange(rules.Skip(held));
-        // What already waits stays for a person (A14): setting a rule asks the engine for nothing.
+        // What already waits stays for a person (A14): setting a rule asks the engine for nothing, and the rest of a file is asked about again.
+        if (InterfaceAcceptanceRules.AcceptsMoreThan(before, rules, kind))
+            await AcceptanceBatches.AskAgainAsync(db, connection, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return change;
     }
@@ -303,12 +317,15 @@ public sealed class ConfirmInterfaceAcceptanceHandler(
         // What is confirmed accepts: as when it is set, the connector must still bring this kind.
         if (connection.Status != InterfaceConnectionStatus.Retired)
             InterfaceAcceptanceRules.EnsureOffered(registry, connection, settings, kind);
+        var before = InterfaceAcceptanceRules.InForce(rules, kind);
         connection.ConfirmAcceptance(
             rules, kind.Key, kind.Name, request.ExpectedRevision,
             await InterfaceAcceptanceRules.LiveMappingIdAsync(db, connection, kind, cancellationToken),
             // The options as the page showed them to the second person.
             kind.Canonical(null, rules.SingleOrDefault(r => r.Kind == kind.Key)?.ProposedOptionsJson, out _) ?? kind.DefaultOptionsJson,
             tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        if (InterfaceAcceptanceRules.AcceptsMoreThan(before, rules, kind))
+            await AcceptanceBatches.AskAgainAsync(db, connection, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

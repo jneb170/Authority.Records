@@ -129,7 +129,7 @@ export function BatchCard({
             <>
               {' '}
               <strong>{batch.forAPerson.toLocaleString('en-US')}</strong> {batch.forAPerson === 1 ? 'waits' : 'wait'}{' '}
-              for a person in Incoming review, with the reason.
+              for a person in Incoming review.
             </>
           )}
         </p>

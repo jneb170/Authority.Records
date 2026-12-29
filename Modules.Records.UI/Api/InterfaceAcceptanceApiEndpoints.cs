@@ -144,14 +144,17 @@ public static class InterfaceAcceptanceApiEndpoints
 
         acceptance.MapPost("/{kind}/look-back", (Guid id, string kind, LookBackRequest? body, ISender sender, CancellationToken ct) =>
                 sender.Send(new LookBackOnAcceptanceQuery(id, kind, body?.Options), ct))
+            // It reads some hundreds of answers one by one, as heavy as a search: one user's share of both at once is the search's.
+            .RequireRateLimiting(SearchApiEndpoints.ConcurrencyPolicy)
             .Produces<InterfaceAcceptanceTriedDto>()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Try a kind's rule on what people answered in the last 90 days")
             .WithDescription("Needs interface.read and either interface.configure or interface.activate. Changes nothing. Each suggestion of the kind that a person "
                 + "answered is judged as of its answer: wouldAccept, and of those how many the person did the same with, changed or rejected (disagreements "
                 + "lists these, the latest 100), and how many the rule would have left to a person, by reason. The latest 500 answered are asked; notReached is "
                 + "how many more there were. options tries other values of the kind's options. Of the suggestions you may see. notAsked says what could not "
                 + "be known any more. Refused (422) for a kind this version does not have (interface.acceptance.kind) or an option out of its bounds "
-                + "(interface.acceptance.options).");
+                + "(interface.acceptance.options). It counts as a search: a user who has two running is refused (429, search-busy).");
 
         acceptance.MapGet("/{kind}/trial", (Guid id, string kind, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetAcceptanceTrialQuery(id, kind, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))

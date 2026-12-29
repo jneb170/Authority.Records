@@ -269,8 +269,10 @@ public sealed class ResumeInterfaceAcceptanceHandler(IApplicationDbContext db, I
         var rules = await InterfaceAcceptanceRules.RulesAsync(db, connection, cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
         // What the stop left waits together for a person to confirm its count (A17, A28), or to answer each: starting again accepts none of it. Read before the
-        // stop is taken away, since it is what was left since then.
-        var left = await AcceptanceBatches.LeftByTheStop(db, connection, [.. rules.Where(r => r.IsOn).Select(r => r.Kind)]).ToListAsync(cancellationToken);
+        // stop is taken away, since it is what was left since then. A file that is still being worked through asks about all that is left of it itself.
+        var unfinished = await AcceptanceBatches.AskAgainAsync(db, connection, cancellationToken);
+        var left = (await AcceptanceBatches.LeftByTheStop(db, connection, [.. rules.Where(r => r.IsOn).Select(r => r.Kind)]).ToListAsync(cancellationToken))
+            .Where(s => s.AcceptanceBatchId is not { } batchId || !unfinished.Contains(batchId)).ToList();
         connection.ResumeAcceptance(rules, request.Reason, InterfaceAcceptanceStopReading.AgencyToday(settings, now), tenant.GetUserId(), now);
         var batch = await AcceptanceBatches.MakeAsync(
             db, connection, InterfaceAcceptanceBatchOrigins.StartedAgain, left.Count, tenant.GetUserId(), now, cancellationToken);

@@ -123,9 +123,37 @@ public sealed class InterfaceAcceptanceBatch : IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// True when all of it may be acted on, whoever asks: nobody had to be asked. One a person confirmed lets through what they confirmed and no
-    /// more, which is on each suggestion (<see cref="InterfaceSuggestion.BatchConfirmedUtc"/>).
+    /// more, which is on each suggestion (<see cref="LetsThrough"/>).
     /// </summary>
     public bool IsLetThroughWhole => LetThrough is InterfaceAcceptanceLetThrough.Small or InterfaceAcceptanceLetThrough.NoPersonNeeded;
+
+    /// <summary>
+    /// Whether <paramref name="suggestion"/>, one of it, may be acted on: all of it may, or a person confirmed the count this one was in and nobody has to be
+    /// asked again since (<see cref="AskAgain"/>).
+    /// </summary>
+    public bool LetsThrough(InterfaceSuggestion suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+        return suggestion.AcceptanceBatchId == Id
+               && (IsLetThroughWhole || (LetThrough == InterfaceAcceptanceLetThrough.Confirmed && suggestion.BatchConfirmedUtc is not null));
+    }
+
+    /// <summary>
+    /// What is left of it to do is asked about again: a stop's leavings are accepted on a confirmation only (A17), and a kind switched on answers no
+    /// backlog (A14). It waits as one nobody was asked about, and its count is of what still waits. What it let through before is in the audit log.
+    /// </summary>
+    public void AskAgain()
+    {
+        if (LetThrough is null)
+            return;
+        LetThrough = null;
+        LetThroughUtc = null;
+        ConfirmedByUserId = null;
+        RuleSetByUserId = null;
+        ReportsShown = null;
+        CorrectionsShown = null;
+        Revision++;
+    }
 
     /// <summary>A person read that it would start <paramref name="reports"/> reports and write <paramref name="corrections"/> corrections, and confirms that.</summary>
     public void Confirm(int reports, int corrections, Guid byUserId, DateTime atUtc)

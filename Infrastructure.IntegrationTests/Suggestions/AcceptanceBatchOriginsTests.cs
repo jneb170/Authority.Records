@@ -5,6 +5,7 @@ using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces;
 
 namespace Infrastructure.IntegrationTests.Suggestions;
 
@@ -171,6 +172,44 @@ public sealed class AcceptanceBatchOriginsTests : AcceptanceBatchHarness
         Assert.Equal(100, await WorkAsync());
         Assert.Equal(101, await MadeAsync());
         Assert.False((await StoredAsync(connection)).AcceptanceIsStopped);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Starting_again_in_the_middle_of_a_file_accepts_nothing_of_its_rest_until_a_person_confirms_it(bool anySize)
+    {
+        var connection = await DraftsOnAskingAboveAsync(2, anySize);
+        AsAdmin();
+        var file = (await ImportAsync(connection, Calls(9))).BatchId;
+        if (!anySize)
+        {
+            await WorkAsync();
+            AsAdmin();
+            await Send(new ConfirmInterfaceFileCountCommand(file, 9, 0));
+        }
+        // Three are made; then acceptance stops, two more are decided while it stands, and four are still to be looked at.
+        Assert.Equal(3, await MakeDraftsAsync(new AcceptanceWorkerOptions { BatchSize = 3 }));
+        await PutANewMatchingLiveAsync(connection, acceptanceGoesOn: false);
+        Assert.Equal(2, await MakeDraftsAsync(new AcceptanceWorkerOptions { BatchSize = 2 }));
+        AsAdmin();
+        Assert.Equal(2, (await ShownAsync(connection)).Stop!.LeftWaiting);
+
+        // The file asks about all that is left of it itself, so there is nothing else to ask about.
+        Assert.Null((await Send(new ResumeInterfaceAcceptanceCommand(connection.Id, InterfaceAcceptanceResumeReasons.VolumeWasRight))).AcceptanceBatchId);
+        var read = await BatchAsync(connection, file);
+        Assert.Equal((InterfaceAcceptanceBatchState.Counting, 3, 4, (string?)null, (string?)null), (read.State, read.ReportsMade, read.ToDo, read.LetThrough, read.ConfirmedBy));
+        await WorkAsync();
+        Assert.Equal(3, await MadeAsync());
+
+        AsAdmin();
+        read = await BatchAsync(connection, file);
+        Assert.Equal((InterfaceAcceptanceBatchState.WaitsForConfirmation, 6, 0), (read.State, read.Reports, read.ForAPerson));
+        await Send(new ConfirmInterfaceFileCountCommand(file, 6, 0));
+        Assert.Equal(6, await WorkAsync());
+        Assert.Equal(9, await MadeAsync());
+        AsAdmin();
+        Assert.Equal((InterfaceAcceptanceBatchState.Done, 0), ((await BatchAsync(connection, file)).State, (await BatchAsync(connection, file)).ForAPerson));
     }
 
     [Fact]

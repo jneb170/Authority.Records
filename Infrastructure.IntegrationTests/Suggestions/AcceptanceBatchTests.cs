@@ -324,6 +324,35 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
         Assert.Empty(await ReportsAsync());
     }
 
+    [Theory]
+    [InlineData(InterfaceAcceptancePosition.Trial)]
+    [InlineData(InterfaceAcceptancePosition.Off)]
+    public async Task A_kind_switched_on_while_a_file_is_worked_through_has_its_rest_asked_about(InterfaceAcceptancePosition before)
+    {
+        // Corrections are on, so files of any size are let through whole; drafts are not yet.
+        var connection = await DispatchAsync();
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection);
+        await PositionAsync(connection, InterfaceAcceptanceKinds.ReportDraft, InterfaceAcceptancePosition.Trial);
+        await FileRuleAsync(connection, anySize: true, unasked: 1);
+        AsAdmin();
+        var file = await ImportAsync(connection, Calls(4));
+        Assert.Equal(InterfaceAcceptanceLetThrough.NoPersonNeeded, (await StoredBatchAsync(file.BatchId)).LetThrough);
+        Assert.Equal(2, await MakeDraftsAsync(new AcceptanceWorkerOptions { BatchSize = 2 }));
+        await PositionAsync(connection, InterfaceAcceptanceKinds.ReportDraft, before);
+
+        await DraftsOnAsync(connection);
+        await WorkAsync();
+
+        // Nothing of what came before is accepted by that (A14): what the engine had not looked at waits for a person to confirm its count.
+        Assert.Equal(0, await MadeAsync());
+        AsAdmin();
+        var read = await BatchAsync(connection, file.BatchId);
+        Assert.Equal((InterfaceAcceptanceBatchState.WaitsForConfirmation, 2, 2, (string?)null), (read.State, read.Reports, read.ForAPerson, read.LetThrough));
+        await Send(new ConfirmInterfaceFileCountCommand(file.BatchId, 2, 0));
+        await WorkAsync();
+        Assert.Equal(2, await MadeAsync());
+    }
+
     [Fact]
     public async Task On_trial_a_large_file_is_decided_and_asks_nobody_to_confirm_anything()
     {
@@ -333,8 +362,8 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
 
         AsAdmin();
         var read = await BatchAsync(connection, id);
-        // Nor does it say that one was left: a reviewer who read the engine's answer would be no check on it (A10).
-        Assert.Equal((InterfaceAcceptanceBatchState.NothingToAccept, 0, 0), (read.State, read.Reports, read.ForAPerson));
+        // Nor does it tell the one that was left from the others: a reviewer who read the engine's answer would be no check on it (A10).
+        Assert.Equal((InterfaceAcceptanceBatchState.NothingToAccept, 0, 5), (read.State, read.Reports, read.ForAPerson));
         Assert.All(await DecisionsAsync(), d => Assert.Equal(("Trial", (Guid?)id), (d.Position, d.BatchId)));
 
         // On now: what a trial decided is in no count, and is not accepted by it.
@@ -369,8 +398,11 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
         Assert.Null((await StoredBatchAsync(id)).LetThrough);
     }
 
-    [Fact]
-    public async Task A_correction_under_a_court_order_is_in_no_count_of_a_batch()
+    [Theory]
+    [InlineData(RecordRestrictions.Nondisclosed)]
+    [InlineData(RecordRestrictions.Sealed)]
+    [InlineData(RecordRestrictions.Juvenile)]
+    public async Task A_correction_under_a_court_order_reads_in_a_batch_as_any_other_that_waits(RecordRestrictions restriction)
     {
         var connection = await DispatchAsync();
         await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection);
@@ -382,7 +414,7 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
             await StartAsync(Officer, $"26-{call:0000}");
         await using (var db = CreateDb())
         {
-            db.Add(new RestrictedRecord(closed, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Nondisclosed, DateTime.UtcNow));
+            db.Add(new RestrictedRecord(closed, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, restriction, DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
 
@@ -390,12 +422,13 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
 
         AsAdmin();
         var read = await BatchAsync(connection, id);
-        // Three came, two are counted, and nothing says that there is a third.
-        Assert.Equal((InterfaceAcceptanceBatchState.WaitsForConfirmation, 3, 0, 2, 0, 0), (read.State, read.Size, read.Reports, read.Corrections, read.ToDo, read.ForAPerson));
+        // Three proposed something, and the batch's own figures come to three: one that is missing would say that a court order closed a report.
+        Assert.Equal((InterfaceAcceptanceBatchState.WaitsForConfirmation, 3, 0, 2, 0, 1), (read.State, read.Size, read.Reports, read.Corrections, read.ToDo, read.ForAPerson));
+        Assert.Equal(3, (await Send(new GetInterfaceBatchQuery(id)))!.Counts.Single(c => c.Outcome == InterfaceMessageOutcome.Suggested).Messages);
         await Send(new ConfirmInterfaceFileCountCommand(id, 0, 2));
         await WorkAsync();
         AsAdmin();
         read = await BatchAsync(connection, id);
-        Assert.Equal((InterfaceAcceptanceBatchState.Done, 2, 0, 0), (read.State, read.CorrectionsMade, read.ToDo, read.ForAPerson));
+        Assert.Equal((InterfaceAcceptanceBatchState.Done, 2, 0, 1), (read.State, read.CorrectionsMade, read.ToDo, read.ForAPerson));
     }
 }

@@ -45,8 +45,8 @@ public enum InterfaceAcceptanceBatchState
 /// <param name="CorrectionsMade">The corrections it has written of it, the same.</param>
 /// <param name="ToDo">Messages still to be processed and changes still to be decided.</param>
 /// <param name="ForAPerson">
-/// Changes of it that were left to a person with a reason, which the review queue says. One left with nothing said is in no count (the specification, "Counts
-/// never tell of a court order").
+/// Every other change of it that waits: the engine is done with it and it is not in the count to confirm. One left with nothing said is among them and is not
+/// told apart, or what is missing here would tell of a court order beside the number of messages that proposed something ("Counts never tell of a court order").
 /// </param>
 /// <param name="LetThrough">One of <see cref="InterfaceAcceptanceLetThrough"/>, or null while it waits.</param>
 /// <param name="MayConfirm">The reader holds the permission that sends such a batch, and may confirm its count.</param>
@@ -213,8 +213,25 @@ internal static class AcceptanceBatches
     }
 
     /// <summary>
-    /// The suggestions of the connection's batches that the engine found clean, would act on if their batch were let through, and that wait as they were
-    /// decided: the latest decision about that revision says so, under a kind that was on then and is now, and nobody has answered it or settled it
+    /// The connection's batches that were let through and are not worked through yet ask a person again, about what is left of them: when acceptance is started
+    /// again after a stop (A17), and when a kind of data comes to accept more (A14). Written on the batch alone: the engine asks it before each act. Returns
+    /// their ids. The caller saves.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> AskAgainAsync(IApplicationDbContext db, InterfaceConnection connection, CancellationToken cancellationToken)
+    {
+        var unfinished = await db.InterfaceAcceptanceBatches
+            .Where(b => b.ConnectionId == connection.Id && b.AgencyId == connection.AgencyId && b.LetThrough != null
+                        && (db.InterfaceMessages.Any(m => m.AgencyId == b.AgencyId && m.AcceptanceBatchId == b.Id && m.Outcome == InterfaceMessageOutcome.Waiting)
+                            || db.InterfaceSuggestions.Any(s => s.AgencyId == b.AgencyId && s.AcceptanceBatchId == b.Id && s.DraftDueUtc != null
+                                                                && (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted))))
+            .ToListAsync(cancellationToken);
+        unfinished.ForEach(b => b.AskAgain());
+        return [.. unfinished.Select(b => b.Id)];
+    }
+
+    /// <summary>
+    /// The suggestions of the connection's batches that the engine found clean, would act on if a person confirmed them (nobody has, or their batch asks
+    /// again: <see cref="InterfaceAcceptanceBatch.AskAgain"/>), and that wait as they were decided: the latest decision about that revision says so, under a kind that was on then and is now, and nobody has answered it or settled it
     /// another way. Whoever may see them: a count is of all of them, since that is what is confirmed.
     /// </summary>
     private static async Task<IQueryable<InterfaceSuggestion>> CleanAsync(IApplicationDbContext db, InterfaceConnection connection, CancellationToken cancellationToken)
@@ -223,7 +240,8 @@ internal static class AcceptanceBatches
                 .Where(r => r.ConnectionId == connection.Id && r.AgencyId == connection.AgencyId).ToListAsync(cancellationToken))
             .Where(r => r.IsOn).Select(r => r.Kind).ToList();
         return db.InterfaceSuggestions.WhereOpen(db.Access, db)
-            .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.AcceptanceBatchId != null && s.BatchConfirmedUtc == null
+            .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.AcceptanceBatchId != null
+                        && (s.BatchConfirmedUtc == null || db.InterfaceAcceptanceBatches.Any(b => b.Id == s.AcceptanceBatchId && b.LetThrough == null))
                         && s.Status == InterfaceSuggestionStatus.Waiting && s.DraftDueUtc == null)
             .WhereFoundClean(db, on);
     }
@@ -245,16 +263,17 @@ internal static class AcceptanceBatches
     }
 
     /// <summary>
-    /// What the stop of the connection's acceptance left (A17): found clean since the stop, and waiting as decided. One of a batch that waits for its own
-    /// count is not among them: its batch keeps offering that.
+    /// What the stop of the connection's acceptance left (A17): found clean since the stop, and waiting as decided. One the
+    /// engine is still to look at is not left yet, and one of a batch that waits for its own count is not among them: its batch keeps offering that.
     /// </summary>
     public static IQueryable<InterfaceSuggestion> LeftByTheStop(IApplicationDbContext db, InterfaceConnection connection, IReadOnlyCollection<string> kindsOn) =>
         db.InterfaceSuggestions.WhereOpen(db.Access, db)
-            .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId
-                        && (s.AcceptanceBatchId == null || s.BatchConfirmedUtc != null
+            .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.DraftDueUtc == null
+                        && (s.AcceptanceBatchId == null
                             || db.InterfaceAcceptanceBatches.Any(b => b.Id == s.AcceptanceBatchId
                                                                       && (b.LetThrough == InterfaceAcceptanceLetThrough.Small
-                                                                          || b.LetThrough == InterfaceAcceptanceLetThrough.NoPersonNeeded))))
+                                                                          || b.LetThrough == InterfaceAcceptanceLetThrough.NoPersonNeeded
+                                                                          || (b.LetThrough == InterfaceAcceptanceLetThrough.Confirmed && s.BatchConfirmedUtc != null)))))
             .WhereFoundClean(db, kindsOn, connection.AcceptanceStoppedUtc);
 
     /// <summary>The <paramref name="batches"/> of <paramref name="connection"/> with their counts, in the order given.</summary>
@@ -275,11 +294,10 @@ internal static class AcceptanceBatches
                 s.AcceptanceBatchId, s.Kind,
                 Waits = s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted,
                 Due = s.DraftDueUtc != null,
-                Said = s.NoDraftReason != null,
                 ByEngine = s.AnsweredUtc != null && s.AnsweredByUserId == null
                            && (s.Status == InterfaceSuggestionStatus.Accepted || s.Status == InterfaceSuggestionStatus.Undone),
             })
-            .Select(g => new { g.Key.AcceptanceBatchId, g.Key.Kind, g.Key.Waits, g.Key.Due, g.Key.Said, g.Key.ByEngine, Count = g.Count() })
+            .Select(g => new { g.Key.AcceptanceBatchId, g.Key.Kind, g.Key.Waits, g.Key.Due, g.Key.ByEngine, Count = g.Count() })
             .ToListAsync(cancellationToken);
         var clean = await (await CleanAsync(db, connection, cancellationToken)).AsNoTracking().Where(s => ids.Contains(s.AcceptanceBatchId))
             .GroupBy(s => new { s.AcceptanceBatchId, s.Kind }).Select(g => new { g.Key.AcceptanceBatchId, g.Key.Kind, Count = g.Count() })
@@ -303,7 +321,7 @@ internal static class AcceptanceBatches
                 b.Id, b.Origin, names.GetValueOrDefault(b.MadeByUserId) ?? "A former user", b.MadeUtc, b.Size, state,
                 asked ? reports : b.ReportsShown, asked ? corrections : b.CorrectionsShown,
                 Made(InterfaceSuggestionKind.NewReport), Made(InterfaceSuggestionKind.ReportChange), toDo,
-                mine.Where(s => s is { Waits: true, Due: false, Said: true }).Sum(s => s.Count),
+                mine.Where(s => s is { Waits: true, Due: false }).Sum(s => s.Count) - (asked ? reports + corrections : 0),
                 b.LetThrough, b.LetThroughUtc, b.ConfirmedByUserId is { } by ? names.GetValueOrDefault(by) ?? "A former user" : null,
                 MayConfirm: asked && !currentUser.IsDemoUser && currentUser.HasPermission(PermissionFor(b.Origin)),
                 connection.Status == InterfaceConnectionStatus.Live, connection.AcceptanceIsStopped);

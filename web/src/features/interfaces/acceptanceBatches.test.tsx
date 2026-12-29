@@ -75,7 +75,7 @@ describe('what came together', () => {
     const file = await card('A file of 45 records');
     expect(within(file).getByRole('status')).toHaveTextContent('Waits for someone to confirm the count');
     expect(file).toHaveTextContent('40 draft reports and 1 correction can be accepted automatically.');
-    expect(file).toHaveTextContent('4 wait for a person in Incoming review, with the reason.');
+    expect(file).toHaveTextContent('4 wait for a person in Incoming review.');
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(within(file).getByRole('button', { name: 'Accept 40 draft reports and 1 correction' }));

@@ -106,11 +106,9 @@ internal static class EngineAnswer
     {
         if (suggestion.AcceptanceBatchId is not { } batchId)
             return await IsLiveAsync(db, suggestion, cancellationToken);
-        if (suggestion.BatchConfirmedUtc is not null)
-            return true;
         var batch = await db.InterfaceAcceptanceBatches.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .SingleOrDefaultAsync(b => b.Id == batchId && b.ConnectionId == suggestion.ConnectionId && b.AgencyId == suggestion.AgencyId, cancellationToken);
-        return batch is { IsLetThroughWhole: true };
+        return batch?.LetsThrough(suggestion) == true;
     }
 
     /// <summary>

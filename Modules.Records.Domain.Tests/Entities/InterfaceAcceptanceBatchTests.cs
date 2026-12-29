@@ -53,6 +53,28 @@ public sealed class InterfaceAcceptanceBatchTests
         Assert.Null(batch.ConfirmedByUserId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_that_asks_again_lets_nothing_through_until_it_is_confirmed_again(bool anySize)
+    {
+        var connection = Live();
+        connection.SetFileRule(anySize, 30, 0, secondPersonRequired: false, Admin, Now);
+        var batch = InterfaceAcceptanceBatch.Of(connection, File, 40, Admin, Now);
+        if (!anySize)
+            batch.Confirm(35, 2, OtherAdmin, Now);
+
+        batch.AskAgain();
+
+        Assert.Equal((null, null, null, null, null, false),
+            (batch.LetThrough, batch.LetThroughUtc, batch.ConfirmedByUserId, batch.ReportsShown, batch.CorrectionsShown, batch.IsLetThroughWhole));
+        var revision = batch.Revision;
+        batch.AskAgain(); // It asks already: nothing moves.
+        Assert.Equal(revision, batch.Revision);
+        batch.Confirm(20, 0, Admin, Now.AddHours(1));
+        Assert.Equal((InterfaceAcceptanceLetThrough.Confirmed, 20, Admin), (batch.LetThrough, batch.ReportsShown, batch.ConfirmedByUserId));
+    }
+
     [Fact]
     public void A_count_is_confirmed_once_and_never_an_empty_one()
     {
