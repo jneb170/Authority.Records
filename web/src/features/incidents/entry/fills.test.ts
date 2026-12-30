@@ -437,8 +437,7 @@ describe('answersAfterChange', () => {
     expect(answersAfterChange(changed, 'Theft').bias).toEqual({ theft: no });
   });
   it('changes nothing within one crime, or with nothing answered', () => {
-    for (const bias of [{ theft: no }, {}]) {
-      const a = page({ bias });
+    for (const a of [page({ bias: { theft: no } }), page()]) {
       expect(answersAfterChange(a, 'Theft')).toBe(a);
     }
   });

@@ -34,6 +34,7 @@ async function nibrsOf(page: Page) {
     offenses: { offenseCode: string; details: { attemptedCompleted: string | null; biasMotivations: string[] } }[];
     victims: { details: { offenseCodes: string[] } }[];
     offenders: { isUnknown: boolean }[];
+    property: { segments: { lossType: string }[] | null } | null;
   };
 }
 
@@ -311,7 +312,8 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
   await page.getByRole('link', { name: /Theft/ }).first().focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: /Theft/ })).toBeVisible();
-  await fillDateTime(page, 'When it happened, or last seen', aMinute());
+  const happened = aMinute();
+  await fillDateTime(page, 'When it happened, or last seen', happened);
 
   const press = async (question: string | RegExp, option: string | RegExp) => {
     await page
@@ -353,6 +355,10 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
   await page.keyboard.press('Enter');
   await taken(page).getByRole('textbox', { name: 'Value, in dollars' }).focus();
   await page.keyboard.type('120');
+  // Got back at the door: on the report as stolen and as recovered, with the date the state report wants.
+  await taken(page).getByRole('checkbox', { name: 'It has been recovered' }).focus();
+  await page.keyboard.press('Space');
+  await taken(page).getByLabel('Date recovered').fill(happened.slice(0, 10));
   await page.keyboard.press('Enter');
   await expect(taken(page).getByRole('button', { name: 'Another item' })).toBeFocused();
 
@@ -376,6 +382,7 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
     { offenseCode: '23C', details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
   ]);
   expect(state.victims).toMatchObject([{ details: { offenseCodes: ['23C'], victimType: 'B' } }]);
+  expect(state.property?.segments?.map((segment) => segment.lossType).sort()).toEqual(['5', '7']);
   expect(state.offenders).toMatchObject([{ isUnknown: true }]);
   noErrors();
 });

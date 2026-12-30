@@ -431,16 +431,18 @@ export function TakenPart({
                 />
               )}
               {recovery && typing.recovered && (
-                <TextField
-                  id={recoveredId}
-                  label="Date recovered"
-                  type="date"
-                  isRequired
-                  value={typing.recoveredOn ?? ''}
-                  onChange={set('recoveredOn')}
-                  onKeyDown={onKey}
-                  {...errorOf('recoveredOn')}
-                />
+                <div className={own.newPersonFields}>
+                  <TextField
+                    id={recoveredId}
+                    label="Date recovered"
+                    type="date"
+                    isRequired
+                    value={typing.recoveredOn ?? ''}
+                    onChange={set('recoveredOn')}
+                    onKeyDown={onKey}
+                    {...errorOf('recoveredOn')}
+                  />
+                </div>
               )}
               <div className={own.newPersonActions}>
                 <Button onPress={add}>Add the item</Button>
