@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary** has a page of its own too: see “Report something taken from a car”.',
+        '**Vehicle burglary** and **Theft** have pages of their own too: see “Report something taken from a car” and “Report a theft”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -162,6 +162,30 @@ export const officerGuide: Guide = {
         'Enter the **Serial number** where you have it. If an item with that number is on file, you are asked about it when you save.',
         'The sentences stop following what you enter once you type in the box. They are not saved until you add your own words.',
         'After the first save, add the car itself, a suspect’s vehicle, photos and evidence on the report.',
+      ],
+    },
+    {
+      id: 'report-a-theft',
+      title: 'Report a theft',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'theft stolen shoplifting shop store pickpocket purse snatched package porch change type of report',
+      intro:
+        'One page holds the whole report. It fills in most of the state report from what you enter, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Theft**.',
+        'Enter when it happened, and choose the **Location**. Under **What kind of theft?**, choose where the things were taken from.',
+        'For a shop, a pocket or a purse, answer whether any force or threat was used.',
+        'Under **Who**, add who it was taken from, a person or a business, and who reported it.',
+        'Answer **Do we know who did it?** and **Did they get away with anything?** With Yes, add each item.',
+        'Check **For the state report**. Choose **Change** beside an answer that is wrong, and answer the question about bias.',
+        'The narrative starts with sentences made from what you entered. Add what you saw and did.',
+        'Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'With force or a threat it is a robbery for the state report. Everything you entered stays, and you choose the offense in the NIBRS part after the first save.',
+        'Started the wrong kind of report? Choose **Change type** at the top, before the first save or on the draft. It shows what comes off, what goes on and what stays. What you chose or added yourself is not taken off.',
       ],
     },
     {

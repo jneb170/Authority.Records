@@ -160,7 +160,7 @@ it('asks the kind of theft and about force before it is sent, and puts no offens
   await send();
   await waitFor(() =>
     expect(dialog().getByRole('radiogroup', { name: 'What kind of theft?' })).toHaveAccessibleDescription(
-      /Answer this/,
+      /Answer this before the type is changed/,
     ),
   );
   await user.click(dialog().getByRole('radio', { name: /purse/i }));

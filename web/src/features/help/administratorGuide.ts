@@ -162,7 +162,7 @@ export const administratorGuide: Guide = {
       menu: 'Entry types',
       words: 'report type kinds of report usual charges',
       intro:
-        'Officers start new reports from this list. A type on the pattern “Other information report” or “Vehicle burglary” opens a page of its own; a type on any other pattern opens the blank report until its page comes, and what you set up is kept for it.',
+        'Officers start new reports from this list. A type on the pattern “Other information report”, “Vehicle burglary” or “Theft” opens a page of its own; a type on any other pattern opens the blank report until its page comes, and what you set up is kept for it.',
       steps: [
         'Choose **Entry types**. Each type is a name on one of the ways the product asks for a report.',
         'Choose **Change** to rename a type, reword its **Hint**, move it to the other group, choose its **Kind** ahead and tick the **Parts that start open**.',

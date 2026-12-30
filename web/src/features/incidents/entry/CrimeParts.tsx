@@ -96,10 +96,12 @@ export interface TheftPartProps {
   held: readonly OpenQuestion[];
   /** A type for a theft from a car, which asks what was attached to it: offered where the officer says it was from one. */
   vehicleBurglary?: { name: string; onChoose: () => void } | undefined;
+  /** What is said at a question that holds the press, where the press is another one than "Save and submit". */
+  heldText?: string;
 }
 
 /** "What kind of theft?", where the type has not chosen one, and the line to robbery. */
-export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary }: TheftPartProps) {
+export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary, heldText = askedText }: TheftPartProps) {
   const offenseCodes = crimeOffenses('Theft', answers, ctx);
   const isHeld = (ask: OpenQuestion['ask']) => held.some((q) => q.ask === ask);
   return (
@@ -111,7 +113,7 @@ export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary }: The
           options={kindsOfTheft.map((k) => ({ id: k.id, label: kindWords('Theft', k.id) }))}
           value={answers.kindOfTheft}
           onChange={(kind) => onChange({ ...answers, kindOfTheft: kind as KindOfTheft })}
-          error={isHeld('kind') && answers.kindOfTheft === '' ? askedText : undefined}
+          error={isHeld('kind') && answers.kindOfTheft === '' ? heldText : undefined}
         />
       )}
       {!ctx.typeKind && answers.kindOfTheft === 'FromVehicle' && vehicleBurglary && (
@@ -130,7 +132,7 @@ export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary }: The
           value={answers.force}
           onChange={(force) => onChange({ ...answers, force: force as CrimeAnswers['force'] })}
           description={answers.force === 'yes' ? robberyText : undefined}
-          error={isHeld('force') && answers.force === '' ? askedText : undefined}
+          error={isHeld('force') && answers.force === '' ? heldText : undefined}
         />
       )}
     </>

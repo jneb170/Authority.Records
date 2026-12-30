@@ -338,6 +338,7 @@ function ChangeTypeForm({
                   suspectRefs: [],
                 }}
                 held={held}
+                heldText="Answer this before the type is changed."
               />
             )}
             {change && change.why !== 'kind' && (
