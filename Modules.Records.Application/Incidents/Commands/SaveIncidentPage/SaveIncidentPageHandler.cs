@@ -68,6 +68,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         var fieldsBefore = SuggestedFieldsOfReport.Of(incident);
 
         var conductBefore = ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes);
+        var storedLocationId = incident.LocationId;
         incident.SetLocation(request.LocationId, _modificationContext);
         incident.UpdateDetails(
             details,
@@ -78,6 +79,10 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         incident.EnsureVersion(request.ExpectedVersion, "incident");
+
+        // Undoing a suggestion puts back the place the report had, which its own handler looked up.
+        await IncidentLocationRules.EnsureChoosableAsync(
+            _dbContext, incident, storedLocationId, cancellationToken, chosenByUser: request.Suggestion is not { Undo: true });
 
         // Post-MVP item 1: the officers of record, under the same lock and version as the rest of the page.
         if (request.Officers is { } officers)

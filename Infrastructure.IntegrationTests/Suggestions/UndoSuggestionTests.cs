@@ -172,6 +172,18 @@ public sealed class UndoSuggestionTests : SuggestionHarness
     }
 
     [Fact]
+    public async Task A_change_is_undone_by_who_may_not_read_locations()
+    {
+        var (report, suggestion, oak, _) = await ChangedAsync();
+        // The place is the one the report had, not one they choose from the location index.
+        ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.LocationRead).ToHashSet());
+
+        await Send(new UndoSuggestionCommand(suggestion));
+
+        Assert.Equal((Taken, (Guid?)oak), ((await ReportAsync(report)).ReportedOnUtc, (await ReportAsync(report)).LocationId));
+    }
+
+    [Fact]
     public async Task A_draft_only_renumbered_since_is_deleted_all_the_same()
     {
         var (report, suggestion) = await MadeAsync();

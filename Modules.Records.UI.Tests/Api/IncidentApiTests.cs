@@ -217,6 +217,45 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task ALocationOutsideTheJurisdiction_IsRefusedAsAnUnknownOne_OnASaveAndANewReport()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        async Task<Guid> PlaceAsync(string street)
+        {
+            var made = await client.PostAsync("/api/v1/locations", new { streetNumber = "100", streetAddress = $"{street}{Guid.NewGuid():N}", city = "Plano" });
+            return (await JsonAsync(made, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        }
+        var own = await PlaceAsync("Own");
+        var elsewhere = await PlaceAsync("Elsewhere");
+        await host.MoveLocationOutOfTheJurisdictionAsync(elsewhere);
+
+        var id = await CreateIncidentAsync(client);
+        var number = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = number, description = "Kept", locationId = own })).StatusCode);
+
+        // The report's own two requests that take a place (POST /incidents takes none; accepting a suggestion: AcceptSuggestionTests).
+        foreach (var save in new Func<Guid, Task<HttpResponseMessage>>[]
+                 {
+                     place => client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = number, description = "Not kept", locationId = place }),
+                     place => client.PostAsync("/api/v1/incidents/start", new { startKey = Guid.NewGuid(), description = "Not kept", place = new { locationId = place } }),
+                 })
+        {
+            // Nothing in the answer tells a location of other agencies from one that does not exist.
+            var refused = await Problem.ReadAsync(await save(elsewhere), HttpStatusCode.UnprocessableEntity);
+            var unknown = await Problem.ReadAsync(await save(Guid.NewGuid()), HttpStatusCode.UnprocessableEntity);
+            Assert.Equal("Linked location not found.", refused.GetProperty("detail").GetString());
+            Assert.Equal(WithoutTrace(unknown), WithoutTrace(refused));
+        }
+
+        var kept = await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"));
+        Assert.Equal((own, "Kept"), (kept.GetProperty("locationId").GetGuid(), kept.GetProperty("details").GetProperty("description").GetString()));
+
+        static string WithoutTrace(JsonElement problem) =>
+            string.Join("; ", problem.EnumerateObject().Where(p => p.Name != "traceId").Select(p => $"{p.Name}={p.Value.GetRawText()}"));
+    }
+
+    [Fact]
     public async Task Search_ReturnsPagesInTheListsShape_NewestFirst()
     {
         // An agency of its own, so the totals count only this test's incidents.
