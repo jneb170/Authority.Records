@@ -8,6 +8,7 @@ using Modules.Records.Application.Locations.Commands;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Evidence;
 
@@ -52,6 +53,8 @@ public static partial class RequestExceptionClassifier
         // The trail names the order beside it, and does not say that evidence is in custody on one of its records (3.3, D21).
         DomainException { Code: CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode } =>
             new { Error = exception.GetType().Name, Code = CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode },
+        // Nor that the register has forgotten whom the order was about, which not every kind of order ends in (3.3, D25 and D28).
+        DomainException { Code: CourtOrders.ReducedCode } => new { Error = exception.GetType().Name, Code = "court-order.status" },
         DomainException domain => new { Error = exception.GetType().Name, Code = CustodyRefusals.Kept(domain.Code) },
         // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
         Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },

@@ -195,6 +195,8 @@ public sealed partial class CourtOrderRestoreCheck
             + (keptNumber ? string.Empty : " Its number had been given to another order since, so it has a new one."),
             new { lines = lines.Count, marked = added, unmarked = taken, writtenAgain = toWrite && order is null, isLifted = toWrite && marked.Lift is not null, orderStands = stands, left = left.Length > 0 }));
         await db.SaveChangesAsync(cancellationToken);
+        if (added > 0)
+            await CourtOrderAfterCommit.GoneNowAsync(db, of.OrderId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (isNew)
             logger.LogWarning(

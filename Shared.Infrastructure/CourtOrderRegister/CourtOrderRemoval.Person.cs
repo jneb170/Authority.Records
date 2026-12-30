@@ -241,6 +241,9 @@ internal sealed partial class CourtOrderRemoval
                           || (order.Again && line.Journaled!.Rows.Any(r => r.Table == "IncidentVictims")))
                          && !(await RolesOfAsync(on.Where(x => x.IsLive && left.Contains(x.Id)).Select(x => x.Id), cancellationToken)).Overlaps(VictimRoles);
         _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes, wasOffender);
+        // Left on purpose, and said so: the certificate and the notice to the court would otherwise say that nothing of the person is on the report.
+        if (isStillOn)
+            NotCleared(CourtOrderStoreRules.PeopleOnReports, line.Id, unnamed.Count);
         if (order.Again)
             return;
 

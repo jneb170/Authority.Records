@@ -386,6 +386,13 @@ public sealed class SettingsCatalogTests
         // An order of nondisclosure (3.3 D15, D26): an access value nobody knows closes the records, a citation nobody knows names no order.
         { ConfigurationKeys.NondisclosureAccess, null }, { ConfigurationKeys.NondisclosureAccess, " PermissionOnly " }, { ConfigurationKeys.NondisclosureAccess, "Nobody" },
         { ConfigurationKeys.NondisclosureReleaseCitation, null }, { ConfigurationKeys.NondisclosureReleaseCitation, " Specific " }, { ConfigurationKeys.NondisclosureReleaseCitation, "Loud" },
+        // How a court order ends (3.3 D10, D28): the state's wording of a letter, or none outside a state whose law asks for it.
+        { ConfigurationKeys.CourtOrderKeepsCourtReference, null }, { ConfigurationKeys.CourtOrderKeepsCourtReference, " on " }, { ConfigurationKeys.CourtOrderKeepsCourtReference, "Maybe" },
+        { ConfigurationKeys.CourtOrderLetterSealingVerified, null }, { ConfigurationKeys.CourtOrderLetterSealingVerified, " The records are sealed. " },
+        { ConfigurationKeys.CourtOrderLetterNoRecords, null }, { ConfigurationKeys.CourtOrderLetterNoRecords, " " },
+        { ConfigurationKeys.CourtOrderLetterCannotIdentify, null }, { ConfigurationKeys.CourtOrderLetterCannotIdentify, "Please send the arrest number." },
+        { ConfigurationKeys.CourtOrderLetterObliteration, null }, { ConfigurationKeys.CourtOrderLetterObliteration, new string('A', 501) },
+        { ConfigurationKeys.CourtOrderLetterReturnOfRecords, null }, { ConfigurationKeys.CourtOrderLetterReturnOfRecords, "The records are enclosed." },
         { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, null }, { ConfigurationKeys.ReportFiscalYearStartMonth, "07" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
@@ -690,6 +697,8 @@ public sealed class SettingsCatalogTests
     {
         var ct = CancellationToken.None;
         static string List(IEnumerable<string> codes, string none) => codes.Any() ? string.Join(",", codes) : none;
+        async Task<string?> LetterAsync(string kind) =>
+            (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).LetterTexts.GetValueOrDefault(kind);
         async Task<ArrestCustodyLimits> CustodyLimitsAsync() =>
             Modules.Records.Application.Arrests.Custody.ArrestsHeld.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
         async Task<JuvenileCustodyLimits> JuvenileLimitsAsync() =>
@@ -853,6 +862,14 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).Confirmation;
             case ConfigurationKeys.CourtOrderTargetDays:
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).TargetDays.ToString();
+            case ConfigurationKeys.CourtOrderKeepsCourtReference:
+                return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).KeepsCourtReference
+                    ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.CourtOrderLetterSealingVerified: return await LetterAsync(CourtOrders.SealingVerifiedLetter);
+            case ConfigurationKeys.CourtOrderLetterNoRecords: return await LetterAsync(CourtOrders.NoRecordsLetter);
+            case ConfigurationKeys.CourtOrderLetterCannotIdentify: return await LetterAsync(CourtOrders.CannotIdentifyLetter);
+            case ConfigurationKeys.CourtOrderLetterObliteration: return await LetterAsync(CourtOrders.ObliterationLetter);
+            case ConfigurationKeys.CourtOrderLetterReturnOfRecords: return await LetterAsync(CourtOrders.ReturnOfRecordsLetter);
             case ConfigurationKeys.ReportWeekStartsOn: return (await ReportSettings.ReadAsync(db, agencyId, ct)).WeekStartsOn.ToString();
             case ConfigurationKeys.ReportFiscalYearStartMonth: return (await ReportSettings.ReadAsync(db, agencyId, ct)).FiscalYearStartMonth.ToString();
             case ConfigurationKeys.ReportPeriodAnchorDate:

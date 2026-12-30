@@ -32,7 +32,7 @@ namespace Modules.Records.UI.Api;
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
 /// <c>court-order.involvement</c>, <c>court-order.pseudonym</c>, <c>court-order.identity</c>, <c>court-order.substitute</c>, <c>court-order.rows</c>,
 /// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>, <c>court-order.case-alone</c>,
-/// <c>court-order.retained-line</c>, <c>court-order.custodian</c>, <c>court-order.no-custodian</c>, and for a visitor of the public demo, whatever they ask to change,
+/// <c>court-order.retained-line</c>, <c>court-order.custodian</c>, <c>court-order.no-custodian</c>, <c>court-order.reduced</c>, and for a visitor of the public demo, whatever they ask to change,
 /// <c>court-order.demo</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
 /// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
@@ -52,7 +52,8 @@ public static class CourtOrderApiEndpoints
         orders.MapGet("/", ListAsync).Produces<PagedResult<CourtOrderListItemDto>>()
             .WithSummary("The court order queue: one page of the agency's orders, the soonest date first")
             .WithDescription($"Needs court-order.read. status may be given more than once ({List(CourtOrders.Statuses)}); left out, "
-                + $"every order with work still to do ({List(CourtOrders.OpenStatuses)}). There is no kind filter: the trail names "
+                + $"every order with work still to do ({List(CourtOrders.OpenStatuses)}, one closed as no records until the register has forgotten its person, and one closed as "
+                + "cannot identify while a letter the law asks for is not recorded as sent). There is no kind filter: the trail names "
                 + "every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its "
                 + "kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
                 + "agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. "
@@ -91,7 +92,11 @@ public static class CourtOrderApiEndpoints
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a "
                 + "custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows, or the order, not carried out yet, keeps a record closed. needsCustodian says that the agency "
-                + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.");
+                + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. "
+                + $"letters are those recorded as sent, possibleLetters the kinds ({List(CourtOrders.LetterKinds)}) that fit how the order ended (one can still have to wait, as verificationWaitsFor says), lettersOwed those of them its law asks for and nobody "
+                + $"recorded yet, and verificationWaitsFor what is still to happen before the order can be verified ({List(CourtOrders.VerificationWaits)}). isReduced says that the order has ended and the register "
+                + "forgot whom it was about: subjectName is empty, the court, the cause number, the matters, the set-asides and every typed text are gone unless the agency keeps the court's reference, and a line has no record "
+                + "but where the order lets the agency keep it. undecidedCandidates is also counted on a carried-out order, for what was entered since. Audited as a view of the order.");
 
         orders.MapGet("/{id:guid}/closes-with", ClosesWithAsync).Produces<CourtOrderClosesWithDto>()
             .WithSummary("For a custodian of records: what closes with each report an order seals or keeps closed")
@@ -147,12 +152,12 @@ public static class CourtOrderApiEndpoints
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, "
-                + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
+                + "Undecided, or Sealed for a match another order sealed since this order to seal was carried out: it asks for no decision here). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
                 + "whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you "
                 + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), and an incident, a case or a field contact linked to such an arrest that you can open, whatever was decided on them, and so, unless you may see every victim's name in the agency, "
                 + "is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with "
                 + "isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
-                + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
+                + "declared, nor the order closed as no records or cannot identify, while it is above nought. An order that is reduced (isReduced) finds nothing: nobody is left to search for. Without name.read "
                 + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
                 + "whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose "
                 + "removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it "
@@ -245,7 +250,8 @@ public static class CourtOrderApiEndpoints
                 + "whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a "
                 + "pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you, or a record linked to such an arrest that you can open is not yours to decide on: 422 "
                 + "court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens "
-                + "a declared or confirmed scope again, as a change to the scope does.");
+                + "a declared or confirmed scope again, as a change to the scope does. Once the order is carried out it decides what the search finds since and leaves the scope as it is: what was set "
+                + "aside before stays (422 court-order.set-aside), and a record the order does cover needs a further order, logged from the same paper.");
 
         orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")

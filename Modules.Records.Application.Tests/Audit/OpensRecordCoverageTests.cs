@@ -125,6 +125,10 @@ public sealed class OpensRecordCoverageTests
             + "a word filled in from a record; its row names the request",
         ["PrintCourtOrderReturnPackageCommand"] = "it opens every record on the order, and its own row may not name one (1.20, D21, "
             + "D25): its handler writes the row of each restricted record, without the order (CourtOrderReturnPackageTests)",
+        ["PrintCourtOrderLetterCommand"] = "a letter to the court about its order (1.20, D10): what the register holds of the order and the "
+            + "agency's wording, never a word of a record on it; its row names the order",
+        ["PrintCourtOrderCertificateCommand"] = "the certificate of a court order (1.20, D27): what the order stored when it was carried out, a record "
+            + "by its type and number alone and never a word of it; its row names the order",
     };
 
     [Fact]

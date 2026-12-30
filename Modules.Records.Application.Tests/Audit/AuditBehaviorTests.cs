@@ -727,6 +727,14 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public void A_refusal_over_an_order_that_forgot_the_person_is_kept_as_that_of_any_order_that_has_ended()
+    {
+        static string Kept(string code) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(new DomainException(code, "Refused.")));
+
+        Assert.Equal("{\"Error\":\"DomainException\",\"Code\":\"court-order.status\"}", Kept(Modules.Records.Domain.Common.CourtOrders.ReducedCode));
+    }
+
+    [Fact]
     public void A_refused_custody_record_does_not_tell_that_the_person_is_a_foreign_national()
     {
         // Only a foreign national has a country or a consulate to tell (post-MVP item 5, D16).

@@ -59,9 +59,21 @@ internal sealed record CourtOrderCandidateSet(
     IReadOnlyList<Guid> PersonNameIds,
     IReadOnlySet<Guid> PersonAndMergedNameIds)
 {
-    /// <summary>The candidates neither on one of <paramref name="order"/>'s scope lines nor set aside on it (D8).</summary>
+    /// <summary>The candidates neither on one of <paramref name="order"/>'s scope lines nor set aside on it (D8), nor sealed all the same (<see cref="IsSealedApart"/>).</summary>
     public IReadOnlyList<CourtOrderCandidate> Undecided(CourtOrder order) =>
-        Candidates.Where(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId)).ToList();
+        Candidates.Where(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId) && !IsSealedApart(order, c)).ToList();
+
+    /// <summary>
+    /// The candidates of a sealing order that was carried out which no decision on it names and which are sealed all the same: by a further order logged from
+    /// the same paper or by any other, or by this order's own seal, as a case is that was opened since on a report it sealed. What the order asks for is done with
+    /// them (B15 (f)).
+    /// </summary>
+    public IReadOnlyList<CourtOrderCandidate> SealedApart(CourtOrder order) =>
+        Candidates.Where(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId) && IsSealedApart(order, c)).ToList();
+
+    /// <summary>Whether a candidate nobody decided on <paramref name="order"/> is answered by the seal it is under, whichever order's. Before the order is carried out it is decided as any other.</summary>
+    public static bool IsSealedApart(CourtOrder order, CourtOrderCandidate candidate) =>
+        candidate.IsSealed && order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null };
 }
 
 /// <summary>
@@ -110,6 +122,9 @@ internal static class CourtOrderCandidateSearch
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone,
         CancellationToken cancellationToken)
     {
+        // The register no longer knows whom a reduced order was about (D28).
+        if (order.IsReduced)
+            return new CourtOrderCandidateSet([], [], new HashSet<Guid>());
         var found = await RunAsync(db, access, jurisdictionId, order, zone, withSealed: !access.SealedRecordsHidden, cancellationToken);
         if (!access.SealedRecordsHidden)
             return found;

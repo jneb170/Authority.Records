@@ -112,7 +112,10 @@ public sealed record GetCourtOrderRetainedLinesQuery : IRequest<IReadOnlyList<Co
 /// <param name="ReviewDue">The day to look at it again has come.</param>
 /// <param name="EndWaits">Its end was asked for, and waits for a second custodian.</param>
 /// <param name="EndToRepeat">The carried-out journal says that it ended, and a restored backup has it in force: a custodian ends it again by the paper.</param>
-/// <param name="NewMatches">How many arrests and citations the order's search finds now that nobody decided on: entered since, and matching its person.</param>
+/// <param name="NewMatches">
+/// How many arrests and citations the order's search finds now that nobody decided on: entered since, and matching its person. Of an order that is reduced, those of
+/// the person whose record is kept closed that were entered since it was carried out, one that was set aside before the order was verified among them.
+/// </param>
 public sealed record CourtOrderRetainedLineItemDto(
     Guid OrderId, string Number, Guid LineId, int Line, DateOnly? ReviewOn, bool ReviewDue, bool EndWaits, bool EndToRepeat, int NewMatches) : IAuditSubject
 {
@@ -207,7 +210,7 @@ public sealed class SetCourtOrderRetainedLineReviewHandler(
     public async Task Handle(SetCourtOrderRetainedLineReviewCommand request, CancellationToken cancellationToken)
     {
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
-        order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureRetainedLineVersion(request.ExpectedVersion);
         order.SetRetainedLineReview(request.LineId, request.ReviewOn, request.NoReviewDate);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -220,7 +223,7 @@ public sealed class EndCourtOrderRetainedLineHandler(
     public async Task Handle(EndCourtOrderRetainedLineCommand request, CancellationToken cancellationToken)
     {
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
-        order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureRetainedLineVersion(request.ExpectedVersion);
         await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
         order.AskRetainedLineEnd(request.LineId, request.EndAs, request.Authority, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
@@ -234,7 +237,7 @@ public sealed class CancelCourtOrderRetainedLineEndHandler(
     public async Task Handle(CancelCourtOrderRetainedLineEndCommand request, CancellationToken cancellationToken)
     {
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
-        order.EnsureVersion(request.ExpectedVersion);
+        order.EnsureRetainedLineVersion(request.ExpectedVersion);
         order.CancelRetainedLineEnd(request.LineId);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -253,7 +256,7 @@ public sealed class ConfirmCourtOrderRetainedLineEndHandler(
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
-        order.EnsureVersion(request.Version);
+        order.EnsureRetainedLineVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.EnsureRetainedLineEndCanBeConfirmed(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser);
         await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
@@ -310,9 +313,11 @@ public sealed class GetCourtOrderRetainedLinesHandler(IApplicationDbContext db, 
             var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
             var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
             // The order's own search, as it stands now (D8): an arrest or a citation that nobody decided on was entered since the order was carried out, since
-            // none was undecided then. It matches the order's person, whose record every closed line of the order is.
-            var found = (await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, zone, cancellationToken)).Undecided(order)
-                .Count(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord);
+            // none was undecided then. It matches the order's person, whose record every closed line of the order is. A reduced order has nobody to search for.
+            var found = order.IsReduced
+                ? await CourtOrderEnding.EnteredSinceAsync(db, access, order, cancellationToken)
+                : (await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, zone, cancellationToken)).Undecided(order)
+                    .Count(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord);
             foreach (var line in lines.Where(l => l.KeepsClosed && readable.Contains(l.Id)))
             {
                 var due = line.ReviewOn is { } on && on <= today;

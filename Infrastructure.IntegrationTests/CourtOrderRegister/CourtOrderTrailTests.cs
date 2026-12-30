@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -37,6 +38,101 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
     {
         public Task<IReadOnlyList<AuditTombstoneCount>> ReplaceAsync(IApplicationDbContext db, AuditTombstoneRequest request, CancellationToken cancellationToken) =>
             test._fails is { } fails ? throw fails : inner.ReplaceAsync(db, request, cancellationToken);
+    }
+
+    /// <summary>
+    /// A case set aside on a report the person was taken out of is no part of what the order emptied, and only the register says so. It says it once the order
+    /// has forgotten the person as well, or the next check after a restore would take the case for one that lost something.
+    /// </summary>
+    [Fact]
+    public async Task A_case_the_order_left_is_still_known_as_left_once_the_order_forgot_the_person()
+    {
+        var r = await SharedReportAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        Assert.Contains((await GetAsync(orderId)).SetAsides, a => (a.RecordType, a.RecordId) == (CourtOrders.CaseRecord, caseId));
+        await CarryOutAsync(orderId);
+        foreach (var kind in (await GetAsync(orderId)).LettersOwed)
+            await Send(new RecordCourtOrderLetterCommand(orderId, await VersionAsync(), kind, Today.AddDays(-1), CourtOrders.CertifiedMail));
+        await Send(new VerifyCourtOrderCommand(orderId, await VersionAsync()));
+
+        // The internal id stays on the order, with nothing that was said of it, and no page tells it.
+        var reduced = await GetAsync(orderId);
+        Assert.True(reduced.IsReduced);
+        Assert.Empty(reduced.SetAsides);
+        await using (var db = CreateDb())
+        {
+            var left = Assert.Single(await db.CourtOrders.Where(o => o.Id == orderId).SelectMany(o => o.SetAsides).AsNoTracking().ToListAsync());
+            Assert.Equal((CourtOrders.CaseRecord, caseId, null, null), (left.RecordType, left.RecordId, left.RecordNumber, left.Note));
+        }
+
+        await using var look = CreateDb();
+        await using var transaction = await look.Database.BeginTransactionAsync();
+        var line = Assert.Single(await look.CourtOrders.Where(o => o.Id == orderId).SelectMany(o => o.ScopeLines).AsNoTracking().ToListAsync(),
+            l => l.RecordType == CourtOrders.IncidentRecord);
+        var changed = await CourtOrderTrail.ChangedAsync(look, new CourtOrderWalk(new CourtOrderTables(look)), orderId,
+            [new(line.Id, line.Disposition, new CourtOrderJournalContent(line.RecordType, line.RecordId, new Dictionary<string, IReadOnlyList<string>>(), [], []))],
+            CancellationToken.None);
+        Assert.Equal((true, false), (changed.ContainsKey(r.IncidentId), changed.ContainsKey(caseId)));
+
+        async Task<Guid> VersionAsync() => Guid.Parse((await GetAsync(orderId)).Version);
+    }
+
+    /// <summary>
+    /// An order can be verified before the second look at what a running request wrote, and the register has forgotten by then whom it took out of a record that
+    /// stays. The entry that has the two together loses the person all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_running_request_writes_of_the_person_goes_though_the_order_forgot_them_before_the_second_look(bool isMistakenArrest)
+    {
+        var r = await SharedReportAsync();
+        Guid orderId;
+        if (isMistakenArrest)
+        {
+            orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, r.PersonId, r.VictimId);
+            await ConfirmAsync(orderId);
+        }
+        else
+            orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await CarryOutAsync(orderId);
+        foreach (var kind in (await GetAsync(orderId)).LettersOwed)
+            await Send(new RecordCourtOrderLetterCommand(orderId, await VersionAsync(), kind, Today.AddDays(-1), CourtOrders.CertifiedMail));
+        await Send(new VerifyCourtOrderCommand(orderId, await VersionAsync()));
+        Assert.True((await GetAsync(orderId)).IsReduced);
+
+        var ago = CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1);
+        var record = isMistakenArrest ? r.ArrestId : r.IncidentId;
+        var meanwhile = await AccessedAsync(DateTime.UtcNow - ago - TimeSpan.FromMinutes(1), "Viewed 3 records (GetPeopleOnReport).", "{}",
+            AuditSubject.ById(isMistakenArrest ? AuditSubjects.Arrest : AuditSubjects.Incident, record), AuditSubject.ById(AuditSubjects.Name, r.PersonId),
+            AuditSubject.ById(AuditSubjects.Name, r.VictimId));
+        await CompletedAsync(ago);
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        await using var db = CreateDb();
+        Assert.Equal([record, null, r.VictimId],
+            await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == meanwhile).OrderBy(s => s.Ordinal).Select(s => s.RecordId).ToListAsync());
+
+        async Task<Guid> VersionAsync() => Guid.Parse((await GetAsync(orderId)).Version);
+    }
+
+    /// <summary>
+    /// What is kept of the person in memory for the second look goes with it, or after a day: files that came back alone have no such look, and a month being
+    /// prepared for the state can put one off for as long.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_of_the_person_is_kept_in_memory_for_longer_than_a_day()
+    {
+        var (recent, old) = (Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTime.UtcNow;
+        AfterCommit.Knows(recent, new Dictionary<(string, long), Guid>(), [], now);
+        AfterCommit.Knows(old, new Dictionary<(string, long), Guid>(), [], now - CourtOrderAfterCommit.SweepAgainWithin - TimeSpan.FromMinutes(1));
+
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        Assert.Equal((true, false), (AfterCommit.StillKnows(recent), AfterCommit.StillKnows(old)));
     }
 
     /// <summary>An entry as a request writes one, once it ends.</summary>

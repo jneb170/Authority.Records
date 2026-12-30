@@ -1104,6 +1104,35 @@ public static class ConfigurationKeys
     /// </summary>
     public const string NondisclosureReleaseCitation = "NondisclosureReleaseCitation";
 
+    /// <summary>
+    /// Whether an order that ended keeps the court and the cause number when the register forgets the person it was about (3.3 D28): <c>Off</c>
+    /// (default) or <c>On</c>, for an agency whose legal adviser wants them.
+    /// </summary>
+    public const string CourtOrderKeepsCourtReference = "CourtOrderKeepsCourtReference";
+
+    public const string DefaultCourtOrderKeepsCourtReference = "Off";
+
+    /// <summary>
+    /// The agency's wording of a letter to the court about an order (3.3 D10). Unset means the state's text
+    /// (<see cref="StateProfile.DefaultCourtOrderLetterText"/>), and none where no law asks for the letter. At most
+    /// <see cref="MaxCourtOrderLetterLength"/> characters. The certificate has no wording of its own to set.
+    /// </summary>
+    public const string CourtOrderLetterSealingVerified = "CourtOrderLetterSealingVerified";
+
+    /// <inheritdoc cref="CourtOrderLetterSealingVerified"/>
+    public const string CourtOrderLetterNoRecords = "CourtOrderLetterNoRecords";
+
+    /// <inheritdoc cref="CourtOrderLetterSealingVerified"/>
+    public const string CourtOrderLetterCannotIdentify = "CourtOrderLetterCannotIdentify";
+
+    /// <inheritdoc cref="CourtOrderLetterSealingVerified"/>
+    public const string CourtOrderLetterObliteration = "CourtOrderLetterObliteration";
+
+    /// <inheritdoc cref="CourtOrderLetterSealingVerified"/>
+    public const string CourtOrderLetterReturnOfRecords = "CourtOrderLetterReturnOfRecords";
+
+    public const int MaxCourtOrderLetterLength = MaxValueLength;
+
     // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
 
     /// <summary>The day a report's week starts on (D3): <c>Sunday</c> to <c>Saturday</c>.</summary>

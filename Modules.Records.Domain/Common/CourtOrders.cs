@@ -197,6 +197,72 @@ public static class CourtOrders
 
     public static readonly IReadOnlyList<string> Methods = [SecureEmail, ElectronicTransmission, Fax, CertifiedMail, HandDelivery, OtherMethod];
 
+    // ---- Letters (D10) ----
+
+    /// <summary>To the court that ordered records sealed: they are (Texas: Family Code 58.259(a)(3)(B)).</summary>
+    public const string SealingVerifiedLetter = "SealingVerified";
+    /// <summary>To the court: the agency holds no record the order covers (Texas: Family Code 58.259(e)).</summary>
+    public const string NoRecordsLetter = "NoRecords";
+    /// <summary>To the court: the order does not say enough to find the records (Texas: Family Code 58.259(d)).</summary>
+    public const string CannotIdentifyLetter = "CannotIdentify";
+    /// <summary>To the court: a record could not be returned, and the person was taken out of it (Texas: art. 55A.353(1)(B)).</summary>
+    public const string ObliterationLetter = "Obliteration";
+    /// <summary>The records were handed back: the return package with the letter that goes with it (D14).</summary>
+    public const string ReturnOfRecordsLetter = "ReturnOfRecords";
+    /// <summary>The certificate of what was done (D27). No law on file asks for it.</summary>
+    public const string CertificateLetter = "Certificate";
+
+    public static readonly IReadOnlyList<string> LetterKinds =
+        [SealingVerifiedLetter, NoRecordsLetter, CannotIdentifyLetter, ObliterationLetter, ReturnOfRecordsLetter, CertificateLetter];
+
+    public static string LetterLabel(string kind) => kind switch
+    {
+        SealingVerifiedLetter => "Verification of sealing",
+        NoRecordsLetter => "No records found",
+        CannotIdentifyLetter => "Records cannot be identified",
+        ObliterationLetter => "Notice of obliteration",
+        ReturnOfRecordsLetter => "Return of records",
+        CertificateLetter => "Certificate",
+        _ => kind,
+    };
+
+    /// <summary>The code of a refusal about a letter: its kind, how it was sent, or that one is owed.</summary>
+    public const string LetterCode = "court-order.letter";
+
+    // ---- The end of an order (D27, D28) ----
+
+    /// <summary>The code of every refusal to change an order the register has reduced.</summary>
+    public const string ReducedCode = "court-order.reduced";
+
+    /// <summary>The system is carrying the order out again after a restored backup.</summary>
+    public const string WaitsForRestore = "Restore";
+    /// <summary>A file of a removed record is not deleted yet.</summary>
+    public const string WaitsForFiles = "Files";
+    /// <summary>A record in the scope was not dealt with.</summary>
+    public const string WaitsForLines = "Lines";
+    /// <summary>The search finds records nobody decided since a sealing order was carried out.</summary>
+    public const string WaitsForCandidates = "Candidates";
+    /// <summary>An owed letter is not recorded as sent.</summary>
+    public const string WaitsForLetters = "Letters";
+
+    /// <summary>What an order that was carried out can still wait for before it is verified, in the order it is dealt with.</summary>
+    public static readonly IReadOnlyList<string> VerificationWaits =
+        [WaitsForRestore, WaitsForFiles, WaitsForLines, WaitsForCandidates, WaitsForLetters];
+
+    /// <summary>The effects of an order whose person the register forgets once it ended with no records.</summary>
+    public static readonly IReadOnlyList<string> ForgottenWithNoRecords = [Remove, ReIdentify, Seal];
+
+    /// <summary>
+    /// Whether the register forgets the person of an order with this effect once it ended in this status (D28). One that restricted or sealed records goes on
+    /// keeping them so, and is read for whom; one that could not be matched, or was withdrawn, says why nothing was done.
+    /// </summary>
+    public static bool ForgetsPerson(string effect, string status) => status switch
+    {
+        Verified => effect is Remove or ReIdentify,
+        NoRecords => ForgottenWithNoRecords.Contains(effect),
+        _ => false,
+    };
+
     // ---- Holds (D7) ----
 
     public const string AppealPending = "AppealPending";
