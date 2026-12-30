@@ -134,7 +134,7 @@ it('says what comes off, goes on and stays before it is sent, then what the serv
   expect(says('Comes off')).toHaveTextContent('23F Theft From Motor Vehicle');
   expect(says('Goes on')).toHaveTextContent('23C Shoplifting');
   expect(says('Stays')).toHaveTextContent('290 Destruction of Property');
-  expect(says('Your answers')).toHaveTextContent(/left behind, and named here afterwards/);
+  expect(says('Your answers')).toHaveTextContent(/left behind, and the report names it afterwards/);
   expect((await axe(container.ownerDocument.body)).violations).toEqual([]);
 
   await send();

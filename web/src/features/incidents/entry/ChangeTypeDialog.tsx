@@ -379,7 +379,13 @@ function WhatChanges({
       <dt>Comes off</dt>
       <Dd standIn>
         <Listed items={comesOff} none="Nothing" />
-        {comesOff.length > 0 && <span className={own.quiet}>The type put it on, and nobody has changed it since.</span>}
+        {comesOff.length > 0 && (
+          <span className={own.quiet}>
+            {comesOff.length === 1
+              ? 'The type put it on, and nobody has changed it since.'
+              : 'The type put them on, and nobody has changed them since.'}
+          </span>
+        )}
       </Dd>
       <dt>Goes on</dt>
       <Dd standIn>
@@ -403,8 +409,8 @@ function WhatChanges({
           <Dd standIn>
             <span className={own.quiet}>
               {change.addCodes.length > 0
-                ? `What you answered on ${change.removeOffenses.map((o) => o.code).join(' and ')} moves to the new offense where it asks the same. An answer it does not ask is left behind, and named here afterwards. What was filled in is asked again.`
-                : 'What you answered on an offense that comes off goes with it, and is named here afterwards.'}
+                ? `What you answered on ${change.removeOffenses.map((o) => o.code).join(' and ')} moves to the new offense where it asks the same. An answer it does not ask is left behind, and the report names it afterwards. What was filled in is asked again.`
+                : 'What you answered on an offense that comes off goes with it, and the report names it afterwards.'}
             </span>
           </Dd>
         </>

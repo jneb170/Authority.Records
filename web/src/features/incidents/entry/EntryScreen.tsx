@@ -982,15 +982,17 @@ function EntryForm({
               maxLength={incidentLimits.createDescription}
             />
             {crime === 'Theft' && (
-              <TheftPart
-                answers={crimeAnswers}
-                onChange={changeCrime}
-                ctx={fillContext}
-                held={heldQuestions}
-                vehicleBurglary={
-                  vehicleBurglary && { name: vehicleBurglary.name, onChoose: () => changeType(vehicleBurglary) }
-                }
-              />
+              <div className={own.whatAsks}>
+                <TheftPart
+                  answers={crimeAnswers}
+                  onChange={changeCrime}
+                  ctx={fillContext}
+                  held={heldQuestions}
+                  vehicleBurglary={
+                    vehicleBurglary && { name: vehicleBurglary.name, onChoose: () => changeType(vehicleBurglary) }
+                  }
+                />
+              </div>
             )}
             {!crime && crimeAnswers !== noCrimeAnswers && (
               <p className={own.quiet}>

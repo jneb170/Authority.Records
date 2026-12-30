@@ -416,7 +416,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
             NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property, filled)
         {
-            FilledChargeIds = request.AsRecorded ? [] : await FilledChargeIdsAsync(incident, cancellationToken),
+            FilledChargeIds = request.AsRecorded
+                ? []
+                : [.. (await FilledChargeIdsAsync(incident, cancellationToken)).Where(id => charges.Any(c => c.ChargeId == id))],
         };
     }
 

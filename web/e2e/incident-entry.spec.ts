@@ -314,7 +314,10 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
   await fillDateTime(page, 'When it happened, or last seen', aMinute());
 
   const press = async (question: string | RegExp, option: string | RegExp) => {
-    await page.getByRole('radiogroup', { name: question }).getByRole('radio', { name: option }).focus();
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
     await page.keyboard.press('Space');
   };
   await press('What kind of theft?', /shop/i);
