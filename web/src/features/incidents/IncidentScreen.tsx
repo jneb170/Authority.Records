@@ -103,6 +103,8 @@ import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
 import { useFollowFilledAnswers } from './useFollowFilledAnswers';
+import { useChangeType } from './entry/ChangeTypeDialog';
+import { useOpenedParts } from './entry/openedParts';
 import { useStartFromEntries } from './entry/useStartFromEntries';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
@@ -345,8 +347,16 @@ function IncidentEditor({
   const baseVersion = useEditBaseVersion(incident.version, pending);
   // On a draft, an answer the entry page filled in follows what is saved after it (4.13, entry by type, E13), which moves the
   // report's version. Edits not saved yet go on from the new one where only that request came between.
-  const { follow, settled, notice } = useFollowFilledAnswers(incident, user, (before, now) => {
+  const goOnFrom = (before: string, now: string) => {
     if (baseVersion.current === before) baseVersion.current = now;
+  };
+  const { follow, settled, notice } = useFollowFilledAnswers(incident, user, goOnFrom);
+  // And so where the type of a draft is changed (E10): what is typed on screen stays, and is saved after it.
+  const changeType = useChangeType(incident, user, {
+    canChange: canEdit && !heldByOther && !lock.takenOver && !sending,
+    held: nibrsDraft ? 'Save or cancel the NIBRS entry first: the offense it is on may come off.' : undefined,
+    settled,
+    onMoved: goOnFrom,
   });
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).
@@ -579,6 +589,8 @@ function IncidentEditor({
   if (narrativeTypedAs !== undefined) drafts.add('narratives');
   if (propertyDraft) drafts.add('property');
   if (personDraft || personEditDraft) drafts.add('people');
+  // A draft begun from a type is edited with that type's parts open (4.13, entry by type, E11).
+  useOpenedParts(incident, editing).forEach((part) => drafts.add(part));
   const places = Object.fromEntries(
     foldingParts.map(({ key }) => [
       key,
@@ -1194,6 +1206,7 @@ function IncidentEditor({
             <StatusBadge status={incident.status} />
             <span>ID {incident.recordNumber}</span>
             <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
+            {changeType.button}
             {/* A deleted report has no restrictions to read (the route answers 404 for it). */}
             {!incident.isDeleted && (
               <RestrictionsPanel
@@ -1241,6 +1254,7 @@ function IncidentEditor({
               />
             )}
             {notice('report')}
+            {changeType.notice}
             {lifecycleDone && (
               <div ref={doneRef} tabIndex={-1}>
                 <StatusMessage kind="success" dismissible onDismiss={() => setLifecycleDone(undefined)}>

@@ -15540,6 +15540,12 @@
           "name": {
             "type": "string"
           },
+          "nibrsCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "outsidePattern": {
             "type": "boolean"
           },
@@ -15555,7 +15561,8 @@
           "name",
           "statute",
           "level",
-          "outsidePattern"
+          "outsidePattern",
+          "nibrsCodes"
         ],
         "type": "object"
       },
@@ -24751,6 +24758,13 @@
                 "$ref": "#/components/schemas/IncidentFilledAnswersDto"
               }
             ]
+          },
+          "filledChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           },
           "findings": {
             "items": {

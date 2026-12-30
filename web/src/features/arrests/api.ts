@@ -342,15 +342,21 @@ export type IncidentResult = components['schemas']['IncidentDto'];
  * term is a name, never an identifier: the caller sends only what safeNameTerm lets through. A name's SSN comes back
  * masked and is never shown in the results.
  */
-export const nameSearchQuery = (term: string) =>
+export const nameSearchQuery = (term: string, orBusiness = false) =>
   queryOptions({
-    queryKey: ['names', 'search', term],
+    queryKey: ['names', 'search', term, ...(orBusiness ? ['or-business'] : [])],
     queryFn: ({ signal }) =>
       unwrap(() =>
         // POST /names/search, so a name never travels in a URL (#342).
         api.POST('/api/v1/names/search', {
           signal,
-          body: { nameContains: term, nameType: 'Person', sort: 'lastname', descending: false, pageSize: 10 },
+          body: {
+            nameContains: term,
+            ...(!orBusiness && { nameType: 'Person' }),
+            sort: 'lastname',
+            descending: false,
+            pageSize: 10,
+          },
         }),
       ),
     // The picker's minimum (SearchComboBox minLength 2): a shorter term is never sent.

@@ -205,7 +205,7 @@ describe('the entry page', () => {
     const { unmount } = mount('gone');
     expect(await screen.findByText('Sent to /incidents/start')).toBeInTheDocument();
     unmount();
-    types = [{ ...information, pattern: 'Theft' }];
+    types = [{ ...information, pattern: 'Vandalism' }];
     mount();
     expect(await screen.findByText('Sent to /incidents/new')).toBeInTheDocument();
   });

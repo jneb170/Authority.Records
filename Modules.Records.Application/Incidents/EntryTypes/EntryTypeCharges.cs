@@ -135,6 +135,12 @@ internal sealed class EntryTypeCharges
     public EntryTypeChargeDto? PutOnBy(ReportEntryType type) =>
         Of(type) is [{ Status: EntryTypeChargeStatus.Offered, Id: not null } only] ? only : null;
 
+    /// <summary>The NIBRS codes a charge of the catalog is known to stand for, none where they are not known.</summary>
+    public IReadOnlyList<string> NibrsCodesOf(Guid chargeId) => _byId.TryGetValue(chargeId, out var charge) ? NibrsCodesOf(charge) : [];
+
+    private static List<string> NibrsCodesOf(Charge charge) =>
+        [.. charge.NibrsCandidates.Append(charge.UcrCode).Select(c => c?.Trim().ToUpperInvariant() ?? string.Empty).Where(c => c.Length > 0).Distinct()];
+
     private EntryTypeChargeDto Row(Charge charge, EntryPattern pattern) =>
         new(charge.Id, charge.DpsOffenseCode, charge.OffenseName, charge.StatuteCitation, charge.ChargeLevel, StatusOf(charge),
             IsOutside(charge, pattern));
@@ -153,8 +159,7 @@ internal sealed class EntryTypeCharges
     {
         if (!pattern.FilesAnOffense)
             return false;
-        var known = charge.NibrsCandidates.Append(charge.UcrCode)
-            .Select(c => c?.Trim().ToUpperInvariant() ?? string.Empty).Where(c => c.Length > 0).ToList();
+        var known = NibrsCodesOf(charge);
         return known.Count > 0 && !known.Any(c => pattern.OffenseCodes.Contains(c, StringComparer.Ordinal));
     }
 }

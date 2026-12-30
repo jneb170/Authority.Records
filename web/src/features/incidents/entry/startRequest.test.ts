@@ -24,13 +24,7 @@ import {
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
-import {
-  noVehicleBurglaryAnswers,
-  vehicleBurglaryState,
-  type FillContext,
-  type StagedItem,
-  type VehicleBurglaryAnswers,
-} from './fills';
+import { noCrimeAnswers, crimeState, type FillContext, type StagedItem, type CrimeAnswers } from './fills';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Reject', nonexistentLocalTime: 'Reject' };
@@ -79,7 +73,14 @@ const page = (with_: Partial<EntryPage> = {}): EntryPage => ({
   ...with_,
 });
 
-const charge = (id: string) => ({ id, name: 'Theft', statute: 'PC 31.03', level: null, outsidePattern: false });
+const charge = (id: string) => ({
+  id,
+  name: 'Theft',
+  statute: 'PC 31.03',
+  level: null,
+  outsidePattern: false,
+  nibrsCodes: ['23H'],
+});
 
 describe('toStartRequest', () => {
   it('sends the page with its start key, its type and its place by id', () => {
@@ -525,12 +526,12 @@ describe('a crime pattern’s part of the save', () => {
     attached: false,
   };
   const answers = {
-    ...noVehicleBurglaryAnswers,
+    ...noCrimeAnswers,
     anythingTaken: 'yes' as const,
     items: [laptop],
     whoDidIt: 'nobody' as const,
   };
-  const state = vehicleBurglaryState(answers, {
+  const state = crimeState('VehicleBurglary', answers, {
     placePremiseType: '18',
     reportsCargoTheft: true,
     victimRefs: ['a'],
@@ -699,15 +700,15 @@ describe('a crime pattern’s part of the save', () => {
 
   describe('after a save whose answer was lost', () => {
     const context = { placePremiseType: '18', reportsCargoTheft: true, victimRefs: ['a'], suspectRefs: [] };
-    const crimeOf = (with_: Partial<VehicleBurglaryAnswers>, ctx: Partial<FillContext> = {}) => {
+    const crimeOf = (with_: Partial<CrimeAnswers>, ctx: Partial<FillContext> = {}) => {
       const all = { ...answers, ...with_ };
       return {
         items: all.anythingTaken === 'yes' ? all.items : [],
         stolenRoleId: 'role-stolen',
-        state: vehicleBurglaryState(all, { ...context, ...ctx }),
+        state: crimeState('VehicleBurglary', all, { ...context, ...ctx }),
       };
     };
-    const changes = (with_: Partial<VehicleBurglaryAnswers>, ctx?: Partial<FillContext>) =>
+    const changes = (with_: Partial<CrimeAnswers>, ctx?: Partial<FillContext>) =>
       changedSince([page({ crime })], page({ crime: crimeOf(with_, ctx) }));
     const says = (...now: Parameters<typeof changes>) => changes(...now).map((c) => c.says);
     const asListed = 'Black Dell Latitude (Computer Hardware/Software, $1,200)';

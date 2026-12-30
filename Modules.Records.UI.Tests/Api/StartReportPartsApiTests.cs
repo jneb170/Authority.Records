@@ -884,6 +884,62 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal("Unknown user", await CheckedByAsync());
     }
 
+    /// <summary>
+    /// A shoplifting as the Theft page sends it (4.13 PR 10b): a shop not on file is the victim, of the type the officer chose, and
+    /// the offense is the one of the kind of theft.
+    /// </summary>
+    [Fact]
+    public async Task A_shoplifting_from_a_new_business_is_saved_with_the_shop_as_its_victim()
+    {
+        var scene = await SceneAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var shop = new
+        {
+            nameType = "Business", lastOrBusinessName = Unique("Corner Market"), primaryPhone = "972-555-0143", isCitizen = false, isUnidentified = false,
+            identifiers = Array.Empty<object>(), reviewedMatchNameIds = Array.Empty<Guid>(), notDuplicateReason = (string?)null,
+        };
+        var request = new
+        {
+            startKey = Guid.NewGuid(), description = "Shoplifting", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            people = new object[] { new { @ref = "p1", @new = shop, roles = new object[] { new { roleId = scene.Victim } }, differentFromRefs = Array.Empty<string>() } },
+            offenses = new object[]
+            {
+                new
+                {
+                    @ref = "offense-23C", offenseCode = "23C", propertyLoss = "1",
+                    details = new { attemptedCompleted = "A", locationType = "12", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" } },
+                },
+            },
+            victims = new object[] { new { @ref = "victim-p1", personRef = "p1", details = new { victimType = "B", offenseCodes = new[] { "23C" } } } },
+            offenders = Array.Empty<object>(), unknownOffender = true, cargoTheft = (bool?)null,
+            filledAnswers = new object[]
+            {
+                new { answer = "offense", @ref = "offense-23C", value = "23C", kind = "FromEntries" },
+                new { answer = "7", @ref = "offense-23C", value = "A", kind = "FromEntries" },
+                new { answer = "9", @ref = "offense-23C", value = "12", kind = "FromEntries" },
+                new { answer = "14", @ref = "offense-23C", value = "1", kind = "FromEntries" },
+                new { answer = "8", @ref = "offense-23C", value = "N", kind = "Usual" },
+                new { answer = "24", @ref = "victim-p1", value = "23C", kind = "FromEntries" },
+                new { answer = "36", @ref = (string?)null, value = "00", kind = "FromEntries" },
+            },
+        };
+
+        var started = await ReadAsync(await client.PostAsync(Route, request), HttpStatusCode.Created);
+
+        var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
+        Assert.Equal(("23C", "A", "12", "1"), Assert.Single(incident.Offenses.Select(o => (o.OffenseCode, o.AttemptedCompleted, o.LocationType, o.PropertyLoss))));
+        var victim = Assert.Single(incident.Victims);
+        Assert.Equal("B", victim.VictimType);
+        Assert.NotNull(victim.NameId);
+        // The kind of victim is the officer's answer: only its connection to the offense is on the list.
+        Assert.Equal(["24"], incident.FilledAnswers.Where(a => a.EntryId == victim.Id).Select(a => a.Answer));
+        Assert.Equal(7, incident.FilledAnswers.Count);
+        // The state report's own check has nothing against the victim.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{incident.Id}/nibrs"), HttpStatusCode.OK);
+        Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Victim");
+        Assert.Empty(nibrs.GetProperty("filledChargeIds").EnumerateArray());
+    }
+
     [Fact]
     public async Task A_report_that_was_not_filled_in_names_no_list()
     {

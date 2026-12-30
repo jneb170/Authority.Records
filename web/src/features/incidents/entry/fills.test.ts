@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answersAfterChange,
   attachedAhead,
-  biasUnanswered,
-  canBeTakenFromACar,
+  canBeTaken,
   cargoAsked,
   chargeIsOutside,
   fillTable,
   filledLocationType,
   kindsOfPlace,
-  noVehicleBurglaryAnswers,
+  kindsOfTheft,
+  noCrimeAnswers,
+  openQuestions,
+  placesOffered,
   vehicleBurglaryOffenses,
-  vehicleBurglaryState,
+  crimeState,
+  whyNoOffense,
   type FillContext,
   type StagedItem,
-  type VehicleBurglaryAnswers,
+  type CrimeAnswers,
 } from './fills';
 
 const laptop: StagedItem = {
@@ -37,12 +41,14 @@ const converter: StagedItem = {
 };
 
 const ctx: FillContext = { placePremiseType: undefined, reportsCargoTheft: true, victimRefs: ['p1'], suspectRefs: [] };
-const page = (with_: Partial<VehicleBurglaryAnswers> = {}): VehicleBurglaryAnswers => ({
-  ...noVehicleBurglaryAnswers,
+const page = (with_: Partial<CrimeAnswers> = {}): CrimeAnswers => ({
+  ...noCrimeAnswers,
   ...with_,
 });
-const filledOf = (a: VehicleBurglaryAnswers, c: FillContext = ctx) =>
-  vehicleBurglaryState(a, c).filled.map((f) => `${f.rule} ${f.answer}${f.ref ? `@${f.ref}` : ''}=${f.value} ${f.kind}`);
+const filledOf = (a: CrimeAnswers, c: FillContext = ctx) =>
+  crimeState('VehicleBurglary', a, c).filled.map(
+    (f) => `${f.rule} ${f.answer}${f.ref ? `@${f.ref}` : ''}=${f.value} ${f.kind}`,
+  );
 
 describe('the fill table', () => {
   it('has one row per rule, each with an answer, a kind and its values', () => {
@@ -67,7 +73,7 @@ describe('the offenses of a vehicle burglary', () => {
     expect(vehicleBurglaryOffenses(page({ anythingTaken: 'yes', items: [laptop, converter] }))).toEqual(['23F', '23G']);
   });
   it('never files a burglary or a vandalism for the broken window', () => {
-    const state = vehicleBurglaryState(page({ anythingTaken: 'yes', items: [laptop, converter] }), ctx);
+    const state = crimeState('VehicleBurglary', page({ anythingTaken: 'yes', items: [laptop, converter] }), ctx);
     expect(state.offenses.map((o) => o.offenseCode)).not.toContain('220');
     expect(state.offenses.map((o) => o.offenseCode)).not.toContain('290');
   });
@@ -84,20 +90,20 @@ describe('attempted or completed (7) and the loss (14)', () => {
   it('is completed when something was taken (attempted)', () => {
     const a = page({ anythingTaken: 'yes', items: [laptop] });
     expect(filledOf(a)).toContain('attempted 7@offense-23F=C FromEntries');
-    expect(vehicleBurglaryState(a, ctx).offenses[0]?.propertyLoss).toBeNull();
+    expect(crimeState('VehicleBurglary', a, ctx).offenses[0]?.propertyLoss).toBeNull();
   });
   it('is attempted with loss None when nothing was taken (nothing-taken)', () => {
     const a = page({ anythingTaken: 'no' });
     expect(filledOf(a)).toEqual(
       expect.arrayContaining(['attempted 7@offense-23F=A FromEntries', 'nothing-taken 14@offense-23F=1 FromEntries']),
     );
-    const offense = vehicleBurglaryState(a, ctx).offenses[0];
+    const offense = crimeState('VehicleBurglary', a, ctx).offenses[0];
     expect(offense?.details.attemptedCompleted).toBe('A');
     expect(offense?.propertyLoss).toBe('1');
   });
   it('is not filled in before the question is answered', () => {
     expect(filledOf(page()).some((f) => f.startsWith('attempted') || f.startsWith('nothing-taken'))).toBe(false);
-    expect(vehicleBurglaryState(page(), ctx).offenses[0]?.details.attemptedCompleted).toBeNull();
+    expect(crimeState('VehicleBurglary', page(), ctx).offenses[0]?.details.attemptedCompleted).toBeNull();
   });
 });
 
@@ -105,7 +111,8 @@ describe('the location type (9)', () => {
   it.each(kindsOfPlace.filter((k) => k.locationType))('is $locationType for "$label" (place)', (kind) => {
     const a = page({ kindOfPlace: kind.id });
     expect(filledLocationType(a, ctx)).toBe(kind.locationType);
-    expect(filledOf(a)).toContain(`place 9@offense-23F=${kind.locationType} FromEntries`);
+    const rule = ['07', '08', '12', '24'].includes(kind.locationType ?? '') ? 'place-store' : 'place';
+    expect(filledOf(a)).toContain(`${rule} 9@offense-23F=${kind.locationType} FromEntries`);
   });
   it('is the place’s own premise type before the page’s question', () => {
     expect(filledLocationType(page({ kindOfPlace: 'street' }), { placePremiseType: '05' })).toBe('05');
@@ -115,8 +122,8 @@ describe('the location type (9)', () => {
     (code) => {
       const a = page({ kindOfPlace: 'other', otherLocationType: code });
       expect(filledLocationType(a, ctx)).toBeUndefined();
-      expect(vehicleBurglaryState(a, ctx).offenses[0]?.details.locationType).toBe(code || null);
-      expect(vehicleBurglaryState(a, ctx).filled.map((f) => f.answer)).not.toContain('9');
+      expect(crimeState('VehicleBurglary', a, ctx).offenses[0]?.details.locationType).toBe(code || null);
+      expect(crimeState('VehicleBurglary', a, ctx).filled.map((f) => f.answer)).not.toContain('9');
       // The place's own kind still goes first, and that is filled in.
       expect(filledOf(a, { ...ctx, placePremiseType: '05' })).toContain('place 9@offense-23F=05 FromEntries');
     },
@@ -126,7 +133,7 @@ describe('the location type (9)', () => {
 describe('the victim (24, 25)', () => {
   it('connects every victim to every offense, as an individual (victim-offenses, victim-type)', () => {
     const a = page({ anythingTaken: 'yes', items: [laptop, converter] });
-    const state = vehicleBurglaryState(a, { ...ctx, victimRefs: ['p1', 'p2'] });
+    const state = crimeState('VehicleBurglary', a, { ...ctx, victimRefs: ['p1', 'p2'] });
     expect(state.victims).toEqual([
       { ref: 'victim-p1', personRef: 'p1', details: { victimType: 'I', offenseCodes: ['23F', '23G'] } },
       { ref: 'victim-p2', personRef: 'p2', details: { victimType: 'I', offenseCodes: ['23F', '23G'] } },
@@ -139,15 +146,15 @@ describe('the victim (24, 25)', () => {
     );
   });
   it.each(['26', '27', '28'])('never lists age, sex or race (%s)', (answer) => {
-    expect(vehicleBurglaryState(page(), ctx).victims).toHaveLength(1);
-    expect(vehicleBurglaryState(page(), ctx).filled.map((f) => f.answer)).not.toContain(answer);
+    expect(crimeState('VehicleBurglary', page(), ctx).victims).toHaveLength(1);
+    expect(crimeState('VehicleBurglary', page(), ctx).filled.map((f) => f.answer)).not.toContain(answer);
   });
 });
 
 describe('the offender (36) and "suspected of using" (8)', () => {
   it('files the unknown offender and the usual answer only on "Nobody saw anyone" (nobody-seen, not-using)', () => {
     const a = page({ whoDidIt: 'nobody' });
-    const state = vehicleBurglaryState(a, ctx);
+    const state = crimeState('VehicleBurglary', a, ctx);
     expect(state.unknownOffender).toBe(true);
     expect(state.offenders).toEqual([]);
     expect(state.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['N']);
@@ -157,7 +164,7 @@ describe('the offender (36) and "suspected of using" (8)', () => {
   });
   it.each(['known', 'seen', ''] as const)('asks, and fills in nothing, on "%s"', (whoDidIt) => {
     const a = page({ whoDidIt, own: { suspectedOfUsing: ['A'] } });
-    const state = vehicleBurglaryState(a, { ...ctx, suspectRefs: ['p9'] });
+    const state = crimeState('VehicleBurglary', a, { ...ctx, suspectRefs: ['p9'] });
     expect(state.unknownOffender).toBe(false);
     expect(state.offenders).toEqual([{ ref: 'offender-p9', personRef: 'p9', details: {} }]);
     expect(state.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A']);
@@ -167,31 +174,33 @@ describe('the offender (36) and "suspected of using" (8)', () => {
   it.each(['known', 'seen', 'nobody', ''] as const)(
     'keeps the officer’s answer to it on "%s", whichever it was given on',
     (whoDidIt) => {
-      const state = vehicleBurglaryState(page({ whoDidIt, own: { suspectedOfUsing: ['A'] } }), ctx);
+      const state = crimeState('VehicleBurglary', page({ whoDidIt, own: { suspectedOfUsing: ['A'] } }), ctx);
       expect(state.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A']);
       expect(state.filled.map((f) => f.answer)).not.toContain('8');
     },
   );
   it('never sends a suspect beside the unknown offender', () => {
-    expect(vehicleBurglaryState(page({ whoDidIt: 'nobody' }), { ...ctx, suspectRefs: ['p9'] }).offenders).toEqual([]);
+    expect(
+      crimeState('VehicleBurglary', page({ whoDidIt: 'nobody' }), { ...ctx, suspectRefs: ['p9'] }).offenders,
+    ).toEqual([]);
   });
 });
 
 describe('cargo theft (2A)', () => {
   it('is "not a cargo theft" where the agency reports it and an offense asks it (not-cargo)', () => {
-    expect(vehicleBurglaryState(page(), ctx).cargoTheft).toBe(false);
+    expect(crimeState('VehicleBurglary', page(), ctx).cargoTheft).toBe(false);
     expect(filledOf(page())).toContain('not-cargo 2A=N Usual');
   });
   it('is not filled in where the agency does not report cargo theft', () => {
-    const state = vehicleBurglaryState(page(), { ...ctx, reportsCargoTheft: false });
+    const state = crimeState('VehicleBurglary', page(), { ...ctx, reportsCargoTheft: false });
     expect(state.cargoTheft).toBeNull();
     expect(state.filled.map((f) => f.answer)).not.toContain('2A');
   });
   it('goes with the last offense that asks it, the officer’s own answer too', () => {
     const partsOnly = page({ anythingTaken: 'yes', items: [converter] });
     expect(cargoAsked(['23G'], ctx)).toBe(false);
-    expect(vehicleBurglaryState(partsOnly, ctx).cargoTheft).toBeNull();
-    expect(vehicleBurglaryState({ ...partsOnly, own: { cargoTheft: true } }, ctx).cargoTheft).toBeNull();
+    expect(crimeState('VehicleBurglary', partsOnly, ctx).cargoTheft).toBeNull();
+    expect(crimeState('VehicleBurglary', { ...partsOnly, own: { cargoTheft: true } }, ctx).cargoTheft).toBeNull();
     expect(filledOf(partsOnly).some((f) => f.startsWith('not-cargo'))).toBe(false);
   });
 });
@@ -205,7 +214,7 @@ describe('an answer the officer chose', () => {
       whoDidIt: 'nobody',
       own: { attempted: 'A', locationType: '18', cargoTheft: true, suspectedOfUsing: ['D'] },
     });
-    const state = vehicleBurglaryState(a, ctx);
+    const state = crimeState('VehicleBurglary', a, ctx);
     expect(state.offenses[0]?.details).toMatchObject({
       attemptedCompleted: 'A',
       locationType: '18',
@@ -221,7 +230,7 @@ describe('an answer the officer chose', () => {
       kindOfPlace: 'street',
       own: { attempted: 'C', locationType: '13' },
     });
-    const answers = vehicleBurglaryState(a, ctx).filled.map((f) => f.answer);
+    const answers = crimeState('VehicleBurglary', a, ctx).filled.map((f) => f.answer);
     expect(answers).not.toContain('7');
     expect(answers).not.toContain('9');
   });
@@ -229,16 +238,16 @@ describe('an answer the officer chose', () => {
 
 describe('a charge of another offense (E3)', () => {
   it('is one whose known codes hold none of this page’s, as the server says it', () => {
-    expect(chargeIsOutside({ ucrCode: '290' })).toBe(true);
-    expect(chargeIsOutside({ ucrCode: '290', nibrsCandidateCodes: '220,240' })).toBe(true);
-    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: '23F,23H' })).toBe(false);
-    expect(chargeIsOutside({ ucrCode: ' 23g ', nibrsCandidateCodes: null })).toBe(false);
+    expect(chargeIsOutside({ ucrCode: '290' }, 'VehicleBurglary')).toBe(true);
+    expect(chargeIsOutside({ ucrCode: '290', nibrsCandidateCodes: '220,240' }, 'VehicleBurglary')).toBe(true);
+    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: '23F,23H' }, 'VehicleBurglary')).toBe(false);
+    expect(chargeIsOutside({ ucrCode: ' 23g ', nibrsCandidateCodes: null }, 'VehicleBurglary')).toBe(false);
     // Codes nobody knows warn of nothing.
-    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: null })).toBe(false);
+    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: null }, 'VehicleBurglary')).toBe(false);
   });
   it('alone on the page fills in no offense, nor what hangs on one; who did it stays answered', () => {
     const a = page({ anythingTaken: 'yes', items: [laptop], kindOfPlace: 'street', whoDidIt: 'nobody' });
-    const state = vehicleBurglaryState(a, { ...ctx, noOffense: true });
+    const state = crimeState('VehicleBurglary', a, { ...ctx, noOffense: true });
     expect(state).toEqual({
       offenses: [],
       victims: [],
@@ -247,38 +256,160 @@ describe('a charge of another offense (E3)', () => {
       cargoTheft: null,
       filled: [{ rule: 'nobody-seen', answer: '36', value: '00', kind: 'FromEntries' }],
     });
-    expect(biasUnanswered(a, { noOffense: true })).toEqual([]);
+    expect(openQuestions('VehicleBurglary', a, { ...ctx, noOffense: true })).toEqual([]);
   });
 });
 
 describe('the kinds of item', () => {
   it('leave out motor vehicles and structures, which these offenses cannot have stolen (error 390)', () => {
-    for (const code of ['03', '05', '24', '28', '37', '29', '35']) expect(canBeTakenFromACar(code)).toBe(false);
-    for (const code of ['07', '13', '20', '38', '77']) expect(canBeTakenFromACar(code)).toBe(true);
+    for (const code of ['03', '05', '24', '28', '37', '29', '35']) expect(canBeTaken(code)).toBe(false);
+    for (const code of ['07', '13', '20', '38', '77']) expect(canBeTaken(code)).toBe(true);
   });
 });
 
 describe('bias (8A)', () => {
   it('is never filled in, and is sent only as answered', () => {
     const a = page({ bias: { '23F': { answer: 'no', kinds: [] } } });
-    const state = vehicleBurglaryState(a, ctx);
+    const state = crimeState('VehicleBurglary', a, ctx);
     expect(state.offenses[0]?.details.biasMotivations).toEqual(['88']);
     expect(state.filled.map((f) => f.answer)).not.toContain('8A');
-    expect(vehicleBurglaryState(page(), ctx).offenses[0]?.details.biasMotivations).toEqual([]);
+    expect(crimeState('VehicleBurglary', page(), ctx).offenses[0]?.details.biasMotivations).toEqual([]);
     expect(
-      vehicleBurglaryState(page({ bias: { '23F': { answer: 'yes', kinds: ['12', '21'] } } }), ctx).offenses[0]?.details
-        .biasMotivations,
+      crimeState('VehicleBurglary', page({ bias: { '23F': { answer: 'yes', kinds: ['12', '21'] } } }), ctx).offenses[0]
+        ?.details.biasMotivations,
     ).toEqual(['12', '21']);
     expect(
-      vehicleBurglaryState(page({ bias: { '23F': { answer: 'unknown', kinds: [] } } }), ctx).offenses[0]?.details
-        .biasMotivations,
+      crimeState('VehicleBurglary', page({ bias: { '23F': { answer: 'unknown', kinds: [] } } }), ctx).offenses[0]
+        ?.details.biasMotivations,
     ).toEqual(['99']);
   });
   it('is unanswered until each offense has an answer, and Yes has a kind', () => {
+    const asked = (a: CrimeAnswers) =>
+      openQuestions('VehicleBurglary', a, ctx).map((q) => (q.ask === 'bias' ? q.offenseCode : q.ask));
     const both = { anythingTaken: 'yes' as const, items: [laptop, converter] };
-    expect(biasUnanswered(page(both))).toEqual(['23F', '23G']);
-    expect(biasUnanswered(page({ ...both, bias: { '23F': { answer: 'no', kinds: [] } } }))).toEqual(['23G']);
-    expect(biasUnanswered(page({ bias: { '23F': { answer: 'yes', kinds: [] } } }))).toEqual(['23F']);
-    expect(biasUnanswered(page({ bias: { '23F': { answer: 'yes', kinds: ['12'] } } }))).toEqual([]);
+    expect(asked(page(both))).toEqual(['23F', '23G']);
+    expect(asked(page({ ...both, bias: { '23F': { answer: 'no', kinds: [] } } }))).toEqual(['23G']);
+    expect(asked(page({ bias: { '23F': { answer: 'yes', kinds: [] } } }))).toEqual(['23F']);
+    expect(asked(page({ bias: { '23F': { answer: 'yes', kinds: ['12'] } } }))).toEqual([]);
+  });
+});
+
+describe('a theft', () => {
+  const theft = (with_: Partial<CrimeAnswers> = {}, more: Partial<FillContext> = {}) =>
+    crimeState('Theft', page(with_), { ...ctx, ...more });
+  const said = (state: ReturnType<typeof theft>) =>
+    state.filled.map((f) => `${f.rule} ${f.answer}=${f.value} ${f.kind}`);
+
+  it.each(kindsOfTheft)('is $offense for $id, from the type or from the answer', ({ id, offense }) => {
+    const byType = theft({ force: 'no' }, { typeKind: id });
+    expect(byType.offenses.map((o) => o.offenseCode)).toEqual([offense]);
+    expect(said(byType)).toContain(`theft-type offense=${offense} FromType`);
+    const byAnswer = theft({ kindOfTheft: id, force: 'no' });
+    expect(byAnswer.offenses.map((o) => o.offenseCode)).toEqual([offense]);
+    expect(said(byAnswer)).toContain(`theft-kind offense=${offense} FromEntries`);
+  });
+
+  it('is completed with what they got away with, and attempted with loss None with nothing', () => {
+    const took = theft({ kindOfTheft: 'Other', anythingTaken: 'yes', items: [laptop] });
+    expect(took.offenses[0]).toMatchObject({ details: { attemptedCompleted: 'C' }, propertyLoss: null });
+    const nothing = theft({ kindOfTheft: 'Other', anythingTaken: 'no' });
+    expect(nothing.offenses[0]).toMatchObject({ details: { attemptedCompleted: 'A' }, propertyLoss: '1' });
+    expect(said(nothing)).toEqual(
+      expect.arrayContaining(['attempted 7=A FromEntries', 'nothing-taken 14=1 FromEntries']),
+    );
+  });
+
+  it('fills in nothing of an offense until its kind is known, and asks only that', () => {
+    const state = theft({ anythingTaken: 'yes', items: [laptop], kindOfPlace: 'home', whoDidIt: 'nobody' });
+    expect([state.offenses, state.victims, state.cargoTheft]).toEqual([[], [], null]);
+    expect(said(state)).toEqual(['nobody-seen 36=00 FromEntries']);
+    expect(whyNoOffense('Theft', page(), ctx)).toBe('kind');
+    expect(openQuestions('Theft', page(), ctx)).toEqual([{ ask: 'kind' }]);
+  });
+
+  it.each(kindsOfTheft)('asks about force beside a robbery alone: $id', ({ id, offense }) => {
+    const a = page({ kindOfTheft: id, bias: { theft: { answer: 'no', kinds: [] } } });
+    const asks = ['23A', '23B', '23C'].includes(offense);
+    expect(openQuestions('Theft', a, ctx)).toEqual(asks ? [{ ask: 'force' }] : []);
+    const withForce = crimeState('Theft', { ...a, force: 'yes' }, ctx);
+    // With force it is a robbery: the page files no theft, and never the robbery either.
+    expect(withForce.offenses.map((o) => o.offenseCode)).toEqual(asks ? [] : [offense]);
+    expect(whyNoOffense('Theft', { ...a, force: 'yes' }, ctx)).toBe(asks ? 'force' : undefined);
+  });
+
+  it.each([
+    ['23C', 'Shoplifting'],
+    ['23G', 'VehiclePart'],
+    ['23A', 'FromPocket'],
+  ] as const)('answers no cargo theft on %s, which does not ask it', (_, kindOfTheft) => {
+    expect(theft({ kindOfTheft }).cargoTheft).toBeNull();
+  });
+  it.each(['FromBuilding', 'FromVehicle', 'Other'] as const)('is not a cargo theft from %s', (kindOfTheft) => {
+    expect(said(theft({ kindOfTheft }))).toContain('not-cargo 2A=N Usual');
+    // Not asked where the agency does not report it, and never listed once the officer answered, the same answer included.
+    expect(theft({ kindOfTheft }, { reportsCargoTheft: false }).cargoTheft).toBeNull();
+    const own = theft({ kindOfTheft, own: { cargoTheft: false } });
+    expect(own.cargoTheft).toBe(false);
+    expect(own.filled.some((f) => f.answer === '2A')).toBe(false);
+  });
+
+  it('files an individual, and an organization only as the officer said what it is', () => {
+    const shop = { victimRefs: ['p1', 'shop'], organizationRefs: ['shop'] };
+    const asked = theft({ kindOfTheft: 'Shoplifting', force: 'no' }, shop);
+    expect(asked.victims.map((v) => [v.personRef, v.details?.victimType])).toEqual([['p1', 'I']]);
+    expect(openQuestions('Theft', page({ kindOfTheft: 'Shoplifting', force: 'no' }), { ...ctx, ...shop })).toEqual([
+      { ask: 'victimType', personRef: 'shop' },
+      { ask: 'bias', offenseCode: '23C' },
+    ]);
+    const answered = theft({ kindOfTheft: 'Shoplifting', force: 'no', victimTypes: { shop: 'B' } }, shop);
+    expect(answered.victims[1]?.details).toMatchObject({ victimType: 'B', offenseCodes: ['23C'] });
+    expect(answered.filled.filter((f) => f.ref === 'victim-shop').map((f) => f.answer)).toEqual(['24']);
+  });
+
+  it('lists no answer the officer chose, also where it is the one the page would fill in', () => {
+    const own = { attempted: 'C', locationType: '20', suspectedOfUsing: ['N'] };
+    const state = theft({
+      kindOfTheft: 'Other',
+      anythingTaken: 'yes',
+      items: [laptop],
+      kindOfPlace: 'home',
+      whoDidIt: 'nobody',
+      own,
+    });
+    expect(state.offenses[0]?.details).toMatchObject({ attemptedCompleted: 'C', locationType: '20' });
+    expect(state.filled.map((f) => f.answer).filter((answer) => ['7', '8', '9'].includes(answer))).toEqual([]);
+  });
+
+  it('offers the kinds of shop for a shoplifting, and keeps an answer given before among them', () => {
+    const offered = (codes: string[], chosen: CrimeAnswers['kindOfPlace'] = '') =>
+      placesOffered(codes, chosen).map((k) => k.id);
+    expect(offered(['23C'])).toEqual(['departmentStore', 'grocery', 'convenienceStore', 'specialtyStore', 'other']);
+    expect(offered(['23H'])).toEqual(['street', 'parkingLot', 'home', 'other']);
+    expect(offered(['23C'], 'home')).toContain('home');
+  });
+
+  it('offers no kind of item that error 390 refuses from a shop or a pocket', () => {
+    expect(canBeTaken('01', ['23C'])).toBe(false);
+    expect(canBeTaken('01', ['23H'])).toBe(true);
+    expect(canBeTaken('66', ['23A'])).toBe(false);
+    expect(canBeTaken('66', ['23C'])).toBe(true);
+  });
+});
+
+describe('answersAfterChange', () => {
+  const crimeOf = (crime: 'Theft' | 'VehicleBurglary' | undefined) => ({ crime, typeKind: null });
+  const no = { answer: 'no' as const, kinds: [] };
+  it('keeps everything, and takes the bias answer to the offense in place of the old one', () => {
+    const a = page({ anythingTaken: 'yes', items: [converter], kindOfPlace: 'home', bias: { '23G': no } });
+    const theft = answersAfterChange(a, crimeOf('VehicleBurglary'), crimeOf('Theft'));
+    expect(theft).toEqual({ ...a, bias: { '23G': no, theft: no } });
+    expect(
+      answersAfterChange(page({ bias: { theft: no } }), crimeOf('Theft'), crimeOf('VehicleBurglary')).bias,
+    ).toEqual({ theft: no, '23F': no });
+  });
+  it('changes nothing where neither or one of the two is a crime with a page', () => {
+    const a = page({ bias: { '23F': no } });
+    expect(answersAfterChange(a, crimeOf('VehicleBurglary'), crimeOf(undefined))).toBe(a);
+    expect(answersAfterChange(a, crimeOf('Theft'), crimeOf('Theft'))).toBe(a);
   });
 });

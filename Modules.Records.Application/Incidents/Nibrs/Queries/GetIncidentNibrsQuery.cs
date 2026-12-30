@@ -55,6 +55,13 @@ public sealed record IncidentNibrsDto(
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
 
+    /// <summary>
+    /// The charges of <see cref="Charges"/> that nobody chose: the one the report's type put on, still the same link (roadmap 4.13,
+    /// entry by type, E10). A change of type may take these off and no other. Said of a draft only, and apart from
+    /// <see cref="FilledAnswers"/>, since a charge is no answer of the state report and is not checked with them.
+    /// </summary>
+    public IReadOnlyList<Guid> FilledChargeIds { get; init; } = [];
+
     /// <summary>Linked charges point to a Group A offense, but none is reported yet.</summary>
     public bool ChargesSuggestGroupA => Offenses.Count == 0 && Charges.Any(c => c.GroupACandidates.Count > 0);
 
@@ -407,7 +414,19 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         var filled = request.AsRecorded ? null : await FilledAnswersAsync(incident, cancellationToken);
 
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property, filled);
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property, filled)
+        {
+            FilledChargeIds = request.AsRecorded ? [] : await FilledChargeIdsAsync(incident, cancellationToken),
+        };
+    }
+
+    private async Task<IReadOnlyList<Guid>> FilledChargeIdsAsync(Incident incident, CancellationToken cancellationToken)
+    {
+        if (incident.Status != RecordStatus.Draft || incident.FilledAnswers.All(a => a.Answer != IncidentFilledAnswer.Charge))
+            return [];
+        var links = await db.IncidentChargeLinks.AsNoTracking()
+            .Where(l => l.IncidentId == incident.Id).Select(l => new { l.Id, l.ChargeId }).ToListAsync(cancellationToken);
+        return [.. links.Where(l => incident.IsUntouchedChargeOfType(l.Id, l.ChargeId)).Select(l => l.ChargeId).Order()];
     }
 
     private async Task<IncidentFilledAnswersDto?> FilledAnswersAsync(Incident incident, CancellationToken cancellationToken)

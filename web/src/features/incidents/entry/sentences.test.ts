@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   itemWords,
+  theftSentences,
   totalLoss,
   vehicleBurglarySentences,
   writtenPlace,
@@ -128,6 +129,32 @@ describe('the sentences of a vehicle burglary', () => {
       entries({ items: [laptop, bag], whoDidIt: 'known', suspects: [{ label: 'Sam Cole' }] }),
     ).join(' ');
     expect(text).not.toMatch(/\b(he|she|they|his|her|their|him|them|I)\b/);
+  });
+});
+
+describe('the sentences of a theft', () => {
+  it('says from where and between which times', () => {
+    expect(theftSentences(entries({ whoDidIt: 'nobody' }))).toEqual([
+      'Ana Rivera reported that a black Dell Latitude (computer hardware/software) was taken from 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
+      'No suspect was seen.',
+    ]);
+  });
+  it('says "on" with one time, and nothing without a time or a place', () => {
+    expect(theftSentences(entries({ to: '', reportedBy: undefined }))[0]).toBe(
+      'A black Dell Latitude (computer hardware/software) was reported taken from 100 Main St, Plano on 12/23/2026 at 22:00.',
+    );
+    expect(theftSentences(entries({ from: '', to: '' }))).toEqual([]);
+    expect(theftSentences(entries({ place: undefined }))).toEqual([]);
+  });
+  it('says only that nothing was taken where they got away with nothing', () => {
+    expect(theftSentences(entries({ anythingTaken: 'no', to: '' }))).toEqual([
+      'Ana Rivera reported that nothing was taken from 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+  });
+  it('writes a withheld place as "the location"', () => {
+    expect(theftSentences(entries({ place: { line: 'Hidden', withheld: true } }))[0]).toContain(
+      'taken from the location between',
+    );
   });
 });
 

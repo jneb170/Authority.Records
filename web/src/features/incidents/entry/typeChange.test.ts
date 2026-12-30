@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { IncidentNibrs } from '../nibrs/api';
+import type { EntryChoice } from './api';
+import { changedLines, typeChange, type TypeChangeResult } from './typeChange';
+
+const offense = (id: string, offenseCode: string) => ({ id, offenseCode, offenseName: `Name of ${offenseCode}` });
+const charge = (chargeId: string, ...codes: string[]) => ({
+  chargeId,
+  offenseName: `Charge ${chargeId}`,
+  mappedCodeCount: codes.length,
+  groupACandidates: codes.map((code) => ({ code })),
+});
+/** A vehicle burglary as its page saved it: the offense and the charge are the type's, and nobody has changed either. */
+const report = (over: object = {}) =>
+  ({
+    offenses: [offense('o1', '23F')],
+    charges: [charge('burglary', '23F')],
+    filledChargeIds: ['burglary'],
+    property: { segments: [{ lossType: '7', descriptions: [{ code: '07' }] }] },
+    filledAnswers: {
+      answers: [
+        { answer: 'offense', entryId: 'o1' },
+        { answer: '7', entryId: 'o1' },
+      ],
+    },
+    ...over,
+  }) as unknown as IncidentNibrs;
+const theft = (over: Partial<EntryChoice> = {}): EntryChoice => ({
+  id: 't1',
+  name: 'Theft',
+  hint: '',
+  group: 'Crime',
+  pattern: 'Theft',
+  kind: null,
+  openParts: [],
+  charges: [],
+  putsChargeOn: false,
+  sentencesStartNarrative: true,
+  ...over,
+});
+const its = (id: string, outsidePattern = false) => ({
+  id,
+  name: `Charge ${id}`,
+  statute: null,
+  level: null,
+  outsidePattern,
+  nibrsCodes: [],
+});
+const asked = { kindOfTheft: '', force: '' } as const;
+
+describe('typeChange', () => {
+  it('takes off what the old type put on, and puts on the kind the officer says', () => {
+    const change = typeChange(report(), theft(), { kindOfTheft: 'Shoplifting', force: 'no' });
+    expect(change.removeOffenses).toEqual([{ id: 'o1', code: '23F', name: 'Name of 23F' }]);
+    expect(change.removeCharges).toEqual([{ id: 'burglary', name: 'Charge burglary' }]);
+    expect(change.addCodes).toEqual(['23C']);
+    expect([change.keptOffenses, change.keptCharges, change.addCharge, change.why]).toEqual([
+      [],
+      [],
+      undefined,
+      undefined,
+    ]);
+  });
+  it('never offers to take off an offense or a charge the officer added or changed', () => {
+    const change = typeChange(
+      report({
+        offenses: [offense('o1', '23F'), offense('o2', '290')],
+        charges: [charge('burglary', '23F'), charge('own', '23H')],
+        filledChargeIds: [],
+        filledAnswers: { answers: [{ answer: '7', entryId: 'o1' }] },
+      }),
+      theft({ kind: 'Other' }),
+      asked,
+    );
+    expect([change.removeOffenses, change.removeCharges]).toEqual([[], []]);
+    expect(change.keptOffenses.map((o) => o.code)).toEqual(['23F', '290']);
+    expect(change.keptCharges.map((c) => c.id)).toEqual(['burglary', 'own']);
+    expect(change.addCodes).toEqual(['23H']);
+  });
+  it('leaves an offense and a charge both types have', () => {
+    const to = theft({ kind: 'FromVehicle', putsChargeOn: true, charges: [its('burglary')] });
+    const change = typeChange(report(), to, asked);
+    expect([change.removeOffenses, change.addCodes, change.removeCharges, change.addCharge]).toEqual([
+      [],
+      [],
+      [],
+      undefined,
+    ]);
+    expect(change.keptOffenses.map((o) => o.code)).toEqual(['23F']);
+  });
+  it('puts on the one charge of the new type, and never one of a list', () => {
+    const one = theft({ kind: 'Other', putsChargeOn: true, charges: [its('theft')] });
+    expect(typeChange(report(), one, asked).addCharge).toEqual({ id: 'theft', name: 'Charge theft' });
+    const two = theft({ kind: 'Other', charges: [its('theft'), its('felony')] });
+    expect(typeChange(report(), two, asked).addCharge).toBeUndefined();
+  });
+  it('fills in no offense with force, which is a robbery, and none before the kind is known', () => {
+    const robbery = typeChange(report(), theft({ kind: 'PurseSnatched' }), { kindOfTheft: '', force: 'yes' });
+    expect([robbery.addCodes, robbery.why]).toEqual([[], 'force']);
+    expect(robbery.removeOffenses.map((o) => o.code)).toEqual(['23F']);
+    expect(typeChange(report(), theft(), asked)).toMatchObject({ addCodes: [], why: 'kind' });
+  });
+  it('fills in no offense where every charge left is of another one', () => {
+    const only = { charges: [charge('mischief', '290')], filledChargeIds: [] };
+    expect(typeChange(report(only), theft({ kind: 'Other' }), asked)).toMatchObject({ addCodes: [], why: 'charge' });
+    const unknown = { charges: [charge('unknown')], filledChargeIds: [] };
+    expect(typeChange(report(unknown), theft({ kind: 'Other' }), asked).addCodes).toEqual(['23H']);
+  });
+  it('is 23G, 23F or both on a vehicle burglary, by the stolen items', () => {
+    const to = theft({ pattern: 'VehicleBurglary' });
+    const from = (...items: string[]) =>
+      report({
+        offenses: [offense('o1', '23H')],
+        property: { segments: [{ lossType: '7', descriptions: items.map((code) => ({ code })) }] },
+      });
+    expect(typeChange(from('38'), to, asked).addCodes).toEqual(['23G']);
+    expect(typeChange(from('07', '38'), to, asked).addCodes).toEqual(['23F', '23G']);
+    expect(typeChange(from(), to, asked).addCodes).toEqual(['23F']);
+    // Recovered or seized is not taken.
+    const seized = report({
+      offenses: [],
+      property: { segments: [{ lossType: '6', descriptions: [{ code: '38' }] }] },
+    });
+    expect(typeChange(seized, to, asked).addCodes).toEqual(['23F']);
+  });
+  it('takes the type’s offense off, and puts none on, for a report of no crime', () => {
+    const change = typeChange(report(), theft({ pattern: 'Information' }), asked);
+    expect(change.removeOffenses.map((o) => o.code)).toEqual(['23F']);
+    expect([change.addCodes, change.why]).toEqual([[], undefined]);
+  });
+});
+
+describe('changedLines', () => {
+  const result = (over: Partial<TypeChangeResult> = {}): TypeChangeResult => ({
+    incidentId: 'i1',
+    version: 'v2',
+    entryType: { id: 't1', name: 'Theft', pattern: 'Theft' },
+    removedOffenseIds: ['o1'],
+    keptOffenseIds: [],
+    addedOffenses: [{ id: 'o9', offenseCode: '23C' }],
+    alreadyReportedOffenseCodes: [],
+    removedChargeIds: ['burglary'],
+    keptChargeIds: [],
+    addedChargeIds: [],
+    alreadyLinkedChargeIds: [],
+    answersLeftBehind: [],
+    ...over,
+  });
+  it('says what the server did, and names the officer’s answers that were left behind', () => {
+    const lines = changedLines(
+      result({ answersLeftBehind: [{ offenseId: 'o1', offenseCode: '23F', elements: ['8A', '9', '24'] }] }),
+      report(),
+      theft(),
+    );
+    expect(lines).toEqual([
+      'Taken off: 23F and Charge burglary.',
+      'Put on: 23C.',
+      'Your answers that went with 23F, and are on no other offense: bias, the kind of place and which victims it is connected to.',
+      'Check 23C in the NIBRS part: what was filled in on the old offense is asked again there.',
+    ]);
+  });
+  it('says what stayed though it was asked to go, and nothing of what did not happen', () => {
+    const lines = changedLines(
+      result({ removedOffenseIds: [], keptOffenseIds: ['o1'], removedChargeIds: [], addedOffenses: [] }),
+      report(),
+      theft(),
+    );
+    expect(lines).toEqual(['Kept, since somebody changed it meanwhile: 23F.']);
+  });
+});

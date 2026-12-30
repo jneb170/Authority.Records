@@ -56,6 +56,14 @@ vi.mock('./useFollowFilledAnswers', () => ({
   },
 }));
 
+let changeType: { settled: unknown; onMoved: typeof onMoved; canChange: boolean };
+vi.mock('./entry/ChangeTypeDialog', () => ({
+  useChangeType: (_incident: unknown, _user: unknown, options: typeof changeType) => {
+    changeType = options;
+    return { button: <button>Change type</button>, notice: null };
+  },
+}));
+
 const saveIncident = vi.fn();
 const report = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -237,6 +245,16 @@ it('does not open a report saved with answers out of step, and lets a plain save
   await save();
   // The save itself stands: editing ends as after any save.
   await waitFor(() => expect(stopEditing).toHaveBeenCalledTimes(1));
+});
+
+it('goes on from a change of the draft’s type with what was typed, as after a follow', async () => {
+  await mount();
+  expect(changeType).toMatchObject({ settled, canChange: true });
+  typeCallNumber('26-1');
+  act(() => changeType.onMoved('v1', 'v1-changed'));
+  await save();
+  await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
+  expect(sentVersion()).toBe('v1-changed');
 });
 
 it('has a submit and an open wait for a follow being sent', async () => {

@@ -6,12 +6,13 @@
 //     carries the number the agency generated for a blank one.
 // The POST is never repeated: whatever happens after it, the report exists.
 import type { AgencySettings } from '../../api/agency';
-import type { Charge, CreateIncidentRequest, Incident, UpdateIncidentRequest } from './api';
+import type { CreateIncidentRequest, Incident, UpdateIncidentRequest } from './api';
 import { utcInstant } from '../../time/zonedTime';
 import { instantIso, occurredOnIso, type IncidentFormValues } from './incidentForm';
+import type { StagedCharge } from './offenses';
 
 export interface StartReportValues extends IncidentFormValues {
-  charges: Charge[];
+  charges: StagedCharge[];
 }
 
 export type StartReportOutcome =

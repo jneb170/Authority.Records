@@ -5,7 +5,7 @@
 // belongs to the page, which saves nothing and is not left while it is there.
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { UserPlus, UserRoundX, X } from 'lucide-react';
+import { Store, UserPlus, UserRoundX, X } from 'lucide-react';
 import { picklistQuery } from '../../../api/lookups';
 import { Button } from '../../../components/Button';
 import { SelectField, TextField } from '../../../components/fields';
@@ -55,7 +55,9 @@ export interface WhoPartProps {
   /** Why the page did not save: somebody is typed in and not added. Said, with `typingHoldId`, above their fields. */
   typingHeld: boolean;
   /** The roles a pattern's page asks for, each one press for a person who has none yet ("Victim, and reported it"). */
-  quickRoles?: readonly { label: string; roleIds: string[] }[] | undefined;
+  quickRoles?: readonly { label: string; roleIds: string[]; personOnly?: boolean }[] | undefined;
+  /** A business or another organization can be put on too: whom a crime was against. */
+  takesBusinesses?: boolean;
 }
 
 /** The line that says a person typed in is not on the report yet: the page puts the focus here when it holds its save. */
@@ -77,6 +79,7 @@ export function WhoPart({
   onTyping,
   typingHeld,
   quickRoles,
+  takesBusinesses = false,
 }: WhoPartProps) {
   const roles = useQuery(picklistQuery(personRolePicklist));
   const describedAs = useDescribedAs(people.some((p) => p.unidentified));
@@ -105,12 +108,13 @@ export function WhoPart({
 
   const open = (next: TypedPerson) => {
     // Not an identifier typed in the box: the new person is not started from one (`lastTyped` holds name terms only).
-    if (next.ref === undefined) startedFrom.current = next.kind === 'person' && lastTyped.current ? searchText() : '';
+    if (next.ref === undefined)
+      startedFrom.current = next.kind !== 'unidentified' && lastTyped.current ? searchText() : '';
     onTyping(next);
     setTypingError(undefined);
     setIssues({});
     focusWhenPresent(() =>
-      document.getElementById(next.kind === 'person' ? lastNameId : fieldId(unidentifiedId, 'ageLow')),
+      document.getElementById(next.kind === 'unidentified' ? fieldId(unidentifiedId, 'ageLow') : lastNameId),
     );
   };
   const close = () => {
@@ -119,7 +123,7 @@ export function WhoPart({
     setIssues({});
   };
   const setPerson = (field: keyof NewPerson) => (value: string) => {
-    if (typing?.kind === 'person') onTyping({ ...typing, values: { ...typing.values, [field]: value } });
+    if (typing && typing.kind !== 'unidentified') onTyping({ ...typing, values: { ...typing.values, [field]: value } });
   };
 
   // Enter in one of the new person's fields adds the person; it must not reach the page's form, whose Enter saves.
@@ -134,8 +138,8 @@ export function WhoPart({
   const addTyped = () => {
     if (!typing) return;
     const { ref } = typing;
-    if (typing.kind === 'person' && !typing.values.lastName.trim()) {
-      setTypingError('Enter the last name.');
+    if (typing.kind !== 'unidentified' && !typing.values.lastName.trim()) {
+      setTypingError(typing.kind === 'person' ? 'Enter the last name.' : 'Enter the name of the business.');
       focusWhenPresent(() => document.getElementById(lastNameId));
       return;
     }
@@ -149,8 +153,12 @@ export function WhoPart({
       }
     }
     const now =
-      typing.kind === 'person'
-        ? { label: newPersonLabel(typing.values), fresh: typing.values }
+      typing.kind !== 'unidentified'
+        ? {
+            label: newPersonLabel(typing.values),
+            fresh: typing.values,
+            ...(typing.kind === 'organization' && { organization: true }),
+          }
         : {
             label: people.find((p) => p.ref === ref)?.label ?? unidentifiedLabel(people),
             unidentified: typing.values,
@@ -164,7 +172,8 @@ export function WhoPart({
       // Emptied only for the person searched for: the box as it was, and the last name still beginning as it did.
       const { lastName } = splitTyped(startedFrom.current);
       const searchedFor =
-        typing.kind === 'person' && typing.values.lastName.trim().toLowerCase().startsWith(lastName.toLowerCase());
+        typing.kind !== 'unidentified' &&
+        typing.values.lastName.trim().toLowerCase().startsWith(lastName.toLowerCase());
       if (searchedFor && startedFrom.current && searchText() === startedFrom.current) {
         lastTyped.current = '';
         setSearchEmptied((n) => n + 1);
@@ -184,12 +193,13 @@ export function WhoPart({
               ? undefined
               : p.unidentified
                 ? { kind: 'unidentified', ref: p.ref, values: p.unidentified }
-                : p.fresh && { kind: 'person', ref: p.ref, values: p.fresh };
+                : p.fresh && { kind: p.organization ? 'organization' : 'person', ref: p.ref, values: p.fresh };
             return (
               <li key={p.ref} id={personEntryId(p.ref)} tabIndex={-1} className={own.person}>
                 <div className={own.personName}>
                   <strong>{p.label}</strong>
                   <span className={own.quiet}>
+                    {p.organization && 'business or organization, '}
                     {p.recordNumber !== undefined
                       ? `on file, #${p.recordNumber}`
                       : p.nameId
@@ -217,18 +227,20 @@ export function WhoPart({
                   ))}
                 </ul>
                 {p.roleIds.length === 0 &&
-                  quickRoles?.map((q) => (
-                    <Button
-                      key={q.label}
-                      onPress={() => {
-                        change(p.ref, { roleIds: q.roleIds });
-                        focusWhenPresent(() => document.getElementById(`${searchId}-role-${p.ref}`));
-                      }}
-                    >
-                      {q.label}
-                      <span className="sr-only">: {p.label}</span>
-                    </Button>
-                  ))}
+                  quickRoles
+                    ?.filter((q) => !(p.organization && q.personOnly))
+                    .map((q) => (
+                      <Button
+                        key={q.label}
+                        onPress={() => {
+                          change(p.ref, { roleIds: q.roleIds });
+                          focusWhenPresent(() => document.getElementById(`${searchId}-role-${p.ref}`));
+                        }}
+                      >
+                        {q.label}
+                        <span className="sr-only">: {p.label}</span>
+                      </Button>
+                    ))}
                 {left.length > 0 && (
                   <SelectField
                     id={`${searchId}-role-${p.ref}`}
@@ -268,7 +280,8 @@ export function WhoPart({
         <NameSearch
           id={searchId}
           given={searchEmptied}
-          label={people.length === 0 ? 'Find a person on file' : 'Find another person on file'}
+          label={searchLabel(people.length, takesBusinesses)}
+          orBusiness={takesBusinesses}
           onChoose={(n) => {
             lastTyped.current = '';
             if (people.some((p) => p.nameId === n.id)) {
@@ -281,6 +294,7 @@ export function WhoPart({
               recordNumber: n.recordNumber,
               label: n.label,
               filed: { lastName: n.lastName, firstName: n.firstName ?? '', middleName: n.middleName ?? '' },
+              ...(n.nameType === 'Business' && { organization: true }),
               roleIds: [],
               differentFromRefs: [],
             });
@@ -300,7 +314,9 @@ export function WhoPart({
               ? `Change ${people.find((p) => p.ref === typing.ref)?.label ?? 'this person'}`
               : typing.kind === 'person'
                 ? 'A person not on file'
-                : 'Somebody not identified'}
+                : typing.kind === 'organization'
+                  ? 'A business not on file'
+                  : 'Somebody not identified'}
           </legend>
           {typingHeld && (
             <p id={typingHoldId} tabIndex={-1} className={own.entryError}>
@@ -309,7 +325,33 @@ export function WhoPart({
                 : `Nothing is saved yet: this person is not on the report. Add them, or press “${dropLabel(typing)}”, and save again.`}
             </p>
           )}
-          {typing.kind === 'person' ? (
+          {typing.kind === 'organization' ? (
+            <div className={own.newPersonFields}>
+              <TextField
+                id={lastNameId}
+                label="Name of the business"
+                onKeyDown={onPersonKey}
+                value={typing.values.lastName}
+                onChange={setPerson('lastName')}
+                error={typingError}
+                maxLength={nameMax}
+                autoComplete="off"
+                autoCapitalize="words"
+                spellCheck={false}
+                isRequired
+              />
+              <TextField
+                label="Phone"
+                onKeyDown={onPersonKey}
+                type="tel"
+                inputMode="tel"
+                value={typing.values.phone}
+                onChange={setPerson('phone')}
+                maxLength={30}
+                autoComplete="off"
+              />
+            </div>
+          ) : typing.kind === 'person' ? (
             <div className={own.newPersonFields}>
               <TextField
                 id={lastNameId}
@@ -390,7 +432,7 @@ export function WhoPart({
             </div>
           )}
           <p className={own.quiet}>
-            {typing.kind === 'person'
+            {typing.kind !== 'unidentified'
               ? 'Saved to the names on file when the report is saved. The rest is added on their record.'
               : 'Give what was seen of them. A name record marked unidentified is made when the report is saved.'}
           </p>
@@ -418,6 +460,17 @@ export function WhoPart({
             <UserPlus aria-hidden="true" />
             Add a person who is not on file
           </Button>
+          {takesBusinesses && (
+            <Button
+              variant="quiet"
+              onPress={() =>
+                open({ kind: 'organization', values: { ...emptyPerson, lastName: lastTyped.current.trim() } })
+              }
+            >
+              <Store aria-hidden="true" />
+              Add a business
+            </Button>
+          )}
           <Button variant="quiet" onPress={() => open({ kind: 'unidentified', values: emptyUnidentified })}>
             <UserRoundX aria-hidden="true" />
             Add somebody not identified
@@ -460,6 +513,10 @@ function useDescribedAs(enabled: boolean) {
 
 /** The button that puts what is typed away: nothing of it reaches the report. */
 const dropLabel = (typing: TypedPerson) => (typing.ref !== undefined ? 'Leave it as it was' : 'Don’t add');
+
+/** The name search's label: the page names it too, where text in it was not chosen. */
+export const searchLabel = (people: number, takesBusinesses: boolean) =>
+  `Find ${people === 0 ? 'a' : 'another'} person${takesBusinesses ? ' or business' : ''} on file`;
 
 /** "Doe, Jane" or "Doe" as typed in the search: the parts of a new person's name. */
 export function splitTyped(term: string): Pick<NewPerson, 'lastName' | 'firstName'> {

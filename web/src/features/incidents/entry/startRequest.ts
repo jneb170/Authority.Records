@@ -53,6 +53,8 @@ export interface StagedPerson {
    * this user may see only by a pseudonym, so a name in parts is never a pseudonym.
    */
   filed?: NameParts | undefined;
+  /** A business or another organization, never a person: it has a name and no parts of one, and cannot be a suspect. */
+  organization?: boolean | undefined;
   /** Somebody not identified, as described: never matched with a name on file, so never a question. */
   unidentified?: UnidentifiedValues | undefined;
   roleIds: string[];
@@ -67,7 +69,9 @@ export interface StagedPerson {
  * so the page holds its save, and its leaving, while one has anything in it: it is never dropped in silence.
  */
 export type TypedPerson = (
-  { kind: 'person'; values: NewPerson } | { kind: 'unidentified'; values: UnidentifiedValues }
+  | { kind: 'person'; values: NewPerson }
+  | { kind: 'organization'; values: NewPerson }
+  | { kind: 'unidentified'; values: UnidentifiedValues }
 ) & {
   /** The entry on the list being changed; left out, a new one. */
   ref?: string | undefined;
@@ -178,8 +182,12 @@ type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTi
 /** The type's charge, where the list says the type puts one on (never because it lists one: "As built: PR 8a"). */
 export const typeChargeOf = (type: EntryPage['type']) => (type.putsChargeOn ? type.charges[0] : undefined);
 
-const newName = (p: NewPerson, review: DuplicateReview | undefined): components['schemas']['CreateNameRequest'] => ({
-  nameType: 'Person',
+const newName = (
+  p: NewPerson,
+  review: DuplicateReview | undefined,
+  organization: boolean | undefined,
+): components['schemas']['CreateNameRequest'] => ({
+  nameType: organization ? 'Business' : 'Person',
   lastOrBusinessName: p.lastName.trim(),
   firstName: p.firstName.trim() || null,
   middleName: p.middleName.trim() || null,
@@ -221,7 +229,9 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       ...(p.nameId
         ? { nameId: p.nameId }
         : {
-            new: p.unidentified ? unidentifiedNameRequest(p.unidentified) : newName(p.fresh ?? emptyPerson, p.review),
+            new: p.unidentified
+              ? unidentifiedNameRequest(p.unidentified)
+              : newName(p.fresh ?? emptyPerson, p.review, p.organization),
           }),
       roles: p.roleIds.map(
         (roleId) => (p.unidentified && unidentifiedRowRequest(p.unidentified, roleId)) || { roleId },
@@ -627,7 +637,10 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
     ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
     ['property', ofOffenses((o) => o.propertyLoss)],
-    ['victims', JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.offenseCodes]))],
+    [
+      'victims',
+      JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.victimType, v.details?.offenseCodes])),
+    ],
     ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
     ['cargo theft', JSON.stringify([state.cargoTheft, state.filled.some((f) => f.answer === '2A')])],
   ];
@@ -646,7 +659,10 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     a.ref === b.ref || (a.nameId !== undefined && a.nameId === b.nameId);
   // As the request sends them, so a space at the end of a name or roles given in another order are no change.
   const saysOf = (p: StagedPerson) =>
-    JSON.stringify([p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined), [...p.roleIds].sort()]);
+    JSON.stringify([
+      p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined, p.organization),
+      [...p.roleIds].sort(),
+    ]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
   const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
   const sameItem = (a: StagedItem, b: StagedItem) =>
@@ -657,6 +673,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
   const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
   for (const sent of tries) {
     const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
+    if (sent.type.id !== now.type.id) add('Type of report');
     if (differs('description')) add('Description');
     if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) add('When it happened');
     if (differs('reportedOn', 'reportedOnChoice')) add('When it was reported');
