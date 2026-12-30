@@ -16,16 +16,6 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderExecutorSweepTests : CourtOrderExecutorHarness
 {
-    /// <summary>As if the order had been carried out this long ago; null for one whose pass after the commit never ran.</summary>
-    private async Task CompletedAsync(Guid orderId, TimeSpan? ago)
-    {
-        await using var accounts = CreateAccountsDb();
-        await accounts.CourtOrderJournalEntries.Where(e => e.OrderId == orderId)
-            .ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, ago is { } a ? DateTime.UtcNow - a : (DateTime?)null));
-    }
-
-    private static TimeSpan Due => CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1);
-
     private async Task<string> StoreRecordFileAsync()
     {
         var key = $"{Guid.NewGuid():N}.jpg";

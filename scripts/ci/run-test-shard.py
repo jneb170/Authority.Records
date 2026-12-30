@@ -106,6 +106,7 @@ CLASS_SECONDS: dict[str, int] = {
     "Projections.ProjectionReplayTests": 323,
     "Postgres.PostgresNibrsSubmissionTests": 307,
     "Evidence.PostgresEvidenceInventoryTests": 277,
+    "Postgres.PostgresCourtOrderReachTests": 224,  # measured by itself, 30 Dec 2026
     "Evidence.PostgresEvidenceAppendOnlyTests": 218,
     "Postgres.PostgresEvidenceHoldTests": 199,
     "Reports.StandardReportTests": 186,
@@ -127,6 +128,7 @@ CLASS_SECONDS: dict[str, int] = {
     "Postgres.PostgresUserSettingTests": 89,
     "Postgres.PostgresCourtOrderCarryOutTests": 88,
     "Search.SearchAllTests": 80,
+    "CourtOrderRegister.CourtOrderRestoreTests": 79,  # measured by itself, 30 Dec 2026
     "Restrictions.JuvenileOnlyNameTests": 78,
     "CourtOrderRegister.CourtOrderExecutorRefusalTests": 76,
     "Postgres.DefaultRoleSetStepsTests": 73,
@@ -159,6 +161,7 @@ CLASS_SECONDS: dict[str, int] = {
     "Postgres.PostgresNarrativeTemplateLayerTests": 51,
     "MasterIndices.FieldContactSearchTests": 51,
     "CourtOrderRegister.CourtOrderRestrictRestoreTests": 50,
+    "CourtOrderRegister.CourtOrderReachTests": 48,  # measured by itself, 30 Dec 2026
     "Nibrs.NibrsSubmissionPreparationTests": 49,
     "MasterIndices.NameMatchingFlowTests": 48,
     "Postgres.PostgresFieldContactQueriesTests": 48,

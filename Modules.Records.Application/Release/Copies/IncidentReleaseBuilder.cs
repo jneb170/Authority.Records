@@ -1810,7 +1810,8 @@ internal static class ReleaseDecideReads
     /// <summary>
     /// Whom the carried-out orders of nondisclosure that were not lifted name on a report or on its case (3.3 D15, D20), read whatever the caller may know of
     /// the register: who a report under such an order keeps from the public. The one place that decides it. <c>OfReport</c>: a line
-    /// on the report itself names them, not only one on its case, which can be about somebody the report never had.
+    /// on the report itself names them, not only one on its case, which can be about somebody the report never had. A line whose person's name record another
+    /// order removed names <see cref="Guid.Empty"/>, who is on no report: whether they are on it under another name record still has to be settled.
     /// </summary>
     public static async Task<IReadOnlyList<(Guid NameId, bool OfReport)>> NondisclosedNamesAsync(
         IApplicationDbContext db, RecordAccess access, Guid incidentId, CancellationToken cancellationToken)
@@ -1818,10 +1819,10 @@ internal static class ReleaseDecideReads
         var caseIds = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => c.IncidentId == incidentId).Select(c => c.Id).ToListAsync(cancellationToken);
         var lines = await db.CourtOrders.AsNoTracking().ReadToDecide(access).WhereNotLifted()
             .SelectMany(o => o.ScopeLines)
-            .Where(l => l.Disposition == CourtOrders.Restrict && l.DoneAtUtc != null && l.PersonNameId != null
+            .Where(l => l.Disposition == CourtOrders.Restrict && l.DoneAtUtc != null && l.EndedAs != CourtOrders.EndedAsRemoved
                         && ((l.RecordType == CourtOrders.IncidentRecord && l.RecordId == incidentId)
                             || (l.RecordType == CourtOrders.CaseRecord && caseIds.Contains(l.RecordId))))
-            .Select(l => new { NameId = l.PersonNameId!.Value, l.RecordType })
+            .Select(l => new { NameId = l.PersonNameId ?? Guid.Empty, l.RecordType })
             .ToListAsync(cancellationToken);
         return lines.GroupBy(l => l.NameId).Select(g => (g.Key, g.Any(l => l.RecordType == CourtOrders.IncidentRecord))).ToList();
     }

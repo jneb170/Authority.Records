@@ -280,10 +280,16 @@ internal static class CourtOrderNameFieldReading
     /// The one line whose seal comes off: a record retained and closed whose line ends (D16, PR 7b-3). The order's other lines go on holding theirs, and
     /// take over as another order's would. Null when the order is lifted whole.
     /// </param>
-    public static async Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken, Guid? onlyLine = null)
+    public static Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken, Guid? onlyLine = null) =>
+        KeptAsync(db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc),
+            order.ScopeLines.Where(l => onlyLine is null || l.Id == onlyLine).SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept))
+                .Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).Distinct().ToList(), cancellationToken, onlyLine);
+
+    /// <summary>As above, of values an order had kept, whether or not the register has the order.</summary>
+    public static async Task<CourtOrderKeptFields> KeptAsync(
+        IApplicationDbContext db, (Guid Id, Guid JurisdictionId, DateTime? CarriedOutAtUtc) order, List<CourtOrderKeptNameField> kept, CancellationToken cancellationToken,
+        Guid? onlyLine = null)
     {
-        var kept = order.ScopeLines.Where(l => onlyLine is null || l.Id == onlyLine).SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept))
-            .Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).Distinct().ToList();
         if (kept.Count == 0)
             return CourtOrderKeptFields.None;
         var ids = kept.Select(k => k.NameId).Distinct().ToList();

@@ -727,18 +727,6 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         return (r, orderId);
     }
 
-    /// <summary>Takes evidence in on the record, which the journal knows nothing of: until PR 4d it stands in the way.</summary>
-    private async Task TakeEvidenceAsync(Guid recordId, string type = InvolvementOwnerTypes.Arrest) =>
-        await PlantAsync("EvidenceItems", ("OwnerType", type), ("OwnerId", recordId),
-            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7004L), ("Status", RecordStatus.Open))),
-            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7004"));
-
-    private async Task ClearTheWayAsync()
-    {
-        await using var db = CreateDb();
-        await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
-    }
-
     /// <summary>The backup can be from while the order was on hold: it was released since, or the order would not have been carried out.</summary>
     [Theory]
     [InlineData(true)]

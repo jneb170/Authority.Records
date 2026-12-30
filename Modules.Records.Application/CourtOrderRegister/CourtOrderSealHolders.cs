@@ -19,8 +19,8 @@ public sealed class CourtOrderSealHolder
 /// <summary>
 /// Who holds a court's seal on a record (roadmap 1.20; 3.3 amendment B11 (1)): a line that seals, of an order that seals, carried out and not lifted; or the
 /// line of a record that an order to destroy lets the agency keep closed, carried out and not ended (D16, PR 7b-3). A seal comes off a record only when no
-/// holder is left, so every question "does another order still seal this record" is asked here and nowhere else. <see cref="CourtOrder.HoldsSeal"/> is the
-/// same rule for an order that is loaded.
+/// holder is left, so every question "does another order still seal this record" is asked here and nowhere else. A line whose record another order removed
+/// holds none (B11 (4)). <see cref="CourtOrder.HoldsSeal"/> is the same rule for an order that is loaded.
 /// </summary>
 public static class CourtOrderSealHolders
 {
@@ -28,7 +28,7 @@ public static class CourtOrderSealHolders
     public static IQueryable<CourtOrderSealHolder> SealHolders(this IQueryable<CourtOrder> orders) =>
         orders.Where(o => o.CarriedOutAtUtc != null)
             .SelectMany(o => o.ScopeLines, (o, l) => new { Order = o, Line = l })
-            .Where(x => (x.Order.Effect == CourtOrders.Seal && x.Line.Disposition == CourtOrders.Seal && (x.Order.Lift == null || x.Order.Lift.ConfirmedAtUtc == null))
+            .Where(x => (x.Order.Effect == CourtOrders.Seal && x.Line.Disposition == CourtOrders.Seal && x.Line.EndedAtUtc == null && (x.Order.Lift == null || x.Order.Lift.ConfirmedAtUtc == null))
                         || (x.Line.Disposition == CourtOrders.Retain && x.Line.RetainClosed == true && x.Line.DoneAtUtc != null && x.Line.EndedAtUtc == null))
             .Select(x => new CourtOrderSealHolder
             {
@@ -39,7 +39,8 @@ public static class CourtOrderSealHolders
     /// <summary>Those of <paramref name="orders"/> with a line that holds a seal now.</summary>
     public static IQueryable<CourtOrder> WhereHoldsSeal(this IQueryable<CourtOrder> orders) =>
         orders.Where(o => o.CarriedOutAtUtc != null
-                          && ((o.Effect == CourtOrders.Seal && (o.Lift == null || o.Lift.ConfirmedAtUtc == null))
+                          && ((o.Effect == CourtOrders.Seal && (o.Lift == null || o.Lift.ConfirmedAtUtc == null)
+                                  && o.ScopeLines.Any(l => l.Disposition == CourtOrders.Seal && l.EndedAtUtc == null))
                               || o.ScopeLines.Any(l => l.Disposition == CourtOrders.Retain && l.RetainClosed == true && l.DoneAtUtc != null && l.EndedAtUtc == null)));
 
     /// <summary>

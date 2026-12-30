@@ -23,8 +23,9 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// <param name="Unresolved">Lines whose records are back and could not be removed again (or, by a look, are back).</param>
 /// <param name="Held">Records hidden until somebody has dealt with them.</param>
 /// <param name="Damaged">Entries of which a copy is not as it was written, or whose copies differ.</param>
-/// <param name="MarksSet">Orders of nondisclosure whose marks, lift or place in the register were as before, and were put right.</param>
-public sealed record CourtOrderRestoreReport(int Entries, int RemovedAgain, int Unresolved, int Held, int Damaged, int MarksSet = 0)
+/// <param name="MarksSet">Orders that mark or seal records whose marks, lift or place in the register were as before, or what a seal had emptied of a name, and were put right.</param>
+/// <param name="EndedAgain">Orders that had ended, or that still named a record another order removed, were as before, and were put right (PR 10b).</param>
+public sealed record CourtOrderRestoreReport(int Entries, int RemovedAgain, int Unresolved, int Held, int Damaged, int MarksSet = 0, int EndedAgain = 0)
 {
     /// <summary>Something is left that somebody has to look at.</summary>
     public bool NeedsAttention => Unresolved > 0 || Damaged > 0;
@@ -53,7 +54,8 @@ public sealed class CourtOrderRestoreStatus
 /// and in each maintenance window every entry of it is held against the records database and the file stores, and its two copies
 /// against each other. What has come back is removed again, by the rules it went by. What cannot be removed exactly is hidden from
 /// everyone but those who carry court orders out (<see cref="RecordRestrictions.HeldForCourtOrder"/>), until somebody has dealt with it.
-/// An order that only marks its records, and its lift, are done again as well (CourtOrderRestoreCheck.Marks.cs).
+/// An order that only marks its records, and its lift, are done again as well (CourtOrderRestoreCheck.Marks.cs), and one that had ended ends again
+/// (CourtOrderRestoreCheck.Endings.cs). So are the seals (CourtOrderRestoreCheck.Seals.cs and Retained.cs) and what they had emptied of a name (CourtOrderRestoreCheck.Names.cs).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -182,11 +184,15 @@ public sealed partial class CourtOrderRestoreCheck(
 
         var known = new List<CourtOrderJournaled>();
         var unknown = new List<CourtOrderJournaled>();
+        // That an order was reduced is about the register alone (PR 10b): it says nothing of a record, and shares its line's place with the order's lift. It is
+        // held apart from what was done, so that one that cannot be relied on stands in nothing's way.
+        var (notes, understood) = (journal.Where(e => carriedOut.Contains(e.Id) && e.IsOfReduction).ToList(), new HashSet<Guid>());
         await using (var scope = scopes.CreateAsyncScope())
         {
             var tables = new CourtOrderTables(scope.ServiceProvider.GetRequiredService<AppDbContext>());
-            foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id)))
+            foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id) && !e.IsOfReduction))
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
+            understood.UnionWith(notes.Where(e => IsUnderstood(e, tables)).Select(e => e.Id));
         }
         // An entry of a seal took nothing either, and neither did the lift of an order that sealed: the seal is put on again by the one, and nothing is
         // lifted by the other (B6).
@@ -208,9 +214,19 @@ public sealed partial class CourtOrderRestoreCheck(
         var notUnderstood = unknown.Where(e => e.Copies.Count > 0).Select(e => e.Copies[0])
             .Where(c => !latest.TryGetValue(c.LineId, out var since) || since <= c.WrittenAtUtc).Select(c => c.OrderId).ToHashSet();
         bool CanRepeat(IEnumerable<CourtOrderJournaled> order) => !order.Any(e => doubted.Contains(e.Id) || notUnderstood.Contains(e.Entry!.OrderId));
+        // An entry nobody can read may be a line of any of these orders, or its lift: none is written, or lifted, as if the rest were all of it.
+        var isAllRead = !journal.Any(e => e.Copies.Count == 0);
+        var endings = EndedOrders(notes, understood, known.Concat(marks).Concat(seals), doubted, order => isAllRead && !notUnderstood.Contains(order));
+        var sealedRecords = seals.Where(e => e.Entry!.Disposition == CourtOrders.Seal).Select(e => e.Content!.RecordId).ToHashSet();
+        var removedRecords = known.SelectMany(e => e.Records(CourtOrderRemoval.SubjectTables)).Select(r => r.Id).ToHashSet();
+        // By the rows that went: a record that somebody was taken out of is named by its entry too, and stayed.
+        var wentAt = known.Where(e => !doubted.Contains(e.Id)).SelectMany(e => e.Content!.Rows.Where(t => CourtOrderRemoval.SubjectTables.Contains(t.Key))
+                .SelectMany(t => t.Value.Select(id => (Id: Guid.Parse(id), e.Entry!.WrittenAtUtc))))
+            .GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.WrittenAtUtc));
 
         var (again, unresolved, held) = (0, 0, 0);
         var hidden = new HashSet<Guid>();
+        var stillBack = new HashSet<Guid>();
         async Task<Kept> HideAsync(IReadOnlyList<CourtOrderJournaled> entries, bool isBack)
         {
             hidden.UnionWith(entries.SelectMany(e => e.Records(CourtOrderRemoval.SubjectTables)).Select(r => r.Id));
@@ -229,30 +245,39 @@ public sealed partial class CourtOrderRestoreCheck(
                     + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
-                (var removed, left) = await RepeatAsync(left, back, rowsBack, closed[order.Key].ToHashSet(), cancellationToken);
+                (var removed, left) = await RepeatAsync(left, back, rowsBack, closed[order.Key].ToHashSet(), sealedRecords, endings, cancellationToken);
                 again += removed;
             }
             // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
             if (left.Count == 0 || !order.Any(e => back.Contains(e.Id)))
                 continue;
+            stillBack.Add(order.Key);
             if (apply && CanRepeat(order)) // otherwise it is a person's to carry out again
                 await LeaveToTheSystemAsync(order.ToList(), closed[order.Key].ToHashSet(), cancellationToken);
             unresolved += left.DistinctBy(e => e.Entry!.LineId).Count();
             held += (await HideAsync(left, isBack: true)).Hidden;
         }
+        // An order that took records away and had ended, first: a record it keeps closed is sealed again below, and its line is there to say so.
+        var (endedAgain, notEnded) = await SetEndingsAsync(endings.Values.Where(e => e.Removes).ToList(), stillBack, removedRecords, sealedRecords, apply, cancellationToken);
+        unresolved += notEnded;
         // A line that marked its record and cannot be relied on hides it only where nothing else says what became of that: the record was never gone. So does
         // a line that sealed one and cannot be relied on: whether it is closed is asked at each check.
         var toHide = unknown.Where(e => e.Copies.Count > 0).Concat(marks.Concat(seals).Where(e => doubted.Contains(e.Id))).ToList();
-        // An entry nobody can read may be a line of any of these orders, or its lift: none is written, or lifted, as if the rest were all of it.
-        var isAllRead = !journal.Any(e => e.Copies.Count == 0);
         // The orders that seal, by anything the journal says of them: the part about orders of nondisclosure leaves them alone.
         // An order to destroy that keeps a record closed is not one of them: its entries in the seal's form are held by themselves.
         var sealing = seals.Where(e => !IsOfRetainedLine(e)).Select(e => e.Entry!.OrderId)
             .Concat(journal.Where(e => e.IsOfSeal && !IsOfRetainedLine(e)).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
         var (set, notSet, failed) = await SetMarksAsync(marks, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
-        var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         (set, unresolved) = (set + setSeals, unresolved + notSealed);
+        // With every order in the register that the journal can put there: what they say of a record that is gone goes, and then those end that have none left.
+        var (linesEnded, linesLeft) = await EndLinesOfRemovedAsync(known.Where(e => !doubted.Contains(e.Id)), sealedRecords, endings, apply, cancellationToken);
+        // Before those that ended are written again: a line that names its entry is taken for one that has emptied, or given up, what that says.
+        var (emptied, notEmptied) = await EmptyNamesOfGoneAsync(seals, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        (set, unresolved) = (set + emptied, unresolved + notEmptied);
+        var (othersEnded, othersLeft) = await SetEndingsAsync(endings.Values.Where(e => !e.Removes).ToList(), stillBack, removedRecords, sealedRecords, apply, cancellationToken);
+        unresolved += linesLeft + othersLeft;
         // Each order by itself: what is hidden, and who is told, is of one order's agency.
         foreach (var order in failed.Concat(failedSeals).GroupBy(e => e.Entry!.OrderId).Select(g => g.ToList()))
             held += (await HideAsync(order, isBack: true)).Hidden;
@@ -269,7 +294,7 @@ public sealed partial class CourtOrderRestoreCheck(
             await ShowAgainAsync(known.Concat(marks).Where(e => CanRepeat([e]))
                     .Concat(unknown.Concat(seals).Where(e => e is { IsOfSeal: true, Content: not null } && accounted.Contains(e.Id) && !doubted.Contains(e.Id)))
                 .Where(e => !hidden.Contains(e.Content!.RecordId)), cancellationToken);
-        return new CourtOrderRestoreReport(journal.Count, again, unresolved, held, journal.Count(e => e.Damaged), set);
+        return new CourtOrderRestoreReport(journal.Count, again, unresolved, held, journal.Count(e => e.Damaged), set, endedAgain.Union(linesEnded).Union(othersEnded).Count());
     }
 
     /// <summary>
@@ -287,6 +312,10 @@ public sealed partial class CourtOrderRestoreCheck(
             : await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
                 .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null && unproven.Contains(l.JournalEntryId.Value)), (_, l) => l.JournalEntryId!.Value)
                 .ToHashSetAsync(cancellationToken);
+        if (unproven.Count > 0)
+            named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
+                .Where(o => o.ReductionJournalEntryId != null && unproven.Contains(o.ReductionJournalEntryId.Value)).Select(o => o.ReductionJournalEntryId!.Value)
+                .ToListAsync(cancellationToken));
         if (unproven.Count > 0)
             named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
                 .Where(o => o.Lift!.JournalEntryId != null && unproven.Contains(o.Lift.JournalEntryId.Value)).Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken));
@@ -321,7 +350,7 @@ public sealed partial class CourtOrderRestoreCheck(
     /// The entries that the register of court orders contradicts: the order is another agency's, was closed for good with nothing
     /// removed, or was carried out without such a line, or with one that puts somebody else in the person's place. An order the register does not have, or has as it was earlier, contradicts nothing: that is
     /// what a backup is: nor does an order that is not lifted there, where an entry says that it was. And the entries of one line that contradict each other: one says that its record went, another that it stayed without
-    /// a person.
+    /// a person. That an order was reduced is judged by its own rule (<see cref="IsEndContradicted"/>).
     /// </summary>
     private static async Task<HashSet<Guid>> DoubtedAsync(
         AppDbContext db, IReadOnlyCollection<CourtOrderJournaled> carriedOut, CancellationToken cancellationToken)
@@ -330,15 +359,16 @@ public sealed partial class CourtOrderRestoreCheck(
         var orders = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => ids.Contains(o.Id))
                 .Select(o => new
                 {
-                    o.Id, o.JurisdictionId, o.AgencyId, o.Status, o.Effect, IsCarriedOut = o.CarriedOutAtUtc != null,
+                    o.Id, o.JurisdictionId, o.AgencyId, o.Status, o.Effect, o.KindCode, IsCarriedOut = o.CarriedOutAtUtc != null,
                     Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition, l.RetainClosed, l.IdentityBasis, l.SubstituteNameId }).ToList(),
                 }).ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
         // The end of a retained line is an entry of that line, after the one that sealed its record: the two say what happened, one after the other.
-        var doubted = carriedOut.Where(e => e.Entry is not null).GroupBy(e => e.Entry!.LineId)
+        var ofLines = carriedOut.Where(e => e is { Entry: not null, IsOfReduction: false }).ToList();
+        var doubted = ofLines.GroupBy(e => e.Entry!.LineId)
             .Where(line => line.Select(e => e.Entry!.Disposition).Where(d => d != CourtOrderJournalEntry.Lifted).Distinct().Count() > 1)
             .SelectMany(line => line.Select(e => e.Id)).ToHashSet();
-        doubted.UnionWith(carriedOut.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
+        doubted.UnionWith(ofLines.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
                                          // A lift is of an order of nondisclosure, or of one that sealed, or the end of a line that an order to destroy
@@ -360,8 +390,22 @@ public sealed partial class CourtOrderRestoreCheck(
                                                  && (l.IdentityBasis == null || content.Identity is not { } identity
                                                      || (identity.Basis == l.IdentityBasis && identity.SubstituteNameId == l.SubstituteNameId))))))))
             .Select(e => e.Id));
+        var didSomething = ofLines.Where(e => !CourtOrderJournalEntry.OfWholeOrder.Contains(e.Entry!.Disposition)).Select(e => e.Entry!.OrderId).ToHashSet();
+        doubted.UnionWith(carriedOut.Where(e => e is { IsOfReduction: true, Entry: { } entry, Content.Reduction: { } said }
+                                                && ((said.Status == CourtOrders.NoRecords && didSomething.Contains(entry.OrderId))
+                                                    || (orders.TryGetValue(entry.OrderId, out var order)
+                                                        && ((order.JurisdictionId, order.AgencyId, order.KindCode) != (entry.JurisdictionId, entry.AgencyId, said.KindCode)
+                                                            || IsEndContradicted(said.Status, order.Status, order.IsCarriedOut)))))
+            .Select(e => e.Id));
         return doubted;
     }
+
+    /// <summary>
+    /// The register says of an order what can never have become the end the journal has: it was closed for good otherwise, or it was carried out where the journal
+    /// says that nothing was found. One that could not be matched to a record contradicts nothing: a corrected order opens it again (D6).
+    /// </summary>
+    private static bool IsEndContradicted(string said, string status, bool isCarriedOut) =>
+        (CourtOrders.FinalOutcomes.Contains(status) && status != said) || (said == CourtOrders.NoRecords && isCarriedOut);
 
     /// <summary>
     /// Writes to one home what only the other has: a database restored to before the order, or a volume that was lost. An intent
@@ -412,6 +456,7 @@ public sealed partial class CourtOrderRestoreCheck(
     private static bool IsUnderstood(CourtOrderJournaled entry, CourtOrderTables tables) =>
         entry is { Entry: { Disposition: { } disposition } of, Content: { } content } && CourtOrderJournalForm.IsKnown(disposition, content, tables)
         // A lift is of its own order; the end of a retained line names its order too, under the line's id (PR 7b-3).
+        && (disposition != CourtOrderJournalEntry.Reduced || (content.RecordId == of.OrderId && of.LineId == of.OrderId))
         && (disposition != CourtOrderJournalEntry.Lifted
             || (content.RecordId == of.OrderId && (of.LineId == of.OrderId || CourtOrderJournalForm.IsOfRetainedLine(content))));
 
@@ -602,9 +647,12 @@ public sealed partial class CourtOrderRestoreCheck(
     /// <param name="back">The entries of which something is there again. None are when all that is left is to finish the order (<see cref="AwaitedAsync"/>).</param>
     /// <param name="rowsBack">Those of them of which it is more than a file.</param>
     /// <param name="closed">The lines of the order whose record the journal says was sealed with it (PR 7b-3).</param>
+    /// <param name="sealedRecords">The records the journal says were sealed, before they went, whatever the backup says.</param>
+    /// <param name="endings">The orders that the journal says ended, by their id.</param>
     /// <returns>How many lines were done, and the entries of those that were not.</returns>
     private async Task<(int Removed, List<CourtOrderJournaled> Blocked)> RepeatAsync(
-        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, IReadOnlySet<Guid> closed, CancellationToken cancellationToken)
+        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, IReadOnlySet<Guid> closed, IReadOnlySet<Guid> sealedRecords,
+        IReadOnlyDictionary<Guid, EndedOrder> endings, CancellationToken cancellationToken)
     {
         var order = entries[0].Entry!;
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
@@ -637,7 +685,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 var carriedOutAt = entries.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
                 var (obstacles, removed) = await RepeatOnceAsync(
                     new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true),
-                    lines, closed, carriedOutAt, cancellationToken);
+                    lines, closed, sealedRecords, endings, carriedOutAt, cancellationToken);
                 if (obstacles.Count == 0)
                     return (removed ? todo.Count : 0, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
                 foreach (var reasons in obstacles.GroupBy(o => o.LineId))
@@ -662,11 +710,28 @@ public sealed partial class CourtOrderRestoreCheck(
         return (0, entries);
     }
 
+    /// <summary>
+    /// What was removed again, with what the journal says of the seals: a backup from before a record was sealed has it as open, and what an order's line then says of
+    /// the record, once it is gone, would be anybody's to read. Not of a record that stays: it can have been sealed since.
+    /// </summary>
+    private static CourtOrderRemovalResult WithSealsOf(
+        CourtOrderRemovalResult done, IReadOnlyList<CourtOrderSubjectLine> lines, IReadOnlySet<Guid> sealedRecords)
+    {
+        var ofSealed = lines.Where(l => !l.TakesPersonOut && sealedRecords.Contains(l.RecordId)).Select(l => l.Id).ToHashSet();
+        return done with
+        {
+            Lines = done.Lines.ToDictionary(l => l.Key, l => ofSealed.Contains(l.Key) ? l.Value with { WasSealed = true } : l.Value),
+            Gone = done.Gone.Select(r => sealedRecords.Contains(r.RecordId) ? r with { WasSealed = true } : r).ToList(),
+        };
+    }
+
     /// <param name="all">Every line the order removed, those included that something stands in the way of now.</param>
     /// <param name="closed">Every line whose record the order sealed: the order is not carried out again in the register where that has others.</param>
+    /// <param name="sealedRecords">As for <see cref="RepeatAsync"/>.</param>
     /// <returns>What stands in the way, or else whether anything was left to remove.</returns>
     private async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, bool Removed)> RepeatOnceAsync(
-        CourtOrderSubject of, IReadOnlyCollection<CourtOrderSubjectLine> all, IReadOnlySet<Guid> closed, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
+        CourtOrderSubject of, IReadOnlyCollection<CourtOrderSubjectLine> all, IReadOnlySet<Guid> closed, IReadOnlySet<Guid> sealedRecords,
+        IReadOnlyDictionary<Guid, EndedOrder> endings, DateTime carriedOutAtUtc, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(of.JurisdictionId);
@@ -690,14 +755,17 @@ public sealed partial class CourtOrderRestoreCheck(
         // Of those left out too: what goes now can be what says that one of them was restricted.
         var restricted = await CourtOrderRemoval.RestrictedAsync(db, new CourtOrderTables(db), all, cancellationToken);
         var gone = await removal.GoneAsync(all, cancellationToken);
-        var done = await removal.DeleteAsync(cancellationToken);
+        var done = WithSealsOf(await removal.DeleteAsync(cancellationToken), of.Lines, sealedRecords);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
+        // The backup has the agency's other orders as they were too: what they say of these records goes again (B11 (4)).
+        await EndOthersAsync(db, of, done.Gone, endings, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
         var cases = await CasesToldAsync(scope.ServiceProvider, of.AgencyId, removal.CasesOpenedSince, cancellationToken);
         if (order is not null)
             await order.CompleteAsync(db, done, restricted, gone, carriedOutAtUtc, cancellationToken);
-        // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
-        var orderStands = order is not null
+        // One of which a part is still to be removed again is marked carried out with that part, and one that had ended is written as it ended: nobody has to
+        // enter either.
+        var orderStands = order is not null || endings.GetValueOrDefault(of.OrderId) is { Note: not null, IsWhole: true }
             || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
         var removed = removal.RowsDeleted > 0 || files > 0 || removal.TextsRedactedAgain > 0 || order is null;
         var finished = order is { IsFinished: true };

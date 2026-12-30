@@ -38,6 +38,15 @@ public interface ICourtOrderExecutor
     /// order's cannot: nobody can tell.
     /// </summary>
     Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves an order after a step that can have ended it. Where the register has forgotten the person (D28), the carried-out journal says so before the
+    /// commit, or nothing is saved: a restored backup has the order whole, and nothing else would know that it ended. Otherwise it is a save like any other.
+    /// </summary>
+    /// <param name="db">The handler's context, with everything of the step in it.</param>
+    /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
+    /// <param name="byUserId">Who took the step: of an order that found no records the register does not say who ended it.</param>
+    Task SaveEndingAsync(IApplicationDbContext db, CourtOrder order, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -141,6 +150,12 @@ public interface ICourtOrderRemoval : IAsyncDisposable
     Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// The agency's other orders that changed with what went. Of those that are left with no record and forgot their person (D28), <see cref="CommitAsync"/>
+    /// says so in the journal, in the same write as the removal. Call it before the save: each such order names its entry.
+    /// </summary>
+    void NoteEndings(IReadOnlyCollection<CourtOrder> orders);
+
+    /// <summary>
     /// Checks that nothing of the removed records is left, writes the journal's intents outside the records database, commits,
     /// and marks them complete. Call it last, once the order itself is saved.
     /// </summary>
@@ -231,7 +246,12 @@ public sealed record CourtOrderSurvivors(
 /// <param name="Counts">What each line found and cleared, table by table (D27).</param>
 /// <param name="Files">The files to delete once the transaction is committed.</param>
 /// <param name="Lines">For each line that took a record, the journal entry that will say so.</param>
+/// <param name="Gone">
+/// Every whole record that went, those the lines name and those that went with one, such as a report's case: other orders of the agency can name them
+/// (B11 (4), <c>CourtOrderRecordsRemoved</c>).
+/// </param>
 public sealed record CourtOrderRemovalResult(
     IReadOnlyList<CourtOrderStoreCount> Counts,
     IReadOnlyList<CourtOrderPendingFile> Files,
-    IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
+    IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines,
+    IReadOnlyList<CourtOrderGoneRecord> Gone);

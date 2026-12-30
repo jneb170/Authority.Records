@@ -434,8 +434,11 @@ internal static class CourtOrderRules
     /// <summary>
     /// Whether the line says whom it takes out of its record, or puts in their place. The person that a reduced order keeps on the line of a record it closed
     /// (<see cref="CourtOrder.IsReduced"/>) is there for the queue of retained records alone, and no answer gives it: such a line is read as it was before.
+    /// So is one that lost the id of a name record that is gone (<see cref="CourtOrder.RecordsRemovedElsewhere"/>): beside the order's subject it still says who was
+    /// on the record.
     /// </summary>
-    private static bool NamesPerson(CourtOrder order, CourtOrderScopeLine line) => line.PersonNameId is not null && !order.IsReduced;
+    private static bool NamesPerson(CourtOrder order, CourtOrderScopeLine line) =>
+        !order.IsReduced && (line.PersonNameId is not null || (!line.IsEndedAsRemoved && CourtOrders.NeedsPerson(line.Disposition, line.RecordType)));
 
     /// <summary>
     /// Of <paramref name="lines"/>, those on a report with a victim whose name is kept from the caller (1.27), on its case, or taking somebody off its arrest:
@@ -533,8 +536,12 @@ internal static class CourtOrderRules
             // from them on it can then not be asked either (of a report or its case it never can, once the line is carried out: KeptSinceCarriedOutAsync).
             // A record that was retained and closed was a custodian's of records alone to read, and what its line says stays theirs once the line
             // ended and the record is in ordinary use again (D16, D21): the clause, what lifted the retention and by what.
+            // Of a record that another order removed the line says its kind alone (B11 (4)), to whoever reads every record like it: of a report or its case that is
+            // somebody who sees every victim's name, since it says beside the order's person that there was one.
             foreach (var line in group.Where(l => (!NamesPerson(order, l) || access.CanReadNames) && !(IsCustodiansAlone(l) && access.SealedRecordsHidden)))
                 if (set.Contains(line.RecordId)
+                    || (line.IsEndedAsRemoved && ReadsEveryRecordLike(access, line)
+                        && (seesVictims || !(line.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord || WithholdsArrests(order))))
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
                         && (line.Disposition == CourtOrders.Remove
                             || (seesVictims && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken)))))

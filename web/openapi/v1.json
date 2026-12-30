@@ -12432,6 +12432,10 @@
               "integer"
             ]
           },
+          "recordRemoved": {
+            "default": false,
+            "type": "boolean"
+          },
           "recordType": {
             "type": [
               "null",

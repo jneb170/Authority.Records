@@ -47,12 +47,18 @@ public sealed class CourtOrderLift
 
     /// <summary>Whoever asked takes it back; what the journal says stays.</summary>
     internal void TakeBack() => (Authority, AskedByUserId, AskedAtUtc) = (null, null, null);
+
+    /// <summary>The order is reduced (D28): what was typed goes, and the steps and the journal's entry stay.</summary>
+    internal void Reduce() => Authority = null;
 }
 
 /// <summary>A line of an order that marked its record, as the carried-out journal has it (<see cref="CourtOrder.WriteAgain"/>).</summary>
 /// <param name="PersonNameId">For an incident or a case under an order of nondisclosure: the name record of the person the order protects.</param>
 /// <param name="Marked">The entry that says so, and whether not everyone could open the record just before; of a line that sealed, what was emptied of a name again.</param>
-/// <param name="Disposition">What the line did: <see cref="CourtOrders.Restrict"/>, or <see cref="CourtOrders.Seal"/> (B6).</param>
+/// <param name="Disposition">
+/// What the line did: <see cref="CourtOrders.Restrict"/>, or <see cref="CourtOrders.Seal"/> (B6). Of an order that ended since (<see cref="CourtOrder.EndAgain"/>)
+/// also what takes a record away, and <see cref="CourtOrders.Retain"/> for a record that is kept closed.
+/// </param>
 public sealed record CourtOrderMarkedLine(
     Guid LineId, string RecordType, Guid RecordId, Guid? PersonNameId, CourtOrderLineRemoval Marked, string Disposition = CourtOrders.Restrict);
 
@@ -265,6 +271,8 @@ public sealed partial class CourtOrder
             throw new DomainException("court-order.status", "Only an order that was carried out can be lifted.");
         if (IsLifted)
             throw new DomainException("court-order.status", "The order has already been lifted.");
+        if (HasNoRecordLeft)
+            throw new DomainException("court-order.status", "Every record of this order was removed since, so there is nothing left to lift.");
     }
 
     private void EnsureLiftWaits()

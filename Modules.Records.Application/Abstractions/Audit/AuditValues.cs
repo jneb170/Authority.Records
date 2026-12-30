@@ -132,6 +132,12 @@ public static class IntegrityActions
     public const string RestoredSealsSet = "RestoredSealsSet";
 
     /// <summary>
+    /// A restored backup had an order that had ended as it was before, or did not have it (roadmap 1.20 PR 10b, D28, D29): the system ended it again, and the
+    /// register keeps nothing of whom it was about. Or that could not be done, and the row says why. It names the order and counts.
+    /// </summary>
+    public const string RestoredOrderEnded = "RestoredOrderEnded";
+
+    /// <summary>
     /// The audit trail said again, as after a restore of it, or still, what a court order had removed, and the system emptied those entries
     /// (roadmap 1.20 PR 9, D27, D29). The row names the order and counts.
     /// </summary>

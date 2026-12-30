@@ -117,7 +117,7 @@ public sealed record CourtOrderNameFieldChoice(Guid NameId, string Field, string
 /// One field of a name record itself (its FBI number, its local number, its fingerprint classification, its method of operation) on a line that seals a
 /// record the name is on (B7). Until the order is carried out it is the decision to clear or to keep, for the content that was read, whose digest it
 /// holds: a field changed since is undecided again. Once it is carried out only the cleared ones are left, each with what it held, so that a lift can put
-/// it back. The order is a custodian's alone by then (D21), and the line is never reduced (D28).
+/// it back. The order is a custodian's alone by then (D21), and the line keeps it until the lift, or until another order removes its record (B11 (4)).
 /// </summary>
 public sealed class CourtOrderLineNameField
 {
@@ -302,6 +302,9 @@ public sealed class CourtOrderScopeLine
     /// <summary>A record retained and closed whose line was carried out and has not ended: the line keeps the seal on its record (B11).</summary>
     public bool KeepsClosed => IsRetainedClosed && DoneAtUtc is not null && EndedAtUtc is null;
 
+    /// <summary>Another order removed the record: the line says nothing any more but which kind of record it was, by its internal id (B11 (4)).</summary>
+    public bool IsEndedAsRemoved => EndedAs == CourtOrders.EndedAsRemoved;
+
     /// <summary>The carried-out journal says that the line ended, and a restored backup has it in force (B6).</summary>
     public bool IsEndToRepeat => EndedAtUtc is null && EndJournalEntryId is not null;
 
@@ -358,6 +361,21 @@ public sealed class CourtOrderScopeLine
     {
         (JournalEntryId, WasRestricted, WasSealed) = (said.JournalEntryId, WasRestricted || said.WasRestricted, true);
         KeepAgain(said.Cleared ?? []);
+    }
+
+    /// <summary>
+    /// As the carried-out journal has it, on an order that ended since (<see cref="CourtOrder.CarryOutAsJournaled"/>). A record retained and closed has no entry
+    /// here yet: the check that seals it again names it (<see cref="CourtOrder.NoteRetainedLineSealedAgain"/>), with what it empties of a name.
+    /// </summary>
+    /// <param name="today">The day a custodian of records looks at a closed record whose line gives none: what lifts the retention is on no journal.</param>
+    internal void DoneAsJournaled(CourtOrderMarkedLine line, DateTime carriedOutAtUtc, DateOnly today)
+    {
+        var closed = line.Disposition == CourtOrders.Retain;
+        (Disposition, RetainClosed, DoneAtUtc) = (line.Disposition, closed ? true : null, carriedOutAtUtc);
+        (JournalEntryId, WasRestricted, WasSealed) = (closed ? null : line.Marked.JournalEntryId, WasRestricted || line.Marked.WasRestricted, WasSealed || line.Marked.WasSealed);
+        ForgetRows();
+        if (closed && ReviewOn is null && !NoReviewDate)
+            ReviewOn = today;
     }
 
     /// <summary>A line that exempts its record, of an order that the check carried out again: the journal has no entry of it, and it is left as the backup has it.</summary>
@@ -533,6 +551,33 @@ public sealed class CourtOrderScopeLine
         ForgetRows();
         GiveBack();
     }
+
+    /// <summary>The line of an order that was never carried out, whose record another order removed: it keeps what <see cref="Reduce"/> keeps.</summary>
+    /// <returns>False when there was nothing left to empty.</returns>
+    internal bool Empty()
+    {
+        if ((RecordNumber, PersonNameId, Note, Instruction, LiftCondition) == (null, null, null, null, null)
+            && _involvements.Count + _rowDecisions.Count + _nameFields.Count == 0)
+            return false;
+        Reduce();
+        (LiftCondition, ReviewOn, NoReviewDate) = (null, null, false);
+        return true;
+    }
+
+    /// <summary>
+    /// Another order removed the record (<see cref="CourtOrder.RecordsRemovedElsewhere"/>). Nobody ended the line, so it names nobody; and a line that had ended as
+    /// lifted loses what was typed for that as well. What the journal says of the line stays its own.
+    /// </summary>
+    internal void EndAsRemoved(bool wasRestricted, bool wasSealed, DateTime nowUtc)
+    {
+        Empty();
+        TakeEndBack();
+        (EndedAs, EndedAtUtc, EndedByUserId) = (CourtOrders.EndedAsRemoved, nowUtc, null);
+        (WasRestricted, WasSealed) = (WasRestricted || wasRestricted, WasSealed || wasSealed);
+    }
+
+    /// <summary>The name record of the person the line concerns is gone, with another order, and the line's own record stays.</summary>
+    internal void ForgetPerson() => PersonNameId = null;
 
     /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
     internal void KeepPerson(Guid nameId) => PersonNameId = nameId;
@@ -1520,7 +1565,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
                     : $"{undecidedCandidates} records the search found are still undecided: put each in the scope or set it aside.");
     }
 
-    private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
+    private void CloseAs(string outcome, string? note, Guid? byUserId, DateTime nowUtc)
     {
         ClearHold();
         ClearProposedClose();

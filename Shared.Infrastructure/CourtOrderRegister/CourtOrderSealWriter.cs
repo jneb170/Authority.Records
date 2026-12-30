@@ -15,6 +15,16 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
 {
     private static readonly string[] Lock = [nameof(Name.LockedByUserId), nameof(Name.LockedAtUtc)];
 
+    /// <summary>Whether any of the fields holds something now.</summary>
+    public async Task<bool> HoldsAnyAsync(IReadOnlyCollection<CourtOrderNameFieldToClear> fields, CancellationToken cancellationToken)
+    {
+        var table = tables["Names"];
+        var all = CourtOrders.NameFields;
+        return (await tables.SelectAsync(table, "Id", fields.Select(f => f.NameId).Distinct().ToList(), all.Select(table.Column).ToList(), cancellationToken))
+            .Exists(row => fields.Any(f => f.NameId == CourtOrderTables.ToGuid(row[0])
+                                           && row[table.KeyColumns.Count + all.ToList().IndexOf(f.Field)] is string { Length: > 0 }));
+    }
+
     /// <summary>
     /// Empties each field that holds something, and gives the name another version, so that a form read before it is refused when it saves.
     /// </summary>

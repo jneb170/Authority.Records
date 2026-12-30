@@ -1,3 +1,4 @@
+using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
@@ -277,6 +279,27 @@ public abstract class CourtOrderCarryOutHarness : MasterIndexHarness
         db.PreparedPublicOutputs.Add(prepared);
         db.IssuedPublicOutputs.Add(IssuedPublicOutput.Issue(prepared, Guid.NewGuid(), "P-2026-000777", new string('a', PublicOutputs.Sha256Length),
             [(recordType, recordId)], [], null, UserB, now));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>A media blotter as it was prepared and issued, with its file: a row of the arrest and one of <paramref name="other"/>, an incident.</summary>
+    protected async Task PublishBlotterAsync(Guid arrestId, string arrestNumber, Guid other)
+    {
+        var now = DateTime.UtcNow;
+        BlotterRowContent Row(string type, Guid id, string number) => new($"{type.ToLowerInvariant()}.{id:D}", type, id, number, BlotterTreatment.Full, [], false,
+            new BlotterPrintedRow(type, number, "Monday", "Theft", null, null, null));
+        var file = Encoding.UTF8.GetBytes("the blotter as published");
+        var sha = IssuedPublicOutputFile.HashOf(file);
+        await using var db = CreateDb();
+        var prepared = PreparedPublicOutput.PrepareBlotter(JurisdictionId, AgencyA, Today,
+            PublicOutputContent.Serialize(new BlotterContent(Today, [Row(AuditSubjects.Arrest, arrestId, arrestNumber), Row(AuditSubjects.Incident, other, "26-OTHER")], "", [])),
+            new string('a', PublicOutputs.Sha256Length), 2, 0, [], UserA, now);
+        var issued = IssuedPublicOutput.Issue(prepared, Guid.NewGuid(), "P-2026-000777", sha,
+            [(AuditSubjects.Arrest, arrestId), (AuditSubjects.Incident, other)], [], null, UserB, now);
+        prepared.MarkIssued(issued.Id);
+        db.PreparedPublicOutputs.Add(prepared);
+        db.IssuedPublicOutputs.Add(issued);
+        db.IssuedPublicOutputFiles.Add(IssuedPublicOutputFile.For(issued, file, now));
         await db.SaveChangesAsync();
     }
 

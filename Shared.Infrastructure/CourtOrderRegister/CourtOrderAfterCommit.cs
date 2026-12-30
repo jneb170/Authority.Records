@@ -253,7 +253,7 @@ public sealed class CourtOrderAfterCommit(
     }
 
     /// <summary>
-    /// Marks complete the entries whose scope line, or lift, names them, since their transaction was committed, and answers their orders,
+    /// Marks complete the entries whose scope line, lift or order names them, since their transaction was committed, and answers their orders,
     /// with those whose second look is due: only of an order that took something away. One that marks its records left them as they were, and what
     /// is written about them is theirs. Any other entry is an intent whose attempt was rolled back or never ended. It is
     /// reported, and what it names is never touched on its word: the records are still the agency's, and a person carries the
@@ -285,6 +285,9 @@ public sealed class CourtOrderAfterCommit(
             .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
                 .SelectMany(o => o.ScopeLines.Where(l => l.EndedAtUtc != null && l.EndJournalEntryId != null), (_, l) => l.EndJournalEntryId!.Value)
                 .ToListAsync(cancellationToken))
+            // That an order was reduced is named by the order (PR 10b).
+            .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.ReductionJournalEntryId != null)
+                .Select(o => o.ReductionJournalEntryId!.Value).ToListAsync(cancellationToken))
             .ToHashSet();
         foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {
@@ -308,6 +311,10 @@ public sealed class CourtOrderAfterCommit(
                     "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to lift the order, or to end the line of a record it keeps closed, "
                     + "did not finish, or its end was not recorded before a backup was restored. The system does not act on it. If the order is not lifted, "
                     + "its lift has to be confirmed again, and so has the end of a line that has not ended.", entry.Id, entry.OrderId);
+            else if (entry.Disposition == CourtOrderJournalEntry.Reduced)
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to end the order did not finish, or its end was not recorded "
+                    + "before a backup was restored. The system does not act on it. If the order has not ended, somebody has to end it again.", entry.Id, entry.OrderId);
             else
                 logger.LogWarning(
                     "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "

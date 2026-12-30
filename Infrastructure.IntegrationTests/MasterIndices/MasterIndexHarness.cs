@@ -279,7 +279,7 @@ public abstract class MasterIndexHarness : IDisposable
     }
 
     /// <summary>A host that has started, for a background worker run once by a test.</summary>
-    private sealed class StartedLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
+    protected sealed class StartedLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => new(canceled: true);
         public CancellationToken ApplicationStopping => CancellationToken.None;
@@ -540,15 +540,19 @@ public abstract class MasterIndexHarness : IDisposable
     /// </summary>
     protected async Task<List<string>> TracesAsync(IEnumerable<object> values, params string[] except)
     {
-        var wanted = values.SelectMany(v => v is Guid id ? new[] { id.ToString("D"), id.ToString("N") } : [v.ToString()!]).ToList();
+        var wanted = values.SelectMany(Written).ToList();
         var found = new SortedSet<string>(StringComparer.Ordinal);
-        await ReadEveryRowAsync((table, column, text) =>
+        await using var db = CreateDb();
+        await ReadEveryRowAsync(db, (table, column, text) =>
         {
             if (!except.Contains(table) && wanted.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
                 found.Add($"{table}.{column}");
         });
         return [.. found];
     }
+
+    /// <summary>How a value is written where it is kept: an id with its hyphens in a column and without them in a file's name.</summary>
+    protected static string[] Written(object value) => value is Guid id ? [id.ToString("D"), id.ToString("N")] : [value.ToString()!];
 
     /// <summary>
     /// Every value of every table but the audit trail (which records a refusal) and the tables given, to compare before and after. Leave a table out
@@ -557,7 +561,8 @@ public abstract class MasterIndexHarness : IDisposable
     protected async Task<string> ContentAsync(params string[] except)
     {
         var rows = new List<string>();
-        await ReadEveryRowAsync((table, column, text) =>
+        await using var db = CreateDb();
+        await ReadEveryRowAsync(db, (table, column, text) =>
         {
             if (table is not ("AuditTrailEntries" or "AuditEntrySubjects") && !except.Contains(table))
                 rows.Add($"{table}.{column}={text}");
@@ -566,15 +571,17 @@ public abstract class MasterIndexHarness : IDisposable
         return string.Join('\n', rows);
     }
 
-    private async Task ReadEveryRowAsync(Action<string, string, string> read)
+    /// <summary>Every value of every row of a database, as text: its table, its column and what it says.</summary>
+    protected static async Task ReadEveryRowAsync(DbContext db, Action<string, string, string> read)
     {
-        await using var db = CreateDb();
         var connection = db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync();
-        foreach (var table in db.Model.GetEntityTypes().Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal))
+        var tables = db.Model.GetEntityTypes().Where(t => t.GetTableName() is not null).Select(t => (Table: t.GetTableName()!, Schema: t.GetSchema())).Distinct();
+        foreach (var (table, schema) in tables.OrderBy(t => t.Table, StringComparer.Ordinal))
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM \"{table}\"";
+            // SQLite has no schemas: the accounts' tables are in one on PostgreSQL.
+            command.CommandText = schema is null || db.Database.IsSqlite() ? $"SELECT * FROM \"{table}\"" : $"SELECT * FROM \"{schema}\".\"{table}\"";
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
                 for (var i = 0; i < reader.FieldCount; i++)
@@ -582,6 +589,10 @@ public abstract class MasterIndexHarness : IDisposable
                         read(table, reader.GetName(i), reader.GetValue(i) switch
                         {
                             byte[] bytes => Encoding.UTF8.GetString(bytes),
+                            // PostgreSQL has types of its own for these: a day reads as SQLite stores it, and a list by what is in it.
+                            DateTime at => at.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", System.Globalization.CultureInfo.InvariantCulture),
+                            DateOnly on => on.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                            Array list => string.Join('\n', list.Cast<object?>()),
                             var value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!,
                         });
         }
@@ -797,7 +808,7 @@ public abstract class MasterIndexHarness : IDisposable
     /// The host's user context in a background service's scope (<c>BlazorCurrentUserContext</c>): it does not answer "no", it throws.
     /// Work done for the system must not ask who is reading, not even beside a check for system mode.
     /// </summary>
-    private sealed class NobodySignedIn : ICurrentUserContext
+    protected sealed class NobodySignedIn : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => throw Asked();
         public bool HasPermission(string permission) => throw Asked();
@@ -843,4 +854,8 @@ internal sealed class NoOrderCarriedOut : ICourtOrderExecutor
         throw new InvalidOperationException("This harness carries no order out.");
 
     public Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken) => Task.FromResult<bool?>(false);
+
+    public Task SaveEndingAsync(
+        IApplicationDbContext db, Modules.Records.Domain.Entities.CourtOrder order, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken) =>
+        db.SaveChangesAsync(cancellationToken);
 }

@@ -115,7 +115,8 @@ public sealed partial class CourtOrderRestoreCheck
 
         // Read once the records are held: whoever lifts the order at this moment has done so, or waits.
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId, cancellationToken);
-        if (order is { IsLifted: true } || (order is null && there.Count == 0))
+        // And an order that another left with no record keeps nothing from the public, and has nothing to lift (B11 (4)).
+        if (order is { IsLifted: true } or { HasNoRecordLeft: true } || (order is null && there.Count == 0))
             return (false, false);
         var isCarriedOut = order is { CarriedOutAtUtc: not null };
         // By a lift alone no order is written: which records it was of is what the lines say, or the register. That can be none, where all the

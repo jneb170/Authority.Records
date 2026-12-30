@@ -414,11 +414,15 @@ public sealed class CourtOrderRestrictTests : CourtOrderExecutorHarness
         Executor.JournalFails = null;
         ActAs(UserA, AgencyA);
 
-        // Another order takes the arrest away for good; the first is lifted all the same, and has nothing left to open.
+        // Another order takes the arrest away for good: the first has nothing left to open, so the lift that waited is dropped and nobody can ask for one (B11 (4)).
         var removal = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await CarryOutAsync(removal);
         Assert.Equal("court-order.status", (await RefusedAsync(() => Send(new LiftCourtOrderCommand(removal, null, Vacated)))).Code);
-        await ConfirmLiftAsync(orderId);
-        Assert.True((await OrderInDbAsync(orderId)).IsLifted);
+        var left = await OrderInDbAsync(orderId);
+        Assert.Equal((true, false, (CourtOrderLift?)null), (left.HasNoRecordLeft, left.IsLifted, left.Lift));
+        ActAs(Supervisor, AgencyA);
+        version = await VersionAsync(orderId);
+        Assert.Equal("court-order.status", (await RefusedAsync(() => Send(new ConfirmCourtOrderLiftCommand(orderId, version)))).Code);
+        Assert.Equal("court-order.status", (await RefusedAsync(() => Send(new LiftCourtOrderCommand(orderId, null, Vacated)))).Code);
     }
 }
