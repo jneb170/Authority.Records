@@ -46,11 +46,11 @@ const its = (id: string, outsidePattern = false) => ({
   outsidePattern,
   nibrsCodes: [],
 });
-const asked = { kindOfTheft: '', force: '' } as const;
+const asked = { kindOfTheft: '', whatTheyDid: '', force: '' } as const;
 
 describe('typeChange', () => {
   it('takes off what the old type put on, and puts on the kind the officer says', () => {
-    const change = typeChange(report(), theft(), { kindOfTheft: 'Shoplifting', force: 'no' });
+    const change = typeChange(report(), theft(), { ...asked, kindOfTheft: 'Shoplifting', force: 'no' });
     expect(change.removeOffenses).toEqual([{ id: 'o1', code: '23F', name: 'Name of 23F' }]);
     expect(change.removeCharges).toEqual([{ id: 'burglary', name: 'Charge burglary' }]);
     expect(change.addCodes).toEqual(['23C']);
@@ -97,7 +97,7 @@ describe('typeChange', () => {
   it('leaves off the charge the officer took off, under every type that puts it on', () => {
     const now = theft({ putsChargeOn: true, charges: [its('theft')] });
     const none = report({ charges: [], filledChargeIds: [] });
-    const say = { kindOfTheft: 'Shoplifting', force: 'no' } as const;
+    const say = { ...asked, kindOfTheft: 'Shoplifting', force: 'no' } as const;
     // The report's own type, chosen again to correct the kind, and another that puts the same charge on.
     expect(typeChange(none, now, say, now).addCharge).toBeUndefined();
     expect(typeChange(none, { ...now, kind: 'Other' }, asked, now).addCharge).toBeUndefined();
@@ -108,10 +108,23 @@ describe('typeChange', () => {
     expect(typeChange(none, now, say, { pattern: 'Theft' }).addCharge).toEqual(goesOn);
   });
   it('fills in no offense with force, which is a robbery, and none before the kind is known', () => {
-    const robbery = typeChange(report(), theft({ kind: 'PurseSnatched' }), { kindOfTheft: '', force: 'yes' });
+    const robbery = typeChange(report(), theft({ kind: 'PurseSnatched' }), { ...asked, force: 'yes' });
     expect([robbery.addCodes, robbery.why]).toEqual([[], 'force']);
     expect(robbery.removeOffenses.map((o) => o.code)).toEqual(['23F']);
     expect(typeChange(report(), theft(), asked)).toMatchObject({ addCodes: [], why: 'kind' });
+  });
+  it('is the kind of assault the officer says, and says which items are left with no offense that takes them', () => {
+    const to = theft({ pattern: 'Assault' });
+    const hit = { ...asked, whatTheyDid: 'HitPushedOrGrabbed', force: 'yes' } as const;
+    const change = typeChange(report(), to, hit);
+    expect(change).toMatchObject({ addCodes: ['13B'], why: undefined, itemsWithNoOffense: true });
+    expect(change.removeOffenses.map((o) => o.code)).toEqual(['23F']);
+    expect(typeChange(report(), to, asked)).toMatchObject({ addCodes: [], why: 'kind' });
+    expect(typeChange(report(), theft({ pattern: 'Assault', kind: 'Threat' }), asked).addCodes).toEqual(['13C']);
+    // None taken, or a theft the officer changed and that stays: nothing is left behind.
+    expect(typeChange(report({ property: { segments: [] } }), to, hit).itemsWithNoOffense).toBe(false);
+    expect(typeChange(report({ filledAnswers: { answers: [] } }), to, hit).itemsWithNoOffense).toBe(false);
+    expect(typeChange(report(), theft({ kind: 'Other' }), asked).itemsWithNoOffense).toBe(false);
   });
   it('fills in no offense where every charge left is of another one', () => {
     const only = { charges: [charge('mischief', '290')], filledChargeIds: [] };

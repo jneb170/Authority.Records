@@ -7,7 +7,7 @@ export interface EntryPattern {
   narrativeHint: string;
   /** A crime pattern: its own questions, the block "For the state report" and the sentences. */
   crime?: Crime;
-  /** What that crime is called in a sentence: "is not a vehicle burglary for the state report" (E3). A type has its own name. */
+  /** What that crime is called in a sentence, with its article: "is not a vehicle burglary for the state report" (E3). A type has its own name. */
   crimeName?: string;
   /** The page's own words for the two occurred times. */
   whenLabels?: { occurredOn: string; occurredTo: string };
@@ -20,9 +20,17 @@ const pages: Record<string, EntryPattern> = {
   Theft: {
     narrativeHint: 'How it was done, any cameras, who you spoke to, and what you did.',
     crime: 'Theft',
-    crimeName: 'theft',
+    crimeName: 'a theft',
     whenLabels: { occurredOn: 'When it happened, or last seen', occurredTo: 'Found missing' },
     addedAfter: 'A suspect’s vehicle, family violence, files and evidence are added after the first save.',
+  },
+  // An assault of any kind, family violence or not: the family violence question first, then who, what was done, when and where.
+  Assault: {
+    narrativeHint: 'What was said and done, the injuries you saw, who you spoke to, and what you did.',
+    crime: 'Assault',
+    crimeName: 'an assault',
+    addedAfter:
+      'Photographs and files, an arrest, evidence, a vehicle, and the victim’s choice of a pseudonym are added after the first save.',
   },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
@@ -30,7 +38,7 @@ const pages: Record<string, EntryPattern> = {
   VehicleBurglary: {
     narrativeHint: 'How they got in, any cameras, who you spoke to, and what you did.',
     crime: 'VehicleBurglary',
-    crimeName: 'vehicle burglary',
+    crimeName: 'a vehicle burglary',
     whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
     addedAfter:
       'The car it was taken from, a suspect’s vehicle, family violence, files and evidence are added after the first save.',

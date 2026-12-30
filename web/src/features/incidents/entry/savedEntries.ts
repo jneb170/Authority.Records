@@ -68,6 +68,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
   return sentencesText(
     crimeSentences[crime]({
       reportedBy: inRole('ReportingParty').map(savedPerson)[0],
+      victims: inRole('Victim').map(savedPerson),
       suspects,
       place: place ? writtenPlace(place) : undefined,
       from: time(incident.occurredOn),

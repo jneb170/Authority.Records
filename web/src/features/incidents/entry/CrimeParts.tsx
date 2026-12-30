@@ -35,6 +35,7 @@ import {
   type StagedItem,
   type StateAnswers,
 } from './fills';
+import { whatTheyDidId } from './AssaultParts';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
@@ -86,8 +87,11 @@ const usingId = 'entry-suspected-of-using';
 const kindOfTheftId = 'entry-kind-of-theft';
 const forceId = 'entry-force';
 
+/** The crimes that ask what was taken: an assault does not. */
+export type TakingCrime = Exclude<Crime, 'Assault'>;
+
 /** The pattern's one plain question for attempted or completed (data element 7). */
-export const takenQuestion: Record<Crime, string> = {
+export const takenQuestion: Record<TakingCrime, string> = {
   VehicleBurglary: 'Was anything taken?',
   Theft: 'Did they get away with anything?',
 };
@@ -163,7 +167,7 @@ export const robberyText =
   'With force or a threat this is a robbery for the state report. Choose the offense in the NIBRS part.';
 
 export interface TakenPartProps {
-  crime: Crime;
+  crime: TakingCrime;
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
   answers: CrimeAnswers;
@@ -501,8 +505,10 @@ export const biasKindId = (offenseCode: string) => `${biasQuestionId(offenseCode
 /** The question that holds the save, by the field that asks it: after a bias "Yes" that is the kind of bias. */
 export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: CrimeAnswers) => {
   switch (question.ask) {
+    case 'familyViolence':
+      return familyViolenceQuestionId;
     case 'kind':
-      return kindOfTheftId;
+      return crime === 'Assault' ? whatTheyDidId : kindOfTheftId;
     case 'force':
       return forceId;
     case 'victimType':
@@ -513,6 +519,8 @@ export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: Cr
         : biasQuestionId(question.offenseCode);
   }
 };
+/** The family violence question of the page, before the report has a section to ask it. */
+export const familyViolenceQuestionId = 'entry-family-violence';
 const victimTypeId = (personRef: string) => `entry-victim-type-${personRef}`;
 
 export interface StateBlockProps {
@@ -597,6 +605,7 @@ export function StateBlock({
   const setBias = (code: string, bias: BiasAnswer) =>
     onChange({ ...answers, bias: { ...answers.bias, [biasKey(crime, code)]: bias } });
   const why = whyNoOffense(crime, answers, ctx);
+  const kindQuestion = crime === 'Assault' ? 'What did they do?' : 'What kind of theft?';
 
   return (
     <div className={own.state}>
@@ -617,7 +626,7 @@ export function StateBlock({
                   ? ' Follows “Was it attached to the car?”.'
                   : ctx.typeKind
                     ? ' Follows from the type.'
-                    : ' Follows “What kind of theft?”.'}
+                    : ` Follows “${kindQuestion}”.`}
               </span>
             </Dd>
           </div>
@@ -627,13 +636,13 @@ export function StateBlock({
             <dt>Offense</dt>
             <Dd standIn>
               {why === 'kind' ? (
-                <span className={own.quiet}>Answer “What kind of theft?” above.</span>
+                <span className={own.quiet}>Answer “{kindQuestion}” above.</span>
               ) : (
                 <>
                   <strong>None filled in.</strong>{' '}
                   {why === 'force'
                     ? robberyText
-                    : `The charge on this report is not a ${patternName ?? 'crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
+                    : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
                 </>
               )}
               {why !== 'kind' && answersAboutOffense(answers) && (
@@ -653,10 +662,19 @@ export function StateBlock({
                 {first?.details?.attemptedCompleted ? (
                   <>
                     <strong>{words(lists?.attemptedCompleted, first.details.attemptedCompleted)}</strong>{' '}
-                    {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+                    {crime === 'Assault' ? (
+                      <>
+                        {mark('7')}
+                        <span className={own.quiet}> Every assault is completed for the state report.</span>
+                      </>
+                    ) : (
+                      <>
+                        {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+                      </>
+                    )}
                   </>
                 ) : (
-                  <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
+                  crime !== 'Assault' && <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
                 )}
                 {open === 'attempted' && (
                   <SelectField
@@ -668,7 +686,7 @@ export function StateBlock({
                 )}
               </Dd>
             </div>
-            {answers.anythingTaken === 'no' && (
+            {crime !== 'Assault' && answers.anythingTaken === 'no' && (
               <div>
                 <dt>Property</dt>
                 {isFilled('14') ? (
@@ -716,6 +734,13 @@ export function StateBlock({
                 ) : (
                   ctx.victimRefs.map((ref) => {
                     const name = victimLabels.get(ref) ?? 'A person';
+                    if (crime === 'Assault' && ctx.organizationRefs?.includes(ref))
+                      return (
+                        <span key={ref} className={own.stateLine}>
+                          <strong>{name}</strong>:{' '}
+                          <span className={own.quiet}>left out, since only a person is the victim of an assault.</span>
+                        </span>
+                      );
                     if (!ctx.organizationRefs?.includes(ref))
                       return (
                         <span key={ref} className={own.stateLine}>

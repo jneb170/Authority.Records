@@ -242,6 +242,33 @@ it('puts each answer in plain words, once, in the order the part shows them', ()
   expect(filledWords(filledIn({ answers: rows('o1', '9') }), lists)).toEqual(['place Residence/Home']);
 });
 
+it('puts an assault’s weapon, injuries and relationships in plain words, and leaves out one the officer chose', () => {
+  const nibrs = filledIn({ answers: [...rows('o1', '13'), ...rows('v1', '33', '35')] });
+  const assault = (weapon: string, injuries: string[]): IncidentNibrs => ({
+    ...nibrs,
+    offenses: nibrs.offenses.map((o) => ({
+      ...o,
+      details: { ...o.details, weapons: [{ code: weapon, automatic: false }] },
+    })),
+    victims: nibrs.victims.map((v) => ({
+      ...v,
+      details: { ...v.details, injuries, relationships: [{ offenderSequenceNumber: 1, code: 'SE' }] },
+    })),
+  });
+  expect(filledWords(assault('12', ['M', 'B']), lists)).toEqual([
+    'handgun',
+    'victim 001: apparent Minor Injury and apparent Broken Bones, spouse to offender 1',
+  ]);
+  expect(filledWords(assault('99', ['N']), lists)).toEqual([
+    'no weapon or force',
+    'victim 001: no injury, spouse to offender 1',
+  ]);
+  const own = filledIn({ answers: rows('v1', '33') });
+  expect(filledWords({ ...assault('12', ['M']), filledAnswers: own.filledAnswers }, lists)).toEqual([
+    'victim 001: apparent Minor Injury',
+  ]);
+});
+
 it('says "checked by" only of whoever started the report', () => {
   const said = (checkedAs: string | null) =>
     checkedLine({ answers: listed, ...checked, checkedAs }, 'America/Chicago', '24h');

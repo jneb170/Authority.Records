@@ -37,6 +37,8 @@ export interface SentenceItem {
 export interface SentenceEntries {
   /** Whoever holds the role Reporting Party; with none the first sentence has no speaker (E18, rule 3). */
   reportedBy: SentencePerson | undefined;
+  /** The people in the role Victim, whom only an assault's sentences name. */
+  victims: readonly SentencePerson[];
   /** The people in the role Suspect. */
   suspects: readonly SentencePerson[];
   /** The place by its streets (`writtenPlace`). */
@@ -109,6 +111,14 @@ export function vehicleBurglarySentences(e: SentenceEntries): string[] {
   return [...takenSentence(e, where, 'nothing was found taken'), ...lossAndSuspect(e)];
 }
 
+/** "Between" with both times and "on" with the first alone. */
+const whenWords = (e: Pick<SentenceEntries, 'from' | 'to'>) =>
+  e.from && e.to ? `between ${e.from} and ${e.to}` : e.from ? `on ${e.from}` : '';
+
+/** Whoever reported it, as a sentence begins with them; undefined with nobody in that role. */
+const speakerOf = (e: Pick<SentenceEntries, 'reportedBy'>) =>
+  e.reportedBy ? (e.reportedBy.withheld ? 'The reporting person' : e.reportedBy.label) : undefined;
+
 /** What was taken and from where, by whoever reported it, or with no speaker; nothing while a part of it was not entered. */
 function takenSentence(
   e: SentenceEntries,
@@ -118,7 +128,7 @@ function takenSentence(
   const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
   const items = e.anythingTaken === 'yes' ? e.items : [];
   if (!where || !place || (e.anythingTaken !== 'no' && items.length === 0)) return [];
-  const speaker = e.reportedBy ? (e.reportedBy.withheld ? 'The reporting person' : e.reportedBy.label) : undefined;
+  const speaker = speakerOf(e);
   if (e.anythingTaken === 'no')
     return [
       speaker ? `${speaker} reported that ${nothing} ${where(place)}` : `Nothing was reported taken ${where(place)}`,
@@ -137,6 +147,12 @@ function lossAndSuspect(e: SentenceEntries): string[] {
   const sentences: string[] = [];
   const total = totalLoss(e.anythingTaken === 'yes' ? e.items : []);
   if (total) sentences.push(`The loss was estimated at ${total}.`);
+  return [...sentences, ...suspectSentences(e)];
+}
+
+/** What was answered to "Do we know who did it?", and nothing when it was not (E18, rule 4). */
+function suspectSentences(e: SentenceEntries): string[] {
+  const sentences: string[] = [];
   if (e.whoDidIt === 'nobody') sentences.push('No suspect was seen.');
   else if (e.whoDidIt === 'seen') sentences.push('A person who was not identified was seen.');
   else if (e.whoDidIt === 'known') {
@@ -153,14 +169,47 @@ function lossAndSuspect(e: SentenceEntries): string[] {
  * says only that nothing was taken: how far they got, and any force, is the officer's to say.
  */
 export function theftSentences(e: SentenceEntries): string[] {
-  const when = e.from && e.to ? `between ${e.from} and ${e.to}` : e.from ? `on ${e.from}` : '';
+  const when = whenWords(e);
   return [...takenSentence(e, when && ((place) => `from ${place} ${when}.`)), ...lossAndSuspect(e)];
+}
+
+/**
+ * An assault's sentences, in order: that one was reported, where and when; then who was named as the victim and who as the
+ * suspect, once both were entered. Nothing of what was done, said or suffered, of how they know one another, or of family
+ * violence: those are the officer's own words, and the narrative hint asks for them.
+ */
+export function assaultSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  const where = place && when && `at ${place} ${when}`;
+  const speaker = speakerOf(e);
+  const first = where
+    ? [speaker ? `${speaker} reported an assault ${where}.` : `An assault ${where} was reported.`]
+    : [];
+  return [...first, ...(namedSentence(e) ?? suspectSentences(e))];
+}
+
+/** Who was named as the victim and who as the suspect; undefined until both were. Somebody withheld is said by the role alone. */
+function namedSentence(e: SentenceEntries): string[] | undefined {
+  const victims = e.victims.filter((v) => !v.unidentified);
+  const suspects = e.whoDidIt === 'known' ? e.suspects.filter((s) => !s.unidentified) : [];
+  if (victims.length === 0 || suspects.length === 0) return undefined;
+  const names = (people: readonly SentencePerson[]) =>
+    people.some((p) => p.withheld) ? undefined : listed(people.map((p) => p.label));
+  const [who, by] = [names(victims), names(suspects)];
+  const suspected = suspects.length > 1 ? 'suspects' : 'suspect';
+  const victimsAre = `${who} ${victims.length > 1 ? 'were named as the victims' : 'was named as the victim'}`;
+  if (who && by) return [`${victimsAre} and ${by} as the ${suspected}.`];
+  if (who) return [`${victimsAre}, and a suspect was named.`];
+  if (by) return [`A victim was named, and ${by} ${suspects.length > 1 ? 'were' : 'was'} named as the ${suspected}.`];
+  return ['A victim and a suspect were named.'];
 }
 
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
   Theft: theftSentences,
+  Assault: assaultSentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */

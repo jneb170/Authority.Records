@@ -66,6 +66,8 @@ import {
 import { personRolePicklist } from '../people';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
+import { joinedAssault } from './assault';
+import { WhatTheyDid } from './AssaultParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
 import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
@@ -454,7 +456,9 @@ function EntryForm({
   const fillContext = contextOf(people);
   const state = crime ? crimeState(crime, crimeAnswers, fillContext) : undefined;
   const offenseCodes = crime ? crimeOffenses(crime, crimeAnswers, fillContext) : noOffenseCodes;
-  const takenItems = crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
+  // An assault asks nothing of what was taken: what another type was told of it stays on the page, and is not saved.
+  const taking = crime === 'Assault' ? undefined : crime;
+  const takenItems = taking && crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
   /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered. */
   const lacksRole = (items: readonly StagedItem[]) =>
     (items.length > 0 && !stolenRoleId) || (items.some((i) => i.recoveredOn) && !recoveredRoleId);
@@ -471,6 +475,10 @@ function EntryForm({
     return sentencesText(
       crimeSentences[crime]({
         reportedBy: of(roleValues.reportedBy).map((p) => ({ label: writtenName(p) }))[0],
+        victims: of(roleValues.victim).map((p) => ({
+          label: writtenName(p),
+          unidentified: p.unidentified !== undefined,
+        })),
         suspects: of(roleValues.suspect).map((p) => ({
           label: writtenName(p),
           unidentified: p.unidentified !== undefined,
@@ -584,6 +592,7 @@ function EntryForm({
             crime,
             {
               ...crimeAnswers,
+              ...joinedAssault(crimeAnswers, with_.people ?? people),
               items: with_.items ?? crimeAnswers.items,
               victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
             },
@@ -745,7 +754,7 @@ function EntryForm({
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
     if (!crime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
-    const held = crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
+    const held = taking !== undefined && crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
     setItemHeld(held);
     if (held) {
       focusWhenPresent(() => document.getElementById(itemHoldId));
@@ -793,7 +802,7 @@ function EntryForm({
         // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
-          { id: searchId, label: searchLabel(people.length, isCrime) },
+          { id: searchId, label: searchLabel(people.length, taking !== undefined) },
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
         const joined = answered.people;
@@ -1025,6 +1034,24 @@ function EntryForm({
                 <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
               </div>
             )}
+            {crime === 'Assault' && !type.kind && (
+              <div className={own.whatAsks}>
+                <WhatTheyDid
+                  value={crimeAnswers.whatTheyDid}
+                  onChange={(whatTheyDid) => changeCrime({ ...crimeAnswers, whatTheyDid })}
+                  error={
+                    heldQuestions.some((q) => q.ask === 'kind')
+                      ? 'Answer this before the report is submitted.'
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+            {crime === 'Assault' && crimeAnswers.items.length > 0 && (
+              <p className={own.quiet}>
+                What you entered as taken is kept on this page, and is not saved with this type of report.
+              </p>
+            )}
             {!crime && crimeAnswers !== noCrimeAnswers && (
               <p className={own.quiet}>
                 What was taken and your answers for the state report are kept on this page, and are not saved with this
@@ -1127,7 +1154,8 @@ function EntryForm({
                 }}
                 typingHeld={typingHeld}
                 quickRoles={isCrime ? quickRoles : undefined}
-                takesBusinesses={isCrime}
+                // Only a person is the victim of an assault.
+                takesBusinesses={taking !== undefined}
               />
             )}
             {isCrime && (
@@ -1152,7 +1180,7 @@ function EntryForm({
             )}
           </section>
 
-          {crime && (
+          {taking && (
             <section className={styles.card} aria-labelledby="entry-taken-title">
               <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
                 What was taken
@@ -1172,7 +1200,7 @@ function EntryForm({
                 />
               )}
               <TakenPart
-                crime={crime}
+                crime={taking}
                 canAdd={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
@@ -1244,7 +1272,7 @@ function EntryForm({
               />
               {outsideCharges.map((name) => (
                 <p key={name} className={own.quiet}>
-                  <strong>{name}</strong> is not a {pattern.crimeName} for the state report.{' '}
+                  <strong>{name}</strong> is not {pattern.crimeName} for the state report.{' '}
                   {noOffense
                     ? 'No offense is filled in: choose it in the report’s NIBRS part once it is saved.'
                     : 'Add its offense in the report’s NIBRS part once it is saved.'}

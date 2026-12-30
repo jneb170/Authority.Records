@@ -13,6 +13,7 @@ import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
 import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
 import type { StagedItem, StateAnswers } from './fills';
+import { violenceRequest, type ViolencePart } from './violence';
 
 export type StartReportRequest = components['schemas']['StartReportRequest'];
 export type StartReportResponse = components['schemas']['StartReportResponse'];
@@ -109,6 +110,8 @@ export interface EntryPage {
   sentences?: string | undefined;
   /** A crime pattern's part of the save: what was taken, and the state report's answers with the list of those filled in. */
   crime?: CrimePart | undefined;
+  /** The family violence section, once the officer answered whether it is family violence (E15). */
+  familyViolence?: ViolencePart | undefined;
 }
 
 /** What a crime pattern's page adds to the one save. */
@@ -273,6 +276,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       unknownOffender: crime.state.unknownOffender,
       cargoTheft: crime.state.cargoTheft,
     }),
+    ...(page.familyViolence && { familyViolence: violenceRequest(page.familyViolence) }),
   };
 }
 
@@ -570,10 +574,11 @@ export const answeredReports = (before: readonly string[], now: readonly string[
   [...before.filter((id) => !now.includes(id)), ...now].slice(-maxReportsAnswered);
 
 /** The parts of the page a refusal can name. */
-export type EntryPart = 'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state';
+export type EntryPart =
+  'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state' | 'familyViolence';
 
 /** The request's parts that belong to the state report block. */
-const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers', 'familyViolence'];
+const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers'];
 
 /**
  * Where a refusal belongs: `part` on the problem (`report`, `place`, `people[1]`, `charges`, `narrative`), with the entry's
@@ -593,7 +598,8 @@ export function refusedPart(problem: ProblemDetails): { part: EntryPart; index?:
     part !== 'charges' &&
     part !== 'narrative' &&
     part !== 'property' &&
-    part !== 'state'
+    part !== 'state' &&
+    part !== 'familyViolence'
   )
     return undefined;
   return found[2] === undefined ? { part } : { part, index: Number(found[2]) };
@@ -667,17 +673,32 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
         .filter((o) => both.includes(o.offenseCode))
         .map((o) => [answer(o), state.filled.some((f) => f.answer === element && f.ref === o.ref)]),
     );
+  // A victim with no such answer says nothing of it: one added is a change by itself.
+  const ofVictims = (answer: (v: StateAnswers['victims'][number]) => readonly unknown[], element?: string) =>
+    JSON.stringify(
+      state.victims
+        .filter((v) => answer(v).length > 0)
+        .map((v) => [who(v.personRef), answer(v), state.filled.some((f) => f.answer === element && f.ref === v.ref)]),
+    );
+  const offender = (ref: string | null | undefined) => who(state.offenders.find((o) => o.ref === ref)?.personRef);
   return [
     ['offenses', JSON.stringify(state.offenses.map((o) => o.offenseCode))],
     ['attempted or completed', ofOffenses((o) => o.details.attemptedCompleted, '7')],
     ['location type', ofOffenses((o) => o.details.locationType, '9')],
     ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
+    ['weapon or force', ofOffenses((o) => o.details.weapons?.map((w) => w.code), '13')],
     ['property', ofOffenses((o) => o.propertyLoss)],
     [
       'victims',
       JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.victimType, v.details?.offenseCodes])),
     ],
+    ['injuries', ofVictims((v) => v.details?.injuries ?? [], '33')],
+    [
+      'relationship to the suspect',
+      ofVictims((v) => (v.relationships ?? []).map((r) => [offender(r.offenderRef), r.code]), '35'),
+    ],
+    ['circumstances', ofVictims((v) => v.details?.circumstances ?? [])],
     ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
     ['cargo theft', JSON.stringify([state.cargoTheft, state.filled.some((f) => f.answer === '2A')])],
   ];
@@ -702,6 +723,16 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     ]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
   const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
+  // The section by its people on file, as the state report's answers are compared; what it says is not said in the change.
+  const violence = (page: EntryPage) => {
+    if (!page.familyViolence) return '';
+    const { victims, ...section } = violenceRequest(page.familyViolence);
+    const listed = (victims ?? []).map((v) => ({
+      ...v,
+      personRef: page.people.find((p) => p.ref === v?.personRef)?.nameId ?? v?.personRef,
+    }));
+    return JSON.stringify([section, listed]);
+  };
   const sameItem = (a: StagedItem, b: StagedItem) =>
     a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
   const saysOfItem = (i: StagedItem) =>
@@ -732,6 +763,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
       if (!itemsOf(now).some((n) => sameItem(n, i))) add(`${whichItem(i)}: take it off`, `off item ${i.ref}`);
     if (charges(sent) !== charges(now)) add('Charges');
     if (narrative(sent) !== narrative(now)) add('Narrative');
+    if (violence(sent) !== violence(now)) add('Family violence');
     if (differs('incidentNum', 'cfsNum', 'localNum')) add('Report numbers');
     const both = offensesOf(sent).filter((code) => offensesOf(now).includes(code));
     const was = new Map(stateSays(sent, both));
