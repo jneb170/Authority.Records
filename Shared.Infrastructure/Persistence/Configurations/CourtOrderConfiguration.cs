@@ -150,6 +150,22 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         });
         builder.Navigation(x => x.SetAsides).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // The letters that were recorded as sent (D10): one row per kind per order.
+        builder.Ignore(x => x.PossibleLetters);
+        builder.Ignore(x => x.LettersOwed);
+        builder.Ignore(x => x.EndWaitsForCandidates);
+        builder.OwnsMany(x => x.Letters, l =>
+        {
+            l.ToTable("CourtOrderLetters");
+            l.WithOwner().HasForeignKey(x => x.OrderId);
+            l.HasKey(x => x.Id);
+            l.Property(x => x.Id).ValueGeneratedNever();
+            l.Property(x => x.Kind).HasMaxLength(30).IsRequired();
+            l.Property(x => x.Method).HasMaxLength(30).IsRequired();
+            l.HasIndex(x => new { x.OrderId, x.Kind }).IsUnique();
+        });
+        builder.Navigation(x => x.Letters).UsePropertyAccessMode(PropertyAccessMode.Field);
+
         // The later order that lifts a carried-out one that only marks its records (D20): at most one, in a table of its own, so an order without one says so.
         builder.Ignore(x => x.IsLifted);
         builder.OwnsOne(x => x.Lift, l =>

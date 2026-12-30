@@ -63,6 +63,12 @@ public sealed partial class CourtOrder
     public bool IsReduced { get; private set; }
 
     /// <summary>
+    /// The entry of the carried-out journal that says the order was reduced, by which a restored backup that has it whole is reduced again (D29). Written
+    /// with the reduction from PR 10b; its column is here so that PR 10b adds no migration.
+    /// </summary>
+    public Guid? ReductionJournalEntryId { get; private set; }
+
+    /// <summary>
     /// The letters that can be recorded on the order as it stands, whether the law asks for them or not: those that say what became of it, and the
     /// certificate of one that was carried out.
     /// </summary>

@@ -6829,6 +6829,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsReduced")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
@@ -6879,6 +6882,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<DateOnly?>("ReceivedOn")
                         .HasColumnType("date");
+
+                    b.Property<Guid?>("ReductionJournalEntryId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("RemovalAwaitedSinceUtc")
                         .HasColumnType("timestamp with time zone");
@@ -18777,6 +18783,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasForeignKey("OrderId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLetter", "Letters", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<string>("Method")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateOnly>("SentOn")
+                                .HasColumnType("date");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OrderId", "Kind")
+                                .IsUnique();
+
+                            b1.ToTable("CourtOrderLetters", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.OwnsOne("Modules.Records.Domain.Entities.CourtOrderLift", "Lift", b1 =>
                         {
                             b1.Property<Guid>("OrderId")
@@ -19094,6 +19132,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         });
 
                     b.Navigation("InspectionPrints");
+
+                    b.Navigation("Letters");
 
                     b.Navigation("Lift");
 
