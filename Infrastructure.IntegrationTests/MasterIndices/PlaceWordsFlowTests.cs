@@ -590,6 +590,12 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.Empty(shown.PlaceNames);
         Assert.Null(shown.CommonPlaceName);
         Assert.Equal("4512 Harborview Ln", shown.StreetLine);
+        // What a sentence for a narrative says of it is the same for whoever is shown her name (roadmap 4.13, E18).
+        Assert.Equal("4512 Harborview Ln", shown.Streets);
+        ActWith(Holder);
+        var seen = await OpenAsync();
+        Assert.Equal(("Quellinger farm, 4512 Harborview Ln", "4512 Harborview Ln"), (seen.StreetLine, seen.Streets));
+        ActWith(NonHolder);
         await Send(Back(shown) with { City = "Allen" });
         Assert.Equal("Quellinger farm", (await RecordedAsync()).Names);
 

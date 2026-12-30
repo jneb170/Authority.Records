@@ -862,6 +862,25 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal(7, list.GetProperty("answers").GetArrayLength());
     }
 
+    /// <summary>An account with no name is said to be nobody known: its e-mail address is not told to the report's readers.</summary>
+    [Fact]
+    public async Task Whoever_checked_it_is_never_named_by_their_e_mail_address()
+    {
+        var scene = await SceneAsync();
+        var author = await host.CreateUserAsync(RoleNames.Officer, scene.Agency);
+        using var client = await host.SignedInAsync(author);
+        var started = await ReadAsync(await client.PostAsync(Route, VehicleBurglary(scene, Guid.NewGuid(), NewPerson(Unique("Tavares"), "Ines", "1984-05-06"), Plate())), HttpStatusCode.Created);
+        var id = started.GetProperty("incidentId").GetGuid();
+        var submitted = await client.PostAsync($"/api/v1/incidents/{id}/review/submit", new { });
+        Assert.True(submitted.IsSuccessStatusCode, await submitted.Content.ReadAsStringAsync());
+        async Task<string?> CheckedByAsync() => (await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)).GetProperty("filledAnswers").GetProperty("checkedBy").GetString();
+        Assert.Equal(author.DisplayName, await CheckedByAsync());
+
+        await host.ClearUserNamesAsync(author.UserId);
+
+        Assert.Equal("Unknown user", await CheckedByAsync());
+    }
+
     [Fact]
     public async Task A_report_that_was_not_filled_in_names_no_list()
     {

@@ -422,7 +422,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         if (incident.StateAnswersCheckedOnUtc is not { } on || incident.StateAnswersCheckedByUserId is not { } by)
             return new IncidentFilledAnswersDto(answers);
 
-        var named = await users.GetDisplayNamesAsync([by], cancellationToken);
+        // A name only, of a user in the jurisdiction: never the e-mail address a user without a name falls back to.
+        var named = await users.GetNamesInJurisdictionAsync([by], incident.JurisdictionId, cancellationToken);
         return new IncidentFilledAnswersDto(answers, on, named.GetValueOrDefault(by, "Unknown user"),
             incident.CreatedBy == by ? IncidentFilledAnswersDto.ByWhoEntered
             : incident.Reviews.Any(r => r.SubmittedByUserId == by) ? IncidentFilledAnswersDto.BySubmitting

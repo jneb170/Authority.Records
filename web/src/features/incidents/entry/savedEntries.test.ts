@@ -32,7 +32,7 @@ const draft = (over: object = {}) =>
     persons: [person('ReportingParty')],
     property: [item()],
     nibrs: { offenses: [theft()], offenders: [{ isUnknown: true }] },
-    place: { streetLine: '100 Main St' } as Location,
+    place: { kind: 'Address', streetLine: '100 Main St', streets: '100 Main St' } as Location,
     ...over,
   }) as unknown as SavedDraft;
 const sentences = (over: object = {}) => savedVehicleBurglarySentences(draft(over), 'America/Chicago', '24h');
@@ -72,6 +72,25 @@ describe('the sentences of a saved draft', () => {
       /^The reporting person /,
     );
     expect(savedPerson(person('ReportingParty', { pseudonym: 'Jane Roe' }))).toEqual({ label: 'Jane Roe' });
+  });
+
+  it('name nobody the report holds no copy of, and never by a record number', () => {
+    const uncopied = (role: string) => person(role, { snapshot: null });
+    expect(sentences({ persons: [uncopied('ReportingParty')] })).toMatch(/^The reporting person /);
+    const nibrs = { offenses: [theft()], offenders: [] };
+    const text = sentences({ nibrs, persons: [uncopied('ReportingParty'), uncopied('Suspect')] });
+    expect(text).toMatch(/ A suspect was named\.$/);
+    expect(text).not.toMatch(/Name No|Rivera| 7\b/);
+  });
+
+  it('write a named place by its street, since a place’s name can be a person’s', () => {
+    const place = {
+      kind: 'NamedPlace',
+      streetLine: 'Rosa Diaz residence, 4512 Harborview Ln',
+      streets: '4512 Harborview Ln',
+    };
+    expect(sentences({ place })).toContain('parked at 4512 Harborview Ln between');
+    expect(sentences({ place })).not.toContain('Diaz');
   });
 
   it('write an item withheld from the user by its kind alone', () => {

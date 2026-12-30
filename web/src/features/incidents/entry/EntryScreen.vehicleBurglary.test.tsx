@@ -139,7 +139,14 @@ const sent: Body[] = [];
 /** What the save answers next, in order; with none left, the report is saved. */
 let answers: ((body: Body) => unknown)[] = [];
 const secondSent = vi.fn();
-const parkingGarage = { id: 'loc-1', recordNumber: 4, streetLine: '1400 Kestrel Ave', premiseTypeCode: '18' };
+const parkingGarage = {
+  id: 'loc-1',
+  recordNumber: 4,
+  kind: 'NamedPlace',
+  streetLine: 'Rosa Diaz garage, 1400 Kestrel Ave',
+  streets: '1400 Kestrel Ave',
+  premiseTypeCode: '18',
+};
 /** The chosen place's own record, which a test can hold back. */
 let placeRead: Promise<unknown> = Promise.resolve(parkingGarage);
 const answer = (data: unknown) => Promise.resolve({ data });
@@ -579,6 +586,26 @@ describe('the chosen place', () => {
     } finally {
       placeRead = Promise.resolve(parkingGarage);
     }
+  });
+
+  it('is written in the sentences by its street, since its name can be a person’s', async () => {
+    mount();
+    await addVictim();
+    await addLaptop();
+    await user.type(screen.getByRole('combobox', { name: 'Location' }), '1400');
+    await user.click(await screen.findByRole('option', { name: /1400 Kestrel/ }));
+    const typeAt = async (name: string, date: string, time: string) => {
+      fireEvent.change(screen.getByLabelText(`${name}, date`), { target: { value: date } });
+      await user.type(screen.getByLabelText(new RegExp(`^${name}, time`)), time);
+      await user.tab();
+    };
+    await typeAt('Last seen fine', '2026-12-23', '22:00');
+    await typeAt('Found', '2026-12-24', '07:30');
+    const narrative = screen.getByRole('textbox', { name: /What you saw and did/ });
+    await waitFor(() =>
+      expect((narrative as HTMLTextAreaElement).value).toContain('from a vehicle parked at 1400 Kestrel Ave between'),
+    );
+    expect((narrative as HTMLTextAreaElement).value).not.toContain('Diaz');
   });
 });
 

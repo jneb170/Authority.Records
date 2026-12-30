@@ -4,13 +4,12 @@
 // the report: "nothing was taken" only where every offense says None, "no suspect was seen" only beside the unknown offender.
 import { toLocalInput, utcInstant } from '../../../time/zonedTime';
 import type { Location } from '../../../api/lookups';
-import { locationLine } from '../../../components/LocationPicker';
 import type { ReportProperty } from '../../property/api';
 import type { Incident } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
-import { personName, type ReportPerson } from '../people';
+import type { ReportPerson } from '../people';
 import { canBeTakenFromACar, codes, isPatternOffense, type WhoDidIt } from './fills';
-import { sentencesText, vehicleBurglarySentences, writtenTime, type SentencePerson } from './sentences';
+import { sentencesText, vehicleBurglarySentences, writtenPlace, writtenTime, type SentencePerson } from './sentences';
 import { writtenName } from './startRequest';
 
 export interface SavedDraft {
@@ -26,16 +25,17 @@ const stolenRole = '7';
 
 /**
  * A person as a sentence names them: by the pseudonym on file for them, whoever reads, since a narrative leaves the agency;
- * by their role where the name is withheld; else first name first, from the parts the report holds.
+ * by their role where the name is withheld, or where the report holds no copy of it (never by a record number); else first
+ * name first, from the parts the report holds.
  */
 export function savedPerson(p: ReportPerson): SentencePerson {
   if (p.pseudonym) return { label: p.pseudonym };
   const unidentified = p.snapshot?.isUnidentified === true;
-  if (p.nameWithheld || unidentified) return { label: '', withheld: true, unidentified };
-  const { firstName, middleName, lastOrBusinessName } = p.snapshot ?? {};
+  if (p.nameWithheld || unidentified || !p.snapshot) return { label: '', withheld: true, unidentified };
+  const { displayName, firstName, middleName, lastOrBusinessName } = p.snapshot;
   return {
     label: writtenName({
-      label: personName(p),
+      label: displayName,
       nameId: p.nameId,
       filed: { firstName: firstName ?? '', middleName: middleName ?? '', lastName: lastOrBusinessName ?? '' },
       fresh: undefined,
@@ -71,7 +71,7 @@ export function savedVehicleBurglarySentences(draft: SavedDraft, zone: string, c
     vehicleBurglarySentences({
       reportedBy: inRole('ReportingParty').map(savedPerson)[0],
       suspects,
-      place: place ? { line: locationLine(place) } : undefined,
+      place: place ? writtenPlace(place) : undefined,
       from: time(incident.occurredOn),
       to: time(incident.occurredTo),
       anythingTaken: items.length > 0 ? 'yes' : nothingTaken ? 'no' : '',

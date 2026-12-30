@@ -3,6 +3,7 @@
 // it was entered. Never in one: a pronoun, a date of birth, an identifier, a phone number, a code, a statute, the bias
 // answer or the family violence answers; an item is written by its kind, make, model and colour, never from a field
 // that holds a number (E18, rule 5).
+import type { Location } from '../../../api/lookups';
 import type { WhoDidIt } from './fills';
 
 export interface SentencePerson {
@@ -15,6 +16,12 @@ export interface SentencePerson {
   withheld?: boolean | undefined;
   /** Described and not identified. */
   unidentified?: boolean | undefined;
+}
+
+export interface SentencePlace {
+  line: string;
+  /** Not to be written: "the location" stands in its place. */
+  withheld?: boolean | undefined;
 }
 
 export interface SentenceItem {
@@ -32,14 +39,25 @@ export interface SentenceEntries {
   reportedBy: SentencePerson | undefined;
   /** The people in the role Suspect. */
   suspects: readonly SentencePerson[];
-  /** The place as the page shows it. */
-  place: { line: string; withheld?: boolean | undefined } | undefined;
+  /** The place by its streets (`writtenPlace`). */
+  place: SentencePlace | undefined;
   /** "Last seen fine" and "Found", as the page shows a time. */
   from: string;
   to: string;
   anythingTaken: '' | 'yes' | 'no';
   items: readonly SentenceItem[];
   whoDidIt: WhoDidIt;
+}
+
+/**
+ * A place as a sentence writes it: by its streets, or its coordinates where they are all that says where it is. Never by its
+ * name or its description, which can name a person ("Rosa Diaz residence") whom another report protects and whom this one
+ * does not mention; and never by the "Named place" a user sees in place of a name withheld from them. A place with no street
+ * of its own is "the location" (E18, rule 1).
+ */
+export function writtenPlace(place: Pick<Location, 'kind' | 'streetLine' | 'streets'>): SentencePlace {
+  const line = (place.kind === 'CoordinatesOnly' ? place.streetLine : place.streets)?.trim() ?? '';
+  return line ? { line } : { line, withheld: true };
 }
 
 const listed = (parts: readonly string[]) =>

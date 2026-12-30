@@ -83,7 +83,7 @@ import {
   type WhoDidIt,
 } from './fills';
 import { entryPattern, type EntryPattern } from './patterns';
-import { sentencesText, vehicleBurglarySentences, writtenTime } from './sentences';
+import { sentencesText, vehicleBurglarySentences, writtenPlace, writtenTime } from './sentences';
 import { Questions } from './Questions';
 import {
   answeredReports,
@@ -427,7 +427,7 @@ function EntryForm({
           label: writtenName(p),
           unidentified: p.unidentified !== undefined,
         })),
-        place: location.value && place.data ? { line: locationLine(place.data) } : undefined,
+        place: location.value && place.data ? writtenPlace(place.data) : undefined,
         from: writtenTime(values.occurredOn, settings.timeDisplayFormat),
         to: writtenTime(values.occurredTo, settings.timeDisplayFormat),
         anythingTaken: crimeAnswers.anythingTaken,

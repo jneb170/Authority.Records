@@ -32015,6 +32015,12 @@
               "string"
             ]
           },
+          "streets": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitType": {
             "type": [
               "null",

@@ -52,7 +52,7 @@ vi.mock('../nibrs/api', async (original) => ({
 }));
 vi.mock('../../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../../api/lookups')>()),
-  locationQuery: () => read('place', () => ({ streetLine: '100 Main St' })),
+  locationQuery: () => read('place', () => ({ kind: 'Address', streetLine: '100 Main St', streets: '100 Main St' })),
 }));
 
 const draft = {
