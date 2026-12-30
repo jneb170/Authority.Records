@@ -50,9 +50,15 @@ internal sealed partial class CourtOrderRemoval(
     private Dictionary<Guid, CourtOrderLineRemoval> _entries = [];
     private HashSet<Guid> _restricted = [];
     private HashSet<Guid> _sealed = [];
+
+    /// <summary>Of a removal repeated, the lines whose record was gone before it: whether everyone could open it can no longer be asked.</summary>
+    private readonly HashSet<Guid> _notThere = [];
     private Dictionary<Guid, CourtOrderJournalContent> _journaled = [];
     private bool _planned;
     private bool _deleted;
+
+    /// <summary>What the journal will say of the agency's other orders that this removal left with no record.</summary>
+    private IReadOnlyList<CourtOrderReductionNote> _endings = [];
 
     /// <summary>The lines that take their record away, as the order lists them.</summary>
     private readonly IReadOnlyList<CourtOrderSubjectLine> _lines = order.Lines;
@@ -190,6 +196,7 @@ internal sealed partial class CourtOrderRemoval(
             var owners = (await _tables.SelectAsync(table, "Id", group.Select(l => l.RecordId).ToList(), ["JurisdictionId", "AgencyId"],
                     cancellationToken, forUpdate: !order.OnlyLook))
                 .ToDictionary(r => CourtOrderTables.ToGuid(r[0]), r => (Jurisdiction: CourtOrderTables.ToGuid(r[1]), Agency: CourtOrderTables.ToGuid(r[2])));
+            _notThere.UnionWith(group.Where(l => !owners.ContainsKey(l.RecordId)).Select(l => l.Id));
             foreach (var line in group)
                 if (!owners.TryGetValue(line.RecordId, out var owner)
                         ? !order.Again // removed again, a record can be gone and something of it be back
@@ -692,7 +699,9 @@ internal sealed partial class CourtOrderRemoval(
         return new CourtOrderRemovalResult(
             counts.OrderBy(c => c.Key.Table, StringComparer.Ordinal)
                 .Select(c => new CourtOrderStoreCount(order.OrderId, c.Key.Line, c.Key.Table, c.Value.Found, c.Value.Cleared)).ToList(),
-            _files, _entries);
+            _files, _entries,
+            SubjectTables.SelectMany(table => _taken.In(table).Values.Where(r => r.Id is not null)
+                .Select(r => new CourtOrderGoneRecord(TypeOf(table), r.Id!.Value, _restricted.Contains(r.Line) || _notThere.Contains(r.Line), _sealed.Contains(r.Line)))).ToList());
     }
 
     private CourtOrderJournalContent JournalOf(CourtOrderSubjectLine line) => new(
@@ -761,6 +770,15 @@ internal sealed partial class CourtOrderRemoval(
     private static DomainException Moved() => new("court-order.busy",
         "Someone changed a record on this order at the same moment. Nothing was deleted. Try again.");
 
+    public void NoteEndings(IReadOnlyCollection<CourtOrder> orders)
+    {
+        if (!_deleted || order.Again)
+            throw new InvalidOperationException("Nothing was carried out.");
+        // Each was verified before, or closed now with its last record: the register says who did, and when.
+        _endings = orders.Where(o => o is { IsReduced: true, ReductionJournalEntryId: null })
+            .Select(o => CourtOrderReductionNote.Of(o, o.ClosedByUserId, o.ClosedAtUtc ?? DateTime.UtcNow)).ToList();
+    }
+
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
         if (!_deleted || order.Again)
@@ -777,13 +795,16 @@ internal sealed partial class CourtOrderRemoval(
             (epoch, now) => _lines.Select(l => new CourtOrderJournalEntry(
                     _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now))
                 .Concat((_closed?.Entries ?? []).Select(e => new CourtOrderJournalEntry(
-                    e.Id, order.JurisdictionId, order.AgencyId, order.OrderId, e.LineId, e.Disposition, epoch, e.Content, now))),
+                    e.Id, order.JurisdictionId, order.AgencyId, order.OrderId, e.LineId, e.Disposition, epoch, e.Content, now)))
+                .Concat(_endings.Select(e => e.Entry(epoch, now))),
             "nothing was deleted", cancellationToken);
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);
         AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
         afterCommit.Knows(order.OrderId, _numbers, _peopleTakenOut, DateTime.UtcNow);
         await afterCommit.TryRunAsync(order.OrderId, CancellationToken.None);
+        foreach (var ended in _endings)
+            await afterCommit.TryRunAsync(ended.OrderId, CancellationToken.None);
     }
 
     private async Task StampRestrictionsAsync(CancellationToken cancellationToken)

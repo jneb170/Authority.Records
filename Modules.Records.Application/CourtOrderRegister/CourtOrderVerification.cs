@@ -110,10 +110,10 @@ internal static class CourtOrderEnding
     /// that the search matches to the person, as the one that stands after merges; the first by id where there are several. And which cases were set aside on a
     /// report the order takes a person out of. Read by the system: who verifies the order need not be able to open the record.
     /// </summary>
+    /// <param name="access">The caller's; for the check after a restore, to which nobody is signed in, that to every record of the order's agency.</param>
     public static async Task<CourtOrderReduction> ReductionAsync(
-        IApplicationDbContext db, Guid jurisdictionId, CourtOrder order, bool keepsCourtReference, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, bool keepsCourtReference, CancellationToken cancellationToken)
     {
-        var access = db.Access;
         var left = await CasesLeftAsync(db, access, order, cancellationToken);
         var closed = order.ScopeLines.Where(l => l.KeepsClosed).ToList();
         if (closed.Count == 0)
@@ -251,8 +251,8 @@ public sealed class PrintCourtOrderLetterHandler(
     private static string? Day(DateOnly? day) => day?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
 }
 
-public sealed class RecordCourtOrderLetterHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
-    : IRequestHandler<RecordCourtOrderLetterCommand>
+public sealed class RecordCourtOrderLetterHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICourtOrderExecutor executor) : IRequestHandler<RecordCourtOrderLetterCommand>
 {
     public async Task Handle(RecordCourtOrderLetterCommand request, CancellationToken cancellationToken)
     {
@@ -260,16 +260,17 @@ public sealed class RecordCourtOrderLetterHandler(IApplicationDbContext db, ITen
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
-        order.RecordLetter(request.Kind, request.SentOn, request.Method, CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow),
+        var now = DateTime.UtcNow;
+        order.RecordLetter(request.Kind, request.SentOn, request.Method, CourtOrderRules.Today(zones, agencyId, now),
             await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken),
             await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken), settings.KeepsCourtReference);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);
     }
 }
 
-public sealed class VerifyCourtOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
-    : IRequestHandler<VerifyCourtOrderCommand>
+public sealed class VerifyCourtOrderHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICourtOrderExecutor executor) : IRequestHandler<VerifyCourtOrderCommand>
 {
     public async Task Handle(VerifyCourtOrderCommand request, CancellationToken cancellationToken)
     {
@@ -277,12 +278,13 @@ public sealed class VerifyCourtOrderHandler(IApplicationDbContext db, ITenantPro
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        var now = DateTime.UtcNow;
         order.Verify(
             await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken),
             await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken),
-            await CourtOrderEnding.ReductionAsync(db, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
-            tenant.GetUserId(), DateTime.UtcNow);
+            await CourtOrderEnding.ReductionAsync(db, db.Access, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
+            tenant.GetUserId(), now);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);
     }
 }

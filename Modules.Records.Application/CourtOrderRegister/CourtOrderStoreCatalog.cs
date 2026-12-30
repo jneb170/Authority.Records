@@ -580,7 +580,8 @@ public static class CourtOrderStoreCatalog
         // name record when an order removes that, whichever order's line holds it.
         Row("CourtOrderLineNameFields", CourtOrderStoreClass.Register, "CourtOrderScopeLines").GoesWith("NameId", Names).By(CourtOrderStoreEffect.Deleted),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
-        // Whom each print under an inspection order was made for (PR 7c): kept with that order, which is never reduced and only a custodian finds.
+        // Whom each print under an inspection order was made for (PR 7c): kept with that order, which only a custodian finds, until it is left with no
+        // record and forgets its person (B11 (4), PR 10b).
         new("CourtOrderInspectionPrints", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // Which letters went, when and how (PR 10a): kept when the order is reduced.

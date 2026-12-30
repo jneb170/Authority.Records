@@ -380,7 +380,7 @@ internal static partial class CourtOrderCopies
     private static async Task InspectionPrintsAsync(
         IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
     {
-        if (db.Access.SealedRecordsHidden)
+        if (access.SealedRecordsHidden)
             return;
         var ids = reach.Ids;
         var orders = await db.CourtOrders.AsNoTracking()

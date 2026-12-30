@@ -82,8 +82,8 @@ public sealed partial class CourtOrder
     public bool IsReduced { get; private set; }
 
     /// <summary>
-    /// The entry of the carried-out journal that says the order was reduced, by which a restored backup that has it whole is reduced again (D29). Written
-    /// with the reduction from PR 10b; its column is here so that PR 10b adds no migration.
+    /// The entry of the carried-out journal that says the order was reduced, by which a restored backup that has it whole is reduced again (D29). Null for an
+    /// order that was reduced again without one that can be relied on.
     /// </summary>
     public Guid? ReductionJournalEntryId { get; private set; }
 
@@ -263,8 +263,8 @@ public sealed partial class CourtOrder
 
     /// <summary>
     /// Somebody verifies that the order is done (D27): every line carried out, every file gone, the owed letters sent. One person does it; what is beyond the
-    /// system's reach is on the certificate and does not hold the order open. An order that took records away, or took a person out of them, is reduced. An
-    /// order that found no records and owes no letter ends the same way, and keeps its status.
+    /// system's reach is on the certificate and does not hold the order open. An order that took records away, or took a person out of them, is reduced, and so is
+    /// one whose every record another order removed (B11 (4)). An order that found no records and owes no letter ends the same way, and keeps its status.
     /// </summary>
     /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>.</param>
     /// <param name="filesWait">As for <see cref="VerificationWaitsFor"/>.</param>
@@ -289,7 +289,7 @@ public sealed partial class CourtOrder
             CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
         else
             AddDomainEvent(Changed(Ended));
-        if (CourtOrders.ForgetsPerson(Effect, Status))
+        if (CourtOrders.ForgetsPerson(Effect, Status) || HasNoRecordLeft)
             Reduce(reduction);
     }
 
@@ -331,6 +331,10 @@ public sealed partial class CourtOrder
         (DueNote, ClosedNote) = (null, null);
         ClearHold();
         ClearProposedClose();
+        // Of an order that marked its records, or let somebody look at them: only one that has no record left comes here.
+        Lift?.Reduce();
+        (InspectorName, InspectionPurpose, InspectionReleasedTo) = (null, null, null);
+        _inspectionPrints.Clear();
         _matters.Clear();
         _setAsides.RemoveAll(a => a.RecordType != CourtOrders.CaseRecord || !reduction.CasesLeft.Contains(a.RecordId));
         foreach (var left in _setAsides)
@@ -354,6 +358,17 @@ public sealed partial class CourtOrder
     {
         if (!_scopeLines.Any(l => l.KeepsClosed))
             Authority = null;
+    }
+
+    /// <summary>
+    /// The carried-out journal says in this entry that the order was reduced: named with the reduction, in its save, so that an entry no order names is known
+    /// for an attempt that was undone.
+    /// </summary>
+    public void ReductionSaidBy(Guid journalEntryId)
+    {
+        if (!IsReduced || ReductionJournalEntryId is not null || journalEntryId == Guid.Empty)
+            throw new InvalidOperationException("Only an order that is reduced has one entry that says so.");
+        ReductionJournalEntryId = journalEntryId;
     }
 
     /// <summary>Refuses what cannot be asked of an order the register has reduced (D28): what it would be read from is gone.</summary>

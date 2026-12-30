@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.ReadModels;
@@ -9,6 +10,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -36,10 +38,18 @@ public abstract class CourtOrderRestoreHarness : CourtOrderSharedReportHarness
     /// <summary>The check, on the request of <paramref name="caller"/>, which opened a maintenance window, or at start-up, on nobody's.</summary>
     protected async Task<CourtOrderRestoreReport> CheckAsync(SignedIn? caller = null)
     {
+        CourtOrderRestoreReport report = null!;
+        await RunAsync(caller, async () => report = await Check.RunAsync(CancellationToken.None));
+        return report;
+    }
+
+    /// <summary>Runs what the host runs, on the request of <paramref name="caller"/> or on nobody's.</summary>
+    protected async Task RunAsync(SignedIn? caller, Func<Task> run)
+    {
         (_checking, _caller.Value) = (true, caller);
         try
         {
-            return await Check.RunAsync(CancellationToken.None);
+            await run();
         }
         finally
         {
@@ -51,6 +61,9 @@ public abstract class CourtOrderRestoreHarness : CourtOrderSharedReportHarness
     {
         base.ConfigureServices(services);
         services.AddScoped<ITenantProvider>(_ => new CallersTenant(this));
+        // In the host nobody is signed in to the check, and there the user context does not answer "no": it throws.
+        var signedIn = services.Last(s => s.ServiceType == typeof(ICurrentUserContext)).ImplementationFactory!;
+        services.AddScoped(sp => _checking && _caller.Value is null ? new NobodySignedIn() : (ICurrentUserContext)signedIn(sp));
         services.AddScoped<IModificationContext>(sp =>
         {
             // As the application registers it.
@@ -120,6 +133,18 @@ public abstract class CourtOrderRestoreHarness : CourtOrderSharedReportHarness
         await CarryOutAsync(orderId);
         Assert.Empty(await TracesAsync(ids, MayNameIt));
         return (r, orderId, ids);
+    }
+
+    /// <summary>Takes evidence in on the record, which the journal knows nothing of: until PR 4d it stands in the way.</summary>
+    protected async Task TakeEvidenceAsync(Guid recordId, string type = InvolvementOwnerTypes.Arrest) =>
+        await PlantAsync("EvidenceItems", ("OwnerType", type), ("OwnerId", recordId),
+            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7004L), ("Status", RecordStatus.Open))),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7004"));
+
+    protected async Task ClearTheWayAsync()
+    {
+        await using var db = CreateDb();
+        await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
     }
 
     protected async Task<CourtOrderJournalEntry> EntryAsync()

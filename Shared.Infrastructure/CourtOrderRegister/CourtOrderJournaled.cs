@@ -72,6 +72,12 @@ internal sealed class CourtOrderJournaled
     /// </summary>
     public bool IsOfSeal => Copies.Any(c => c.Disposition == CourtOrders.Seal);
 
+    /// <summary>
+    /// It is about an order that was reduced, by any copy of it (PR 10b): the register forgot whom it was about. It names no record, so there is none to hide or
+    /// to ask about.
+    /// </summary>
+    public bool IsOfReduction => Copies.Any(c => c.Disposition == CourtOrderJournalEntry.Reduced);
+
     /// <summary>What the entry says went, or null when this version does not know its form.</summary>
     public CourtOrderJournalContent? Content => _content ??= Entry switch
     {
@@ -79,6 +85,7 @@ internal sealed class CourtOrderJournaled
         { Format: CourtOrderJournalEntry.FormatWithTexts } entry => Read(entry.Content) is { Texts: not null, Identity: null, Mark: null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatWithIdentity } entry => Read(entry.Content) is { Identity: not null, Mark: null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatOfMark or CourtOrderJournalEntry.FormatOfSeal } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: not null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatOfReduction } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: null, Reduction: not null } content ? content : null,
         _ => null,
     };
 

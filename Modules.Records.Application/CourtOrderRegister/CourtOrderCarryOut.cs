@@ -164,6 +164,8 @@ public sealed class CarryOutCourtOrderHandler(
         var left = beside.Where(t => t.Reviewed).Select(t => CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field)).ToHashSet();
         db.CourtOrderTextReviews.RemoveRange((await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken))
             .Where(r => r.Decision != CourtOrderTexts.LeftAsItIs || !left.Contains(r.Id)));
+        // What the agency's other orders say of the records that went goes with them (B11 (4)).
+        removal.NoteEndings(await CourtOrderRecordsRemoved.EndAsync(db, agencyId, order.Id, done.Gone, tenant.GetUserId(), DateTime.UtcNow, cancellationToken));
         order.CarryOut(request.ScopeVersion, today, carriedOut, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);

@@ -32,12 +32,13 @@ internal sealed class CourtOrderMarking(
     private readonly bool _seals = order.Effect != CourtOrders.Restrict;
     /// <summary>
     /// The lines that mark their record: under a seal those that seal, and none that exempts its record, which is left as it is (B15 e); under an order to
-    /// destroy, the records it lets the agency keep closed.
+    /// destroy, the records it lets the agency keep closed. None whose record another order removed (B11 (4)).
     /// </summary>
     private readonly List<CourtOrderScopeLine> _lines =
-        order.ScopeLines.Where(l => order.Effect == CourtOrders.Seal ? l.Disposition == CourtOrders.Seal
-                : order.Effect == CourtOrders.Restrict ? l.Disposition == CourtOrders.Restrict
-                : l.IsRetainedClosed)
+        order.ScopeLines.Where(l => !l.IsEndedAsRemoved
+                && (order.Effect == CourtOrders.Seal ? l.Disposition == CourtOrders.Seal
+                    : order.Effect == CourtOrders.Restrict ? l.Disposition == CourtOrders.Restrict
+                    : l.IsRetainedClosed))
             .OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
 
     /// <summary>

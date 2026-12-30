@@ -21,12 +21,33 @@ internal static class CourtOrderJournalForm
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
-        disposition == CourtOrders.Seal ? IsSeal(content, tables)
+        disposition == CourtOrderJournalEntry.Reduced ? IsReduction(content)
+        : content.Reduction is not null ? false
+        : disposition == CourtOrders.Seal ? IsSeal(content, tables)
         : IsOfMark(disposition) ? IsMark(disposition, content)
         : IsRemoval(disposition, content, tables);
 
     /// <summary>An entry of one that marks a record, or takes the marks off, and takes nothing (PR 6b); the lift of an order that sealed is one too (PR 7b-2).</summary>
     public static bool IsOfMark(string disposition) => disposition is CourtOrders.Restrict or CourtOrderJournalEntry.Lifted;
+
+    /// <summary>
+    /// An order that ended as one that is reduced can (D28): with its number and kind, what it ended as, and letters as they are recorded, and nothing that went.
+    /// An order of any kind can be left with no record and be reduced once it is verified (B11 (4)); of one that found no records, only an order that asks for one
+    /// of those that forget the person then.
+    /// </summary>
+    private static bool IsReduction(CourtOrderJournalContent content) =>
+        content is
+        {
+            RecordType: AuditSubjects.CourtOrder, Mark: null, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0,
+            Reduction: { Year: > 0, Number: > 0, KindCode: { } kind, Status: { } status, Letters: { } letters, Lines: { } lines } said,
+        }
+        && content.RecordId != Guid.Empty
+        && said.EndedAtUtc != default
+        && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
+        && (status == CourtOrders.Verified || CourtOrders.ForgetsPerson(effect, status))
+        && letters.All(l => l is { Kind: { } letter, Method: { } method } && CourtOrders.LetterKinds.Contains(letter) && CourtOrders.Methods.Contains(method))
+        && letters.DistinctBy(l => l.Kind).Count() == letters.Count
+        && (status == CourtOrders.Verified || lines.Count == 0);
 
     /// <summary>
     /// The entry is of an order that seals, by its kind: a line that sealed, or the order's lift. The check after a restore seals again by the one and

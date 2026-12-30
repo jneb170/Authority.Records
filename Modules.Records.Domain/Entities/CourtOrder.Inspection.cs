@@ -58,7 +58,8 @@ public sealed class CourtOrderInspectionPrint
 // The inspection order (roadmap 1.20; 3.3 D19, amendment B12). It changes no record and gives nobody a wider read: it lets a custodian of records print the
 // sealed records it lists for the person it names, until its last day. It runs Received, then CarriedOut when a custodian opens it, then Verified when the
 // inspection is over. No scope is confirmed and no second person is asked: the custodian is the one person the law lets reach these records, and every
-// print is logged against the order. It is never reduced: it is the record of who was shown a sealed record.
+// print is logged against the order. Its own close never reduces it: it is the record of who was shown a sealed record. Once other orders have removed every
+// record it lists it is reduced as any order left with no record is (B11 (4)), and forgets whom it named and for whom each print was made.
 public sealed partial class CourtOrder
 {
     /// <summary>For an inspection order: which kind of inspector it names (<see cref="CourtOrderKind.Inspectors"/>); null for every other order.</summary>
@@ -192,12 +193,13 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
-    /// The seal came off a record it lists (a sealing order was lifted): an open inspection order that lists nothing sealed any more has nothing left to show
+    /// The seal came off a record it lists (a sealing order was lifted), or another order removed one: an open inspection order that lists nothing sealed any more has nothing left to show
     /// and closes (B12). One that still lists a sealed record stays open for it; a print of the others is refused because they are not sealed.
     /// </summary>
     /// <param name="stillSealed">Those of the records it lists that are sealed now, by whichever order, a case by its report.</param>
+    /// <param name="byUserId">Null for the check after a restore, which ends what another order removed again.</param>
     /// <returns>Whether the order closed.</returns>
-    public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid byUserId, DateTime nowUtc)
+    public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid? byUserId, DateTime nowUtc)
     {
         if (!IsInspection || !IsOpen || _scopeLines.Count == 0)
             return false;
