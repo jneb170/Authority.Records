@@ -577,6 +577,7 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.StartsWith("Records that a court order had removed were back", Assert.Single(await RowsOfTheCheckAsync()).Message, StringComparison.Ordinal);
         Assert.Single(await AlertsAsync());
+        Assert.Contains("\"ownersEmptied\":1", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
     }
 
@@ -685,6 +686,71 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
 
         Assert.Equal((theirs.NameId, theirs.NameId), (await NamedByAsync(waits, By.Driver), await NamedByAsync(done, By.Driver)));
         Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
+    }
+
+    /// <summary>
+    /// Who only drove has no entry on the report, so the repeat asks who was on it by an arrest that went with the order. An arrest of somebody else says nothing of the
+    /// driver: nobody else is taken off the report, and somebody is told to read it.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_of_another_that_the_order_removed_does_not_say_who_only_drove()
+    {
+        var own = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await WithoutTextAsync(theirs.IncidentId);
+        var mine = await NameOnAsync(InvolvementOwnerTypes.Incident, theirs.IncidentId, By.Driver, own.NameId);
+        var theirCar = await NameOnAsync(InvolvementOwnerTypes.Incident, theirs.IncidentId, By.Driver, theirs.NameId);
+        var theirItem = await NameOnAsync(InvolvementOwnerTypes.Incident, theirs.IncidentId, By.ItemOwner, theirs.NameId);
+        var witness = await PutOnReportAsync(theirs.IncidentId, theirs.NameId, "Witness");
+        await PlantAsync("IncidentOffenders", ("IncidentId", theirs.IncidentId), ("SequenceNumber", 1), ("NameId", theirs.NameId), ("Age", "47"), ("Sex", "M"), ("Race", "W"));
+        await DeliverOutboxAsync();
+        BackUp();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, own.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, own.IncidentId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, theirs.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, theirs.IncidentId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        var found = await CheckAsync();
+
+        Assert.Equal(0, found.Unresolved);
+        Assert.Null(await NamedByAsync(mine, By.Driver));
+        Assert.Equal((theirs.NameId, theirs.NameId), (await NamedByAsync(theirCar, By.Driver), await NamedByAsync(theirItem, By.ItemOwner)));
+        await using var db = CreateDb();
+        Assert.True(await db.NameInvolvements.AnyAsync(x => x.Id == witness && x.UnlinkedAtUtc == null));
+        Assert.Equal(theirs.NameId, Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == theirs.IncidentId)).Offenders).NameId);
+        Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == theirs.ArrestId));
+        Assert.Contains("\"textsToRead\":1", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
+    }
+
+    /// <summary>Who was on the report by an arrest and drove as well is whom that arrest says, where the vehicle names them again: nothing is left to ask.</summary>
+    [Fact]
+    public async Task An_arrest_says_who_was_on_the_report_where_a_vehicle_names_them_too()
+    {
+        var own = await ArrestAsync();
+        await WithoutTextAsync(own.IncidentId);
+        var mine = await NameOnAsync(InvolvementOwnerTypes.Incident, own.IncidentId, By.Driver, own.NameId);
+        await DeliverOutboxAsync();
+        BackUp();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, own.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, own.IncidentId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        var found = await CheckAsync();
+
+        Assert.Equal(0, found.Unresolved);
+        Assert.Null(await NamedByAsync(mine, By.Driver));
+        await using var db = CreateDb();
+        Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == own.ArrestId));
+        Assert.Contains("\"textsToRead\":0", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
     }
 
     /// <summary>And whatever was saved since the order is as whoever saved it left it, where nothing says any more whom the order was about.</summary>

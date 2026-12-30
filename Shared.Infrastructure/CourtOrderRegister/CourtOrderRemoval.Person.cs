@@ -203,7 +203,7 @@ internal sealed partial class CourtOrderRemoval
         {
             var others = (await ConcernedAsync(line.RecordId, null, cancellationToken)).Where(c => !IsLeft(c))
                 .SelectMany(c => _identities.TryGetValue(c.RecordId, out var changed) ? changed.People : (IEnumerable<Guid>)[c.Name]).ToList();
-            if (isByOthers)
+            if (isByOthers && await CanBeOfAsync(line, others, cancellationToken))
                 names.UnionWith(others);
             else if (others.Count > 0)
                 TextsToRead++; // the report can be as it was with them on it, and nothing says who they are: somebody is told
@@ -228,6 +228,20 @@ internal sealed partial class CourtOrderRemoval
             return new HashSet<Guid>();
         }
         return all;
+    }
+
+    /// <summary>
+    /// Whether whom those arrests and citations are of can be whom the line is about. A line that emptied a vehicle or an item can be about whoever only drove or
+    /// owned, of whom an arrest of somebody else on the report says nothing: one of those people has to be whom such a vehicle or item names again.
+    /// </summary>
+    private async Task<bool> CanBeOfAsync(CourtOrderSubjectLine line, IReadOnlyList<Guid> others, CancellationToken cancellationToken)
+    {
+        if (!CourtOrderJournaledOwners.In(line.Journaled!.Contents).Any())
+            return true;
+        var named = (await CourtOrderJournaledOwners.NamedAsync(db, line.Journaled.Contents, cancellationToken))
+            .Where(n => n.IsFromBefore(line.Journaled.WrittenAtUtc, substitute: null)).Select(n => n.NameId).ToHashSet();
+        var people = await CourtOrderInvolvements.PeopleAsync(db, RecordAccess.AllOf(order.AgencyId), named, cancellationToken);
+        return people.SelectMany(p => p).Any(others.Contains);
     }
 
     /// <summary>

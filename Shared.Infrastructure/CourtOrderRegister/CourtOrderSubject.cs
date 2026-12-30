@@ -110,8 +110,8 @@ internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid Re
     public IReadOnlyList<Guid> Involvements { get; init; } = [];
 
     /// <summary>
-    /// Again, a report whose person no row of the journal's names: they had no entry and no offender row there, and only an arrest or a citation
-    /// that the same order removed says who they were. It goes with those, or none of them does.
+    /// Again, a report whose person no row of the journal's names: they had no entry and no offender row there, so only an arrest or a citation
+    /// that the same order removed can say who they were, unless they only drove or owned something there. It goes with those, or none of them does.
     /// </summary>
     public bool IsNamedByOthers =>
         TakesPersonOut && RecordType == CourtOrders.IncidentRecord && Journaled is { } went
