@@ -98,20 +98,18 @@ export const chargeIsOutside = (charge: { nibrsCandidateCodes?: string | null; u
  * motor vehicles and structures in none of them. A stolen vehicle is a vehicle on the report, with its VIN on its own record, so
  * the page does not offer it as an item.
  */
-const vehiclesAndStructures: readonly string[] = [
-  ...['03', '05', '24', '28', '37'],
-  ...['29', '30', '31', '32', '33', '34', '35'],
-];
-/** And what nobody carries out of a shop, or in a pocket or a purse. */
+const motorVehicles: readonly string[] = ['03', '05', '24', '28', '37'];
+const structures: readonly string[] = ['29', '30', '31', '32', '33', '34', '35'];
+/** And what nobody carries out of a shop; the second list, what nobody carries in a pocket or a purse either. */
 const notFromAShop: readonly string[] = ['01', '12', '15', '18', '39'];
-const notFromAPocket: readonly string[] = [...notFromAShop, '04', '66', '78'];
+const norFromAPocket: readonly string[] = ['04', '66', '78'];
 const alsoNotTakenIn: Readonly<Record<string, readonly string[]>> = {
-  '23A': notFromAPocket,
-  '23B': notFromAPocket,
+  '23A': [...notFromAShop, ...norFromAPocket],
+  '23B': [...notFromAShop, ...norFromAPocket],
   '23C': notFromAShop,
 };
 export const canBeTaken = (descriptionCode: string, offenseCodes: readonly string[] = []) =>
-  !vehiclesAndStructures.includes(descriptionCode) &&
+  ![...motorVehicles, ...structures].includes(descriptionCode) &&
   (offenseCodes.length === 0 || offenseCodes.some((code) => !alsoNotTakenIn[code]?.includes(descriptionCode)));
 
 /** "Kind of place": each choice is one location type code (data element 9). "Other" opens the full list. */
@@ -172,6 +170,8 @@ export interface StagedItem {
    * compared with the items on file and a duplicate question can come back for it (E21). Left out or empty: no number.
    */
   serialNumber?: string | undefined;
+  /** The calendar date it was recovered, `yyyy-mm-dd`, for an item somebody has got back already; left out or empty: not recovered. */
+  recoveredOn?: string | undefined;
   /** The item on file, once its question was answered "Use this one": it takes the place of what was typed. */
   propertyItemId?: string | undefined;
   recordNumber?: number | undefined;
@@ -328,19 +328,24 @@ export function whyNoOffense(
 export const biasKey = (crime: Crime, offenseCode: string) => (crime === 'Theft' ? 'theft' : offenseCode);
 
 /**
- * The answers after "Change type" on the page (E10): every one the officer gave stays. A bias answer goes to the offense in
- * place of the one it was given for, as on a draft: the first to the first.
+ * The answers after "Change type" on the page (E10): every one the officer gave stays. A bias answer moves to the offense in
+ * place of the one it was given for, as on a draft: the first to the first. It is moved, not copied, so a theft's answer is
+ * there only while a theft was the last crime the page asked about, also where a type that is no crime came between.
  */
-export function answersAfterChange(
-  a: CrimeAnswers,
-  from: { crime: Crime | undefined; typeKind: string | null | undefined },
-  to: { crime: Crime | undefined; typeKind: string | null | undefined },
-): CrimeAnswers {
-  if (!from.crime || !to.crime || from.crime === to.crime) return a;
-  const [was] = from.crime === 'Theft' ? ['theft'] : vehicleBurglaryOffenses(a).filter((code) => a.bias[code]?.answer);
-  const given = was === undefined ? undefined : a.bias[was];
-  const [now] = to.crime === 'Theft' ? ['theft'] : vehicleBurglaryOffenses(a);
-  return given?.answer && now !== undefined ? { ...a, bias: { ...a.bias, [now]: given } } : a;
+export function answersAfterChange(a: CrimeAnswers, to: Crime | undefined): CrimeAnswers {
+  if (!to) return a;
+  const { theft, ...others } = a.bias;
+  if (to === 'Theft') {
+    const was = vehicleBurglaryOffenses(a).find((code) => a.bias[code]?.answer);
+    const given = was === undefined ? undefined : a.bias[was];
+    if (theft?.answer || was === undefined || !given) return a;
+    return {
+      ...a,
+      bias: { ...Object.fromEntries(Object.entries(others).filter(([code]) => code !== was)), theft: given },
+    };
+  }
+  const [now] = vehicleBurglaryOffenses(a);
+  return theft?.answer && now !== undefined ? { ...a, bias: { ...others, [now]: theft } } : a;
 }
 
 /**
@@ -403,8 +408,9 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
         kind: 'FromEntries',
       });
     if (usingFilled) filled.push({ rule: 'not-using', answer: '8', ref, value: codes.notUsing, kind: 'Usual' });
-    // Nothing taken: the offense's own answer of None. What was taken is the items', and nothing of an item is listed.
-    const nothingTaken = a.anythingTaken === 'no';
+    // Nothing taken: the offense's own answer of None. What was taken is the items', and nothing of an item is listed. None
+    // goes with an attempt alone (error 081), so it is not filled in beside another answer the officer chose.
+    const nothingTaken = a.anythingTaken === 'no' && (!attempted || attempted === codes.attempted);
     if (nothingTaken)
       filled.push({ rule: 'nothing-taken', answer: '14', ref, value: codes.lossNone, kind: 'FromEntries' });
     return {

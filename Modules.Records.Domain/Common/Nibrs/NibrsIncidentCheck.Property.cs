@@ -351,7 +351,7 @@ public static partial class NibrsIncidentCheck
     /// skill's <c>data-elements-1-22.md</c> transcribes it (every row is "not allowed"). An offense not listed takes any
     /// description, and its presence bypasses the edit.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> IllogicalDescriptions = BuildIllogicalDescriptions();
+    public static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> IllogicalDescriptions = BuildIllogicalDescriptions();
 
     private static Dictionary<string, IReadOnlySet<string>> BuildIllogicalDescriptions()
     {

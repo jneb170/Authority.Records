@@ -92,6 +92,16 @@ describe('attempted or completed (7) and the loss (14)', () => {
     expect(filledOf(a)).toContain('attempted 7@offense-23F=C FromEntries');
     expect(crimeState('VehicleBurglary', a, ctx).offenses[0]?.propertyLoss).toBeNull();
   });
+  it('fills in no loss None beside another answer than attempted the officer chose (error 081)', () => {
+    const nothing = (own: CrimeAnswers['own']) =>
+      crimeState('VehicleBurglary', page({ anythingTaken: 'no', own }), ctx);
+    for (const attempted of ['C', 'U']) {
+      const state = nothing({ attempted });
+      expect(state.offenses[0]).toMatchObject({ details: { attemptedCompleted: attempted }, propertyLoss: null });
+      expect(state.filled.some((f) => f.answer === '14')).toBe(false);
+    }
+    expect(nothing({ attempted: 'A' }).offenses[0]?.propertyLoss).toBe('1');
+  });
   it('is attempted with loss None when nothing was taken (nothing-taken)', () => {
     const a = page({ anythingTaken: 'no' });
     expect(filledOf(a)).toEqual(
@@ -309,6 +319,12 @@ describe('a theft', () => {
     expect(said(byAnswer)).toContain(`theft-kind offense=${offense} FromEntries`);
   });
 
+  it('goes by the kind the type chose ahead, whatever was answered before the type was changed', () => {
+    const state = theft({ kindOfTheft: 'Other', force: 'no' }, { typeKind: 'FromPocket' });
+    expect(state.offenses.map((o) => o.offenseCode)).toEqual(['23A']);
+    expect(said(state)).toContain('theft-type offense=23A FromType');
+  });
+
   it('is completed with what they got away with, and attempted with loss None with nothing', () => {
     const took = theft({ kindOfTheft: 'Other', anythingTaken: 'yes', items: [laptop] });
     expect(took.offenses[0]).toMatchObject({ details: { attemptedCompleted: 'C' }, propertyLoss: null });
@@ -397,19 +413,33 @@ describe('a theft', () => {
 });
 
 describe('answersAfterChange', () => {
-  const crimeOf = (crime: 'Theft' | 'VehicleBurglary' | undefined) => ({ crime, typeKind: null });
   const no = { answer: 'no' as const, kinds: [] };
+  const race = { answer: 'yes' as const, kinds: ['11'] };
   it('keeps everything, and takes the bias answer to the offense in place of the old one', () => {
     const a = page({ anythingTaken: 'yes', items: [converter], kindOfPlace: 'home', bias: { '23G': no } });
-    const theft = answersAfterChange(a, crimeOf('VehicleBurglary'), crimeOf('Theft'));
-    expect(theft).toEqual({ ...a, bias: { '23G': no, theft: no } });
-    expect(
-      answersAfterChange(page({ bias: { theft: no } }), crimeOf('Theft'), crimeOf('VehicleBurglary')).bias,
-    ).toEqual({ theft: no, '23F': no });
+    expect(answersAfterChange(a, 'Theft')).toEqual({ ...a, bias: { theft: no } });
+    expect(answersAfterChange(page({ bias: { theft: no } }), 'VehicleBurglary').bias).toEqual({ '23F': no });
   });
-  it('changes nothing where neither or one of the two is a crime with a page', () => {
-    const a = page({ bias: { '23F': no } });
-    expect(answersAfterChange(a, crimeOf('VehicleBurglary'), crimeOf(undefined))).toBe(a);
-    expect(answersAfterChange(a, crimeOf('Theft'), crimeOf('Theft'))).toBe(a);
+  it('keeps the bias answer of a second offense for the way back', () => {
+    const both = page({ anythingTaken: 'yes', items: [laptop, converter], bias: { '23F': race, '23G': no } });
+    const theft = answersAfterChange(both, 'Theft');
+    expect(theft.bias).toEqual({ theft: race, '23G': no });
+    expect(answersAfterChange(theft, 'VehicleBurglary').bias).toEqual(both.bias);
+  });
+  it('takes the last answer along where a type that is no crime came between, and changes nothing for that type', () => {
+    const given = page({ bias: { theft: race } });
+    const none = answersAfterChange(given, undefined);
+    expect(none).toBe(given);
+    const car = answersAfterChange(none, 'VehicleBurglary');
+    expect(car.bias).toEqual({ '23F': race });
+    // Answered again there: that one comes back, not the first.
+    const changed = answersAfterChange({ ...car, bias: { '23F': no } }, undefined);
+    expect(answersAfterChange(changed, 'Theft').bias).toEqual({ theft: no });
+  });
+  it('changes nothing within one crime, or with nothing answered', () => {
+    for (const bias of [{ theft: no }, {}]) {
+      const a = page({ bias });
+      expect(answersAfterChange(a, 'Theft')).toBe(a);
+    }
   });
 });

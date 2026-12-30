@@ -56,7 +56,12 @@ vi.mock('./useFollowFilledAnswers', () => ({
   },
 }));
 
-let changeType: { settled: unknown; onMoved: typeof onMoved; canChange: boolean };
+let changeType: {
+  settled: unknown;
+  onMoved: typeof onMoved;
+  canChange: boolean;
+  follow: (read: Promise<unknown>) => void;
+};
 vi.mock('./entry/ChangeTypeDialog', () => ({
   useChangeType: (_incident: unknown, _user: unknown, options: typeof changeType) => {
     changeType = options;
@@ -255,6 +260,13 @@ it('goes on from a change of the draft’s type with what was typed, as after a 
   await save();
   await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
   expect(sentVersion()).toBe('v1-changed');
+});
+
+it('has the filled-in answers follow a change of the draft’s type, and says at the top what followed', async () => {
+  await mount();
+  const read = Promise.resolve('report');
+  act(() => changeType.follow(read));
+  expect(follow).toHaveBeenCalledWith('report', undefined, read);
 });
 
 it('has a submit and an open wait for a follow being sent', async () => {

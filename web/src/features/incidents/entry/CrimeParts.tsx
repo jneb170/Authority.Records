@@ -10,13 +10,15 @@ import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { kindWords } from '../../../components/entryWords';
 import { Dd, StandIn } from '../../../components/Value';
 import { normalizeNumber, propertyLimits } from '../../property/propertyForm';
-import { factLimits } from '../../property/reportFacts';
+import { dateIssues, factLimits } from '../../property/reportFacts';
 import type { NibrsCodeList, NibrsCodeLists } from '../nibrs/api';
+import { formatCalendarDate } from '../people';
 import {
   answersAboutOffense,
   asksForce,
   attachedAhead,
   biasKey,
+  canBeTaken,
   cargoAsked,
   codes,
   crimeOffenses,
@@ -47,6 +49,9 @@ export interface TypedItem {
   serialNumber: string;
   /** "Was it attached to the car?", once the officer answered it; until then it follows the kind of item. */
   attached?: boolean | undefined;
+  /** "It has been recovered", and the calendar date it was. */
+  recovered?: boolean | undefined;
+  recoveredOn?: string | undefined;
 }
 export const emptyItem: TypedItem = {
   descriptionCode: '',
@@ -58,7 +63,10 @@ export const emptyItem: TypedItem = {
 };
 export const holdsTypedItem = (typed: TypedItem | undefined) =>
   typed !== undefined &&
-  [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value, typed.serialNumber].some((v) => v.trim());
+  (typed.recovered === true ||
+    [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value, typed.serialNumber].some((v) =>
+      v.trim(),
+    ));
 
 /** What is wrong with a serial number as typed, by the property form's own rules (PropertyItemDetailsValidator). */
 export function serialProblem(typed: string): string | undefined {
@@ -151,6 +159,10 @@ export interface TakenPartProps {
   onChange: (answers: CrimeAnswers) => void;
   /** The agency's property descriptions (data element 15), by code. */
   descriptions: readonly { value: string; label: string }[];
+  /** The offenses the page is about: an item listed before the kind of theft was changed may be one they do not take. */
+  offenseCodes: readonly string[];
+  /** What a date recovered is held to; left out where the agency has no role for a recovered item, and none is offered. */
+  recovery: { today: string; occurredOn: string | undefined } | undefined;
   typing: TypedItem | undefined;
   onTyping: (typing: TypedItem | undefined) => void;
   typingHeld: boolean;
@@ -163,16 +175,22 @@ export function TakenPart({
   answers,
   onChange,
   descriptions,
+  offenseCodes,
+  recovery,
   typing,
   onTyping,
   typingHeld,
 }: TakenPartProps) {
   const kindId = useId();
   const asksAttached = crime === 'VehicleBurglary';
-  const [wrong, setWrong] = useState<{ field: 'descriptionCode' | 'value' | 'serialNumber'; says: string }>();
+  const [wrong, setWrong] = useState<{
+    field: 'descriptionCode' | 'value' | 'serialNumber' | 'recoveredOn';
+    says: string;
+  }>();
   const [said, setSaid] = useState('');
   const valueId = useId();
   const serialId = useId();
+  const recoveredId = useId();
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;
     if (wrong?.field === field) setWrong(undefined);
@@ -181,7 +199,7 @@ export function TakenPart({
   /** What is wrong is said on its field, which takes the focus: so it is read out too. */
   const refuse = (field: NonNullable<typeof wrong>['field'], says: string) => {
     setWrong({ field, says });
-    const id = { descriptionCode: kindId, value: valueId, serialNumber: serialId }[field];
+    const id = { descriptionCode: kindId, value: valueId, serialNumber: serialId, recoveredOn: recoveredId }[field];
     focusWhenPresent(() => document.getElementById(id));
   };
   const errorOf = (field: NonNullable<typeof wrong>['field']) =>
@@ -189,6 +207,9 @@ export function TakenPart({
   const names = itemNames(answers.items);
   const typed = holdsTypedItem(typing);
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
+  /** What is wrong with a date recovered, by the property part's own rules. */
+  const recoveryProblem = (date: string) =>
+    recovery && dateIssues(date, 'recovered', recovery.today, recovery.occurredOn, () => true)[0];
   const label = (code: string) => descriptions.find((d) => d.value === code)?.label ?? code;
 
   const add = () => {
@@ -200,6 +221,9 @@ export function TakenPart({
       return refuse('value', `The value cannot be more than $${factLimits.valueMax.toLocaleString('en-US')}.`);
     const serialError = serialProblem(typing.serialNumber);
     if (serialError) return refuse('serialNumber', serialError);
+    const recoveredOn = typing.recovered ? (typing.recoveredOn ?? '') : undefined;
+    const dateError = recoveredOn === undefined ? undefined : recoveryProblem(recoveredOn);
+    if (dateError) return refuse('recoveredOn', dateError);
     const item: StagedItem = {
       ref: crypto.randomUUID(),
       descriptionCode: typing.descriptionCode,
@@ -210,6 +234,7 @@ export function TakenPart({
       value,
       attached,
       serialNumber: typing.serialNumber.trim(),
+      recoveredOn,
     };
     const items = [...answers.items, item];
     onChange({ ...answers, items });
@@ -276,7 +301,19 @@ export function TakenPart({
                         </>
                       ) : null}
                       {item.propertyItemId ? ` · on file, No. ${item.recordNumber ?? ''}`.trimEnd() : null}
+                      {item.recoveredOn ? ` · recovered ${formatCalendarDate(item.recoveredOn) ?? ''}` : null}
                     </span>
+                    {offenseCodes.length > 0 && !canBeTaken(item.descriptionCode, offenseCodes) && (
+                      <span className={own.itemProblem}>
+                        The state report takes no item of this kind in this kind of theft. Check the kind of theft, or
+                        take the item off.
+                      </span>
+                    )}
+                    {item.recoveredOn && recoveryProblem(item.recoveredOn) && (
+                      <span className={own.itemProblem}>
+                        Check the date it was recovered. {recoveryProblem(item.recoveredOn)}
+                      </span>
+                    )}
                   </span>
                   {asksAttached && (
                     <ChoiceField
@@ -381,6 +418,28 @@ export function TakenPart({
                   options={yesNo}
                   value={yesNoId(attached)}
                   onChange={(value) => onTyping({ ...typing, attached: value === 'yes' })}
+                />
+              )}
+              {recovery && (
+                <CheckboxField
+                  label="It has been recovered"
+                  isSelected={typing.recovered === true}
+                  onChange={(recovered) => {
+                    if (wrong?.field === 'recoveredOn') setWrong(undefined);
+                    onTyping({ ...typing, recovered });
+                  }}
+                />
+              )}
+              {recovery && typing.recovered && (
+                <TextField
+                  id={recoveredId}
+                  label="Date recovered"
+                  type="date"
+                  isRequired
+                  value={typing.recoveredOn ?? ''}
+                  onChange={set('recoveredOn')}
+                  onKeyDown={onKey}
+                  {...errorOf('recoveredOn')}
                 />
               )}
               <div className={own.newPersonActions}>
@@ -596,10 +655,18 @@ export function StateBlock({
             {answers.anythingTaken === 'no' && (
               <div>
                 <dt>Property</dt>
-                <Dd>
-                  <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
-                  <span className={own.quiet}> Follows “{takenQuestion[crime]}”.</span>
-                </Dd>
+                {isFilled('14') ? (
+                  <Dd>
+                    <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
+                    <span className={own.quiet}> Follows “{takenQuestion[crime]}”.</span>
+                  </Dd>
+                ) : (
+                  <Dd standIn>
+                    <span className={own.quiet}>
+                      Not filled in: “None” goes with an attempted theft only, and you answered otherwise above.
+                    </span>
+                  </Dd>
+                )}
               </div>
             )}
             <div>

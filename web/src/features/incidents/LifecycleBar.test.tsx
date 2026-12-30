@@ -85,6 +85,7 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     isRead = true,
   ) {
     const client = new QueryClient();
+    readNibrs.mockResolvedValue(filledIn());
     if (isRead) client.setQueryData(['incidents', 'detail', '1', 'nibrs'], filledIn());
     render(
       <QueryClientProvider client={client}>
@@ -123,6 +124,7 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
   it('records no check of an answer that the save changed after the question listed it', async () => {
     const client = mount([open], undefined, async () => {
       // What a follow of that save does: the cargo answer went with the last offense that asks it.
+      readNibrs.mockResolvedValue(emptyNibrs());
       client.setQueryData(['incidents', 'detail', '1', 'nibrs'], emptyNibrs());
       return true;
     });
@@ -131,7 +133,7 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     await within(question).findByText(/Filled in for you/);
     await userEvent.click(within(question).getByRole('button', { name: 'Save and open' }));
     const said = await screen.findByText(
-      'Saved, but not opened: an answer filled in for the state report changed with your last save. Check it, then open the report.',
+      'Saved, but not opened: an answer filled in for the state report has changed since it was listed here. Check it, then open the report.',
     );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
@@ -146,7 +148,6 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
   });
 
   it('records no check of answers the question could not list yet', async () => {
-    readNibrs.mockResolvedValue(filledIn());
     mount([open], undefined, undefined, false);
     await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
     const question = await screen.findByRole('alertdialog', { name: 'Open this report?' });
@@ -164,6 +165,17 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     expect(await within(again).findByText(/Filled in for you/)).toHaveTextContent('not a cargo theft');
     await userEvent.click(within(again).getByRole('button', { name: 'Open' }));
     await waitFor(() => expect(runLifecycle).toHaveBeenCalledWith('1', 'open', undefined));
+  });
+
+  it('records no check of an answer somebody changed elsewhere since the question listed it', async () => {
+    mount([open]);
+    await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Open this report?' });
+    await within(question).findByText(/Filled in for you/);
+    readNibrs.mockResolvedValue(emptyNibrs());
+    await userEvent.click(within(question).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText(/^Not opened: an answer filled in/)).toBeVisible();
+    expect(runLifecycle).not.toHaveBeenCalled();
   });
 
   it('waits for the answers still following a save', async () => {

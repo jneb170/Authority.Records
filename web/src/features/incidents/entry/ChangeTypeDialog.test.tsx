@@ -35,6 +35,7 @@ const types = [
 ];
 let nibrs: object;
 let version = 'v1';
+let typeNow: Incident['entryType'];
 const put = vi.fn<(path: string, init: { body: Record<string, unknown> }) => Promise<unknown>>();
 const draft = {
   id: 'i1',
@@ -52,7 +53,7 @@ vi.mock('../../../api/client', async (original) => ({
       if (path === '/api/v1/incidents/{id}/nibrs') return Promise.resolve({ data: nibrs });
       if (path === '/api/v1/nibrs/code-lists')
         return Promise.resolve({ data: { offenses: [{ code: '23C', name: 'Shoplifting' }] } });
-      return Promise.resolve({ data: { ...draft, version } });
+      return Promise.resolve({ data: { ...draft, version, entryType: typeNow } });
     },
     PUT: (path: string, init: { body: Record<string, unknown> }) => put(path, init),
   },
@@ -61,6 +62,7 @@ const { useChangeType } = await import('./ChangeTypeDialog');
 
 const settled = vi.fn(async () => undefined);
 const onMoved = vi.fn();
+const follow = vi.fn<(read: Promise<unknown>) => void>();
 function Host({
   incident = draft,
   canChange = true,
@@ -70,7 +72,7 @@ function Host({
   canChange?: boolean;
   held?: string;
 }) {
-  const change = useChangeType(incident, {} as CurrentUser, { canChange, held, settled, onMoved });
+  const change = useChangeType(incident, {} as CurrentUser, { canChange, held, settled, onMoved, follow });
   return (
     <main>
       {change.notice}
@@ -107,7 +109,8 @@ beforeEach(() => {
     property: { segments: [] },
     filledAnswers: { answers: [{ answer: 'offense', entryId: 'o1' }] },
   };
-  for (const fn of [put, settled, onMoved]) fn.mockClear();
+  typeNow = draft.entryType;
+  for (const fn of [put, settled, onMoved, follow]) fn.mockClear();
   put.mockImplementation(async () => ({
     data: {
       incidentId: 'i1',
@@ -197,6 +200,53 @@ it('reads the report again after a refusal, and says why with the dialog open', 
   await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
   // What somebody changed meanwhile is not asked to go.
   expect(put.mock.calls[1]?.[1].body).toMatchObject({ expectedVersion: 'v7', removeOffenseIds: [] });
+});
+
+it('brings the filled-in answers in step after the change, once what it read again is under way', async () => {
+  mount();
+  await chooseType('Shoplifting');
+  await user.click(dialog().getByRole('radio', { name: 'No' }));
+  expect(follow).not.toHaveBeenCalled();
+  await send();
+  expect(await screen.findByText('This report is now: Shoplifting')).toBeInTheDocument();
+  expect(follow).toHaveBeenCalledTimes(1);
+  expect(follow.mock.calls[0]?.[0]).toBeInstanceOf(Promise);
+});
+
+describe('with no answer to the request', () => {
+  const lose = (then: () => void) =>
+    put.mockImplementationOnce(async () => {
+      then();
+      throw new TypeError('Failed to fetch');
+    });
+
+  it('says that the type is changed where the report has it, and claims nothing of what came off', async () => {
+    lose(() => {
+      version = 'v2';
+      typeNow = { id: 't2', name: 'Shoplifting', pattern: 'Theft' };
+    });
+    mount();
+    await chooseType('Shoplifting');
+    await user.click(dialog().getByRole('radio', { name: 'No' }));
+    await send();
+    const said = (await screen.findByText('This report is now: Shoplifting')).closest('[tabindex="-1"]');
+    expect(said).toHaveTextContent('No answer came back');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Somebody else may have saved between the two versions, so edits on screen do not go on from the new one.
+    expect(onMoved).not.toHaveBeenCalled();
+    expect(follow).toHaveBeenCalledTimes(1);
+  });
+
+  it('never says that the type was not changed where nobody knows', async () => {
+    lose(() => undefined);
+    mount();
+    await chooseType('Shoplifting');
+    await user.click(dialog().getByRole('radio', { name: 'No' }));
+    await send();
+    const alert = await dialog().findByRole('alert');
+    expect(alert).toHaveTextContent('It is not known whether the type was changed');
+    expect(alert).not.toHaveTextContent('was not changed');
+  });
 });
 
 it('sends nothing while an entry of the NIBRS part is being written', async () => {

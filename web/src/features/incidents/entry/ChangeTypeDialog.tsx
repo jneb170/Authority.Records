@@ -18,6 +18,7 @@ import { incidentKeys, incidentQuery, type Incident } from '../api';
 import { incidentNibrsQuery, nibrsCodeListsQuery, type IncidentNibrs } from '../nibrs/api';
 import { entryChoicesQuery, type EntryChoice } from './api';
 import { listTypes } from './chooser';
+import { answerLost } from './startRequest';
 import { TheftPart, openQuestionId, robberyText } from './CrimeParts';
 import { asksForce, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
@@ -46,7 +47,8 @@ export function ChangeTypeOnPage({ isOpen, types, current, onCancel, onChoose, l
     >
       <div className={own.changeType}>
         <p id="entry-change-type-says" className={own.quiet}>
-          Everything you entered or answered stays. What this page filled in for the state report follows the new type.
+          Everything you entered or answered stays. What this page filled in for the state report, and a charge the type
+          put on, follow the new type.
         </p>
         {listTypes(types).map((group) => (
           <section key={group.id} aria-labelledby={`change-type-${group.id}`}>
@@ -112,6 +114,11 @@ export interface ChangeTypeOptions {
   settled: () => Promise<unknown>;
   /** The change moved the report's version: from the one it was sent with, to the one it has now. */
   onMoved: (before: string, now: string) => void;
+  /**
+   * Sets going, after a change, what follows any save of the draft: the cargo answer nobody chose goes with the last offense
+   * that asked it (E13). `read`: the reads the change set going.
+   */
+  follow: (read: Promise<unknown>) => void;
 }
 
 const changedId = 'incident-type-changed';
@@ -209,7 +216,9 @@ function ChangeTypeForm({
     await options.settled();
     const fresh = await queryClient.fetchQuery({ ...incidentQuery(id), staleTime: 0 });
     const nibrs = await queryClient.fetchQuery({ ...incidentNibrsQuery(id), staleTime: 0 });
-    setDraft({ incident: fresh, nibrs });
+    const now = { incident: fresh, nibrs };
+    setDraft(now);
+    return now;
   };
   const readAgain = () => {
     setProblem(undefined);
@@ -232,7 +241,7 @@ function ChangeTypeForm({
   );
   const to = types.find((t) => t.id === toId);
   const crime = to && entryPattern(to.pattern)?.crime;
-  const change = to && draft ? typeChange(draft.nibrs, to, asked) : undefined;
+  const change = to && draft ? typeChange(draft.nibrs, to, asked, draft.incident.entryType?.pattern) : undefined;
   const openQuestions = (): OpenQuestion[] => {
     if (crime !== 'Theft' || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });
@@ -265,10 +274,16 @@ function ChangeTypeForm({
       await options.settled();
       result = await changeEntryType(id, to, draft.incident.version, change);
     } catch (error) {
-      setProblem({ error, action: 'The type was not changed' });
+      const lost = answerLost(error);
+      setProblem({ error, action: lost ? 'It is not known whether the type was changed' : 'The type was not changed' });
       // Somebody changed the report meanwhile, or the change went through with its answer lost: the lists say how it is now.
       await queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
-      await read().catch(() => undefined);
+      const now = await read().catch(() => undefined);
+      // It did go through: what came off and went on was in the answer, so the report is what says it.
+      if (lost && now?.incident.entryType?.id === to.id && draft.incident.entryType?.id !== to.id) {
+        options.follow(Promise.resolve());
+        onChanged(to.name, ['No answer came back, so look at the charges and the NIBRS part for what changed.']);
+      }
       return;
     } finally {
       sending.current = false;
@@ -276,7 +291,9 @@ function ChangeTypeForm({
     }
     if (draft.incident.version) options.onMoved(draft.incident.version, result.version);
     onChanged(to.name, changedLines(result, draft.nibrs, to));
-    await queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
+    const reads = queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
+    options.follow(reads);
+    await reads;
   };
 
   const actions = (confirm: boolean) => (

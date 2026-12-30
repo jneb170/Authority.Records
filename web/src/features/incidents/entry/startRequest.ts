@@ -22,6 +22,9 @@ export const startCodes = {
   alreadyStarted: 'report.already-started',
 } as const;
 
+/** No answer that says what became of a request: the server may have done what it asked. */
+export const answerLost = (error: unknown) => !(error instanceof ApiProblem) || error.status >= 500;
+
 /** The title the page gives the report's first narrative: the page asks for the text alone. */
 export const narrativeTitle = 'Narrative';
 
@@ -112,6 +115,8 @@ export interface CrimePart {
   items: readonly StagedItem[];
   /** The agency's role for a stolen item (`PropertyInvolvementRole`, the one whose value is loss type 7). */
   stolenRoleId: string | undefined;
+  /** And its role for a recovered one (loss type 5), which an item already got back is put on in as well. */
+  recoveredRoleId?: string | undefined;
   state: StateAnswers;
 }
 
@@ -143,17 +148,21 @@ export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, str
 }
 
 /**
- * An item as the save takes it, on the report as stolen with its value. A new one goes by its kind, make, model and
+ * An item as the save takes it, on the report as stolen with its value, and as recovered too where it was got back: the state
+ * report counts the two apart, and takes the second with its date (data element 17). A new one goes by its kind, make, model and
  * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
  * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
  * officer answered "Use this one" for is sent as the record on file and nothing new.
  */
-const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => {
+const itemRequest = (
+  item: StagedItem,
+  stolenRoleId: string,
+  recoveredRoleId: string | undefined,
+): components['schemas']['StartReportItemRequest'] => {
+  const facts = { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null };
   const roles = [
-    {
-      roleId: stolenRoleId,
-      facts: { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null },
-    },
+    { roleId: stolenRoleId, facts },
+    ...(item.recoveredOn && recoveredRoleId ? [{ roleId: recoveredRoleId, involvedOn: item.recoveredOn, facts }] : []),
   ];
   if (item.propertyItemId) return { ref: item.ref, propertyItemId: item.propertyItemId, roles, differentFromRefs: [] };
   const serial = (item.serialNumber ?? '').trim();
@@ -255,7 +264,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     notTheSameReportAs: [...page.notTheSameReportAs],
     // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
     ...(crime && {
-      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId)) : [],
+      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId, crime.recoveredRoleId)) : [],
       offenses: crime.state.offenses,
       victims: crime.state.victims,
       offenders: crime.state.offenders,
@@ -668,7 +677,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
   const sameItem = (a: StagedItem, b: StagedItem) =>
     a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
   const saysOfItem = (i: StagedItem) =>
-    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, ''));
+    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, '', 'recovered'));
   const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
   const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
   for (const sent of tries) {

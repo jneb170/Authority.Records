@@ -123,6 +123,20 @@ describe('typeChange', () => {
     });
     expect(typeChange(seized, to, asked).addCodes).toEqual(['23F']);
   });
+  it('leaves the offenses as they are between two types of a theft from a car, which know what was attached', () => {
+    // A stereo is no vehicle part, and the officer said it was attached: 23G stands beside 23F, and nothing else says why.
+    const nibrs = report({
+      offenses: [offense('o1', '23F'), offense('o2', '23G')],
+      filledAnswers: { answers: ['o1', 'o2'].map((entryId) => ({ answer: 'offense', entryId })) },
+    });
+    const other = theft({ id: 'v2', pattern: 'VehicleBurglary' });
+    const change = typeChange(nibrs, other, asked, 'VehicleBurglary');
+    expect([change.removeOffenses, change.addCodes]).toEqual([[], []]);
+    expect(change.keptOffenses.map((o) => o.code)).toEqual(['23F', '23G']);
+    // From a theft the items are all there is to go by.
+    expect(typeChange(nibrs, other, asked, 'Theft').removeOffenses.map((o) => o.code)).toEqual(['23G']);
+  });
+
   it('takes the type’s offense off, and puts none on, for a report of no crime', () => {
     const change = typeChange(report(), theft({ pattern: 'Information' }), asked);
     expect(change.removeOffenses.map((o) => o.code)).toEqual(['23F']);

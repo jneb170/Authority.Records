@@ -61,6 +61,8 @@ export function typeChange(
   nibrs: Pick<IncidentNibrs, 'offenses' | 'charges' | 'property' | 'filledAnswers' | 'filledChargeIds'>,
   to: Pick<EntryChoice, 'pattern' | 'kind' | 'putsChargeOn' | 'charges'>,
   asked: TypeAnswers,
+  /** The pattern the report's type has now. */
+  fromPattern?: string,
 ): TypeChange {
   const crime = entryPattern(to.pattern)?.crime;
   const charge = to.putsChargeOn ? to.charges[0] : undefined;
@@ -80,7 +82,13 @@ export function typeChange(
     (!addCharge || addCharge.outsidePattern);
   const ctx = { typeKind: to.kind, noOffense };
   const why = crime && whyNoOffense(crime, answers, ctx);
-  const codes = crime && !why ? crimeOffenses(crime, answers, ctx) : [];
+  // Between two types of a theft from a car, the report's own offenses hold what the officer said was attached to it, which an
+  // item on file does not say.
+  const asNow =
+    crime === 'VehicleBurglary' && entryPattern(fromPattern ?? '')?.crime === crime
+      ? [...new Set(nibrs.offenses.map((o) => o.offenseCode))].filter((code) => isPatternOffense(code, crime))
+      : [];
+  const codes = !crime || why ? [] : asNow.length > 0 ? asNow : crimeOffenses(crime, answers, ctx);
 
   const untouched = new Set(
     (nibrs.filledAnswers?.answers ?? []).filter((a) => a.answer === 'offense').map((a) => a.entryId),

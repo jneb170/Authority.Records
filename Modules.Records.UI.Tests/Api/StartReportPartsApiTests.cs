@@ -8,6 +8,7 @@ using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
@@ -938,6 +939,50 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{incident.Id}/nibrs"), HttpStatusCode.OK);
         Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Victim");
         Assert.Empty(nibrs.GetProperty("filledChargeIds").EnumerateArray());
+    }
+
+    /// <summary>
+    /// An item somebody had back already, as the entry page sends it (4.13 PR 10b): stolen, and recovered with its date, which the state
+    /// report counts apart (loss 7 and 5, data element 17). Without the date the whole report is refused.
+    /// </summary>
+    [Fact]
+    public async Task An_item_got_back_already_is_on_the_report_as_stolen_and_as_recovered()
+    {
+        var scene = await SceneAsync();
+        var recovered = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossRecovered, "Recovered");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var facts = new { value = 45, isValueUnknown = false };
+        object Request(string? recoveredOn) => new
+        {
+            startKey = Guid.NewGuid(), description = "Shoplifting", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            property = new object[]
+            {
+                new
+                {
+                    @ref = "i1", @new = Item(Serial()),
+                    roles = new object[] { new { roleId = scene.Stolen, facts }, new { roleId = recovered, involvedOn = recoveredOn, facts } },
+                },
+            },
+            offenses = new object[]
+            {
+                new
+                {
+                    @ref = "offense-23C", offenseCode = "23C",
+                    details = new { attemptedCompleted = "C", locationType = "12", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" } },
+                },
+            },
+        };
+
+        Assert.False((await client.PostAsync(Route, Request(null))).IsSuccessStatusCode);
+
+        var date = OccurredOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var started = await ReadAsync(await client.PostAsync(Route, Request(date)), HttpStatusCode.Created);
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{started.GetProperty("incidentId").GetGuid()}/nibrs"), HttpStatusCode.OK);
+        var segments = nibrs.GetProperty("property").GetProperty("segments").EnumerateArray().ToDictionary(s => s.GetProperty("lossType").GetString()!);
+        Assert.Equal([NibrsCodes.LossRecovered, NibrsCodes.LossStolen], segments.Keys.Order());
+        var back = Assert.Single(segments[NibrsCodes.LossRecovered].GetProperty("descriptions").EnumerateArray());
+        Assert.StartsWith(date, back.GetProperty("dateRecovered").GetString());
+        Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Property");
     }
 
     [Fact]

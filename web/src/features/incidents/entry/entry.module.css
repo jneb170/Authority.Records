@@ -146,6 +146,13 @@
   font-size: var(--font-size-200);
 }
 
+/* What is wrong with an item already on the list, on a line of its own under it. */
+.itemProblem {
+  display: block;
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+}
+
 .who {
   display: grid;
   gap: var(--space-3);

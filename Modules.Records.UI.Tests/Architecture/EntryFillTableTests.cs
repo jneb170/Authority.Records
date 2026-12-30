@@ -106,6 +106,26 @@ public sealed partial class EntryFillTableTests
             kinds.Order());
     }
 
+    /// <summary>
+    /// The kinds of item the page offers no item of are those error 390 refuses for that offense. The page leaves structures out of
+    /// "anything else" (23H) too, which the edit allows and nobody carries off.
+    /// </summary>
+    [Fact]
+    public void The_items_the_page_offers_are_ones_the_state_report_takes()
+    {
+        string[] never = [.. ListOf("motorVehicles"), .. ListOf("structures")];
+        string[] shop = [.. never, .. ListOf("notFromAShop")];
+        string[] pocket = [.. shop, .. ListOf("norFromAPocket")];
+        Assert.Equal(NibrsCodes.MotorVehicleDescriptions.Order(), ListOf("motorVehicles").Order());
+
+        Assert.All(EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, code =>
+        {
+            var left = code switch { "23A" or "23B" => pocket, "23C" => shop, _ => never };
+            var refused = NibrsIncidentCheck.IllogicalDescriptions[code];
+            Assert.Equal((code == "23H" ? refused.Union(ListOf("structures")) : refused).Order(), left.Order());
+        });
+    }
+
     /// <summary>The quoted codes of a list the page's rules keep under this name.</summary>
     private static IEnumerable<string> ListOf(string name) => QuotedValue()
         .Matches(Regex.Match(Source(), $@"const {name}: readonly string\[\] = \[(?<values>[^\]]*)\]").Groups["values"].Value)

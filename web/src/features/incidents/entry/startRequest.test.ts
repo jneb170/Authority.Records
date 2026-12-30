@@ -563,6 +563,22 @@ describe('a crime pattern’s part of the save', () => {
     expect(item?.roles).toEqual([{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }]);
   });
 
+  it('sends an item already got back as stolen and as recovered, with the date and the same value', () => {
+    const back = { ...laptop, recoveredOn: '2026-12-29' };
+    const facts = { value: 1200, isValueUnknown: false };
+    const rolesOf = (item: StagedItem) =>
+      toStartRequest(page({ crime: { ...crime, recoveredRoleId: 'role-back', items: [item] } }), zone, modes)
+        .property?.[0]?.roles;
+    const both = [
+      { roleId: 'role-stolen', facts },
+      { roleId: 'role-back', involvedOn: '2026-12-29', facts },
+    ];
+    expect(rolesOf(back)).toEqual(both);
+    // The record on file chosen in place of what was typed is on the report in the same two.
+    expect(rolesOf({ ...back, propertyItemId: 'prop-9' })).toEqual(both);
+    expect(rolesOf({ ...back, recoveredOn: '' })).toEqual([both[0]]);
+  });
+
   it('sends an item with a serial number as one that can be told apart, with the number as marked', () => {
     const numbered = { ...laptop, serialNumber: ' 7hx-q2t3 ' };
     const body = toStartRequest(page({ crime: { ...crime, items: [numbered] } }), zone, modes);
@@ -730,6 +746,10 @@ describe('a crime pattern’s part of the save', () => {
         'Computer Hardware/Software (value not known): add it',
         `${asListed}: take it off`,
       ]);
+    });
+
+    it('names an item that was said to be recovered since', () => {
+      expect(says({ items: [{ ...laptop, recoveredOn: '2026-12-29' }] })).toEqual([`${asListed}: change its details`]);
     });
 
     it('names each of two items that read alike', () => {

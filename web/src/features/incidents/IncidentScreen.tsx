@@ -357,6 +357,7 @@ function IncidentEditor({
     held: nibrsDraft ? 'Save or cancel the NIBRS entry first: the offense it is on may come off.' : undefined,
     settled,
     onMoved: goOnFrom,
+    follow: (read) => void follow('report', undefined, read),
   });
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).

@@ -178,14 +178,14 @@ export const officerGuide: Guide = {
         'Enter when it happened, and choose the **Location**. Under **What kind of theft?**, choose where the things were taken from.',
         'For a shop, a pocket or a purse, answer whether any force or threat was used.',
         'Under **Who**, add who it was taken from, a person or a business, and who reported it.',
-        'Answer **Do we know who did it?** and **Did they get away with anything?** With Yes, add each item.',
+        'Answer **Do we know who did it?** and **Did they get away with anything?** With Yes, add each item. For one that was got back, tick **It has been recovered** and enter the date.',
         'Check **For the state report**. Choose **Change** beside an answer that is wrong, and answer the question about bias.',
         'The narrative starts with sentences made from what you entered. Add what you saw and did.',
         'Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
       ],
       notes: [
         'With force or a threat it is a robbery for the state report. Everything you entered stays, and you choose the offense in the NIBRS part after the first save.',
-        'Started the wrong kind of report? Choose **Change type** at the top, before the first save or on the draft. It shows what comes off, what goes on and what stays. What you chose or added yourself is not taken off.',
+        'Started the wrong kind of report? Choose **Change type** at the top, before the first save or on the draft. On a draft it first shows what comes off, what goes on and what stays. What you chose or added yourself is not taken off.',
       ],
     },
     {

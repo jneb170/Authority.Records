@@ -3,7 +3,7 @@
 // type names, and that a change of type keeps what the officer entered and works out the rest anew.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -77,8 +77,13 @@ const picklists: Record<string, unknown[]> = {
     item('ReportingParty', 'Reporting Party / Complainant'),
     item('Suspect', 'Suspect'),
   ],
-  PropertyDescription: [item('06', 'Clothes/Furs'), item('38', 'Vehicle Parts/Accessories'), item('01', 'Aircraft')],
-  PropertyInvolvementRole: [item('7', 'Stolen')],
+  PropertyDescription: [
+    item('04', 'Bicycles'),
+    item('06', 'Clothes/Furs'),
+    item('38', 'Vehicle Parts/Accessories'),
+    item('01', 'Aircraft'),
+  ],
+  PropertyInvolvementRole: [item('7', 'Stolen'), item('5', 'Recovered')],
 };
 const list = (codes: [string, string][]) => ({ codes: codes.map(([code, meaning]) => ({ code, meaning })) });
 const codeLists = {
@@ -110,6 +115,7 @@ interface Body {
   chargeIds: string[];
   people: { ref: string; new?: Record<string, unknown> | null }[];
   offenses: { offenseCode: string; details: Record<string, unknown> }[];
+  property: { roles: { roleId: string; involvedOn?: string }[] }[];
   victims: { personRef: string; details: { victimType: string; offenseCodes: string[] } }[];
   filledAnswers: { answer: string; value: string; kind: string }[];
 }
@@ -268,6 +274,67 @@ describe('the theft page', () => {
   });
 });
 
+describe('an item on the theft page', () => {
+  const recovered = () => screen.getByRole('checkbox', { name: 'It has been recovered' });
+  const startCoat = async () => {
+    await choose('Did they get away with anything?', 'Yes');
+    await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
+    await user.click(await screen.findByRole('option', { name: 'Clothes/Furs' }));
+  };
+
+  it('got back already asks its date, and goes on the report as stolen and as recovered', async () => {
+    mount('t2');
+    await startCoat();
+    expect(screen.queryByLabelText(/^Date recovered/)).not.toBeInTheDocument();
+    await user.click(recovered());
+    // Without the date the state report cannot take it, so the item waits for it.
+    await user.click(button('Add the item'));
+    const date = screen.getByLabelText(/^Date recovered/);
+    expect(await screen.findByText('Enter the date the item was recovered.')).toBeInTheDocument();
+    await waitFor(() => expect(date).toHaveFocus());
+    fireEvent.change(date, { target: { value: '2999-01-01' } });
+    await user.click(button('Add the item'));
+    expect(await screen.findByText('The date cannot be after today.')).toBeInTheDocument();
+    fireEvent.change(date, { target: { value: '2026-03-02' } });
+    await user.click(button('Add the item'));
+    expect(
+      within(screen.getByRole('list', { name: 'What was taken' })).getByText(/recovered Mar 2, 2026/),
+    ).toBeVisible();
+    const body = await saveDraft();
+    expect(body.property.map((p) => p.roles)).toEqual([
+      [
+        { roleId: 'id-7', facts: { value: null, isValueUnknown: true } },
+        { roleId: 'id-5', involvedOn: '2026-03-02', facts: { value: null, isValueUnknown: true } },
+      ],
+    ]);
+    expect(body.offenses[0]?.details.attemptedCompleted).toBe('C');
+  });
+
+  it('says so where the kind of theft chosen since takes no item of its kind', async () => {
+    mount('t1');
+    await choose('Did they get away with anything?', 'Yes');
+    await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
+    await user.click(await screen.findByRole('option', { name: 'Bicycles' }));
+    await user.click(button('Add the item'));
+    expect(screen.queryByText(/takes no item of this kind/)).not.toBeInTheDocument();
+    await choose('What kind of theft?', /pocket/);
+    expect(screen.getByText(/The state report takes no item of this kind/)).toBeVisible();
+    await choose('What kind of theft?', /yard or a porch/);
+    expect(screen.queryByText(/takes no item of this kind/)).not.toBeInTheDocument();
+  });
+
+  it('says that None is not filled in where the officer said the theft was completed', async () => {
+    mount('t2');
+    await choose('Did they get away with anything?', 'No');
+    expect(await block().findByText('Nothing taken: None (1)')).toBeVisible();
+    await user.click(block().getByRole('button', { name: /^Change\s*attempted or completed/ }));
+    await user.click(block().getByRole('button', { name: /Attempted or completed/ }));
+    await user.click(await screen.findByRole('option', { name: 'Completed (C)' }));
+    expect(await block().findByText(/Not filled in: “None” goes with an attempted theft only/)).toBeVisible();
+    expect(block().queryByText('Nothing taken: None (1)')).not.toBeInTheDocument();
+  });
+});
+
 describe('"Change type" on the entry page', () => {
   it('lists the types that have a page, keeps what was entered, and fills the rest in from the new one', async () => {
     mount('t3');
@@ -319,6 +386,12 @@ describe('"Change type" on the entry page', () => {
     await choose('What kind of theft?', 'From a car');
     await user.click(button('Change to Vehicle burglary'));
     expect(await screen.findByRole('radiogroup', { name: 'Was anything taken?' })).toBeInTheDocument();
+    // The button went with its question, so the part it stood in has the focus, and the change is read out.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'What happened' })).toHaveFocus());
+    expect(screen.getByText('This report is now: Vehicle burglary. What you entered is kept.')).toHaveAttribute(
+      'role',
+      'status',
+    );
     expect(screen.queryByRole('radiogroup', { name: 'What kind of theft?' })).not.toBeInTheDocument();
   });
 

@@ -45,6 +45,19 @@ describe('answersToFollow', () => {
     ]);
   });
 
+  it('does so on every kind of theft, not on those from a car alone', () => {
+    for (const code of ['23A', '23B', '23C', '23D', '23E', '23G', '23H'])
+      expect(
+        answersToFollow(
+          draft({ offenses: [offense('o1', code, {}, '1')], victims: [], property: stolen('07') }),
+          nowhere,
+        ),
+      ).toEqual([
+        { answer: '7', entryId: 'o1', value: 'C' },
+        { answer: '14', entryId: 'o1', value: null },
+      ]);
+  });
+
   it('counts no item found or seized, no stolen vehicle, and no property the user may not read', () => {
     const found = { withheld: false, segments: [{ lossType: '5', descriptions: [{ code: '07' }] }] };
     for (const property of [found, stolen('03'), { withheld: true, segments: null }, null])

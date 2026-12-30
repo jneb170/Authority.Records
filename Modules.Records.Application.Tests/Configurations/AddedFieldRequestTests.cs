@@ -139,8 +139,12 @@ public sealed partial class AddedFieldRequestTests
         "Find a kind of report", "How you know they are somebody else", "What you saw and did",
         // The vehicle burglary page: an item's parts, the questions that decide an answer for the state report, and the lines of that block.
         "What was taken", "Kind of item", "Make", "Model", "Value, in dollars", "Was it attached to the car?", "How you know it is another item",
-        "Which kind of place?", "Do we know who did it?", "Was anything taken?", "What kind of bias?", "Was it cargo: goods being moved in commerce?",
-        "Property", "Offender", "Alcohol, drugs or a computer",
+        "Which kind of place?", "Do we know who did it?", "What kind of bias?", "Was it cargo: goods being moved in commerce?",
+        "Property", "Offender", "Alcohol, drugs or a computer", "It has been recovered", "Date recovered",
+        // The theft page's, and a business typed in under Who.
+        "What kind of theft?", "Was any force or threat used, or did the victim resist?", "Name of the business",
+        // "Change type" on a draft: the type to change to, and what the change does.
+        "Type of report", "Comes off", "Goes on", "Stays", "Your answers",
         // What the submission check says is missing.
         "a description", "a location", "a narrative", "an offense", "the family violence section", "the occurred date and time",
         // The family violence section's headings and what it lists; the assessment is asked only where the agency switched it on.
