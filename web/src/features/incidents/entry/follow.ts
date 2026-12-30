@@ -14,8 +14,8 @@ export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
 /** The kind of the report's place (data element 9), as the location's record holds it now. */
 export interface PlaceOfReport {
   premiseType: string | undefined;
-  /** Where the save moved the report: the kind of the place it had before. */
-  before?: { premiseType: string | undefined } | undefined;
+  /** Where saves moved the report: the kinds of the places it had before, since its answers were last in step. */
+  kindsBefore?: readonly string[] | undefined;
 }
 
 /** A property segment's type of loss 7, Stolen: items somebody took. */
@@ -62,8 +62,8 @@ export function answersToFollow(nibrs: IncidentNibrs, place: PlaceOfReport): Ans
       if (answer === '9') {
         const kind = now.locationType ?? null;
         if (place.premiseType) follow(answer, entryId, kind, place.premiseType);
-        // It came from the place the report had before. One the officer gave as "Kind of place" is the report's and stays.
-        else if (place.before?.premiseType && place.before.premiseType === kind) follow(answer, entryId, kind, null);
+        // It came from a place the report had before. One the officer gave as "Kind of place" is the report's and stays.
+        else if (kind && place.kindsBefore?.includes(kind)) follow(answer, entryId, kind, null);
       }
     }
     if (victim && entryId && answer === '24') {
@@ -96,7 +96,7 @@ export function followedText(
         case '9':
           return a.value
             ? `the kind of place is now ${meaningOf(lists.locationType, a.value)}`
-            : 'the kind of place is no longer answered, since the new place has none on file';
+            : 'the kind of place is no longer answered, since it was that of the place the report had before';
         case '14':
           return 'the property answer "None" is taken off';
         case '24': {

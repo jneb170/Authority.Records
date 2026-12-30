@@ -1011,7 +1011,7 @@ function IncidentEditor({
               settings={settings}
               headingId="sec-property"
               onDraft={setPropertyDraft}
-              onChanged={() => follow('property')}
+              onChanged={(read) => follow('property', undefined, read)}
               approval={approvedChange}
               startAdding={folding.adding === 'property'}
             />
@@ -1137,7 +1137,7 @@ function IncidentEditor({
               headingId="sec-nibrs"
               onActivity={() => lock.noteActivity()}
               onDraft={setNibrsDraft}
-              onChanged={() => follow('nibrs')}
+              onChanged={(read) => follow('nibrs', undefined, read)}
               followNotice={notice('nibrs')}
             />
           </section>

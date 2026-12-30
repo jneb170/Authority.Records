@@ -290,3 +290,28 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
     expect(row).toBeInTheDocument();
   });
 });
+
+it('tells the screen of a save at once, with the reads it set going, so whatever is pressed meanwhile can wait', async () => {
+  state.entries = [entry()];
+  saveReportFacts.mockReset().mockImplementationOnce(async () => {
+    state.entries = [entry({ quantity: 2 })];
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const seen: unknown[] = [];
+  const quantity = () =>
+    client.getQueryData<ReportProperty[]>(['incidents', 'detail', 'inc-1', 'property'])?.[0]?.quantity;
+  const onChanged = vi.fn(async (read: Promise<unknown>) => {
+    seen.push(quantity());
+    await read;
+    seen.push(quantity());
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" onChanged={onChanged} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
+  await waitFor(() => expect(seen).toEqual([1, 2]));
+  expect(onChanged).toHaveBeenCalledTimes(1);
+});

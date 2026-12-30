@@ -101,7 +101,12 @@ const user = { userId: 'me', permissions: ['incident.read', 'incident.write'], r
 const report = (status: string) =>
   ({ id: 'inc-1', recordNumber: 10005, status, isDeleted: false, isVoided: false }) as Incident;
 
-function show({ status = 'Draft', canChange = true, editing = false, onChanged = vi.fn(async () => {}) } = {}) {
+function show({
+  status = 'Draft',
+  canChange = true,
+  editing = false,
+  onChanged = vi.fn(async (_read: Promise<unknown>) => {}),
+} = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={client}>
@@ -191,7 +196,9 @@ it('marks and says nothing on a report with nothing filled in', async () => {
 
 it('has the other entries’ answers follow a change once it is saved and read again, and shows what followed', async () => {
   const seen: unknown[] = [];
-  const onChanged = vi.fn(async () => {
+  const onChanged = vi.fn(async (read: Promise<unknown>) => {
+    seen.push(client.getQueryData<IncidentNibrs>(['incidents', 'detail', 'inc-1', 'nibrs'])?.offenses[0]?.propertyLoss);
+    await read;
     seen.push(client.getQueryData<IncidentNibrs>(['incidents', 'detail', 'inc-1', 'nibrs'])?.offenses[0]?.propertyLoss);
   });
   setPropertyLoss.mockImplementation(async () => {
@@ -204,7 +211,8 @@ it('has the other entries’ answers follow a change once it is saved and read a
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   // With the version of the read it was drawn from, since a follow can move the report under it (E13).
   expect(setPropertyLoss).toHaveBeenCalledWith('inc-1', 'o1', '8', null, 'v7');
-  expect(seen).toEqual(['8']);
+  // Told at the save, before the part is read again, with that read to wait for.
+  await waitFor(() => expect(seen).toEqual(['1', '8']));
 });
 
 it('has nothing follow a change that was refused', async () => {

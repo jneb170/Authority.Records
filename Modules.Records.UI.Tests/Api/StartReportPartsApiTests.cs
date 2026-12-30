@@ -716,6 +716,9 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var started = await ReadAsync(await client.PostAsync(Route, Request(cargo, cargoTheft: false)), HttpStatusCode.Created);
         var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
         Assert.Equal(("2A", incident.Id, "N", FilledAnswerKind.Usual), Assert.Single(incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value, a.Kind))));
+        // The report's own answer is on no entry of the view: the screen finds it by that.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{incident.Id}/nibrs"), HttpStatusCode.OK);
+        Assert.Equal(("2A", null, "Usual"), Assert.Single(ListedIn(nibrs)));
 
         // Where the agency does not review incident reports there is no submit: opening the report is the officer's check (E14, E23).
         await host.SetAgencySettingAsync(scene.Agency, ConfigurationKeys.ReportApprovalRequired, "None");

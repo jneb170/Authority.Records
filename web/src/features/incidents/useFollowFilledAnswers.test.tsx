@@ -30,7 +30,8 @@ vi.mock('../../api/lookups', async (original) => ({
     queryKey: ['locations', id],
     queryFn: () => {
       readPlace(id);
-      return { premiseTypeCode: kinds[id] ?? null };
+      if (!(id in kinds)) throw new ApiProblem(404, { title: 'Not found', status: 404, code: 'not-found' });
+      return { premiseTypeCode: kinds[id] };
     },
   }),
 }));
@@ -129,10 +130,10 @@ function mount({ status = 'Draft', permissions = ['incident.write', 'location.re
   );
   return { client, invalidated, incident };
 }
-const follow = async (at: FollowPlace, placeBefore?: string | null) => {
+const follow = async (at: FollowPlace, placeBefore?: string | null, read?: Promise<unknown>) => {
   let inStep: boolean | undefined;
   await act(async () => {
-    inStep = await hook.follow(at, placeBefore);
+    inStep = await hook.follow(at, placeBefore, read);
   });
   return inStep;
 };
@@ -278,6 +279,75 @@ it('tries again with the place the report had before the save', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
   expect(sent()[1]).toEqual(sent()[0]);
+});
+
+it('makes a failed follow good with the next save, whatever it was of: the place the report left is not forgotten', async () => {
+  const { client, incident } = mount();
+  const movedTo = (locationId: string | null) =>
+    client.setQueryData(incidentKeys.detail('inc-1'), { ...incident, locationId } as Incident);
+  movedTo('field');
+  post.mockRejectedValueOnce(new Error('down'));
+  expect(await follow('report', 'elm')).toBe(false);
+
+  // An item added, with the warning left standing: the kind of the old place goes now.
+  expect(await follow('property')).toBe(true);
+  expect(sent()[1]).toEqual([{ answer: '9', entryId: 'o1', value: null }]);
+
+  // Gone through: the place is no longer one the answers are behind on.
+  expect(await follow('property')).toBe(true);
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('makes it good after a second move too, from the place the answer came from', async () => {
+  const { client, incident } = mount();
+  const movedTo = (locationId: string) =>
+    client.setQueryData(incidentKeys.detail('inc-1'), { ...incident, locationId } as Incident);
+  kinds.lot = null;
+  movedTo('field');
+  post.mockRejectedValueOnce(new Error('down'));
+  await follow('report', 'elm');
+  movedTo('lot');
+  await follow('report', 'field');
+  expect(sent()[1]).toEqual([{ answer: '9', entryId: 'o1', value: null }]);
+});
+
+it('takes a place that is no longer in the index for one of no kind, and holds nothing back for it', async () => {
+  const { client, incident } = mount();
+  client.setQueryData(incidentKeys.detail('inc-1'), { ...incident, locationId: 'field' } as Incident);
+  expect(await follow('report', 'gone')).toBe(true);
+  client.setQueryData(incidentKeys.detail('inc-1'), { ...incident, locationId: 'gone' } as Incident);
+  expect(await follow('nibrs')).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('holds a save and a submit from the save on, while the reads it waits for are still out', async () => {
+  mount();
+  let answered: () => void = () => undefined;
+  const read = new Promise<void>((resolve) => (answered = resolve));
+  let settled = false;
+  let done: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    done = hook.follow('property', undefined, read);
+    void hook.settled().then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(readNibrs).not.toHaveBeenCalled();
+  expect(settled).toBe(false);
+  view = attempt({ property: laptopTaken });
+  await act(async () => {
+    answered();
+    await done;
+  });
+  expect(sent()).toHaveLength(1);
+  expect(settled).toBe(true);
+});
+
+it('follows a save whose reads failed: it reads what it needs itself', async () => {
+  mount();
+  view = attempt({ property: laptopTaken });
+  expect(await follow('property', undefined, Promise.reject(new Error('down')))).toBe(true);
+  expect(sent()).toHaveLength(1);
 });
 
 it('sends one at a time: a second save’s follow reads the report as the first left it, and a save can wait for both', async () => {

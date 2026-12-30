@@ -348,8 +348,9 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
           isDraft={incident.status === 'Draft'}
         />
       )}
-      {/* Submitting is the check of what the entry page filled in (4.13, entry by type, E14), whoever entered the report. */}
-      {incident.status === 'Draft' && (steps.includes('submit') || steps.includes('approveNow')) && (
+      {/* Submitting is the check of what the entry page filled in (4.13, entry by type, E14), whoever entered the report. The
+          server records it at every submit, so the list is there past Draft too: a report reopened or amended. */}
+      {(steps.includes('submit') || steps.includes('approveNow')) && (
         <FilledAnswersToCheck incidentId={incident.id} doing="Submitting" />
       )}
       {steps.length > 0 && (!deciding || checksSettled) && (

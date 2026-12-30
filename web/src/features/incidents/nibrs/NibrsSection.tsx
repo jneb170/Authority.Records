@@ -130,8 +130,11 @@ export interface NibrsSectionProps {
   onActivity: () => void;
   /** Whether an editor holds unsaved input: leaving asks first, and Submit waits for it. */
   onDraft?: (hasInput: boolean) => void;
-  /** After a change here was saved and read again: the answers filled in from other entries follow it (E13). */
-  onChanged?: () => Promise<unknown>;
+  /**
+   * After a change here was saved: the answers filled in from other entries follow it (E13). Told at once, with the reads
+   * it waits for, so whatever is pressed while they are out waits for what follows them.
+   */
+  onChanged?: (read: Promise<unknown>) => Promise<unknown>;
   /** What followed that change, or why it could not. */
   followNotice?: ReactNode;
 }
@@ -280,6 +283,12 @@ export function NibrsSection({
         ? [queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id), exact: true })]
         : []),
     ]);
+  const refreshAndFollow = async () => {
+    const read = refresh();
+    const followed = onChanged?.(read);
+    await read;
+    await followed;
+  };
   /**
    * After the state's answer is recorded: the view, and the work queue and submission lists that came here (the queue
    * opens an incident's row at this section), so going back does not show the report as still to resubmit or delete.
@@ -308,8 +317,7 @@ export function NibrsSection({
     try {
       const result = await action();
       sent = true;
-      await refresh();
-      await onChanged?.();
+      await refreshAndFollow();
       say(message(result));
     } catch (e) {
       if (isShown(e)) fail(e);
@@ -321,8 +329,7 @@ export function NibrsSection({
   };
 
   const saved = async (text: string) => {
-    await refresh();
-    await onChanged?.();
+    await refreshAndFollow();
     setOpen(undefined);
     say(text);
   };

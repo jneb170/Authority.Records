@@ -8,6 +8,7 @@ import { api, unwrap } from '../../api/client';
 import { locationQuery } from '../../api/lookups';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
+import { isProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -30,17 +31,17 @@ interface Followed {
   at: FollowPlace;
   text?: string | undefined;
   error?: unknown;
-  /** The place the report had before the save, for another try. */
-  placeBefore: string | null | undefined;
 }
 
 export interface FollowFilledAnswers {
   /**
-   * After a save. `placeBefore`: the place the report had before it, where the save may have moved it. Resolves to false
-   * where an answer should have followed and could not; the notice at `at` says so. Never rejects.
+   * After a save. `placeBefore`: the place the report had before it, where the save may have moved it. `read`: the reads
+   * that save set going, which the follow waits for; hand them over rather than wait for them first, so `settled` holds
+   * from the save on. Resolves to false where an answer should have followed and could not; the notice at `at` says so.
+   * Never rejects.
    */
-  follow: (at: FollowPlace, placeBefore?: string | null) => Promise<boolean>;
-  /** Resolves once a follow being sent has answered: a save sent meanwhile would name a version it is about to move. */
+  follow: (at: FollowPlace, placeBefore?: string | null, read?: Promise<unknown>) => Promise<boolean>;
+  /** Resolves once a follow set going has answered: a save sent meanwhile would name a version it is about to move. */
   settled: () => Promise<unknown>;
   /** What the last follow at that part changed, or why it could not; nothing otherwise. */
   notice: (at: FollowPlace) => ReactNode;
@@ -54,6 +55,9 @@ export function useFollowFilledAnswers(
   const queryClient = useQueryClient();
   const [followed, setFollowed] = useState<Followed>();
   const running = useRef<Promise<unknown>>(Promise.resolve());
+  // The places saves moved the report from since its answers were last in step: a follow that failed is made good by the
+  // next one, whatever that save was of, and an answer filled in from one of these places is told by its kind.
+  const leftPlaces = useRef(new Set<string>());
   const { id } = incident;
 
   const send = async (at: FollowPlace, placeBefore: string | null | undefined): Promise<boolean> => {
@@ -61,23 +65,33 @@ export function useFollowFilledAnswers(
     // The report as the save left it, not as this screen last drew it.
     const now = queryClient.getQueryData<Incident>(incidentKeys.detail(id)) ?? incident;
     if (now.status !== 'Draft' || !hasPermission(user, Permissions.incidentWrite)) return true;
+    if (placeBefore) leftPlaces.current.add(placeBefore);
+    const inStep = () => {
+      leftPlaces.current.clear();
+      return true;
+    };
     try {
       const nibrs = await queryClient.fetchQuery({ ...incidentNibrsQuery(id), staleTime: 0 });
       const listed = nibrs.filledAnswers?.answers ?? [];
-      if (listed.length === 0) return true;
+      if (listed.length === 0) return inStep();
       // The kind of the place is its own record's, read only where an answer rests on it, by whoever may read places.
       const asksPlace = listed.some((a) => a.answer === '9') && hasPermission(user, Permissions.locationRead);
-      const kindOf = async (locationId: string | null | undefined) =>
-        locationId
-          ? ((await queryClient.fetchQuery({ ...locationQuery(locationId), staleTime: 0 })).premiseTypeCode ??
-            undefined)
-          : undefined;
-      const moved = asksPlace && placeBefore !== undefined && placeBefore !== (now.locationId ?? null);
+      const kindOf = async (locationId: string) => {
+        try {
+          const place = await queryClient.fetchQuery({ ...locationQuery(locationId), staleTime: 0 });
+          return place.premiseTypeCode ?? undefined;
+        } catch (error) {
+          // A place taken out of the index has no kind any more: another try would not find one, and would hold the open.
+          if (isProblem(error, ProblemCodes.notFound)) return undefined;
+          throw error;
+        }
+      };
+      const left = asksPlace ? [...leftPlaces.current].filter((place) => place !== now.locationId) : [];
       const answers = answersToFollow(nibrs, {
-        premiseType: asksPlace ? await kindOf(now.locationId) : undefined,
-        before: moved ? { premiseType: await kindOf(placeBefore) } : undefined,
+        premiseType: asksPlace && now.locationId ? await kindOf(now.locationId) : undefined,
+        kindsBefore: (await Promise.all(left.map(kindOf))).filter((kind) => kind !== undefined),
       });
-      if (answers.length === 0) return true;
+      if (answers.length === 0) return inStep();
       // Read before the request, so nothing that is needed to say what followed can fail after it went through.
       const lists = await queryClient.ensureQueryData(nibrsCodeListsQuery());
       let result;
@@ -92,16 +106,18 @@ export function useFollowFilledAnswers(
       // The report's version, its NIBRS part, what is missing and its review, all under the report's key.
       await queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
       const text = followedText(result.answers, nibrs, lists);
-      if (text) setFollowed({ at, text, placeBefore });
-      return true;
+      if (text) setFollowed({ at, text });
+      return inStep();
     } catch (error) {
-      setFollowed({ at, error, placeBefore });
+      setFollowed({ at, error });
       return false;
     }
   };
-  const follow: FollowFilledAnswers['follow'] = (at, placeBefore) => {
-    // One at a time: a second save's follow reads the report as the first one left it.
-    const next = running.current.then(() => send(at, placeBefore));
+  const follow: FollowFilledAnswers['follow'] = (at, placeBefore, read) => {
+    // One at a time: a second save's follow reads the report as the first one left it. A read that failed is the screen's to
+    // say; the follow reads what it needs itself.
+    const ready = Promise.all([running.current, read?.catch(() => undefined)]);
+    const next = ready.then(() => send(at, placeBefore));
     running.current = next;
     return next;
   };
@@ -115,7 +131,7 @@ export function useFollowFilledAnswers(
           error={followed.error}
           action="Saved, but the answers filled in for the state report were not brought in step with it"
           onDismiss={() => setFollowed(undefined)}
-          actions={<Button onPress={() => void follow(at, followed.placeBefore)}>Try again</Button>}
+          actions={<Button onPress={() => void follow(at)}>Try again</Button>}
         />
       ) : (
         <StatusMessage kind="info" dismissible onDismiss={() => setFollowed(undefined)}>

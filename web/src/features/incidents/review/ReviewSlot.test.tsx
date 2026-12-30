@@ -365,6 +365,17 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     expect(list).toHaveTextContent('attempted. Submitting the report records that you checked them.');
   });
 
+  it('are listed at a submit past Draft too, which records the check anew', async () => {
+    review = { ...baseReview({ canSubmit: true }), reviewStatus: 'Reopened', reviewStatusLabel: 'Reopened' };
+    incident = { id: 'inc-1', isDeleted: false, status: 'Open' } as Incident;
+    readiness = complete;
+    const client = show();
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn(checked));
+    expect(await screen.findByText(/Filled in for you for the state report/)).toHaveTextContent(
+      'attempted. Submitting the report records that you checked them.',
+    );
+  });
+
   it('are not listed while the report is being edited, nor to somebody who may not submit it', async () => {
     review = baseReview({ canSubmit: true });
     showDraft({ hold: 'editing' });

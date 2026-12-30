@@ -66,17 +66,19 @@ describe('answersToFollow', () => {
   });
 
   it('follows the kind of the place the report has now', () => {
-    expect(answersToFollow(draft(), { premiseType: '20', before: { premiseType: '18' } })).toEqual([
+    expect(answersToFollow(draft(), { premiseType: '20', kindsBefore: ['18'] })).toEqual([
       { answer: '9', entryId: 'o1', value: '20' },
     ]);
   });
 
   it('empties the kind of place that came from the place before, and keeps one the officer gave on the entry page', () => {
-    expect(answersToFollow(draft(), { premiseType: undefined, before: { premiseType: '18' } })).toEqual([
-      { answer: '9', entryId: 'o1', value: null },
-    ]);
-    expect(answersToFollow(draft(), { premiseType: undefined, before: { premiseType: undefined } })).toEqual([]);
-    expect(answersToFollow(draft(), { premiseType: undefined, before: { premiseType: '20' } })).toEqual([]);
+    // Any place it had since the answers were last in step: a follow that failed is made good by the next.
+    for (const kindsBefore of [['18'], ['20', '18']])
+      expect(answersToFollow(draft(), { premiseType: undefined, kindsBefore })).toEqual([
+        { answer: '9', entryId: 'o1', value: null },
+      ]);
+    expect(answersToFollow(draft(), { premiseType: undefined, kindsBefore: [] })).toEqual([]);
+    expect(answersToFollow(draft(), { premiseType: undefined, kindsBefore: ['20'] })).toEqual([]);
   });
 
   it('connects a victim of this theft to its other offense, and to no other offense', () => {
@@ -122,6 +124,12 @@ describe('followedText', () => {
     const nibrs = draft({ offenses: [offense('o1', '23F'), offense('o2', '23G')] });
     expect(followedText([row('7', 'C'), row('7', 'C', 'Followed', 'o2'), row('9', '20')], nibrs, lists)).toBe(
       'Updated after your change: attempted is now completed; the kind of place is now Residence/Home.',
+    );
+  });
+
+  it('says why the kind of place is empty in words that hold where the place was cleared, too', () => {
+    expect(followedText([row('9', null)], draft(), lists)).toBe(
+      'Updated after your change: the kind of place is no longer answered, since it was that of the place the report had before.',
     );
   });
 

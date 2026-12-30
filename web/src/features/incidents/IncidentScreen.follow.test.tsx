@@ -44,7 +44,9 @@ vi.mock('../../locks/useRecordLock', () => ({
 vi.mock('../../locks/LockBanner', () => ({ LockBanner: () => null }));
 vi.mock('../../locks/AmendmentReasonDialog', () => ({ AmendmentReasonDialog: () => null }));
 
-const follow = vi.fn<(at: string, placeBefore?: string | null) => Promise<boolean>>();
+const follow = vi.fn<(at: string, placeBefore?: string | null, read?: Promise<unknown>) => Promise<boolean>>();
+/** The reads each part's save set going, handed to the follow as they are. */
+const reads = { property: Promise.resolve('property'), nibrs: Promise.resolve('nibrs') };
 const settled = vi.fn(async () => undefined);
 let onMoved: (before: string, now: string) => void;
 vi.mock('./useFollowFilledAnswers', () => ({
@@ -80,17 +82,18 @@ vi.mock('./api', async (original) => {
     incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
   };
 });
+type Told = (read: Promise<unknown>) => Promise<unknown>;
 vi.mock('./nibrs/NibrsSection', () => ({
-  NibrsSection: ({ onChanged, followNotice }: { onChanged: () => Promise<unknown>; followNotice: ReactNode }) => (
+  NibrsSection: ({ onChanged, followNotice }: { onChanged: Told; followNotice: ReactNode }) => (
     <div data-testid="nibrs">
-      <button onClick={() => void onChanged()}>Change the NIBRS part</button>
+      <button onClick={() => void onChanged(reads.nibrs)}>Change the NIBRS part</button>
       {followNotice}
     </div>
   ),
 }));
 vi.mock('../property/IncidentPropertySection', () => ({
-  IncidentPropertySection: ({ onChanged }: { onChanged: () => Promise<unknown> }) => (
-    <button onClick={() => void onChanged()}>Add an item</button>
+  IncidentPropertySection: ({ onChanged }: { onChanged: Told }) => (
+    <button onClick={() => void onChanged(reads.property)}>Add an item</button>
   ),
 }));
 let saveAndOpen: () => Promise<boolean>;
@@ -158,7 +161,12 @@ it('follows a change of the property and of the NIBRS part, and says at each wha
   await mount();
   await userEvent.click(screen.getByRole('button', { name: 'Add an item' }));
   await userEvent.click(screen.getByRole('button', { name: 'Change the NIBRS part' }));
-  expect(follow.mock.calls).toEqual([['property'], ['nibrs']]);
+  expect(follow.mock.calls.map(([at, placeBefore]) => [at, placeBefore])).toEqual([
+    ['property', undefined],
+    ['nibrs', undefined],
+  ]);
+  expect(follow.mock.calls[0]?.[2]).toBe(reads.property);
+  expect(follow.mock.calls[1]?.[2]).toBe(reads.nibrs);
   expect(screen.getByRole('button', { name: 'Add an item' }).closest('section')).toHaveTextContent(
     'Followed at property',
   );
