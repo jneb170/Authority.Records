@@ -1,0 +1,73 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>A record that is gone, by its type and internal id, and what the removal found of it just before.</summary>
+/// <param name="WasRestricted">Not everyone could open it, or it was not there any more to be asked.</param>
+/// <param name="WasSealed">It was under a court's seal.</param>
+public sealed record CourtOrderGoneRecord(string RecordType, Guid RecordId, bool WasRestricted, bool WasSealed);
+
+/// <summary>
+/// What becomes of an order when another one removes a record that it names (roadmap 1.20 PR 10b; specification 3.3, amendment B11 (4)). An order that sealed
+/// or restricted its records, and one that keeps a record closed, is never reduced as an order to destroy is, so it would go on naming the person, and what
+/// the agency was told to destroy, for good.
+/// </summary>
+public sealed partial class CourtOrder
+{
+    /// <summary>The order had records, and another order removed every one of them: it does nothing any more, and there is nothing left to lift.</summary>
+    public bool HasNoRecordLeft => _scopeLines.Count > 0 && _scopeLines.TrueForAll(l => l.IsEndedAsRemoved);
+
+    /// <summary>
+    /// Another order removed records of the agency. Each line of this one that names such a record, and did not itself take a person out of it, ends as removed and is
+    /// emptied: it keeps the record's type and internal id, which the carried-out journal is compared with, and what was done. So is a line of an order that
+    /// ended without being carried out, of which nothing was done that could end. What was set aside of such a record goes. An order that is left with no record
+    /// forgets its person as an order to destroy does (D28), at once where somebody had verified it, and otherwise when somebody does: the letter it still owes needs
+    /// the name and the court.
+    /// </summary>
+    /// <remarks>
+    /// An open order that was not carried out keeps its lines: whoever carries it out is told that the record is gone, and takes the line off. So does one that the
+    /// system is finishing after a restored backup, which is compared line by line with the journal.
+    /// </remarks>
+    /// <param name="keepsCourtReference">The agency keeps the court and the cause number of an order that is reduced.</param>
+    /// <param name="byUserId">Who carried the other order out; null for the check after a restore. Only an inspection order that closes says so.</param>
+    /// <returns>Whether anything of the order changed.</returns>
+    public bool RecordsRemovedElsewhere(IReadOnlyCollection<CourtOrderGoneRecord> records, bool keepsCourtReference, Guid? byUserId, DateTime nowUtc)
+    {
+        if (IsFinishedBySystem)
+            return false;
+        var gone = records.ToDictionary(r => (r.RecordType, r.RecordId));
+        var changed = _setAsides.RemoveAll(a => gone.ContainsKey((a.RecordType, a.RecordId))) > 0;
+        foreach (var line in _scopeLines)
+        {
+            if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record) || line.IsEndedAsRemoved)
+                continue;
+            if (CarriedOutAtUtc is null)
+                changed |= !IsOpen && line.Empty();
+            else if (!CourtOrders.TakesAway(line.Disposition))
+            {
+                line.EndAsRemoved(record.WasRestricted, record.WasSealed, nowUtc);
+                changed = true;
+            }
+        }
+        if (!changed)
+            return false;
+        MarkContentChanged();
+        AddDomainEvent(Changed("a record it named was removed"));
+        if (IsReduced)
+        {
+            ForgetAuthority();
+            return true;
+        }
+        if (!HasNoRecordLeft)
+            return true;
+        // What was asked for can no longer be done, and what the journal says of a lift has no record to be done to.
+        if (!IsLifted)
+            Lift = null;
+        // There is nothing left to show (B12), as when the seal comes off the last record it lists.
+        if (IsInspection && Status == CourtOrders.CarriedOut)
+            CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
+        if (Status == CourtOrders.Verified)
+            Reduce(CourtOrderReduction.Of(keepsCourtReference));
+        return true;
+    }
+}

@@ -302,6 +302,9 @@ public sealed class CourtOrderScopeLine
     /// <summary>A record retained and closed whose line was carried out and has not ended: the line keeps the seal on its record (B11).</summary>
     public bool KeepsClosed => IsRetainedClosed && DoneAtUtc is not null && EndedAtUtc is null;
 
+    /// <summary>Another order removed the record: the line says nothing any more but which kind of record it was, by its internal id (B11 (4)).</summary>
+    public bool IsEndedAsRemoved => EndedAs == CourtOrders.EndedAsRemoved;
+
     /// <summary>The carried-out journal says that the line ended, and a restored backup has it in force (B6).</summary>
     public bool IsEndToRepeat => EndedAtUtc is null && EndJournalEntryId is not null;
 
@@ -532,6 +535,30 @@ public sealed class CourtOrderScopeLine
         _involvements.Clear();
         ForgetRows();
         GiveBack();
+    }
+
+    /// <summary>The line of an order that was never carried out, whose record another order removed: it keeps what <see cref="Reduce"/> keeps.</summary>
+    /// <returns>False when there was nothing left to empty.</returns>
+    internal bool Empty()
+    {
+        if ((RecordNumber, PersonNameId, Note, Instruction, LiftCondition) == (null, null, null, null, null)
+            && _involvements.Count + _rowDecisions.Count + _nameFields.Count == 0)
+            return false;
+        Reduce();
+        (LiftCondition, ReviewOn, NoReviewDate) = (null, null, false);
+        return true;
+    }
+
+    /// <summary>
+    /// Another order removed the record (<see cref="CourtOrder.RecordsRemovedElsewhere"/>). Nobody ended the line, so it names nobody; and a line that had ended as
+    /// lifted loses what was typed for that as well. What the journal says of the line stays its own.
+    /// </summary>
+    internal void EndAsRemoved(bool wasRestricted, bool wasSealed, DateTime nowUtc)
+    {
+        Empty();
+        TakeEndBack();
+        (EndedAs, EndedAtUtc, EndedByUserId) = (CourtOrders.EndedAsRemoved, nowUtc, null);
+        (WasRestricted, WasSealed) = (WasRestricted || wasRestricted, WasSealed || wasSealed);
     }
 
     /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
@@ -1520,7 +1547,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
                     : $"{undecidedCandidates} records the search found are still undecided: put each in the scope or set it aside.");
     }
 
-    private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
+    private void CloseAs(string outcome, string? note, Guid? byUserId, DateTime nowUtc)
     {
         ClearHold();
         ClearProposedClose();

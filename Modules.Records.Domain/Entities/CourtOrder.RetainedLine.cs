@@ -17,9 +17,11 @@ public sealed partial class CourtOrder
     /// <summary>
     /// Whether <paramref name="line"/> of this order holds the court's seal on its record now (B11): a line that seals, of an order that seals, carried out
     /// and not lifted; or a record retained and closed whose line was carried out and has not ended. While one holder is left, the seal stays on the record.
+    /// A line whose record another order removed holds none.
     /// </summary>
     public bool HoldsSeal(CourtOrderScopeLine line) =>
-        CarriedOutAtUtc is not null && (line.Disposition == CourtOrders.Seal ? Effect == CourtOrders.Seal && !IsLifted : line.KeepsClosed);
+        CarriedOutAtUtc is not null
+        && (line.Disposition == CourtOrders.Seal ? Effect == CourtOrders.Seal && !IsLifted && !line.IsEndedAsRemoved : line.KeepsClosed);
 
     /// <summary>
     /// Says, before the order is carried out, what lifts the retention of a record retained and closed, and the day it is looked at again or that the

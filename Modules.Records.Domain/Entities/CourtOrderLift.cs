@@ -47,6 +47,9 @@ public sealed class CourtOrderLift
 
     /// <summary>Whoever asked takes it back; what the journal says stays.</summary>
     internal void TakeBack() => (Authority, AskedByUserId, AskedAtUtc) = (null, null, null);
+
+    /// <summary>The order is reduced (D28): what was typed goes, and the steps and the journal's entry stay.</summary>
+    internal void Reduce() => Authority = null;
 }
 
 /// <summary>A line of an order that marked its record, as the carried-out journal has it (<see cref="CourtOrder.WriteAgain"/>).</summary>
@@ -265,6 +268,8 @@ public sealed partial class CourtOrder
             throw new DomainException("court-order.status", "Only an order that was carried out can be lifted.");
         if (IsLifted)
             throw new DomainException("court-order.status", "The order has already been lifted.");
+        if (HasNoRecordLeft)
+            throw new DomainException("court-order.status", "Every record of this order was removed since, so there is nothing left to lift.");
     }
 
     private void EnsureLiftWaits()
