@@ -1155,7 +1155,7 @@ describe('editing', () => {
     );
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Not answered', 'None', 'Unknown']);
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
-    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null);
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null, null);
     await saveSaid('Property involved in 220 Burglary/Breaking & Entering: None.');
 
     // The offense's own save never sends the answer (D16).
@@ -1280,7 +1280,7 @@ describe('editing', () => {
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 2/ }));
     await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
-    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-4', '1', ['E', 'A']);
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-4', '1', ['E', 'A'], null);
     expect(
       await screen.findByText('Drug types not seized saved for 35A Drug/Narcotic Violations.'),
     ).toBeInTheDocument();
@@ -1304,7 +1304,7 @@ describe('editing', () => {
     view = emptyNibrs({ offenses: [{ ...drugCase, propertyLoss: '8' }] });
     await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'Unknown' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null, null);
     await saveSaid('Property involved in 35A Drug/Narcotic Violations: Unknown.');
     await waitFor(() => expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown'));
 
@@ -1312,7 +1312,7 @@ describe('editing', () => {
     view = emptyNibrs({ offenses: [drugCase] });
     await userEvent.click(screen.getByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E']);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E'], null);
     await saveSaid('Property involved in 35A Drug/Narcotic Violations: None.');
 
     // A refused save of the drug types shows the stored ones again, not the pick.
@@ -1320,7 +1320,7 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Drug type not seized 1/ }));
     await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A']);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A'], null);
     expect(await screen.findByText('You may not change this report.', { exact: false })).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Drug type not seized 1/ })).toHaveTextContent('E = Marijuana'),

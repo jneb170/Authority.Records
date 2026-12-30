@@ -103,7 +103,7 @@ import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
 import { useFollowFilledAnswers } from './useFollowFilledAnswers';
-import { useStartFromEntries } from './useStartFromEntries';
+import { useStartFromEntries } from './entry/useStartFromEntries';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import {

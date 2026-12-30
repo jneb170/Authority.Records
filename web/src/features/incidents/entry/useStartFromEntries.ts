@@ -1,18 +1,18 @@
 // "Start from the entries" for a draft's first narrative (roadmap 4.13, entry by type, E18, rule 7): offered on a draft whose
 // type starts its narrative with sentences, once everything they are made from was read.
 import { useQuery } from '@tanstack/react-query';
-import { locationQuery } from '../../api/lookups';
-import type { AgencySettings } from '../../api/agency';
-import { Permissions } from '../../auth/permissions';
-import { hasPermission, type CurrentUser } from '../../auth/session';
-import type { NarrativeStart } from '../../components/NarrativesSection';
-import { incidentPropertyQuery } from '../property/api';
-import type { Incident } from './api';
-import { entryChoicesQuery } from './entry/api';
-import { entryPattern } from './entry/patterns';
-import { savedVehicleBurglarySentences } from './entry/savedEntries';
-import { incidentNibrsQuery } from './nibrs/api';
-import { incidentPersonsQuery } from './people';
+import { locationQuery } from '../../../api/lookups';
+import type { AgencySettings } from '../../../api/agency';
+import { Permissions } from '../../../auth/permissions';
+import { hasPermission, type CurrentUser } from '../../../auth/session';
+import type { NarrativeStart } from '../../../components/NarrativesSection';
+import { incidentPropertyQuery } from '../../property/api';
+import type { Incident } from '../api';
+import { entryChoicesQuery } from './api';
+import { entryPattern } from './patterns';
+import { savedVehicleBurglarySentences } from './savedEntries';
+import { incidentNibrsQuery } from '../nibrs/api';
+import { incidentPersonsQuery } from '../people';
 
 export function useStartFromEntries(
   incident: Incident,
