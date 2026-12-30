@@ -155,7 +155,8 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="UndecidedCandidates">
 /// While the scope waits for confirmation, or a close as no records or cannot identify waits for it: how many records
 /// the candidate search finds now that are neither in the scope nor set aside, those the caller cannot open included
-/// (D8). A confirmation is refused while it is above nought. Null in every other state.
+/// (D8). A confirmation is refused while it is above nought. Once the order is carried out and until it is verified: how many it finds that nobody
+/// decided since; they hold up an order that seals, and are on the certificate of any other (B15 (f)). Null in every other state.
 /// </param>
 /// <param name="CanBeConfirmedByCaller">
 /// False when the agency requires another user and the caller declared the scope complete, when the scope holds a
@@ -179,6 +180,16 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// </param>
 /// <param name="Inspection">
 /// Of an order that lets somebody see sealed records (D19): whom it names, why, until when, and every print made under it. Null for any other order.
+/// </param>
+/// <param name="IsReduced">
+/// The order has ended and the register no longer keeps whom it was about (D28): <c>subjectName</c> is empty, the court's details, the matters and the set-asides
+/// are gone, and a line gives its record's type and what was done, but for a record the order lets the agency keep, whose line stays whole. It takes no change.
+/// </param>
+/// <param name="PossibleLetters">The letters that can be printed and recorded on the order as it stands, whether its law asks for them or not (D10).</param>
+/// <param name="LettersOwed">Of those, the ones its law asks for and nobody recorded as sent. The order is not verified while there is one.</param>
+/// <param name="VerificationWaitsFor">
+/// What still has to happen before the order can be verified (D27): Restore, Files, Lines, Candidates or Letters. Empty for one that can be, that has ended, or that
+/// is not carried out yet.
 /// </param>
 public sealed record CourtOrderDto(
     Guid Id,
@@ -232,7 +243,17 @@ public sealed record CourtOrderDto(
     bool NeedsCustodian,
     int? TextsLeftAsTheyAre,
     CourtOrderInspectionDto? Inspection,
+    bool IsReduced,
+    IReadOnlyList<CourtOrderLetterDto> Letters,
+    IReadOnlyList<string> PossibleLetters,
+    IReadOnlyList<string> LettersOwed,
+    IReadOnlyList<string> VerificationWaitsFor,
     string Version);
+
+/// <summary>A letter about the order that was recorded as sent (D10).</summary>
+/// <param name="Kind">One of SealingVerified, NoRecords, CannotIdentify, Obliteration, ReturnOfRecords, Certificate.</param>
+/// <param name="Method">How it went: one of the ways a copy is handed over.</param>
+public sealed record CourtOrderLetterDto(string Kind, string Label, DateOnly SentOn, string Method);
 
 /// <summary>The lift of a carried-out order of nondisclosure (D20), or of one that sealed (B11).</summary>
 /// <param name="Authority">The later order, as typed. Null when a restored backup had lost it.</param>
@@ -424,10 +445,16 @@ public sealed class GetCourtOrdersHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var statuses = request.Statuses is { Count: > 0 } asked ? asked : CourtOrders.OpenStatuses;
 
-        // Among the open ones, an order that sealed and whose lift a restored backup lost: it waits for a custodian of records, who alone is shown it (B6).
-        var withLiftsToRepeat = request.Statuses is not { Count: > 0 };
+        // Among the open ones, those that ended and still wait for somebody. An order that sealed and whose lift a restored backup lost waits for a custodian of
+        // records, who alone is shown it (B6). One that found no records waits for its letter, or for somebody to end it, and the register to forget the person
+        // (D28). One whose records could not be identified waits for the letter its law asks for (D10).
+        var withWaiting = request.Statuses is not { Count: > 0 };
+        var tellTheCourt = CourtOrderKinds.CodesOwing(CourtOrders.CannotIdentifyLetter);
         var query = db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => statuses.Contains(o.Status)
-            || (withLiftsToRepeat && o.Effect == CourtOrders.Seal && o.Lift != null && o.Lift.ConfirmedAtUtc == null && o.Lift.JournalEntryId != null));
+            || (withWaiting && o.Effect == CourtOrders.Seal && o.Lift != null && o.Lift.ConfirmedAtUtc == null && o.Lift.JournalEntryId != null)
+            || (withWaiting && o.Status == CourtOrders.NoRecords && !o.IsReduced && CourtOrders.ForgottenWithNoRecords.Contains(o.Effect))
+            || (withWaiting && o.Status == CourtOrders.CannotIdentify && tellTheCourt.Contains(o.KindCode)
+                && !o.Letters.Any(l => l.Kind == CourtOrders.CannotIdentifyLetter && !(l.SentOn < o.ReceivedOn))));
 
         var total = await query.CountAsync(cancellationToken);
         var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)request.PageSize));
@@ -497,7 +524,7 @@ public sealed class GetCourtOrderHandler(
         // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates. A line that
         // now needs the adviser's instruction holds the scope's confirmation too.
         var closeRestsOnCandidates = order.Status == CourtOrders.Received && order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify;
-        int? undecided = order.Status == CourtOrders.Scoped || closeRestsOnCandidates
+        int? undecided = order.Status == CourtOrders.Scoped || closeRestsOnCandidates || order is { Status: CourtOrders.CarriedOut, IsInspection: false }
             ? await CourtOrderCandidateSearch.UndecidedAsync(db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken)
             : null;
         var linesNeedingInstruction = order.Status == CourtOrders.Scoped
@@ -529,7 +556,9 @@ public sealed class GetCourtOrderHandler(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
             order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).Select(l => readable.Contains(l.Id)
                 ? new CourtOrderScopeLineDto(
-                    l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
+                    // A reduced order keeps its lines' internal ids for the check after a restore, and the person of a closed one for the queue: neither is told (D28).
+                    l.Id, true, l.RecordType, order.IsReduced && l.Disposition != CourtOrders.Retain ? null : l.RecordId, l.RecordNumber, l.Disposition,
+                    order.IsReduced ? null : l.PersonNameId, l.Note, l.Instruction, l.RetainClosed,
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList(),
                     l.IdentityBasis, l.SubstituteNameId, l.ProtectionOrderNamedWrongPerson,
@@ -563,6 +592,10 @@ public sealed class GetCourtOrderHandler(
                 order.IsLiftToRepeat),
             kind?.ExemptHelp, custody.IsConfirmedByCustodianOf(order), custody.IsWaitedForBy(order), textsLeft,
             await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
+            order.IsReduced,
+            order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
+                .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method)).ToList(),
+            order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0),
             order.ContentVersion.ToString());
     }
 }
@@ -614,11 +647,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         // person out of a report is carried out, are that report and its case (for mistaken identity its arrests too), for a caller who may not see every victim's name.
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
-        var kept = await CourtOrderRules.KeptSinceCarriedOutAsync(db, currentUser, access, order, cancellationToken);
-        // The record of a line that kept it closed is counted for everybody but a custodian, in force or ended since, as the order's page hides that line:
-        // the record is in ordinary use again after the end, and a row would say that it was the one the court's order let the agency keep (PR 7b-3).
-        if (access.SealedRecordsHidden)
-            kept = kept.Union(order.ScopeLines.Where(CourtOrderRules.IsCustodiansAlone).Select(l => l.RecordId)).ToHashSet();
+        var kept = await CourtOrderRules.CountedOnlyAsync(db, currentUser, access, order, cancellationToken);
         bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
                                              && !withheld.Contains(c.RecordId) && !kept.Contains(c.RecordId);
         var shownAll = found.Candidates.Where(Shown).ToList();

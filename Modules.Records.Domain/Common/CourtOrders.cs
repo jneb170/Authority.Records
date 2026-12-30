@@ -249,6 +249,9 @@ public static class CourtOrders
     public static readonly IReadOnlyList<string> VerificationWaits =
         [WaitsForRestore, WaitsForFiles, WaitsForLines, WaitsForCandidates, WaitsForLetters];
 
+    /// <summary>The effects of an order whose person the register forgets once it ended with no records.</summary>
+    public static readonly IReadOnlyList<string> ForgottenWithNoRecords = [Remove, ReIdentify, Seal];
+
     /// <summary>
     /// Whether the register forgets the person of an order with this effect once it ended in this status (D28). One that restricted or sealed records goes on
     /// keeping them so, and is read for whom; one that could not be matched, or was withdrawn, says why nothing was done.
@@ -256,7 +259,7 @@ public static class CourtOrders
     public static bool ForgetsPerson(string effect, string status) => status switch
     {
         Verified => effect is Remove or ReIdentify,
-        NoRecords => effect is Remove or ReIdentify or Seal,
+        NoRecords => ForgottenWithNoRecords.Contains(effect),
         _ => false,
     };
 

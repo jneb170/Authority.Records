@@ -284,6 +284,9 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderRetainedLine.cs"] = (1,
                 "Whether a case that the order still keeps closed is of the report whose line a custodian of records ends (1.20 PR 7b-3): the end is refused "
                 + "until the case's line has ended, and nothing of the case goes out but that there is one."),
+            ["CourtOrderRegister/CourtOrderVerification.cs"] = (2,
+                "Of an order that is reduced, how many arrests and citations of the person whose record it keeps closed were entered since: a count, for a "
+                + "custodian of records, who is told of the match and opens it by their own access (1.20, D16 and D28)."),
             ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "

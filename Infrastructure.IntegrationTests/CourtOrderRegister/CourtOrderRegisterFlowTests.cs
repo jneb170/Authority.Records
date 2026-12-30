@@ -300,6 +300,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(GetCourtOrderCopiesThatLeftQuery)] = Permissions.CourtOrderCarryOut,
             [typeof(PrintCourtOrderReturnPackageCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(CarryOutCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(PrintCourtOrderLetterCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(RecordCourtOrderLetterCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(VerifyCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(LiftCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(CancelCourtOrderLiftCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(ConfirmCourtOrderLiftCommand)] = Permissions.CourtOrderConfirm,
@@ -798,6 +801,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Equal(CourtOrders.NoRecords, closed.Status);
         Assert.Equal(Supervisor, closed.Closed!.ByUserId);
         Assert.Null(closed.DaysLeft);
+        // It waits for somebody to end it, so that the register forgets the person (D28).
+        Assert.Single((await Send(new GetCourtOrdersQuery())).Items);
+        await Send(new VerifyCourtOrderCommand(logged.Id, Guid.Parse(closed.Version)));
         Assert.Empty((await Send(new GetCourtOrdersQuery())).Items);
         Assert.Single((await Send(new GetCourtOrdersQuery(Statuses: [CourtOrders.NoRecords]))).Items);
         ActAs(UserA, AgencyA);

@@ -190,6 +190,10 @@ public static class CourtOrderKinds
     public static CourtOrderKind? Find(StateProfile state, string? code) =>
         code is null ? null : For(state).FirstOrDefault(k => k.Code == code);
 
+    /// <summary>The codes of the kinds, of any state, whose law asks for a letter of <paramref name="letterKind"/> (<see cref="CourtOrderKind.OwesLetters"/>).</summary>
+    public static IReadOnlyList<string> CodesOwing(string letterKind) =>
+        [.. Texas.Concat(Generic).Where(k => k.OwesLetters?.Contains(letterKind) == true).Select(k => k.Code)];
+
     /// <summary>
     /// The kind an order was logged under, whatever the agency's state is now: an order keeps its kind when the agency's
     /// state setting is corrected later. Null for an unknown code.

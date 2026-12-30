@@ -110,6 +110,9 @@ internal static class CourtOrderCandidateSearch
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone,
         CancellationToken cancellationToken)
     {
+        // The register no longer knows whom a reduced order was about (D28).
+        if (order.IsReduced)
+            return new CourtOrderCandidateSet([], [], new HashSet<Guid>());
         var found = await RunAsync(db, access, jurisdictionId, order, zone, withSealed: !access.SealedRecordsHidden, cancellationToken);
         if (!access.SealedRecordsHidden)
             return found;

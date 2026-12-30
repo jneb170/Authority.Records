@@ -269,13 +269,20 @@ public sealed class CourtOrderHiddenReportTests : CourtOrderSharedReportHarness
                      () => Send(new RemoveCourtOrderSetAsideCommand(orderId, null, aside.Id)),
                      () => PutOnAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain),
                      () => PutOnAsync(orderId, CourtOrders.CaseRecord, caseId, CourtOrders.Remove),
-                     () => SetAsideAsync(orderId, (CourtOrders.CaseRecord, caseId)),
-                     () => SetAsideAsync(orderId, (CourtOrders.IncidentRecord, Guid.NewGuid())),
                  })
         {
             var refused = await Assert.ThrowsAsync<DomainException>(change);
             Assert.Equal(("court-order.status", "The order can no longer be changed."), (refused.Code, refused.Message));
         }
+
+        // What was found since can be set aside (B15 (f)): the report, its case and a report that has nothing to do with the order get one answer.
+        var unrelated = await CreateIncidentAsync();
+        foreach (var (type, id) in new[] { (CourtOrders.CaseRecord, caseId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.IncidentRecord, unrelated) })
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => SetAsideAsync(orderId, (type, id)));
+            Assert.Equal(("court-order.record", "A record named is not among the records the search lists for you on this order."), (refused.Code, refused.Message));
+        }
+        await NotFoundAsync(() => SetAsideAsync(orderId, (CourtOrders.IncidentRecord, Guid.NewGuid())));
     }
 
     /// <summary>

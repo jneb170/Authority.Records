@@ -11208,11 +11208,26 @@
               }
             ]
           },
+          "isReduced": {
+            "type": "boolean"
+          },
           "kindCode": {
             "type": "string"
           },
           "kindLabel": {
             "type": "string"
+          },
+          "letters": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderLetterDto"
+            },
+            "type": "array"
+          },
+          "lettersOwed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "lift": {
             "oneOf": [
@@ -11245,6 +11260,12 @@
           },
           "number": {
             "type": "string"
+          },
+          "possibleLetters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "proposed": {
             "oneOf": [
@@ -11365,6 +11386,12 @@
               "integer"
             ]
           },
+          "verificationWaitsFor": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "version": {
             "type": "string"
           }
@@ -11421,6 +11448,11 @@
           "needsCustodian",
           "textsLeftAsTheyAre",
           "inspection",
+          "isReduced",
+          "letters",
+          "possibleLetters",
+          "lettersOwed",
+          "verificationWaitsFor",
           "version"
         ],
         "type": "object"
@@ -11637,6 +11669,30 @@
           "dateIsStatutory",
           "returnOnlyHelp",
           "exemptHelp"
+        ],
+        "type": "object"
+      },
+      "CourtOrderLetterDto": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "sentOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "sentOn",
+          "method"
         ],
         "type": "object"
       },
@@ -76684,7 +76740,7 @@
     },
     "/api/v1/court-orders": {
       "get": {
-        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). There is no kind filter: the trail names every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records or keeps one closed, or the agency holds a sealed one, so that nobody can confirm its scope. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders.",
+        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut, one closed as no records until the register has forgotten its person, and one closed as cannot identify while a letter the law asks for is not recorded as sent). There is no kind filter: the trail names every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records or keeps one closed, or the agency holds a sealed one, so that nobody can confirm its scope. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders.",
         "parameters": [
           {
             "in": "query",
@@ -76786,7 +76842,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or on an arrest that lists somebody whose name is kept from you or a record linked to such an arrest that you can open, or that puts somebody in a wrongly named person's place whose name record is closed to you, or that is on a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), or, unless you are a custodian of records, that keeps or kept its record closed on an order to destroy that was carried out, has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows, or the order, not carried out yet, keeps a record closed. needsCustodian says that the agency has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or on an arrest that lists somebody whose name is kept from you or a record linked to such an arrest that you can open, or that puts somebody in a wrongly named person's place whose name record is closed to you, or that is on a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), or, unless you are a custodian of records, that keeps or kept its record closed on an order to destroy that was carried out, has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows, or the order, not carried out yet, keeps a record closed. needsCustodian says that the agency has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. letters are those recorded as sent, possibleLetters the kinds (SealingVerified, NoRecords, CannotIdentify, Obliteration, ReturnOfRecords, Certificate) that fit how the order ended, lettersOwed those of them its law asks for and nobody recorded yet, and verificationWaitsFor what is still to happen before the order can be verified (Restore, Files, Lines, Candidates, Letters). isReduced says that the order has ended and the register forgot whom it was about: subjectName is empty, the court, the cause number, the matters, the set-asides and every typed text are gone unless the agency keeps the court's reference, and a line has no record but where the order lets the agency keep it. undecidedCandidates is also counted on a carried-out order, for what was entered since. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -76862,7 +76918,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role, or that name them as an offender or a victim in their crime data alone. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates instead, since a line can seal it): each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), and an incident, a case or a field contact linked to such an arrest that you can open, whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role, or that name them as an offender or a victim in their crime data alone. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates instead, since a line can seal it): each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), and an incident, a case or a field contact linked to such an arrest that you can open, whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. An order that is reduced (isReduced) finds nothing: nobody is left to search for. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -77823,7 +77879,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you, or a record linked to such an arrest that you can open is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you, or a record linked to such an arrest that you can open is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does. Once the order is carried out it decides what the search finds since and leaves the scope as it is: what was set aside before stays (422 court-order.set-aside), and a record the order does cover needs a further order, logged from the same paper.",
         "parameters": [
           {
             "in": "path",

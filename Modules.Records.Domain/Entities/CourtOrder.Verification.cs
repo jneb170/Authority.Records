@@ -140,8 +140,12 @@ public sealed partial class CourtOrder
         return waits;
     }
 
-    /// <summary>Refuses a letter the order cannot send as it stands, before it is printed or recorded.</summary>
-    public void EnsureLetterPossible(string kind)
+    /// <summary>
+    /// Refuses a letter the order cannot send as it stands, before it is printed or recorded. The one that says every record is sealed waits for each record
+    /// found since the order was carried out (B15 (f)).
+    /// </summary>
+    /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void EnsureLetterPossible(string kind, int undecidedCandidates)
     {
         if (!CourtOrders.LetterKinds.Contains(kind))
             throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.LetterKinds)}.");
@@ -149,7 +153,11 @@ public sealed partial class CourtOrder
         EnsureNotInspection("no letter is owed for it");
         EnsureNotFinishedBySystem();
         if (PossibleLetters.Contains(kind))
+        {
+            if (kind == CourtOrders.SealingVerifiedLetter)
+                EnsureFoundSinceDecided(undecidedCandidates);
             return;
+        }
         throw Status is CourtOrders.CarriedOut or CourtOrders.NoRecords or CourtOrders.CannotIdentify
             ? new DomainException(CourtOrders.LetterCode, $"\"{CourtOrders.LetterLabel(kind)}\" does not fit how this order ended.")
             : new DomainException("court-order.status", CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed
@@ -165,15 +173,13 @@ public sealed partial class CourtOrder
     /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>: the letter that says every record is sealed waits for them (B15 (f)).</param>
     public void RecordLetter(string kind, DateOnly sentOn, string method, DateOnly today, int undecidedCandidates, bool keepsCourtReference)
     {
-        EnsureLetterPossible(kind);
+        EnsureLetterPossible(kind, undecidedCandidates);
         if (!CourtOrders.Methods.Contains(method))
             throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.Methods)}.");
         if (sentOn > today)
             throw new DomainException("court-order.date", "The day the letter was sent cannot be in the future.");
         if (sentOn < ReceivedOn)
             throw new DomainException("court-order.date", "The letter cannot have been sent before the order was received.");
-        if (kind == CourtOrders.SealingVerifiedLetter)
-            EnsureFoundSinceDecided(undecidedCandidates);
 
         if (_letters.Find(l => l.Kind == kind) is { } earlier)
         {
@@ -216,6 +222,8 @@ public sealed partial class CourtOrder
 
         if (Status == CourtOrders.CarriedOut)
             CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
+        else
+            AddDomainEvent(Changed("ended"));
         if (CourtOrders.ForgetsPerson(Effect, Status))
             Reduce(reduction);
     }
@@ -244,6 +252,7 @@ public sealed partial class CourtOrder
     /// The register forgets the person (D28). What stays of a line is what the carried-out journal is compared with after a restore; a line whose record the
     /// order lets the agency keep stays as it is, because it says why that record is closed and until when (D16).
     /// </summary>
+    /// <remarks>The trail has the step that ended the order and no row for this: it would say that the order is of a kind that takes records away (D25).</remarks>
     private void Reduce(CourtOrderReduction reduction)
     {
         (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
@@ -264,10 +273,10 @@ public sealed partial class CourtOrder
         }
         IsReduced = true;
         MarkContentChanged();
-        AddDomainEvent(Changed("reduced to what the register keeps of an order that has ended"));
     }
 
-    private void EnsureNotReduced()
+    /// <summary>Refuses what cannot be asked of an order the register has reduced (D28): what it would be read from is gone.</summary>
+    public void EnsureNotReduced()
     {
         if (IsReduced)
             throw new DomainException(CourtOrders.ReducedCode,

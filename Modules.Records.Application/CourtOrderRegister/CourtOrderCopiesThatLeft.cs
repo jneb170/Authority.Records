@@ -84,6 +84,8 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             .FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken);
         if (order is null)
             return null;
+        // The list went with the person (D28): an empty one would say that nothing left.
+        order.EnsureNotReduced();
 
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         // Once the order is carried out the list is the one stored then: the rows it was read from are gone, or, of an order of nondisclosure, hold

@@ -83,6 +83,15 @@ public static class RecordOutputs
     public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
 
     /// <summary>
+    /// A letter to the court about an order (roadmap 1.20 PR 10a, D10). Its subject is the order, and which letter it was is not in the log: it would say what
+    /// the order did.
+    /// </summary>
+    public const string CourtOrderLetter = "CourtOrderLetter";
+
+    /// <summary>The certificate of what carrying out an order did and did not reach (D27). Its subject is the order.</summary>
+    public const string CourtOrderCertificate = "CourtOrderCertificate";
+
+    /// <summary>
     /// What was sent to other systems and what was held back (roadmap 1G.0, D33). Its subject is the agency: the log tells neither how
     /// many lines were printed nor which were asked for, since either can say that a court order is on a record.
     /// </summary>
@@ -105,7 +114,7 @@ public static class RecordOutputs
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
         EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
-        ProbableCauseAffidavit, InspectionCopy,
+        ProbableCauseAffidavit, InspectionCopy, CourtOrderLetter, CourtOrderCertificate,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -206,6 +215,8 @@ public static class RecordOutputs
         EvidenceDisposition => "Evidence disposition record",
         EvidenceDiscrepancies => "Evidence discrepancy report",
         CourtOrderReturnPackage => "Court order return package",
+        CourtOrderLetter => "Letter to a court about its order",
+        CourtOrderCertificate => "Court order certificate",
         InterfaceLedger => "List of what was sent to other systems",
         ReleaseLetter => "Letter to a requester",
         InspectionCopy => "Sealed record printed under an inspection order",

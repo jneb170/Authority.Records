@@ -437,8 +437,8 @@ public class CourtOrderVerificationTests
         var left = Texts(order);
         Assert.DoesNotContain(left, t => t.Contains("Quillfeather") || t.Contains("EX-2026") || t.Contains("County") || t.Contains("CR-2025") || t.Contains("Adviser") || t.Contains("9001"));
         Assert.All(order.DomainEvents, e => Assert.True(e is CourtOrderChangedDomainEvent or CourtOrderStatusChangedDomainEvent));
-        Assert.Equal(["letter recorded as sent", "reduced to what the register keeps of an order that has ended"],
-            order.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
+        // The trail has the steps, and no row that only an order that takes records away gets (D25).
+        Assert.Equal(["letter recorded as sent"], order.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
     }
 
     private static List<string> Texts(CourtOrder order)
@@ -560,7 +560,7 @@ public class CourtOrderVerificationTests
             ["version"] = () => order.EnsureVersion(order.ContentVersion),
             ["any version"] = () => order.EnsureVersion(null),
             ["letter"] = () => Send(order, CourtOrders.CertificateLetter),
-            ["print"] = () => order.EnsureLetterPossible(CourtOrders.CertificateLetter),
+            ["print"] = () => order.EnsureLetterPossible(CourtOrders.CertificateLetter, 0),
             ["verify"] = () => Verify(order),
             ["found since"] = () => order.SetAsideFoundSince([Found()], CourtOrders.DifferentPerson, null, Clerk, Later),
         };

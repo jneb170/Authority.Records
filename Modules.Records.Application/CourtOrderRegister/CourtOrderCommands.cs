@@ -186,6 +186,8 @@ public sealed record CourtOrderCandidateRef(
 /// record must be one the candidate search proposes for the order now and one the caller can open; any other is refused or
 /// not found, as for a scope line. A record set aside before takes the new reason; one in the scope is refused until it is
 /// taken out. Like a change to the scope, it opens a scope that was declared or confirmed.
+/// Once the order is carried out it decides what the search finds since (amendment B15 (f)): the scope stays as it is, and so does whatever was set aside
+/// before. A record found since that the order does cover needs a further order, logged from the same paper.
 /// </summary>
 /// <remarks>
 /// The records, the reason and the note are left out of the audit trail, as a scope line's are (D21): <c>HandledByHand</c> is
@@ -417,7 +419,7 @@ internal static class CourtOrderRules
             return;
         // The same test as the order page's (ReadableLinesAsync): a line that names a person is not one for a caller
         // who cannot read name records, so what the page hides the caller cannot change or take out either.
-        if (!CanReadType(access, line.RecordType) || (line.PersonNameId is not null && !access.CanReadNames)
+        if (!CanReadType(access, line.RecordType) || (NamesPerson(order, line) && !access.CanReadNames)
             || (IsCustodiansAlone(line) && access.SealedRecordsHidden))
             throw new InvalidOperationException("Record not found.");
         if ((await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken)).Contains(line.RecordId))
@@ -425,9 +427,15 @@ internal static class CourtOrderRules
         if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
-        if ((await WithheldLinesAsync(db, user, access, [line], cancellationToken)).Count > 0)
+        if ((await WithheldLinesAsync(db, user, access, order, [line], cancellationToken)).Count > 0)
             throw new InvalidOperationException("Record not found.");
     }
+
+    /// <summary>
+    /// Whether the line says whom it takes out of its record, or puts in their place. The person that a reduced order keeps on the line of a record it closed
+    /// (<see cref="CourtOrder.IsReduced"/>) is there for the queue of retained records alone, and no answer gives it: such a line is read as it was before.
+    /// </summary>
+    private static bool NamesPerson(CourtOrder order, CourtOrderScopeLine line) => line.PersonNameId is not null && !order.IsReduced;
 
     /// <summary>
     /// Of <paramref name="lines"/>, those on a report with a victim whose name is kept from the caller (1.27), on its case, or taking somebody off its arrest:
@@ -438,11 +446,12 @@ internal static class CourtOrderRules
     /// whose name is kept from the caller (<see cref="CourtOrderInvolvements.WithheldArrestsAsync"/>): the search finds an arrest by anybody on it.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> WithheldLinesAsync(
-        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IEnumerable<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderScopeLine> lines,
+        CancellationToken cancellationToken)
     {
         // A line that takes the arrest as it is names nobody, and tells of the one arrested, not of a victim on its report.
         var all = lines.ToList();
-        var telling = all.Where(l => l.PersonNameId is not null || l.RecordType != CourtOrders.ArrestRecord).ToList();
+        var telling = all.Where(l => NamesPerson(order, l) || l.RecordType != CourtOrders.ArrestRecord).ToList();
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, user, access, telling.Select(l => (l.RecordType, l.RecordId)), withArrests: true, cancellationToken);
         var asItIs = all.Except(telling).ToList();
@@ -511,7 +520,7 @@ internal static class CourtOrderRules
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
         var readable = new HashSet<Guid>();
-        var withheld = await WithheldLinesAsync(db, user, access, order.ScopeLines, cancellationToken);
+        var withheld = await WithheldLinesAsync(db, user, access, order, order.ScopeLines, cancellationToken);
         var seesVictims = await SeesEveryVictimAsync(db, user, access, cancellationToken);
         var kept = await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken);
         foreach (var group in order.ScopeLines.Where(l => !withheld.Contains(l.Id) && !kept.Contains(l.RecordId)).GroupBy(l => l.RecordType))
@@ -524,7 +533,7 @@ internal static class CourtOrderRules
             // from them on it can then not be asked either (of a report or its case it never can, once the line is carried out: KeptSinceCarriedOutAsync).
             // A record that was retained and closed was a custodian's of records alone to read, and what its line says stays theirs once the line
             // ended and the record is in ordinary use again (D16, D21): the clause, what lifted the retention and by what.
-            foreach (var line in group.Where(l => (l.PersonNameId is null || access.CanReadNames) && !(IsCustodiansAlone(l) && access.SealedRecordsHidden)))
+            foreach (var line in group.Where(l => (!NamesPerson(order, l) || access.CanReadNames) && !(IsCustodiansAlone(l) && access.SealedRecordsHidden)))
                 if (set.Contains(line.RecordId)
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
                         && (line.Disposition == CourtOrders.Remove
@@ -556,6 +565,18 @@ internal static class CourtOrderRules
                         .Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId), cancellationToken))
                 .Where(a => a.Value.Exists(reports.Contains)).Select(a => a.Key));
         return kept;
+    }
+
+    /// <summary>
+    /// The records of <paramref name="order"/> that are only counted to the caller once it is carried out, whatever was decided on them:
+    /// <see cref="KeptSinceCarriedOutAsync"/>, and for everybody but a custodian of records the one a line kept closed, in force or ended since. That record is
+    /// in ordinary use again after the end, and a candidate's row would say that it was the one the court's order let the agency keep (PR 7b-3).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> CountedOnlyAsync(
+        IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var kept = await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken);
+        return access.SealedRecordsHidden ? kept.Union(order.ScopeLines.Where(IsCustodiansAlone).Select(l => l.RecordId)).ToHashSet() : kept;
     }
 
     /// <summary>
@@ -1403,7 +1424,10 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
         var access = db.Access;
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        order.EnsureBeforeCarryOut();
+        // Once the order is carried out only what was found since is decided (B15 (f)), and the scope stays as it is.
+        var foundSince = order.Status == CourtOrders.CarriedOut;
+        if (!foundSince)
+            order.EnsureBeforeCarryOut();
 
         // Each record must be one the caller could put on the order (otherwise not found, as for a scope line), and one the
         // search proposes for it now: a set-aside answers a candidate, and nothing else is one.
@@ -1419,11 +1443,16 @@ public sealed class SetAsideCourtOrderCandidatesHandler(
             db, currentUser, access, order, records.Select(r => (r.RecordType, r.RecordId)).ToList(), cancellationToken);
         var found = await CourtOrderCandidateSearch.RunAsync(
             db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);
-        var candidates = found.Candidates.Select(c => (c.RecordType, c.RecordId)).ToHashSet();
+        // One that a carried-out line hides from the caller is refused as one the search does not list for them: "already on this order" would say which it is.
+        var counted = await CourtOrderRules.CountedOnlyAsync(db, currentUser, access, order, cancellationToken);
+        var candidates = found.Candidates.Where(c => !counted.Contains(c.RecordId)).Select(c => (c.RecordType, c.RecordId)).ToHashSet();
         if (records.Any(r => !candidates.Contains((r.RecordType, r.RecordId))))
-            throw new DomainException("court-order.record", "A record named is not among the records the search found for this order.");
+            throw new DomainException("court-order.record", "A record named is not among the records the search lists for you on this order.");
 
-        order.SetAside(records, request.Reason, request.Note, tenant.GetUserId(), DateTime.UtcNow);
+        if (foundSince)
+            order.SetAsideFoundSince(records, request.Reason, request.Note, tenant.GetUserId(), DateTime.UtcNow);
+        else
+            order.SetAside(records, request.Reason, request.Note, tenant.GetUserId(), DateTime.UtcNow);
         await CourtOrderRules.KeepFromDisposalAsync(db, access, records.Select(r => (r.RecordType, r.RecordId)), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }

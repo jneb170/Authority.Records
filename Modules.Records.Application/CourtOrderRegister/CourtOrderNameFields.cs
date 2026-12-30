@@ -391,7 +391,7 @@ internal static class CourtOrderNameFieldReading
     /// does not count. A case names nobody by itself: its report, which the order seals with it, does. Read past deleted rows and marks, within the
     /// agency unless <paramref name="past"/> says otherwise.
     /// </summary>
-    private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(
+    internal static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(
         IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken, string[]? past = null)
     {
         past ??= PastDeletedAndMarks;
