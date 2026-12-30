@@ -236,3 +236,17 @@ Source: a token-saving suggestion (in chat, no PR)
   number in the 23 December (about 00:38 UTC) "hands over before its first review round" bullet ([above](#owner-decisions-23-december-about-0038-utc)). No review round, security
   review or test is skipped. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md`
   ("Context hygiene" 5).
+  Corrected: see [the decisions of 30 December](#owner-decisions-30-december-about-0323-utc) (when the check is made, and round 2).
+
+## Owner decisions (30 December, about 03:23 UTC)
+
+Answered by: the owner ("all as recommended", to the coordinator's post of 03:09 UTC)
+Source: the daily token-efficiency check of 29 December (in chat, no PR)
+
+- **A big build is split in two pull requests, server first and screens second.** Carried out in:
+  `.claude/skills/ship/SKILL.md` (step 1), `Documents/conductor-runs.md` ("`lean`" 4, "Context hygiene" 5).
+- **Round 2 of a high-risk review runs in a fresh session**, as round 3 does. Carried out in:
+  `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **The context check is made after each commit too**, not only after review rounds, with the handover at about 250K
+  at a clean commit. Added from the same check's findings, in the coordinator's task for this change. No review round,
+  security review or test is skipped. Carried out in: the same two places.
