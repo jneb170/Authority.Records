@@ -34,11 +34,20 @@ public sealed partial class CourtOrder
     private static bool CanEndAsRemoved(CourtOrderScopeLine line) => !line.IsEndedAsRemoved && !CourtOrders.TakesAway(line.Disposition);
 
     /// <summary>
+    /// The name record of whom the line concerns, on a record that stays, is one of <paramref name="gone"/>. Not of a line that took the person out itself: its own
+    /// order's end empties it (D28). Nor of an order that is still open: whoever carries it out is told that the person is gone.
+    /// </summary>
+    private bool NamesPersonOf(CourtOrderScopeLine line, IReadOnlyDictionary<(string, Guid), CourtOrderGoneRecord> gone) =>
+        line.PersonNameId is { } person && gone.ContainsKey((CourtOrders.NameRecord, person))
+        && (CarriedOutAtUtc is null ? !IsOpen : !CourtOrders.TakesAway(line.Disposition));
+
+    /// <summary>
     /// Another order removed records of the agency. Each line of this one that names such a record, and did not itself take a person out of it, ends as removed and is
     /// emptied: it keeps the record's type and internal id, which the carried-out journal is compared with, and what was done. So is a line of an order that
     /// ended without being carried out, of which nothing was done that could end. What was set aside of such a record goes. An order that is left with no record
     /// forgets its person as an order to destroy does (D28), at once where somebody had verified it, and otherwise when somebody does: the letter it still owes needs
-    /// the name and the court.
+    /// the name and the court. A line whose own record stays, a shared report among them, loses the id of the person's name record when that is what went, and the
+    /// order goes on: it still marks or seals that record.
     /// </summary>
     /// <remarks>
     /// An open order that was not carried out keeps its lines: whoever carries it out is told that the record is gone, and takes the line off. So does one that the
@@ -55,6 +64,11 @@ public sealed partial class CourtOrder
         var changed = _setAsides.RemoveAll(a => gone.ContainsKey((a.RecordType, a.RecordId))) > 0;
         foreach (var line in _scopeLines)
         {
+            if (NamesPersonOf(line, gone))
+            {
+                line.ForgetPerson();
+                changed = true;
+            }
             if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record))
                 continue;
             if (CarriedOutAtUtc is null)

@@ -33,7 +33,7 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
         return new Ending((o.Year, o.Number, o.KindCode), o.Status, o.IsReduced, o.SubjectName, o.Court, o.CauseNumber, o.ReceivedOn, o.ClosedAtUtc, o.ReductionJournalEntryId,
             string.Join("; ", o.Letters.OrderBy(l => l.Kind, StringComparer.Ordinal).Select(l => $"{l.Kind} {l.SentOn:O} {l.Method} {l.IsOfEarlierReceipt}")),
             string.Join("; ", o.ScopeLines.OrderBy(l => l.Id).Select(l =>
-                $"{l.Id} {l.RecordType} {l.RecordId} {l.Disposition} {l.JournalEntryId} ended {l.IsEndedAsRemoved} number {l.RecordNumber} name {l.PersonNameId} fields {l.NameFields.Count}")));
+                $"{l.Id} {l.RecordType} {l.RecordId} {l.Disposition} {l.JournalEntryId} ended {l.IsEndedAsRemoved} number {l.RecordNumber} name {l.PersonNameId} fields {l.NameFields.Count} sealed {l.WasSealed}")));
     }
 
     private async Task<bool> HasOrderAsync(Guid orderId)
@@ -446,6 +446,67 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
         Assert.Empty(await SaidAsync(sealing));
     }
 
+    /// <summary>The journal still says whom the earlier order protects on the report: it is written again with them, and forgets them in the same check.</summary>
+    [Theory]
+    [InlineData(Before)]
+    [InlineData(Done)]
+    public async Task An_earlier_order_on_a_shared_report_has_no_id_of_the_person_after_a_restore(string backUpAt)
+    {
+        var r = await SharedReportAsync();
+        if (backUpAt == Before)
+            BackUp();
+        var earlier = await NondisclosureAsync(r.PersonId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(earlier);
+        if (backUpAt == Done)
+            BackUp();
+        await ExpungedFromAsync(r);
+        await RestoreAsync();
+
+        await CheckAsync();
+
+        var order = await OrderInDbAsync(earlier);
+        Assert.Equal((CourtOrders.CarriedOut, false, 2), (order.Status, order.IsReduced, order.ScopeLines.Count));
+        Assert.All(order.ScopeLines, l => Assert.Null(l.PersonNameId));
+        Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(Nondisclosed));
+        Assert.False((await CheckAsync()).NeedsAttention);
+    }
+
+    /// <summary>
+    /// The backup is from before the seal, so it says that anybody could open the record: the journal says that it was sealed when it went, and a line about it stays a
+    /// custodian's to read, on the order that destroyed it as on an earlier one.
+    /// </summary>
+    [Fact]
+    public async Task What_is_said_of_a_record_that_was_sealed_after_the_backup_is_still_a_custodians_to_read()
+    {
+        var gone = await QuietArrestAsync("AR-26-EAE");
+        var stays = await QuietArrestAsync("AR-26-EAF", "Harrowgate", "Linus");
+        var restricting = await NondisclosureAsync(gone.NameId, (CourtOrders.ArrestRecord, gone.ArrestId), (CourtOrders.ArrestRecord, stays.ArrestId));
+        await CarryOutAsync(restricting);
+        var destroying = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(destroying, null, CourtOrders.ArrestRecord, gone.ArrestId, CourtOrders.Remove));
+        await ConfirmAsync(destroying);
+        BackUp();
+        await SealedAsync((CourtOrders.ArrestRecord, gone.ArrestId));
+        await CarryOutAsync(destroying);
+        Assert.True(await IsHiddenFromAClerkAsync(restricting) && await IsHiddenFromAClerkAsync(destroying));
+        await RestoreAsync();
+
+        await CheckAsync();
+
+        Assert.False(await HasArrestAsync(gone.ArrestId));
+        Assert.True(await IsHiddenFromAClerkAsync(restricting), "the earlier order");
+        Assert.True(await IsHiddenFromAClerkAsync(destroying), "the order that destroyed it");
+
+        async Task<bool> IsHiddenFromAClerkAsync(Guid orderId)
+        {
+            Assert.True((await OrderInDbAsync(orderId)).ScopeLines.Single(l => l.RecordId == gone.ArrestId).DoneAtUtc is not null);
+            AsClerk();
+            var lines = (await GetAsync(orderId)).ScopeLines;
+            AsCustodian();
+            return lines.Count(l => !l.Readable) == 1 && lines.All(l => l.RecordId != gone.ArrestId);
+        }
+    }
+
     // ---- An order that found no records ----
 
     [Theory]
@@ -659,6 +720,33 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
         await CheckTwiceAsync(endedAgain: 1);
 
         Assert.Equal(ended, await EndingAsync(orderId));
+    }
+
+    /// <summary>The backup has the inspection order as logged, and its record is back and cannot go yet: the order waits with its line, and is not told of as one with none.</summary>
+    [Fact]
+    public async Task An_inspection_order_that_was_not_open_in_the_backup_waits_for_its_record_to_be_removed_again()
+    {
+        var gone = await QuietArrestAsync("AR-26-EAG");
+        await SealedAsync((CourtOrders.ArrestRecord, gone.ArrestId));
+        var inspecting = await InspectionAsync(open: false, gone.ArrestId);
+        BackUp();
+        await OpenInspectionAsync(inspecting);
+        await DestroyedAsync(gone.ArrestId);
+        var ended = await EndingAsync(inspecting);
+        await RestoreAsync();
+        await TakeEvidenceAsync(gone.ArrestId);
+
+        Assert.True((await CheckAsync()).NeedsAttention);
+
+        var order = await OrderInDbAsync(inspecting);
+        Assert.Equal((false, gone.ArrestId), (order.IsReduced, Assert.Single(order.ScopeLines).RecordId));
+        Assert.Empty(await SaidAsync(inspecting));
+
+        await ClearTheWayAsync();
+        await CheckAsync();
+
+        Assert.Equal(ended, await EndingAsync(inspecting));
+        Assert.False((await CheckAsync()).NeedsAttention);
     }
 
     [Fact]

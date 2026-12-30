@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -225,6 +226,32 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderEndingHarness
 
         Assert.False(Assert.Single((await OrderInDbAsync(sealing)).ScopeLines).IsEndedAsRemoved);
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
+    }
+
+    /// <summary>
+    /// The report is somebody else's too, and stays: an order that keeps it from the public goes on doing so, with no id of a name record that is gone. Whether the
+    /// person is on the report under another name record is not known, so it is still not released, whoever else an order names on it.
+    /// </summary>
+    [Fact]
+    public async Task An_order_on_a_shared_report_loses_the_id_of_a_person_whom_a_later_order_took_out_of_it()
+    {
+        AsCustodian();
+        var r = await SharedReportAsync();
+        var earlier = await NondisclosureAsync(r.PersonId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(earlier);
+        await EndAsync(earlier);
+        var ofAnother = await NondisclosureAsync(r.OtherId, (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(ofAnother);
+
+        await ExpungedFromAsync(r);
+
+        var order = await OrderInDbAsync(earlier);
+        var report = order.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord);
+        Assert.Equal((null, false), (report.PersonNameId, report.IsEndedAsRemoved));
+        Assert.True(order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord).IsEndedAsRemoved);
+        Assert.Equal(r.OtherId, Assert.Single((await OrderInDbAsync(ofAnother)).ScopeLines).PersonNameId);
+        Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.Nondisclosed));
+        Assert.Equal(ReleaseRefusals.Nondisclosed, (await Assert.ThrowsAsync<DomainException>(() => DraftReleaseCopyAsync(r.IncidentId))).Code);
     }
 
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));

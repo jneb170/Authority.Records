@@ -45,6 +45,19 @@ public abstract class CourtOrderEndingHarness : CourtOrderRetainedLineHarness
         return orderId;
     }
 
+    /// <summary>An order that destroyed the person's arrest and name record and took them out of the report, which stays, and has ended.</summary>
+    protected async Task<Guid> ExpungedFromAsync(SharedReport r)
+    {
+        var orderId = await LogAsync(Today.AddDays(-5));
+        foreach (var (type, id) in ((string, Guid)[])[(CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.NameRecord, r.PersonId)])
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        await EndAsync(orderId);
+        return orderId;
+    }
+
     protected async Task<Guid> VersionAsync(Guid orderId) => Guid.Parse((await GetAsync(orderId)).Version);
 
     protected async Task SentAsync(Guid orderId, string kind, DateOnly? on = null) =>

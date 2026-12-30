@@ -13,7 +13,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 public static class CourtOrderRecordsRemoved
 {
     /// <summary>
-    /// Ends the lines of every order of <paramref name="agencyId"/> but <paramref name="removedBy"/> that name one of <paramref name="gone"/>. Called in system
+    /// Ends the lines of every order of <paramref name="agencyId"/> but <paramref name="removedBy"/> that name one of <paramref name="gone"/>, and takes the id of a
+    /// name record that went off the lines about a record that stays. Called in system
     /// mode, in the transaction that removed the records and after they are deleted: whoever else worked on one of those orders held its record until then, so
     /// what is read here is what they left. The caller saves, with the removal.
     /// </summary>
@@ -32,7 +33,8 @@ public static class CourtOrderRecordsRemoved
             return [];
         var orders = await db.CourtOrders
             .Where(o => o.AgencyId == agencyId && o.Id != removedBy
-                        && (o.ScopeLines.Any(l => ids.Contains(l.RecordId)) || o.SetAsides.Any(a => ids.Contains(a.RecordId))))
+                        && (o.ScopeLines.Any(l => ids.Contains(l.RecordId) || (l.PersonNameId != null && ids.Contains(l.PersonNameId.Value)))
+                            || o.SetAsides.Any(a => ids.Contains(a.RecordId))))
             .OrderBy(o => o.Id).ToListAsync(cancellationToken);
         if (orders.Count == 0)
             return [];

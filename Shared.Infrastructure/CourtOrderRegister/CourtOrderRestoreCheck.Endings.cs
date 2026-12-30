@@ -155,18 +155,23 @@ public sealed partial class CourtOrderRestoreCheck
         var orders = scope.ServiceProvider.GetRequiredService<AppDbContext>().CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.AgencyId == agencyId);
         var lines = await orders.SelectMany(o => o.ScopeLines.Where(l => records.Contains(l.RecordId) && l.EndedAs != CourtOrders.EndedAsRemoved),
             (o, l) => new { l.RecordId, l.Disposition, l.RecordNumber, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null }).ToListAsync(cancellationToken);
+        var people = await orders.SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null && records.Contains(l.PersonNameId.Value)),
+            (o, l) => new { NameId = l.PersonNameId!.Value, l.Disposition, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null }).ToListAsync(cancellationToken);
         var aside = await orders.Where(o => o.CarriedOutAtUtc != null || (o.RemovalAwaitedSinceUtc == null && !o.ScopeLines.Any(l => l.JournalEntryId != null)))
             .SelectMany(o => o.SetAsides.Where(a => records.Contains(a.RecordId)), (_, a) => a.RecordId).ToListAsync(cancellationToken);
         return lines.Where(l => l.IsCarriedOut ? !CourtOrders.TakesAway(l.Disposition) : CourtOrders.FinalOutcomes.Contains(l.Status) && l.RecordNumber is not null)
-            .Select(l => l.RecordId).Concat(aside).ToHashSet();
+            .Select(l => l.RecordId).Concat(aside)
+            .Concat(people.Where(l => l.IsCarriedOut ? !CourtOrders.TakesAway(l.Disposition) : CourtOrders.FinalOutcomes.Contains(l.Status)).Select(l => l.NameId)).ToHashSet();
     }
 
     /// <summary>Holds every order that the journal says ended against the register.</summary>
     /// <param name="back">The orders of which something is back that could not be removed again: it is counted already, and the order waits.</param>
+    /// <param name="removedRecords">The records the journal says orders removed: one of them that is there is back.</param>
     /// <param name="sealedRecords">As for <see cref="EndLinesOfRemovedAsync"/>.</param>
     /// <returns>The orders that ended again, and how many are not as they should be.</returns>
     private async Task<(HashSet<Guid> Set, int Unresolved)> SetEndingsAsync(
-        IReadOnlyCollection<EndedOrder> endings, IReadOnlySet<Guid> back, IReadOnlySet<Guid> sealedRecords, bool apply, CancellationToken cancellationToken)
+        IReadOnlyCollection<EndedOrder> endings, IReadOnlySet<Guid> back, IReadOnlySet<Guid> removedRecords, IReadOnlySet<Guid> sealedRecords, bool apply,
+        CancellationToken cancellationToken)
     {
         if (endings.Count == 0)
             return ([], 0);
@@ -180,7 +185,7 @@ public sealed partial class CourtOrderRestoreCheck
         {
             try
             {
-                var (isSet, isLeft) = await SetEndingAsync(ending, sealedRecords, apply, cancellationToken);
+                var (isSet, isLeft) = await SetEndingAsync(ending, removedRecords, sealedRecords, apply, cancellationToken);
                 if (isSet)
                     set.Add(ending.Of.OrderId);
                 unresolved += isLeft ? 1 : 0;
@@ -196,7 +201,8 @@ public sealed partial class CourtOrderRestoreCheck
 
     /// <summary>One order that the register does not have as ended: it ends again, or is written again as it had ended, in one transaction.</summary>
     /// <returns>Whether that was done, and whether something is not as it should be.</returns>
-    private async Task<(bool Set, bool Left)> SetEndingAsync(EndedOrder ended, IReadOnlySet<Guid> sealedRecords, bool apply, CancellationToken cancellationToken)
+    private async Task<(bool Set, bool Left)> SetEndingAsync(
+        EndedOrder ended, IReadOnlySet<Guid> removedRecords, IReadOnlySet<Guid> sealedRecords, bool apply, CancellationToken cancellationToken)
     {
         var of = ended.Of;
         await using var scope = scopes.CreateAsyncScope();
@@ -223,13 +229,14 @@ public sealed partial class CourtOrderRestoreCheck
         var there = await CourtOrderMarking.HoldAsync(db, tables, records, cancellationToken, onlyLook: true);
         // An order that marked its records, or let somebody see them, ended because each of them was removed.
         var isMarked = order is { Effect: CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Inspect };
-        // One that let somebody see records, or that exempted every record it had, has no entry of its lines: nothing before this carries it out again.
-        var hasNoEntries = ended.Lines.Count == 0;
+        // One that let somebody see records, or that exempted every record it had, has no entry of its lines: nothing before this carries it out again. A record of
+        // its own that is there was taken off before it ended, but for one that an order removed and that could not be removed again yet.
+        var isLeftOut = ended.Lines.Count == 0 && order?.ScopeLines.Any(l => there.ContainsKey(l.RecordId) && removedRecords.Contains(l.RecordId)) != true;
         // One of those that the register does not have, with a record that is back, is first written again as it was in force: written as ended it would hold the
         // record's mark or seal no more, and nothing would put that on again.
         var waits = files || order is { IsFinishedBySystem: true }
             || (order is null && !ended.Removes && there.Count > 0)
-            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? !hasNoEntries : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
+            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? !isLeftOut : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
         if (waits)
         {
             if (apply)

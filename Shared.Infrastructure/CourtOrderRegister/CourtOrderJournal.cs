@@ -50,7 +50,8 @@ public sealed class CourtOrderJournalEntry
 
     /// <summary>
     /// The form with <see cref="CourtOrderJournalContent.Reduction"/> (PR 10b): the register forgot whom an order was about. Nothing went, and it names no
-    /// record, so a version that does not know it reports it and hides nothing.
+    /// record, so a version that does not know it leaves it alone while nothing is back. After a restore it does nothing on the order's word, as with any entry it
+    /// does not understand: what the order removed is hidden, and somebody is told, until a version that knows the form has run.
     /// </summary>
     public const int FormatOfReduction = 6;
 

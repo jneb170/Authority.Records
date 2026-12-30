@@ -257,6 +257,53 @@ public class CourtOrderRecordRemovedTests
     }
 
     [Fact]
+    public void ALineAboutARecordThatStays_LosesTheIdOfThePerson_WhoseNameRecordWasRemoved()
+    {
+        var order = Log(CourtOrderKinds.TexasNondisclosure);
+        var report = Add(order, CourtOrders.Restrict, CourtOrders.IncidentRecord);
+        Verified(order);
+        var person = new CourtOrderGoneRecord(CourtOrders.NameRecord, report.PersonNameId!.Value, WasRestricted: true, WasSealed: true);
+
+        Assert.False(Remove(order, person with { RecordId = Guid.NewGuid() }));
+        Assert.False(Remove(order, person with { RecordType = CourtOrders.ArrestRecord }));
+        Assert.True(Remove(order, person));
+
+        // The report is still kept from the public, and what the removal found of the name record is not said of the report.
+        Assert.Equal((null, null, CourtOrders.Restrict, false, false), (report.PersonNameId, report.EndedAs, report.Disposition, report.WasRestricted, report.WasSealed));
+        Assert.Equal((CourtOrders.Verified, false, false), (order.Status, order.IsReduced, order.HasNoRecordLeft));
+        Assert.False(Remove(order, person));
+        Assert.Equal(["a record it named was removed"], order.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.Withdrawn, true)]
+    [InlineData(null, false)]
+    public void ALineOfAnOrderThatWasNotCarriedOut_LosesTheIdOfThePerson_OnceTheOrderIsClosed(string? closedAs, bool forgets)
+    {
+        var order = Log(CourtOrderKinds.TexasNondisclosure);
+        var report = Add(order, CourtOrders.Restrict, CourtOrders.IncidentRecord);
+        if (closedAs is not null)
+        {
+            order.ProposeClose(closedAs, Typed, Clerk, Now, 0);
+            order.ConfirmClose(closedAs, Supervisor, true, Now, 0);
+        }
+
+        Assert.Equal(forgets, Remove(order, new CourtOrderGoneRecord(CourtOrders.NameRecord, report.PersonNameId!.Value, false, false)));
+        Assert.Equal(forgets, report.PersonNameId is null);
+    }
+
+    [Fact]
+    public void ALineThatTookAPersonOut_KeepsTheirId_UntilItsOwnOrderEnds()
+    {
+        var order = Log(CourtOrderKinds.TexasExpunction);
+        var line = Add(order, CourtOrders.Obliterate, CourtOrders.IncidentRecord);
+        CarryOut(order);
+
+        Assert.False(Remove(order, new CourtOrderGoneRecord(CourtOrders.NameRecord, line.PersonNameId!.Value, false, false)));
+        Assert.NotNull(line.PersonNameId);
+    }
+
+    [Fact]
     public void AnInspectionOrder_ClosesAndForgets_WithTheLastRecordItLists()
     {
         var order = Log(CourtOrderKinds.TexasJuvenileInspection, new CourtOrderInspectionDetails(CourtOrderKinds.TexasNamedPerson, Subject, "Petition", Today.AddDays(30)));

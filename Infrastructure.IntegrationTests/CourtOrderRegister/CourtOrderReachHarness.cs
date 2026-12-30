@@ -509,6 +509,28 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         Assert.Equal(2, await db.NameInvolvements.CountAsync(i => i.OwnerId == r.IncidentId && (i.NameId == r.OtherId || i.NameId == r.VictimId)));
     }
 
+    /// <summary>
+    /// An order that kept the report from the public before the person was taken out of it, and still does. It goes on saying whom it was about, by name and with
+    /// the court (specification 3.3, PR 10b, "Limits"), and in no other place than its own row; of the records that are gone it has nothing.
+    /// </summary>
+    protected async Task An_earlier_order_on_a_report_that_stays_says_no_more_than_whom_it_was_about()
+    {
+        var r = await SharedReportAsync();
+        object[] ids = [r.ArrestId, r.PersonId, r.Suspect, r.Witness];
+        var earlier = await NondisclosureAsync(r.PersonId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(earlier);
+        await EndAsync(earlier);
+        await EachIsThereAsync(ids);
+
+        await ExpungedFromAsync(r);
+        await EverythingRunsAgainAsync();
+
+        var look = await LookAsync();
+        Same(KeepsTheId, look.Of(ids), "the later order ended");
+        Same(OfTheOrder, look.Of(["Quillfeather", "Marlowe", "1990-04-12", "Wexcombe", "AR-26-CO1"]), "the later order ended");
+        Assert.Equal((CourtOrders.Verified, false), ((await OrderInDbAsync(earlier)).Status, (await OrderInDbAsync(earlier)).IsReduced));
+    }
+
     private static readonly string[] HeldBefore =
     [
         "Arrests", "ArrestNameSnapshots", "ArrestChargeLinks", "ArrestTrackings", "ArrestCustodies", "ArrestReadModels", "ArrestFacts", "Incidents", "IncidentFacts", "IncidentArrestLinks",

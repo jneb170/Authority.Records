@@ -576,6 +576,9 @@ public sealed class CourtOrderScopeLine
         (WasRestricted, WasSealed) = (WasRestricted || wasRestricted, WasSealed || wasSealed);
     }
 
+    /// <summary>The name record of the person the line concerns is gone, with another order, and the line's own record stays.</summary>
+    internal void ForgetPerson() => PersonNameId = null;
+
     /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
     internal void KeepPerson(Guid nameId) => PersonNameId = nameId;
 
