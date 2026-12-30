@@ -8,6 +8,7 @@ using Modules.Records.Application.Evidence;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
@@ -417,6 +418,8 @@ internal static partial class ConfigurationImportPlan
         // A move that needs a permission besides the setting's own (OrganizationScope back to AgencyWide needs admin.roles).
         if (MissingToMove(definition, target, value, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
+        if (AgencyConfiguration.EndsSecondPerson(definition.Key, current, value))
+            return Row(ImportRowKind.Skipped, value, AgencyConfiguration.EndNeedsSecondPerson);
 
         // The agency's lock over its roles and people (roadmap 3.11, D20), where the file says and the setting can have one.
         var fileLock = SettingLayerRules.AgencyMayLock(definition) ? setting.Locked : null;
@@ -500,6 +503,8 @@ internal static partial class ConfigurationImportPlan
 
         if (MissingToMove(definition, target, null, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
+        if (AgencyConfiguration.EndsSecondPerson(definition.Key, stored, null))
+            return Row(ImportRowKind.Skipped, AgencyConfiguration.EndNeedsSecondPerson);
 
         return delayed.TryGetValue(definition.Key, out var move)
             ? Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move))

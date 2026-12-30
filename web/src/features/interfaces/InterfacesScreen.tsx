@@ -17,6 +17,7 @@ import { activityQuery, connectionsQuery, connectorsQuery, type ConnectionSummar
 import { ConnectionStatusMark } from './InterfaceParts';
 import { directionLabels, needsAPerson } from './labels';
 import { callsLeftOut } from './messages';
+import { SecondPersonNote } from './SecondPersonNote';
 import styles from './interfaces.module.css';
 
 export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }) {
@@ -147,6 +148,11 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
         can process messages again, above every page. Nobody is paged: someone has to be signed in to see it.
         {activity.data?.some((a) => a.recordCallsLeftOut) && ` ${callsLeftOut}`}
       </p>
+      <SecondPersonNote
+        when={(utc) =>
+          settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…'
+        }
+      />
       <Link className="standaloneLink" to="/admin/interfaces" search={includeRetired ? {} : { retired: true }}>
         {includeRetired ? 'Hide retired connections' : 'Show retired connections'}
       </Link>

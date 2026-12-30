@@ -267,15 +267,19 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             .Select(m => new { m.ReceivedByUserId }).SingleOrDefaultAsync(cancellationToken);
         if (message is null)
             return false;
-        if (message.ReceivedByUserId is not { } userId)
-            return true;
+        return message.ReceivedByUserId is not { } userId
+               || await UploaderMayChangeAsync(suggestion.JurisdictionId, suggestion.AgencyId, userId, cancellationToken);
+    }
 
-        var user = (await directory.GetAgencyUsersAsync(suggestion.AgencyId, cancellationToken))
-            .FirstOrDefault(u => u.UserId == userId && u.JurisdictionId == suggestion.JurisdictionId);
+    /// <summary>Whether the person who uploaded a file could change the agency's reports themselves, as their access is today.</summary>
+    internal async Task<bool> UploaderMayChangeAsync(Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        var user = (await directory.GetAgencyUsersAsync(agencyId, cancellationToken))
+            .FirstOrDefault(u => u.UserId == userId && u.JurisdictionId == jurisdictionId);
         if (user is not { IsActive: true })
             return false;
         // As the scope applies in the agency: a supervisor's unit is the whole agency until it organizes access by unit (1.3, D8).
-        var access = await userAccess.ForAsync(suggestion.AgencyId, userId, cancellationToken);
+        var access = await userAccess.ForAsync(agencyId, userId, cancellationToken);
         return access.ScopeFor(Permissions.IncidentWrite) == PermissionScope.Agency && access.ScopeFor(Permissions.IncidentRead) == PermissionScope.Agency;
     }
 

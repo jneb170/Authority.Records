@@ -73,12 +73,15 @@ export function ImportCallsScreen({ batchId }: { batchId: string | undefined }) 
 /** Once the file is worked through, the calls and the queue it may have added to are read again where they show. */
 function WhenFinished({ batchId }: { batchId: string }) {
   const queryClient = useQueryClient();
-  const finished = useQuery(fileBatchQuery('live', batchId)).data?.finished === true;
+  const batch = useQuery(fileBatchQuery('live', batchId)).data;
+  const finished = batch?.finished === true;
+  // The reports started of it and what is left to answer move once more when the engine is done with it.
+  const accepted = batch?.acceptance?.state;
   useEffect(() => {
     if (!finished) return;
     for (const queryKey of [['calls'], incomingKeys.lists, incomingKeys.counts])
       void queryClient.invalidateQueries({ queryKey });
-  }, [finished, queryClient]);
+  }, [finished, accepted, queryClient]);
   return null;
 }
 
@@ -140,7 +143,8 @@ function Upload({ onUploaded }: { onUploaded: (batchId: string) => void }) {
       <h2 id="upload-title">Upload a file</h2>
       <p className={styles.note}>
         Its calls are added to the calls list, or brought up to date. What they would add to your reports waits for a
-        person in Incoming review, unless your agency has it done automatically.
+        person in Incoming review, unless your agency has it done automatically. For a large file, you may be asked to
+        confirm the count first.
       </p>
       <div className={styles.uploadForm}>
         {connections.length === 1 ? (

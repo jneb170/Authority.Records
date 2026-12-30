@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Files;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -38,7 +39,17 @@ public static class InterfaceFileApiEndpoints
             .WithSummary("What has become of an uploaded file")
             .WithDescription("Needs interface.review. How many of its items ended each way: Stored (a call added or brought up to date), "
                 + "Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still "
-                + "Waiting. finished is true once none is waiting. Counts only: nothing an item holds.");
+                + "Waiting. finished is true once none is waiting. acceptance says what of it is accepted automatically and the count that waits to be "
+                + "confirmed; null where the connection accepts nothing. Counts only: nothing an item holds.");
+
+        interfaces.MapPost("/batches/{batchId:guid}/confirm", async (Guid batchId, ConfirmBatchCountRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ConfirmInterfaceFileCountCommand(batchId, body.Reports, body.Corrections), ct);
+                return await sender.Send(new GetInterfaceBatchQuery(batchId), ct);
+            })
+            .Produces<InterfaceBatchDto>()
+            .WithSummary("Confirm the count of an uploaded file")
+            .WithDescription("Needs interface.review. " + InterfaceAcceptanceApiEndpoints.ConfirmRules);
 
         interfaces.MapGet("/test-batches/{batchId:guid}", async (Guid batchId, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetInterfaceTestBatchQuery(batchId), ct) is { } batch ? TypedResults.Ok(batch) : ApiProblems.NotFound("batch"))

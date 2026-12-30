@@ -162,6 +162,9 @@ public interface IApplicationDbContext
 
     /// <summary>What the engine decided about each suggestion it considered (roadmap 1G.0 PR 23, automatic acceptance, A9).</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceAcceptanceDecision> InterfaceAcceptanceDecisions => throw new NotSupportedException("This context has no interface acceptance decisions.");
+
+    /// <summary>What came to a connection together and is accepted together (roadmap 1G.0 PR 23, automatic acceptance, A28).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceAcceptanceBatch> InterfaceAcceptanceBatches => throw new NotSupportedException("This context has no interface acceptance batches.");
     /// <summary>The interface engine's messages (1G.0, D8, D9): one row per message, kept after its content is gone.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>

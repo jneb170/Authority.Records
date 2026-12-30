@@ -670,6 +670,13 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "MessagesProcessedAgain", Truncate(
                     $"Interface connection \"{Scrubbed(sent.ConnectionName, tokenizer)}\": {sent.Messages} {(sent.TestMode ? "test " : "")}{(sent.Messages == 1 ? "message" : "messages")} sent back to be processed again ({why}).",
                     AuditMessageMaxLength));
+            case InterfaceBatchLetThroughDomainEvent batch:
+                var brought = LowerFirst(InterfaceAcceptanceBatchOrigins.InWords(batch.Origin, batch.Size));
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "BatchLetThrough", Truncate(
+                    $"Interface connection \"{Scrubbed(batch.ConnectionName, tokenizer)}\": {brought}: " + (batch.LetThrough == InterfaceAcceptanceLetThrough.Confirmed
+                        ? $"automatic acceptance of {batch.Reports ?? 0} new reports and {batch.Corrections ?? 0} corrections confirmed."
+                        : $"let through to automatic acceptance with nobody asked, because the connection accepts files of any size (its choice for files, version {batch.FileRuleRevision})."),
+                    AuditMessageMaxLength));
             case InterfaceRecordsSentAgainDomainEvent again:
                 return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "RecordsSentAgain", Truncate(
                     $"Interface connection \"{Scrubbed(again.ConnectionName, tokenizer)}\": {(again.Records is { } records ? $"{records} {(records == 1 ? "record" : "records")}" : "records")} to be sent again ({again.What}).",

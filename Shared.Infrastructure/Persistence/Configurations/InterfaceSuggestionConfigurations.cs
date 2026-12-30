@@ -54,6 +54,8 @@ public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => x.DraftDueUtc).HasFilter("\"DraftDueUtc\" IS NOT NULL");
         // The connection's latest acceptances, which its limits count before each act of the engine (PR 23, A16).
         builder.HasIndex(x => new { x.ConnectionId, x.AnsweredUtc });
+        // The suggestions of a batch, which its count reads (PR 23, A28).
+        builder.HasIndex(x => x.AcceptanceBatchId).HasFilter("\"AcceptanceBatchId\" IS NOT NULL");
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

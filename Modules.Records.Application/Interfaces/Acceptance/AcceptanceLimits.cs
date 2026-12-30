@@ -21,15 +21,17 @@ internal sealed record AcceptanceLimitReached(string Reason, string Found);
 /// <item><b>What counts</b>: the suggestions the engine itself accepted on the connection since acceptance was last started
 /// (<see cref="InterfaceConnection.AcceptanceCountedFromUtc"/>): accepted, or accepted and undone since, with no person as who answered.
 /// Those made before decision rows existed are among them, since the suggestion says all of it.</item>
-/// <item><b>In an hour</b>: only live traffic, what a connected system sent with its key, by the message that asked last. A file a person
-/// uploaded is not counted, and its own acceptances do not ask this limit (the owner, 28 December 2026).</item>
+/// <item><b>In an hour</b>: only live traffic, what a connected system sent with its key, by the message that asked last. A batch (a file, messages
+/// processed again, what a stop left: A28) is not counted, and its own acceptances do not ask this limit (the owner, 28 December 2026). Every other limit
+/// stops a batch as it stops live traffic, whatever let it through.</item>
 /// <item><b>Undone or overruled</b>, of the latest <see cref="InterfaceConnection.OverruledOfLatest"/>: a person undid it within
 /// <see cref="InterfaceConnection.OverruledWithin"/> of the acceptance, typed another value over the one it wrote, and not
 /// dispatch's own later one (<see cref="TypedOverAsync"/>), or deleted the draft it started. The last two count whenever that was: a
 /// report does not say when. Only the acceptance a person went against counts, once: not the others of the same report, and not a change
 /// the engine never made and a person rejected.</item>
 /// <item><b>Errors of ours in a row</b>: suggestions of the connection whose try failed and is to be made again, or failed for the last
-/// time, since the latest acceptance. By the suggestion's own count of tries, never by the word <c>NotMade</c> alone, which also stands
+/// time, since the latest acceptance. Each from the moment it failed (<see cref="InterfaceSuggestion.TryFailedUtc"/>), so a large file stops at the fifth
+/// and not a minute later; one that never ended, by the suggestion's own count of tries once its wait is over. Never by the word <c>NotMade</c> alone, which also stands
 /// for reasons a reader may not know.</item>
 /// <item><b>The agreement</b>: its review date is past on the agency's day (D3).</item>
 /// </list>
@@ -102,7 +104,8 @@ internal static class AcceptanceLimits
         var failing = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .CountAsync(s => s.ConnectionId == connectionId && s.AgencyId == agencyId && s.Id != suggestion.Id
                              && s.Status == InterfaceSuggestionStatus.Waiting
-                             && ((s.DraftDueUtc != null && s.DraftDueUtc > triedAfter && (s.DraftTries >= 2 || (s.DraftTries >= 1 && s.DraftDueUtc <= nowUtc)))
+                             && ((s.DraftDueUtc != null && s.TryFailedUtc != null && s.TryFailedUtc > failedSince)
+                                 || (s.DraftDueUtc != null && s.DraftDueUtc > triedAfter && (s.DraftTries >= 2 || (s.DraftTries >= 1 && s.DraftDueUtc <= nowUtc)))
                                  || (s.DraftDueUtc == null && s.DraftTries >= InterfaceSuggestion.MaxDraftTries
                                      && usedUp.Any(d => d.SuggestionId == s.Id && d.SuggestionRevision == s.Revision))),
                 cancellationToken);

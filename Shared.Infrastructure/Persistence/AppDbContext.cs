@@ -183,6 +183,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance> InterfaceConnectionAcceptances => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision> InterfaceAcceptanceDecisions => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch> InterfaceAcceptanceBatches => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
@@ -1901,6 +1902,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // What is accepted together by its count (PR 23, A28), the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch>()
             .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
         // A suggestion whose kind or status a later release stored is left alone by this one (automatic acceptance, A26): no query that
         // keeps this filter meets it. Each name is compared as stored, because the unknown one does not read as a member to compare with.

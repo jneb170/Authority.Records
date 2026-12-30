@@ -247,7 +247,7 @@ public sealed class AcceptanceTrialAndStopTests : AcceptanceStopHarness
     }
 
     [Fact]
-    public async Task A_person_starts_acceptance_again_with_a_reason_and_what_the_stop_left_stays_for_people()
+    public async Task A_person_starts_acceptance_again_with_a_reason_and_what_the_stop_left_waits_for_people()
     {
         var connection = await StoppedByTheHourAsync();
         // The same with a second person required: starting again restores what was agreed, and one person does it.
@@ -270,7 +270,7 @@ public sealed class AcceptanceTrialAndStopTests : AcceptanceStopHarness
         Assert.Equal((false, null), (shown.Stopped, shown.Stop));
         Assert.Contains(await HistoryOfAsync(connection),
             line => line.Contains("started again: that much data was expected", StringComparison.OrdinalIgnoreCase));
-        // What the stop left is not accepted by starting again: it waits for a person.
+        // What the stop left is not accepted by starting again: it is counted, and waits for a person to confirm the count (AcceptanceBatchTests).
         Assert.Equal(0, await MakeDraftsAsync());
         Assert.Equal(5, (await ReportsAsync()).Count);
         // What arrives now is accepted, and the count begins at the start.
