@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -11,25 +10,16 @@ using Shared.Infrastructure.CourtOrderRegister;
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
 /// <summary>
-/// The carried-out journal says that an order ended and the register forgot its person (roadmap 1.20 PR 10b; 3.3, D28, D29), and the check after a restore ends
-/// it again: a backup has the order whole.
+/// The carried-out journal says that an order ended and the register forgot its person (roadmap 1.20 PR 10b; 3.3, D28, D29): a backup has the order whole, and
+/// the check after a restore ends it again by that (<see cref="CourtOrderEndedAgainTests"/>).
 /// </summary>
-public sealed class CourtOrderEndingRestoreTests : CourtOrderEndingHarness
+public sealed class CourtOrderEndingJournalTests : CourtOrderEndingHarness
 {
-    private async Task<List<CourtOrderJournalEntry>> NotesAsync() => (await JournalAsync()).Where(e => e.Disposition == CourtOrderJournalEntry.Reduced).ToList();
-
-    private async Task<CourtOrderJournalEntry> NoteOfAsync(Guid orderId) => (await NotesAsync()).Single(e => e.OrderId == orderId);
-
-    private static CourtOrderJournalReduction Said(CourtOrderJournalEntry note) =>
-        JsonSerializer.Deserialize<CourtOrderJournalContent>(note.Content, CourtOrderJournalFileStore.Json)!.Reduction!;
-
     private async Task<bool?> WasCarriedOutAsync(Guid orderId)
     {
         await using var scope = Provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ICourtOrderExecutor>().WasCarriedOutAsync(orderId, CancellationToken.None);
     }
-
-    // ---- The journal's note ----
 
     [Fact]
     public async Task The_journal_says_that_a_verified_order_ended_and_nothing_of_whom_it_was_about()

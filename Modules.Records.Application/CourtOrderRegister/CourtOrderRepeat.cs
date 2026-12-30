@@ -121,6 +121,45 @@ public sealed class CourtOrderRepeat
         IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts, DateTime carriedOutAtUtc, TimeZoneInfo zone,
         CancellationToken cancellationToken)
     {
+        var (number, isTaken) = await TakeNumberAsync(db, of, was, cancellationToken);
+        var order = CourtOrder.WriteAgain(of.Id, of.JurisdictionId, of.AgencyId, was.Year, number, kind, lines, carriedOutAtUtc);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+        db.CourtOrders.Add(order);
+        return (order, !isTaken);
+    }
+
+    /// <summary>
+    /// Writes an order that had ended again that the backup does not have (PR 10b, <see cref="CourtOrder.WriteEndedAgain"/>). It keeps its number unless another
+    /// order was given that one since. The caller saves.
+    /// </summary>
+    /// <returns>The order, and whether it kept its number.</returns>
+    public static async Task<(CourtOrder Order, bool KeptNumber)> WriteEndedAgainAsync(
+        IApplicationDbContext db, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CourtOrderKind kind,
+        IReadOnlyCollection<CourtOrderMarkedLine> lines, DateTime? carriedOutAtUtc, CourtOrderEnded ended, DateOnly today, CancellationToken cancellationToken)
+    {
+        var (number, isTaken) = await TakeNumberAsync(db, of, was, cancellationToken);
+        var order = CourtOrder.WriteEndedAgain(
+            of.Id, of.JurisdictionId, of.AgencyId, was.Year, number, kind, lines, carriedOutAtUtc, ended, today, DateTime.UtcNow);
+        db.CourtOrders.Add(order);
+        return (order, !isTaken);
+    }
+
+    /// <summary>
+    /// Ends an order again that the backup has from before it ended (PR 10b, <see cref="CourtOrder.EndAgain"/>), with what stands beside it, as the step that
+    /// ended it did. The caller saves.
+    /// </summary>
+    /// <param name="keepsCourtReference">The agency kept the court and the cause number then.</param>
+    public static async Task EndAgainAsync(
+        IApplicationDbContext db, CourtOrder order, CourtOrderEnded ended, bool keepsCourtReference, CancellationToken cancellationToken)
+    {
+        order.EndAgain(ended, await CourtOrderEnding.ReductionAsync(db, order.JurisdictionId, order, keepsCourtReference, cancellationToken));
+        await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
+    }
+
+    /// <summary>The number an order had, or the agency's next one where it was given to another order since the restore.</summary>
+    private static async Task<(long Number, bool IsTaken)> TakeNumberAsync(
+        IApplicationDbContext db, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CancellationToken cancellationToken)
+    {
         var numbers = db.CourtOrders.AsNoTracking().Where(o => o.AgencyId == of.AgencyId && o.Year == was.Year);
         var isTaken = await numbers.AnyAsync(o => o.Number == was.Number, cancellationToken);
         var last = await numbers.MaxAsync(o => (long?)o.Number, cancellationToken) ?? 0;
@@ -130,12 +169,7 @@ public sealed class CourtOrderRepeat
             db.AgencySequenceCounters.Add(counter = new AgencySequenceCounter(of.JurisdictionId, of.AgencyId, CourtOrders.SequenceKey, was.Year));
         // The backup's counter is as old as its orders: the next one logged must not be given this number.
         counter.EnsureAtLeast(isTaken ? last : was.Number);
-
-        var order = CourtOrder.WriteAgain(
-            of.Id, of.JurisdictionId, of.AgencyId, was.Year, isTaken ? counter.Increment() : was.Number, kind, lines, carriedOutAtUtc);
-        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
-        db.CourtOrders.Add(order);
-        return (order, !isTaken);
+        return (isTaken ? counter.Increment() : was.Number, isTaken);
     }
 
     /// <summary>

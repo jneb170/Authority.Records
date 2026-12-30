@@ -363,6 +363,21 @@ public sealed class CourtOrderScopeLine
         KeepAgain(said.Cleared ?? []);
     }
 
+    /// <summary>
+    /// As the carried-out journal has it, on an order that ended since (<see cref="CourtOrder.CarryOutAsJournaled"/>). A record retained and closed has no entry
+    /// here yet: the check that seals it again names it (<see cref="CourtOrder.NoteRetainedLineSealedAgain"/>), with what it empties of a name.
+    /// </summary>
+    /// <param name="today">The day a custodian of records looks at a closed record whose line gives none: what lifts the retention is on no journal.</param>
+    internal void DoneAsJournaled(CourtOrderMarkedLine line, DateTime carriedOutAtUtc, DateOnly today)
+    {
+        var closed = line.Disposition == CourtOrders.Retain;
+        (Disposition, RetainClosed, DoneAtUtc) = (line.Disposition, closed ? true : null, carriedOutAtUtc);
+        (JournalEntryId, WasRestricted, WasSealed) = (closed ? null : line.Marked.JournalEntryId, WasRestricted || line.Marked.WasRestricted, WasSealed || line.Marked.WasSealed);
+        ForgetRows();
+        if (closed && ReviewOn is null && !NoReviewDate)
+            ReviewOn = today;
+    }
+
     /// <summary>A line that exempts its record, of an order that the check carried out again: the journal has no entry of it, and it is left as the backup has it.</summary>
     internal void LeftAgain(DateTime carriedOutAtUtc) => DoneAtUtc = carriedOutAtUtc;
 

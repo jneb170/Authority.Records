@@ -227,17 +227,5 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderEndingHarness
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
     }
 
-    private async Task<Guid> InspectionAsync(params Guid[] arrests)
-    {
-        var orderId = (await Send(new LogCourtOrderCommand(
-            CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, new DateOnly(1990, 4, 12),
-            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
-            Inspection: new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Idris Vantongeren", "Review before the hearing", Today.AddDays(30), null)))).Id;
-        foreach (var arrest in arrests)
-            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Inspect));
-        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
-        return orderId;
-    }
-
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));
 }

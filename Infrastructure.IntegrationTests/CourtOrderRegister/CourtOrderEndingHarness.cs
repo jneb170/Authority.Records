@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
@@ -58,4 +59,26 @@ public abstract class CourtOrderEndingHarness : CourtOrderRetainedLineHarness
             await SentAsync(orderId, kind);
         await VerifyAsync(orderId);
     }
+
+    /// <summary>An order that lets a prosecutor see sealed records, open for that.</summary>
+    protected async Task<Guid> InspectionAsync(params Guid[] arrests)
+    {
+        var orderId = (await Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, new DateOnly(1990, 4, 12),
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
+            Inspection: new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Idris Vantongeren", "Review before the hearing", Today.AddDays(30), null)))).Id;
+        foreach (var arrest in arrests)
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Inspect));
+        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+        return orderId;
+    }
+
+    /// <summary>The journal's entries that say that an order ended and was reduced (PR 10b).</summary>
+    protected async Task<List<CourtOrderJournalEntry>> NotesAsync() =>
+        (await JournalAsync()).Where(e => e.Disposition == CourtOrderJournalEntry.Reduced).ToList();
+
+    protected async Task<CourtOrderJournalEntry> NoteOfAsync(Guid orderId) => (await NotesAsync()).Single(e => e.OrderId == orderId);
+
+    protected static CourtOrderJournalReduction Said(CourtOrderJournalEntry note) =>
+        JsonSerializer.Deserialize<CourtOrderJournalContent>(note.Content, CourtOrderJournalFileStore.Json)!.Reduction!;
 }
