@@ -180,12 +180,14 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
 
     /// <summary>
     /// Their offender row was taken off the report after the backup and entered again, as another row: the journal names that one, and the backup has
-    /// the first. The order's line says whose it is; without the order nobody can tell, and somebody is told so.
+    /// the first. The order's line says whose it is, and without the order the vehicle whose driver was taken off with them; without either nobody can tell,
+    /// and somebody is told so.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_offender_row_the_journal_does_not_name_is_theirs_by_the_order_in_the_backup(bool hasOrder)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task An_offender_row_the_journal_does_not_name_is_theirs_by_the_order_in_the_backup_or_by_what_they_drove(bool hasOrder, bool drove)
     {
         var r = await SharedReportAsync();
         await using (var db = CreateDb())
@@ -195,6 +197,8 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
             await db.InvolvementReadModels.Where(x => x.OwnerId == r.IncidentId && x.IndexEntryId == r.PersonId).ExecuteDeleteAsync();
             await db.NameInvolvements.Where(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId).ExecuteDeleteAsync();
         }
+        if (!drove)
+            await WithoutTheirVehicleAsync(r);
         if (!hasOrder)
             BackUp();
         var orderId = await OrderedAsync(r);
@@ -209,10 +213,10 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
 
         await using var after = CreateDb();
-        Assert.Equal(!hasOrder, await after.Incidents.AnyAsync(i => i.Id == r.IncidentId && i.Offenders.Any(o => o.NameId == r.PersonId)));
-        Assert.Equal(!hasOrder, Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredRecordsRemoved).Message
+        Assert.Equal(!drove, await after.Incidents.AnyAsync(i => i.Id == r.IncidentId && i.Offenders.Any(o => o.NameId == r.PersonId)));
+        Assert.Equal(!drove, Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredRecordsRemoved).Message
             .Contains("somebody has to read it", StringComparison.Ordinal));
-        if (hasOrder)
+        if (drove)
             Assert.Empty(await PlacesOfPersonAsync(r, r.ArrestId));
     }
 

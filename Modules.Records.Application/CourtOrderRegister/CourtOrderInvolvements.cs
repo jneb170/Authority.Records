@@ -22,7 +22,7 @@ public static class CourtOrderInvolvements
     /// the report before, or ended when the person's role was changed, is history of it. As an offender it goes with the order whatever the list
     /// says, and stands for the person who is on the report now as a witness alone; any other is named only for one who is on the report no
     /// other way. An empty list says that none of the person's entries goes: whom only an arrest, a citation or the crime data makes an offender
-    /// on the report has none to name. For a case nothing is named: the person only has to be on it.
+    /// on the report has none to name, and neither has whom only a vehicle or an item on it names, as its driver or its owner. For a case nothing is named: the person only has to be on it.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> ToTakeOffAsync(
         IApplicationDbContext db, RecordAccess access, string disposition, string recordType, Guid recordId,
@@ -51,7 +51,9 @@ public static class CourtOrderInvolvements
             if (given is null && wasOffender.Count > 0)
                 return wasOffender;
             if (asOffender.Count + wasOffender.Count == 0
-                && ((given is null && live.Count > 0) || !await IsConcernedAsync(db, access, incidentId, names, cancellationToken)))
+                && ((given is null && live.Count > 0)
+                    || !(await IsConcernedAsync(db, access, incidentId, names, cancellationToken)
+                         || (live.Count == 0 && await IsNamedByVehicleOrItemAsync(db, access, incidentId, names, cancellationToken)))))
                 throw new DomainException(CourtOrders.InvolvementCode, live.Count == 0
                     ? await IsCrimeDataVictimAsync(db, access, incidentId, names, cancellationToken)
                         ? "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first."
@@ -149,7 +151,7 @@ public static class CourtOrderInvolvements
 
     /// <summary>
     /// Of the arrests <paramref name="arrestIds"/>, those whose own list of people shows somebody to the caller by a pseudonym: a victim of a report the
-    /// arrest is on, put on the arrest in a role of their own (the owner's yes of 24 December 2026). The search finds an arrest by anybody on it, so a
+    /// arrest is on, put on the arrest in a role of their own (the owner's yes of 24 December 2026), or named by a vehicle or an item on it. The search finds an arrest by anybody on it, so a
     /// row, a line or a set-aside of it on an order about that victim says that they are on it, and the arrest's page, which names everybody else, then
     /// says by elimination whom the pseudonym stands for. It is one whoever the order is about, the one arrested included, or the answer would tell
     /// them apart; a line or a row is a judgement about who is on the arrest, and this caller is not shown all of them. An arrest that lists no such
@@ -157,7 +159,9 @@ public static class CourtOrderInvolvements
     /// </summary>
     /// <remarks>
     /// The same test as the list itself (<c>GetReportPersonsHandler</c>): the entry's name record, or the name and date of birth that the arrest copied,
-    /// against the pseudonyms in force on the arrest's reports. An entry that ended is not shown there and is not asked about here.
+    /// against the pseudonyms in force on the arrest's reports. An entry that ended is not shown there and is not asked about here. A vehicle and an item on the
+    /// arrest show whoever drove or owned them by the same pseudonym (<c>GetReportVehiclesHandler</c>, <c>GetReportPropertyHandler</c>), and the search finds
+    /// the arrest by them too. It is one for whoever may not read vehicles or property as well: they are not told why it was found.
     /// </remarks>
     public static async Task<IReadOnlySet<Guid>> WithheldArrestsAsync(
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, IReadOnlyList<Guid> arrestIds, CancellationToken cancellationToken)
@@ -176,18 +180,23 @@ public static class CourtOrderInvolvements
                     DateOfBirth = x.Snapshot != null ? x.Snapshot.DateOfBirth : null,
                 }).ToListAsync(cancellationToken))
             .ToLookup(x => x.ArrestId);
-        if (listed.Count == 0)
+        var driversAndOwners = (await CourtOrderDriversAndOwners.OnAsync(db, access, InvolvementOwnerTypes.Arrest, arrestIds, cancellationToken))
+            .ToLookup(x => x.RecordId, x => x.NameId);
+        var naming = listed.Select(a => a.Key).Union(driversAndOwners.Select(a => a.Key)).ToList();
+        if (naming.Count == 0)
             return withheld;
-        var incidentsOf = await PrintPseudonyms.IncidentsOfArrestsAsync(db, listed.Select(a => a.Key), cancellationToken);
-        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken);
+        var incidentsOf = await PrintPseudonyms.IncidentsOfArrestsAsync(db, naming, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(i => i).Cast<Guid?>(), cancellationToken,
+            asking: driversAndOwners.SelectMany(a => a).Cast<Guid?>());
         if (screens.IsEmpty)
             return withheld;
-        foreach (var arrest in listed)
+        foreach (var arrestId in naming)
         {
-            var screen = screens.For(incidentsOf[arrest.Key].Cast<Guid?>());
-            if (!screen.SeesTrueName && arrest.Any(p =>
-                    screen.PersonWithoutReveal(p.NameId, ScreenSubstitution.PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null))
-                withheld.Add(arrest.Key);
+            var screen = screens.For(incidentsOf[arrestId].Cast<Guid?>());
+            if (!screen.SeesTrueName
+                && (listed[arrestId].Any(p => screen.PersonWithoutReveal(p.NameId, ScreenSubstitution.PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null)
+                    || driversAndOwners[arrestId].Any(name => screen.PersonWithoutReveal(name) is not null)))
+                withheld.Add(arrestId);
         }
         return withheld;
     }
@@ -219,7 +228,8 @@ public static class CourtOrderInvolvements
         var incidentId = (await IncidentsOfAsync(db, access, [caseId], cancellationToken)).GetValueOrDefault(caseId);
         if ((await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.IncidentRecord, [incidentId], cancellationToken)).Contains(incidentId)
             && ((await EntriesAsync(db, access, incidentId, names, cancellationToken)).Count > 0
-                || await IsConcernedAsync(db, access, incidentId, names, cancellationToken)))
+                || await IsConcernedAsync(db, access, incidentId, names, cancellationToken)
+                || await IsNamedByVehicleOrItemAsync(db, access, incidentId, names, cancellationToken)))
             return;
         throw new DomainException(CourtOrders.InvolvementCode, "The person named is not on this case or its report, as far as you can open them.");
     }
@@ -259,6 +269,16 @@ public static class CourtOrderInvolvements
             && db.IncidentCitationLinks.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId), cancellationToken)
         || await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access).AnyAsync(i => i.Id == incidentId
             && i.Offenders.Any(o => o.NameId != null && names.Contains(o.NameId.Value)), cancellationToken);
+
+    /// <summary>
+    /// Whether a vehicle or an item on the report names the person as who drove or owned it, one that was taken off the report since among them: of a report the
+    /// caller may open, and of what on it they may read.
+    /// </summary>
+    private static async Task<bool> IsNamedByVehicleOrItemAsync(
+        IApplicationDbContext db, RecordAccess access, Guid incidentId, IReadOnlySet<Guid> names, CancellationToken cancellationToken) =>
+        (await CourtOrderDriversAndOwners.OnAsync(db, access, InvolvementOwnerTypes.Incident, [incidentId], cancellationToken, withEnded: true))
+            .Any(x => names.Contains(x.NameId) && access.MayBeTold(x.ByVehicle))
+        && (await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.IncidentRecord, [incidentId], cancellationToken)).Contains(incidentId);
 
     /// <summary>Whether the report's crime data lists the person as a victim, of a report the caller may open.</summary>
     private static Task<bool> IsCrimeDataVictimAsync(

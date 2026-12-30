@@ -88,6 +88,7 @@ internal sealed record CourtOrderCandidateSet(
 /// <item>the incidents linked to any of those, and the cases on every incident proposed;</item>
 /// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role, and every incident whose
 /// crime data names one as an offender or a victim, where the report's own list of people may not have them;</item>
+/// <item>every one of those records on which a vehicle names one as its driver or its owner, or an item as its owner, where that list may not have them either;</item>
 /// <item>and, as other records no scope line can carry (PR 3b), every warrant whose subject is a matched name record, every
 /// protection order that names one as a party, and every field contact (roadmap 1.17, D27) with a matched name record on it,
 /// or a person whose name as recorded at the time matches the subject's, or linked to a proposed arrest or citation.</item>
@@ -282,6 +283,22 @@ internal static class CourtOrderCandidateSearch
             {
                 var c = At(CourtOrders.IncidentRecord, x.Id);
                 c.Reasons.Add(CourtOrders.MatchedCrimeData);
+                Person(c, x.NameId);
+            }
+
+            // ---- And every record on which a vehicle names them as who drove or owned it, or an item as its owner: that is a name record of its own too.
+            // Whoever may not read vehicles, or property, is not told that one names somebody, on the record itself or here: only that the record is to be decided. ----
+            // What they may read comes first, so that beside its reason nothing says that there is more.
+            foreach (var x in (await CourtOrderDriversAndOwners.NamingAsync(db, access, personIds, cancellationToken)).OrderByDescending(x => access.MayBeTold(x.ByVehicle)))
+            {
+                var c = At(x.RecordType, x.RecordId);
+                if (!access.MayBeTold(x.ByVehicle))
+                {
+                    if (c.Reasons.Count == 0)
+                        c.Reasons.Add(CourtOrders.MatchedLinked);
+                    continue;
+                }
+                c.Reasons.Add(x.ByVehicle ? CourtOrders.MatchedVehicle : CourtOrders.MatchedProperty);
                 Person(c, x.NameId);
             }
 
@@ -898,7 +915,8 @@ internal static class CourtOrderRecordFacts
     /// The records among <paramref name="records"/> that are not the person's alone, which are removed only on the
     /// adviser's instruction: an incident (and, by its incident, a case) that concerns someone besides the person (D14): a
     /// person on it who is not one of <paramref name="person"/>'s name records, anyone in the victim's role, a victim
-    /// segment for anyone but society, an offender of its crime data who is somebody else, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
+    /// segment for anyone but society, an offender of its crime data who is somebody else, somebody else who drove or owned a vehicle on it or owned an item,
+    /// or a linked arrest or citation of anyone else; and an arrest, a citation or a name
     /// record whose arrestee, defendant or name is not one of the person's. A record with no person counts as someone
     /// else's. An arrest or a citation whose seal is closed to the caller is left out, as <see cref="JuvenileAsync"/> leaves it out.
     /// </summary>
@@ -945,6 +963,8 @@ internal static class CourtOrderRecordFacts
             .Where(i => incidentIds.Contains(i.Id) && (i.Victims.Any(v => v.VictimType != society)
                                                        || i.Offenders.Any(o => o.NameId != null && !personIds.Contains(o.NameId.Value))))
             .Select(i => i.Id).ToListAsync(cancellationToken));
+        others.UnionWith((await CourtOrderDriversAndOwners.OnAsync(db, access, InvolvementOwnerTypes.Incident, incidentIds, cancellationToken))
+            .Where(x => !person.Contains(x.NameId)).Select(x => x.RecordId));
 
         others.UnionWith((await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken, evenSealed))
             .Where(l => l.NameId is not { } nameId || !person.Contains(nameId)).Select(l => l.IncidentId));

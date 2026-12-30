@@ -236,6 +236,8 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
     {
         var r = await SharedReportAsync();
         await WithoutEntriesAsync(r);
+        await WithoutTheirVehicleAsync(r);
+        await PutOnReportAsync(await CreateIncidentAsync(), r.PersonId, "Witness"); // whom the clerk knows from elsewhere
         await RestrictAsync(r.ArrestId);
         var nobody = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1960, 1, 1));
         var orderId = await LogAsync(Today.AddDays(-5));

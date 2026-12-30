@@ -468,7 +468,8 @@ public sealed partial class CourtOrderRestoreCheck(
         entry is { Entry.Disposition: CourtOrders.Seal or CourtOrderJournalEntry.Lifted, Content: { } content } && CourtOrderJournalForm.IsOfRetainedLine(content);
 
     /// <summary>
-    /// The entries of which a row or a file is there again, or whose arrest or citation names somebody else than the order left on it. A file that this records database says is still to be deleted was never
+    /// The entries of which a row or a file is there again, or whose arrest or citation names somebody else than the order left on it, or a vehicle or an item of which
+    /// names somebody again. A file that this records database says is still to be deleted was never
     /// gone: <see cref="CourtOrderAfterCommit"/> goes on trying, and says so.
     /// </summary>
     /// <returns>Those entries, and which of them have a row or a text there again.</returns>
@@ -526,14 +527,21 @@ public sealed partial class CourtOrderRestoreCheck(
     /// <summary>
     /// The entries of a mistaken identity whose arrest or citation names somebody who is not whom the order put there, in a backup from before the order: one
     /// that has it as it was before it was carried out, or does not have it. An arrest that somebody was linked to since the order is what it should be, so
-    /// a backup from after the order says nothing here; nor does one in which this check, or a later order, has settled it.
+    /// a backup from after the order says nothing here; nor does one in which this check, or a later order, has settled it. And the entries of an order that took
+    /// somebody off a record where a vehicle or an item names somebody again whose name the order emptied, by the same rule: of a person who was on the record in
+    /// no other way no row went, so none is back.
     /// </summary>
     private static async Task<HashSet<Guid>> PeopleCameBackAsync(AppDbContext db, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var asked = known.Where(e => e.Content is { Identity: not null, RecordType: CourtOrders.ArrestRecord or CourtOrders.CitationRecord } content
                 && content.Emptied.Any(c => c.Table == CourtOrderRemoval.TableOf(content.RecordType) && c.Column is nameof(Arrest.NameId) or nameof(Citation.DefendantNameId))
                 && !known.Any(later => later.Content!.RecordId == content.RecordId && later.Entry!.WrittenAtUtc > e.Entry!.WrittenAtUtc)).ToList();
-        if (asked.Count == 0)
+        var owners = (await CourtOrderJournaledOwners.NamedAsync(db, known.Select(e => e.Content!), cancellationToken)).ToLookup(o => (o.Table, o.Column, o.Id));
+        var owned = owners.Count == 0
+            ? []
+            : known.Select(e => (Entry: e, Named: CourtOrderJournaledOwners.In([e.Content!]).SelectMany(emptied => owners[emptied])
+                .Where(o => o.NameId != e.Content!.Identity?.SubstituteNameId).ToList())).Where(e => e.Named.Count > 0).ToList();
+        if (asked.Count == 0 && owned.Count == 0)
             return [];
         var records = asked.Select(e => e.Content!.RecordId).ToList();
         var named = (await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => records.Contains(a.Id) && a.NameId != null)
@@ -542,7 +550,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 .Select(c => new { c.Id, NameId = c.DefendantNameId!.Value }).ToListAsync(cancellationToken))
             .ToDictionary(r => r.Id, r => r.NameId);
         var other = asked.Where(e => named.TryGetValue(e.Content!.RecordId, out var name) && name != e.Content.Identity!.SubstituteNameId).ToList();
-        var orders = other.Select(e => e.Entry!.OrderId).Distinct().ToList();
+        var orders = other.Concat(owned.Select(o => o.Entry)).Select(e => e.Entry!.OrderId).Distinct().ToList();
         var lines = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
                 .Select(o => new { o.Id, IsCarriedOut = o.CarriedOutAtUtc != null, Lines = o.ScopeLines.Select(l => new { l.Id, IsDone = l.JournalEntryId != null }).ToList() })
                 .ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => o.Lines.Where(l => o.IsCarriedOut || l.IsDone).Select(l => l.Id).ToHashSet());
@@ -554,7 +562,9 @@ public sealed partial class CourtOrderRestoreCheck(
         bool IsSettled(CourtOrderJournalEntry entry) => lines.TryGetValue(entry.OrderId, out var done)
             ? done.Contains(entry.LineId)
             : doneAgain.GetValueOrDefault(entry.OrderId) >= known.Where(e => e.Entry!.OrderId == entry.OrderId).Select(e => e.Entry!.LineId).Distinct().Count();
-        return other.Where(e => !IsSettled(e.Entry!)).Select(e => e.Id).ToHashSet();
+        // Of an order the backup does not have nothing says whom it took off: a vehicle or an item that somebody has saved since is as they left it.
+        return other.Concat(owned.Where(o => lines.ContainsKey(o.Entry.Entry!.OrderId) || o.Named.Exists(n => n.ChangedAtUtc <= o.Entry.Entry!.WrittenAtUtc)).Select(o => o.Entry))
+            .Where(e => !IsSettled(e.Entry!)).Select(e => e.Id).ToHashSet();
 
         static int LinesIn(string? payload)
         {
@@ -767,7 +777,7 @@ public sealed partial class CourtOrderRestoreCheck(
         // enter either.
         var orderStands = order is not null || endings.GetValueOrDefault(of.OrderId) is { Note: not null, IsWhole: true }
             || await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().AnyAsync(o => o.Id == of.OrderId && o.CarriedOutAtUtc != null, cancellationToken);
-        var removed = removal.RowsDeleted > 0 || files > 0 || removal.TextsRedactedAgain > 0 || order is null;
+        var removed = removal.RowsDeleted > 0 || files > 0 || removal.TextsRedactedAgain > 0 || removal.OwnersEmptied > 0 || order is null;
         var finished = order is { IsFinished: true };
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredRecordsRemoved, of.OrderId, of.JurisdictionId, of.AgencyId,
             (removed
@@ -782,6 +792,7 @@ public sealed partial class CourtOrderRestoreCheck(
             new
             {
                 lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
+                ownersEmptied = removal.OwnersEmptied,
                 casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows.Count),
             }));
         await db.SaveChangesAsync(cancellationToken);

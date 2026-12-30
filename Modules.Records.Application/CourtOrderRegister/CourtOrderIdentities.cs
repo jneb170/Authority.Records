@@ -33,7 +33,7 @@ internal static class CourtOrderIdentities
             return;
         await CourtOrderRules.RequirePersonAsync(db, access, substituteNameId, cancellationToken);
         var people = await CourtOrderInvolvements.PersonAsync(db, access, person, cancellationToken);
-        if (!await IsOnAsync(db, access, recordType, recordId, people, cancellationToken))
+        if (!await IsOnAsync(db, access, recordType, recordId, people, cancellationToken, asToldToThem: true))
             throw new DomainException(PersonCode, "The person named is not the one on this record.");
         if (substituteNameId is { } substitute && await ProblemAsync(db, access, people, substitute, cancellationToken) is { } problem)
             throw new DomainException(CourtOrders.SubstituteCode, problem);
@@ -92,12 +92,14 @@ internal static class CourtOrderIdentities
     }
 
     /// <summary>
-    /// Whether the person is on the arrest or the citation: as the one arrested or cited, as the one it copied then, or in any role. A
-    /// record that says of nobody whom the index knows that they were arrested or cited can be anyone's, so whoever the clerk names is taken. A report or a case is
+    /// Whether the person is on the arrest or the citation: as the one arrested or cited, as the one it copied then, in any role, or as who drove or owned a
+    /// vehicle on it or owned an item. A record that says of nobody whom the index knows that they were arrested or cited can be anyone's, so whoever the clerk names is taken. A report or a case is
     /// asked by the entries it takes off (<see cref="CourtOrderInvolvements.ToTakeOffAsync"/>). Read to decide: the answer is the same whoever declares or confirms.
     /// </summary>
+    /// <param name="asToldToThem">Counts a vehicle and an item only for a caller who may read them: for whoever names the person.</param>
     private static async Task<bool> IsOnAsync(
-        IApplicationDbContext db, RecordAccess access, string recordType, Guid recordId, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, string recordType, Guid recordId, IReadOnlySet<Guid> people, CancellationToken cancellationToken,
+        bool asToldToThem = false)
     {
         if (recordType is not (CourtOrders.ArrestRecord or CourtOrders.CitationRecord))
             return true;
@@ -111,7 +113,9 @@ internal static class CourtOrderIdentities
         var known = subjects.OfType<Guid>().ToHashSet();
         return known.Count == 0 || known.Overlaps(people)
                || await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
-                   .AnyAsync(x => x.OwnerType == recordType && x.OwnerId == recordId && people.Contains(x.NameId), cancellationToken);
+                   .AnyAsync(x => x.OwnerType == recordType && x.OwnerId == recordId && people.Contains(x.NameId), cancellationToken)
+               || (await CourtOrderDriversAndOwners.OnAsync(db, access, recordType, [recordId], cancellationToken, withEnded: true))
+                   .Any(x => people.Contains(x.NameId) && (!asToldToThem || access.MayBeTold(x.ByVehicle)));
     }
 
     /// <summary>Why the name record cannot take the person's place, or null. One that is gone altogether stands no more either.</summary>

@@ -1,0 +1,620 @@
+using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.CourtOrderRegister;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// A record that names the order's subject only as who drove or owned a vehicle on it, or owned an item (roadmap 1.20, before PR 11): the search finds it, the
+/// order takes the person out of it, and the check after a restored backup notices when it names them again. No list of people on it has them.
+/// </summary>
+public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
+{
+    private const string VictimName = "Odalys Harbinger";
+    private const string NotOnReport = "The person named is not on this report.";
+
+    /// <summary>How a record names somebody.</summary>
+    public enum By
+    {
+        Driver,
+        VehicleOwner,
+        ItemOwner,
+    }
+
+    private readonly TestFieldKeys _keys = new();
+    private int _vehicles;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IFieldProtector>(_ => _keys.Protector);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _keys.Dispose();
+    }
+
+    private static string ReasonOf(By by) => by == By.ItemOwner ? CourtOrders.MatchedProperty : CourtOrders.MatchedVehicle;
+
+    private static string PermissionOf(By by) => by == By.ItemOwner ? Permissions.PropertyRead : Permissions.VehicleRead;
+
+    /// <summary>Puts a vehicle or an item of its own on the record, which names the person as this and says nothing else of anybody.</summary>
+    /// <returns>Its entry on the record.</returns>
+    private async Task<Guid> NameOnAsync(string type, Guid record, By by, Guid person)
+    {
+        if (by == By.ItemOwner)
+        {
+            var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+            {
+                PropertyDescriptionCode = "77", IsIdentifiable = true, Description = "Crate of tools", SerialNumberState = PropertySerialStates.Unknown,
+            }))).Id;
+            return await Send(new LinkPropertyInvolvementCommand(type, record, item, await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null,
+                new ReportPropertyFactsInput { Value = 90, OwnerNameId = person }));
+        }
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, ModelYear = 2003 + ++_vehicles, MakeCode = "HOND", Model = "Accord", StyleCode = "4D", PrimaryColorCode = "SIL",
+        }))).Id;
+        return await Send(new LinkVehicleInvolvementCommand(type, record, vehicle, await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null,
+            by == By.Driver ? new ReportVehicleFactsInput { DriverNameId = person } : new ReportVehicleFactsInput { OwnerNameId = person }));
+    }
+
+    /// <summary>Somebody else's report: nothing on it but a suspect, no text, and what the test puts there.</summary>
+    private async Task<(Guid Report, Guid Suspect)> OfAnotherAsync()
+    {
+        var report = await CreateIncidentAsync();
+        await WithoutTextAsync(report);
+        var suspect = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        await PutOnReportAsync(report, suspect, "Suspect");
+        return (report, suspect);
+    }
+
+    private async Task<Guid?> NamedByAsync(Guid entry, By by)
+    {
+        await using var db = CreateDb();
+        return by switch
+        {
+            By.ItemOwner => await db.PropertyInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry).Select(x => x.OwnerNameId).SingleAsync(),
+            By.Driver => await db.VehicleInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry).Select(x => x.DriverNameId).SingleAsync(),
+            _ => await db.VehicleInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry).Select(x => x.OwnerNameId).SingleAsync(),
+        };
+    }
+
+    private async Task<CourtOrderCandidatesDto> CandidatesAsync(Guid orderId) => (await Send(new GetCourtOrderCandidatesQuery(orderId)))!;
+
+    private async Task<Guid> AboutAsync(string subject) =>
+        (await Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasExpunction, Court, CauseNumber, "Example", Today.AddDays(-40), Today.AddDays(-5), subject, null,
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
+            Matters: [new CourtOrderMatterInput("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null)]))).Id;
+
+    private static async Task<DomainException> NotTakenAsync(Func<Task> add)
+    {
+        var refused = await Assert.ThrowsAsync<DomainException>(add);
+        Assert.Equal(CourtOrders.InvolvementCode, refused.Code);
+        return refused;
+    }
+
+    // ---- The search ----
+
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task A_report_that_names_the_person_only_by_a_vehicle_or_an_item_is_a_candidate(By by)
+    {
+        var r = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, r.NameId);
+        var caseId = await OpenCaseAsync(report);
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        var found = await CandidatesAsync(orderId);
+        var candidate = Assert.Single(found.Candidates, c => c.RecordId == report);
+        Assert.Equal((CourtOrders.IncidentRecord, GetCourtOrderCandidatesHandler.Undecided), (candidate.RecordType, candidate.Decision));
+        Assert.Equal([ReasonOf(by)], candidate.Reasons);
+        Assert.Equal([r.NameId], candidate.PersonNameIds!);
+        Assert.Contains(ReasonOf(by), CourtOrders.MatchReasons);
+        // The report is another's, so it is suggested that the person is taken out of it; and its case comes with it.
+        Assert.Equal((true, CourtOrders.Obliterate), (candidate.ConcernsOthers, candidate.SuggestedDisposition));
+        Assert.Equal([r.NameId], Assert.Single(found.Candidates, c => c.RecordId == caseId).PersonNameIds!);
+
+        // The scope is not declared before somebody has decided it.
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove));
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, found.Candidates.Where(c => c.RecordId != report && c.RecordId != r.ArrestId)
+            .Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList(), CourtOrders.DifferentPerson));
+        Assert.Equal(1, (await CandidatesAsync(orderId)).UndecidedCount);
+        Assert.Equal("court-order.candidates-undecided",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null)))).Code);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, report, CourtOrders.Obliterate, r.NameId, "The report is another's too."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+    }
+
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task An_arrest_of_another_that_names_the_person_only_so_is_a_candidate_with_its_report(By by)
+    {
+        var r = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await NameOnAsync(InvolvementOwnerTypes.Arrest, theirs.ArrestId, by, r.NameId);
+
+        var found = await CandidatesAsync(await LogAsync(Today.AddDays(-5)));
+        var arrest = Assert.Single(found.Candidates, c => c.RecordId == theirs.ArrestId);
+        Assert.Equal([ReasonOf(by)], arrest.Reasons);
+        Assert.Equal([r.NameId], arrest.PersonNameIds!);
+        Assert.Equal((true, null), (arrest.ConcernsOthers, arrest.SuggestedDisposition));
+        Assert.Equal([CourtOrders.MatchedLinked], Assert.Single(found.Candidates, c => c.RecordId == theirs.IncidentId).Reasons);
+    }
+
+    [Fact]
+    public async Task A_citation_of_another_with_an_item_of_the_persons_is_a_candidate()
+    {
+        var r = await ArrestAsync();
+        var driver = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        var citation = await CitationAsync(driver, "CT-26-1");
+        await NameOnAsync(InvolvementOwnerTypes.Citation, citation, By.ItemOwner, r.NameId);
+
+        var found = Assert.Single((await CandidatesAsync(await LogAsync(Today.AddDays(-5)))).Candidates, c => c.RecordId == citation);
+        Assert.Equal([CourtOrders.MatchedProperty], found.Reasons);
+        Assert.Equal([r.NameId], found.PersonNameIds!);
+    }
+
+    /// <summary>As for a person taken off a report: only what is on it now is searched. And a vehicle on it that names another says nothing of the subject.</summary>
+    [Fact]
+    public async Task A_vehicle_taken_off_the_report_or_one_that_names_another_makes_it_no_candidate()
+    {
+        var r = await ArrestAsync();
+        var (report, suspect) = await OfAnotherAsync();
+        var (still, _) = await OfAnotherAsync();
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, r.NameId)));
+        await NameOnAsync(InvolvementOwnerTypes.Incident, still, By.Driver, suspect);
+
+        var found = await CandidatesAsync(await LogAsync(Today.AddDays(-5)));
+        Assert.DoesNotContain(found.Candidates, c => c.RecordId == report || c.RecordId == still);
+    }
+
+    /// <summary>D14: a report that names anyone else in any role is not removed on the clerk's word, and is not suggested for it.</summary>
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task A_report_on_which_another_drove_or_owned_something_is_not_the_persons_alone(By by)
+    {
+        var r = await ArrestAsync();
+        var other = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        var (alone, shared) = (await CreateIncidentAsync(), await CreateIncidentAsync());
+        foreach (var report in new[] { alone, shared })
+            await PutOnReportAsync(report, r.NameId, "Suspect");
+        await NameOnAsync(InvolvementOwnerTypes.Incident, alone, by, r.NameId);
+        await NameOnAsync(InvolvementOwnerTypes.Incident, shared, by, other);
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        var found = await CandidatesAsync(orderId);
+        var (theirs, both) = (Assert.Single(found.Candidates, c => c.RecordId == alone), Assert.Single(found.Candidates, c => c.RecordId == shared));
+        Assert.Equal((false, CourtOrders.Remove), (theirs.ConcernsOthers, theirs.SuggestedDisposition));
+        Assert.Contains(ReasonOf(by), theirs.Reasons);
+        Assert.Equal((true, CourtOrders.Obliterate), (both.ConcernsOthers, both.SuggestedDisposition));
+        Assert.Equal([CourtOrders.MatchedPersonInvolved], both.Reasons);
+        Assert.Equal("court-order.instruction", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, shared, CourtOrders.Remove)))).Code);
+    }
+
+    /// <summary>The report shows the vehicle or the item to nobody without its permission, so the search does not say by which it was found: only that it is to be decided.</summary>
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task Whoever_may_not_read_what_names_the_person_is_told_only_that_the_report_is_to_be_decided(By by)
+    {
+        var r = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, r.NameId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        var undecided = (await CandidatesAsync(orderId)).UndecidedCount;
+
+        ActWith(Clerk.Except([PermissionOf(by)]).ToHashSet());
+        var found = await CandidatesAsync(orderId);
+        Assert.Equal(undecided, found.UndecidedCount);
+        var candidate = Assert.Single(found.Candidates, c => c.RecordId == report);
+        Assert.Equal([CourtOrders.MatchedLinked], candidate.Reasons);
+        Assert.Empty(candidate.PersonNameIds!);
+        // Nor does an attempt to take them out of it, or of its case: that is answered as for anybody who is not on it.
+        var caseId = await OpenCaseAsync(report);
+        Assert.Equal(NotOnReport, (await NotTakenAsync(() => TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, r.NameId))).Message);
+        await NotTakenAsync(() => TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.NameId));
+        // The other of the two permissions is no help, and with its own the person is taken out of both.
+        ActWith(Clerk);
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, r.NameId);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.NameId);
+    }
+
+    /// <summary>Beside a reason they may be told, nothing says that there is one they may not.</summary>
+    [Theory]
+    [InlineData(By.Driver, By.ItemOwner)]
+    [InlineData(By.ItemOwner, By.Driver)]
+    public async Task Whoever_may_read_one_of_two_things_that_name_the_person_is_told_of_that_one(By hidden, By shown)
+    {
+        var r = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        foreach (var by in new[] { hidden, shown })
+            await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, r.NameId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        ActWith(Clerk.Except([PermissionOf(hidden)]).ToHashSet());
+        var candidate = Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == report);
+        Assert.Equal([ReasonOf(shown)], candidate.Reasons);
+        Assert.Equal([r.NameId], candidate.PersonNameIds!);
+    }
+
+    /// <summary>
+    /// The arrest's lists of vehicles and items show a protected victim by a pseudonym, as its list of people does: whoever may not know them is told nothing of
+    /// the arrest, nor of what is linked to it, whoever the order is about and whether or not they may read the vehicle.
+    /// </summary>
+    [Theory]
+    [InlineData(By.Driver, VictimName)]
+    [InlineData(By.VehicleOwner, SubjectName)]
+    [InlineData(By.ItemOwner, VictimName)]
+    public async Task An_arrest_whose_vehicle_or_item_names_the_victim_is_counted_and_not_shown_to_whoever_may_not_know_them(By by, string subject)
+    {
+        var r = await SharedReportAsync();
+        await NameOnAsync(InvolvementOwnerTypes.Arrest, r.ArrestId, by, r.VictimId);
+        var orderId = await AboutAsync(subject);
+        var before = await CandidatesAsync(orderId);
+        Assert.Contains(subject == VictimName ? r.VictimId : r.PersonId, Assert.Single(before.Candidates, c => c.RecordId == r.ArrestId).PersonNameIds!);
+
+        foreach (var without in new string[][] { [Permissions.RecordsPseudonym], [Permissions.RecordsPseudonym, PermissionOf(by)] })
+        {
+            ActWith(Clerk.Except(without).ToHashSet());
+            var found = await CandidatesAsync(orderId);
+            Assert.DoesNotContain(r.ArrestId.ToString(), JsonSerializer.Serialize(found), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(before.UndecidedCount, found.UndecidedCount);
+            Assert.True(found.HiddenUndecidedCount >= 1);
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetAsideCourtOrderCandidatesCommand(
+                orderId, null, [new CourtOrderCandidateRef(CourtOrders.ArrestRecord, r.ArrestId)], CourtOrders.DifferentPerson)));
+            Assert.Equal(CourtOrders.PseudonymCode, refused.Code);
+        }
+    }
+
+    /// <summary>A sealed report that names the subject only so is told of to no one but a custodian, as any other (D25).</summary>
+    [Fact]
+    public async Task A_sealed_report_that_names_the_person_only_so_is_neither_listed_nor_counted_for_the_clerk()
+    {
+        var r = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        AsClerk();
+        var before = (await CandidatesAsync(orderId)).UndecidedCount;
+        AsCustodian();
+        await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, r.NameId);
+        await SealAsync(CourtOrders.IncidentRecord, report);
+        Assert.True(Assert.Single((await CandidatesAsync(orderId)).Candidates, c => c.RecordId == report).IsSealed);
+
+        AsClerk();
+        var found = await CandidatesAsync(orderId);
+        Assert.Equal((before, 0), (found.UndecidedCount, found.HiddenCount));
+        Assert.DoesNotContain(found.Candidates, c => c.RecordId == report);
+    }
+
+    /// <summary>Whoever drove or owned something on a report loses it with the seal, and the custodian is told of them; of one they may not read, that there is one.</summary>
+    [Fact]
+    public async Task Whoever_drove_or_owned_something_on_a_report_is_among_those_it_closes_for()
+    {
+        var r = await ArrestAsync();
+        var (driver, owner) = (await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1)), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+        await NameOnAsync(InvolvementOwnerTypes.Incident, r.IncidentId, By.Driver, driver);
+        await NameOnAsync(InvolvementOwnerTypes.Incident, r.IncidentId, By.ItemOwner, owner);
+        await NameOnAsync(InvolvementOwnerTypes.Incident, r.IncidentId, By.VehicleOwner, r.NameId);
+        await PutOnReportAsync(r.IncidentId, owner, "Witness");
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Seal, Instruction: "Adviser: as the order says."));
+
+        var closes = Assert.Single((await Send(new GetCourtOrderClosesWithQuery(orderId)))!.Reports);
+        Assert.Equal([owner, driver], closes.OtherPeople!.Select(p => p.NameId));
+        Assert.Equal(0, closes.OtherPeopleNotShown);
+
+        ActWith(Clerk.Except([Permissions.VehicleRead, Permissions.PropertyRead]).ToHashSet());
+        closes = Assert.Single((await Send(new GetCourtOrderClosesWithQuery(orderId)))!.Reports);
+        // The owner is on its list of people as well.
+        Assert.Equal([owner], closes.OtherPeople!.Select(p => p.NameId));
+        Assert.Equal(1, closes.OtherPeopleNotShown);
+    }
+
+    // ---- The person taken out ----
+
+    /// <summary>The person's own records removed, their name record among them, and they are taken out of another's report. The backup is from before that, or from before the order.</summary>
+    private async Task<(Guid OrderId, Guid Report, Guid Suspect, Record Own)> TakenOutAsync(Func<Guid, Guid, Task> names, bool beforeTheOrder = false)
+    {
+        var own = await ArrestAsync();
+        var (report, suspect) = await OfAnotherAsync();
+        await names(report, own.NameId);
+        await DeliverOutboxAsync();
+        if (beforeTheOrder)
+            BackUp();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, own.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, own.IncidentId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        if (!beforeTheOrder)
+            BackUp();
+        await CarryOutAsync(orderId);
+        return (orderId, report, suspect, own);
+    }
+
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task The_person_is_taken_out_of_a_report_that_names_them_only_so_and_their_name_record_goes(By by)
+    {
+        var own = await ArrestAsync();
+        var (report, suspect) = await OfAnotherAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, own.NameId);
+        var others = await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, suspect);
+        await DeliverOutboxAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        foreach (var (type, id) in new[] { (CourtOrders.ArrestRecord, own.ArrestId), (CourtOrders.IncidentRecord, own.IncidentId), (CourtOrders.NameRecord, own.NameId) })
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        var lineId = await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        Assert.Empty(Assert.Single((await GetAsync(orderId)).ScopeLines, l => l.Id == lineId).InvolvementIds ?? []);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        Assert.Null(await NamedByAsync(entry, by));
+        Assert.Equal(suspect, await NamedByAsync(others, by));
+        await using var db = CreateDb();
+        Assert.False(await db.Names.IgnoreQueryFilters().AnyAsync(n => n.Id == own.NameId));
+        Assert.True(await db.Incidents.AnyAsync(i => i.Id == report));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+    }
+
+    /// <summary>One that was taken off the report still says whose it was, and would keep the name record from going.</summary>
+    [Fact]
+    public async Task A_vehicle_taken_off_the_report_that_still_names_them_as_driver_is_reason_enough_to_take_them_out_of_it()
+    {
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, own.NameId);
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, entry));
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.Null(await NamedByAsync(entry, By.Driver));
+    }
+
+    /// <summary>What they drove says nothing of which of their entries go: whoever has some says which.</summary>
+    [Fact]
+    public async Task A_witness_who_drove_as_well_is_not_taken_out_before_their_entry_is_named()
+    {
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, own.NameId);
+        var witness = await PutOnReportAsync(report, own.NameId, "Witness");
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        Task<Guid> AddAsync(IReadOnlyList<Guid>? entries) => Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, report,
+            CourtOrders.Obliterate, own.NameId, "The report is another's too.", InvolvementIds: entries));
+        foreach (var none in new IReadOnlyList<Guid>?[] { null, [] })
+            Assert.StartsWith("The person named is on this report in no offender's role.", (await NotTakenAsync(() => AddAsync(none))).Message, StringComparison.Ordinal);
+        await AddAsync([witness]);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.Null(await NamedByAsync(entry, By.Driver));
+        await using var db = CreateDb();
+        Assert.False(await db.NameInvolvements.IgnoreQueryFilters().AnyAsync(x => x.Id == witness));
+    }
+
+    /// <summary>
+    /// Whoever drove can be the offender the report lists without a name: nobody takes that on a guess. Somebody says who it is, or what the person was there.
+    /// Whoever owned something is not taken for one.
+    /// </summary>
+    [Theory]
+    [InlineData(By.Driver, true)]
+    [InlineData(By.VehicleOwner, false)]
+    [InlineData(By.ItemOwner, false)]
+    public async Task An_offender_without_a_name_can_be_whoever_drove_and_waits_for_somebody_to_say(By by, bool waits)
+    {
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, own.NameId);
+        await PlantAsync("IncidentOffenders", ("IncidentId", report), ("SequenceNumber", 1), ("Age", "36"), ("Sex", "M"), ("Race", "W"));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        var lineId = await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        if (waits)
+        {
+            Assert.Contains("all the report says of this person is that they drove a vehicle on it", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+            var witness = await PutOnReportAsync(report, own.NameId, "Witness");
+            await Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Obliterate, own.NameId, "The report is another's too.",
+                Instruction: "Adviser: take them out of it.", InvolvementIds: [witness]));
+            await ConfirmAsync(orderId);
+            await ReadTextsAsync(orderId);
+        }
+        await CarryOutAsync(orderId);
+
+        Assert.Null(await NamedByAsync(entry, by));
+        await using var db = CreateDb();
+        Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == report)).Offenders);
+    }
+
+    [Theory]
+    [InlineData(By.Driver)]
+    [InlineData(By.VehicleOwner)]
+    [InlineData(By.ItemOwner)]
+    public async Task Somebody_mistaken_for_another_is_taken_off_an_arrest_that_names_them_only_so(By by)
+    {
+        var own = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await WithoutTextAsync(theirs.IncidentId);
+        var orderId = await MistakenAsync();
+        // Nothing on the arrest names them yet; and whoever may not read what does is told the same.
+        Assert.Equal("court-order.person", (await Assert.ThrowsAsync<DomainException>(() => LineAsync(orderId, theirs.ArrestId, own.NameId))).Code);
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Arrest, theirs.ArrestId, by, own.NameId);
+        ActWith(Clerk.Except([PermissionOf(by)]).ToHashSet());
+        Assert.Equal("court-order.person", (await Assert.ThrowsAsync<DomainException>(() => LineAsync(orderId, theirs.ArrestId, own.NameId))).Code);
+        ActWith(Clerk);
+
+        await LineAsync(orderId, theirs.ArrestId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.Null(await NamedByAsync(entry, by));
+        await using var db = CreateDb();
+        Assert.Equal(theirs.NameId, (await db.Arrests.SingleAsync(a => a.Id == theirs.ArrestId)).NameId);
+    }
+
+    // ---- After a restored backup ----
+
+    /// <summary>No row of theirs went, so none is back: what says it is that the vehicle or the item names somebody again. Also where the backup does not have the order.</summary>
+    [Theory]
+    [InlineData(By.Driver, false)]
+    [InlineData(By.VehicleOwner, false)]
+    [InlineData(By.ItemOwner, false)]
+    [InlineData(By.Driver, true)]
+    [InlineData(By.ItemOwner, true)]
+    public async Task A_vehicle_or_an_item_that_names_the_person_again_is_emptied_again(By by, bool beforeTheOrder)
+    {
+        var entry = Guid.Empty;
+        var (orderId, report, _, own) = await TakenOutAsync(async (report, person) => entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, by, person), beforeTheOrder);
+        // The rest stays gone, as after an earlier check: only this is back.
+        await RestoreAsync();
+        await CheckAsync();
+        Assert.Null(await NamedByAsync(entry, by));
+        Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+
+        // Somebody drives it later, or it is found to be another's: that is no concern of the order's.
+        var later = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await SetAsync(entry, by, later);
+        Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+        Assert.Equal(later, await NamedByAsync(entry, by));
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+        if (!beforeTheOrder)
+            Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        await using var db = CreateDb();
+        Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == own.ArrestId));
+    }
+
+    private static (int, int, int) Unfinished(CourtOrderRestoreReport report) => (report.RemovedAgain, report.Unresolved, report.Held);
+
+    /// <summary>As the report's own screens save it: with when it was saved.</summary>
+    private async Task SetAsync(Guid entry, By by, Guid name)
+    {
+        await using var db = CreateDb();
+        var now = DateTime.UtcNow;
+        if (by == By.ItemOwner)
+            await db.PropertyInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.OwnerNameId, name).SetProperty(x => x.ModifiedAt, now));
+        else if (by == By.Driver)
+            await db.VehicleInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.DriverNameId, name).SetProperty(x => x.ModifiedAt, now));
+        else
+            await db.VehicleInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.OwnerNameId, name).SetProperty(x => x.ModifiedAt, now));
+    }
+
+    /// <summary>Of an order that took them out of one report and did nothing else, no row is deleted twice: the check finds the name by itself, says so, and finishes the order.</summary>
+    [Fact]
+    public async Task An_order_of_which_only_a_name_on_a_vehicle_is_back_is_finished_and_told_of()
+    {
+        await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        Guid person;
+        await using (var db = CreateDb())
+            person = await db.Names.Where(n => n.LastOrBusinessName == "Quillfeather").Select(n => n.Id).SingleAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, person);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, person);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Null(await NamedByAsync(entry, By.Driver));
+        await RestoreAsync();
+        Assert.Equal(person, await NamedByAsync(entry, By.Driver));
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        Assert.Null(await NamedByAsync(entry, By.Driver));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.StartsWith("Records that a court order had removed were back", Assert.Single(await RowsOfTheCheckAsync()).Message, StringComparison.Ordinal);
+        Assert.Single(await AlertsAsync());
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>The backup is from before the order was entered, and says of one of the two vehicles that somebody else drove it: nobody is taken off the report on a guess.</summary>
+    [Fact]
+    public async Task Where_the_backup_has_two_people_on_the_vehicles_nobody_is_taken_off_on_a_guess()
+    {
+        var other = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        var (first, second) = (Guid.Empty, Guid.Empty);
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        first = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, own.NameId);
+        second = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, other);
+        BackUp();
+        await Send(new UpdateVehicleInvolvementCommand(second, new ReportVehicleFactsInput { DriverNameId = own.NameId }));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        var found = await CheckAsync();
+
+        Assert.Equal((0, 1), (found.RemovedAgain, found.Unresolved));
+        Assert.Equal((own.NameId, other), (await NamedByAsync(first, By.Driver), await NamedByAsync(second, By.Driver)));
+        Assert.True((await MarksOfAsync(report)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+    }
+
+    /// <summary>And whatever was saved since the order is as whoever saved it left it, where nothing says any more whom the order was about.</summary>
+    [Fact]
+    public async Task A_driver_entered_after_the_restore_is_not_taken_for_whom_an_order_that_is_not_there_took_off()
+    {
+        var entry = Guid.Empty;
+        var (_, report, _, _) = await TakenOutAsync(async (report, person) => entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, person), beforeTheOrder: true);
+        await RestoreAsync();
+        var later = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await SetAsync(entry, By.Driver, later);
+
+        await CheckAsync();
+        await CheckAsync();
+
+        Assert.Equal(later, await NamedByAsync(entry, By.Driver));
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+    }
+}

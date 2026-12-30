@@ -313,9 +313,15 @@ public static class CourtOrders
     /// report in no other way: its list of people then does not show the person.
     /// </summary>
     public const string MatchedCrimeData = "CrimeData";
+    /// <summary>
+    /// A vehicle on the report or the arrest names a matched person as who drove it or who owned it. As with the crime data, its list of people need not have them.
+    /// </summary>
+    public const string MatchedVehicle = "Vehicle";
+    /// <summary>An item on the record names a matched person as its owner.</summary>
+    public const string MatchedProperty = "Property";
 
     public static readonly IReadOnlyList<string> MatchReasons =
-        [MatchedName, MatchedRecordedName, MatchedDateOfBirth, MatchedMatterDate, MatchedLinked, MatchedPersonInvolved, MatchedCrimeData];
+        [MatchedName, MatchedRecordedName, MatchedDateOfBirth, MatchedMatterDate, MatchedLinked, MatchedPersonInvolved, MatchedCrimeData, MatchedVehicle, MatchedProperty];
 
     // ---- The second-person setting (D32) ----
 

@@ -22,8 +22,14 @@ internal sealed partial class CourtOrderRemoval
     /// <param name="IsStillOn">One of those is there now: the report still lists the person, as its victim or a witness.</param>
     /// <param name="VictimGoes">An entry as a victim goes, and none stays: the report's victim row of the person is that entry's.</param>
     /// <param name="WasOffender">Something says that they are on the report as an offender, or were: an entry, an arrest, a citation or its crime data.</param>
+    /// <param name="OnlyDrove">
+    /// Nothing says so, and nothing that they were anybody else there: a vehicle on it says that they drove. An offender the report does not name can be them.
+    /// </param>
     private sealed record ClearedReport(
-        Guid Line, Guid Incident, IReadOnlySet<Guid> People, IReadOnlySet<Guid> Left, bool IsStillOn, bool VictimGoes, bool WasOffender);
+        Guid Line, Guid Incident, IReadOnlySet<Guid> People, IReadOnlySet<Guid> Left, bool IsStillOn, bool VictimGoes, bool WasOffender, bool OnlyDrove)
+    {
+        public bool CanBeAnyOffender => WasOffender || OnlyDrove;
+    }
 
     /// <summary>The reports a person is taken out of, by id. Of a removal repeated, only those that are back as they were.</summary>
     private readonly Dictionary<Guid, ClearedReport> _reportsCleared = [];
@@ -105,7 +111,11 @@ internal sealed partial class CourtOrderRemoval
                 if (found.OfNobodyListed > 0)
                     Refuse(report.Line, "The report's crime data for the state describes an offender it does not list, who may be this person or somebody else. "
                                         + "List that offender on the report, or clear the description.");
-                if (found.OfNobodyNamed > 0)
+                if (found.OfNobodyNamed > 0 && report.OnlyDrove)
+                    Refuse(report.Line, "The report's crime data for the state lists somebody and does not say who it is, and all the report says of this person is that "
+                                        + "they drove a vehicle on it. Link that entry to their name record, or put the person on the report in the role they had, and "
+                                        + "say on the line that the entry goes.");
+                else if (found.OfNobodyNamed > 0)
                     Refuse(report.Line, "The report's crime data for the state lists somebody and does not say who it is: this person, or somebody else. "
                                         + "Link that entry to their name record, or list this person there as an entry of their own.");
             }
@@ -157,9 +167,18 @@ internal sealed partial class CourtOrderRemoval
         // A row keeps its id when it is made to name somebody else, so in a backup from before that it says another name than the order's own line does.
         if (names.Count == 0 || line.Identity is not null)
             names.UnionWith(registered);
-        // Who had no entry of their own was on the report by an arrest or a citation, which the order took too.
+        // Who had no entry of their own was on the report by an arrest or a citation, which the order took too, or by a vehicle or an item, of which the
+        // journal says that the order emptied who drove or owned it.
         var isByOthers = names.Count == 0 && line.IsNamedByOthers;
-        if (names.Count == 0 && line.RecordType == CourtOrders.IncidentRecord)
+        var isByThings = false;
+        if (names.Count == 0)
+        {
+            // One entered since the order is somebody else's, or was decided by whoever entered it.
+            names.UnionWith((await CourtOrderJournaledOwners.NamedAsync(db, line.Journaled!.Contents, cancellationToken))
+                .Where(o => o.ChangedAtUtc <= line.Journaled.WrittenAtUtc && o.NameId != line.Identity?.SubstituteNameId).Select(o => o.NameId));
+            isByThings = names.Count > 0;
+        }
+        if ((names.Count == 0 || isByOthers) && line.RecordType == CourtOrders.IncidentRecord)
         {
             var others = (await ConcernedAsync(line.RecordId, null, cancellationToken)).Where(c => !IsLeft(c))
                 .SelectMany(c => _identities.TryGetValue(c.RecordId, out var changed) ? changed.People : (IEnumerable<Guid>)[c.Name]).ToList();
@@ -173,6 +192,11 @@ internal sealed partial class CourtOrderRemoval
         if (isByOthers && people.Select(p => p.Min()).Distinct().Count() > 1)
         {
             Refuse(line.Id, "The order removed records of more than one person on this report, and nothing says which of them it took out of it.");
+            return new HashSet<Guid>();
+        }
+        if (isByThings && people.Select(p => p.Min()).Distinct().Count() > 1)
+        {
+            Refuse(line.Id, "In this backup the vehicles and the items that the order emptied name more than one person, and nothing says which of them it was.");
             return new HashSet<Guid>();
         }
         if (line.Identity is not null && people.Select(p => p.Min()).Distinct().Count() > 1)
@@ -218,6 +242,9 @@ internal sealed partial class CourtOrderRemoval
             : line.Involvements.ToHashSet();
         var concerned = await ConcernedAsync(line.RecordId, people, cancellationToken);
         var wasOffender = on.Any(x => offenders.Contains(x.RoleId)) || concerned.Count > 0 || await HasRowAsync("IncidentOffenders", line.RecordId, people, cancellationToken);
+        var onlyDrove = !wasOffender && on.Count == 0
+                        && await db.VehicleInvolvements.IgnoreQueryFilters().AsNoTracking().AnyAsync(v => v.OwnerType == InvolvementOwnerTypes.Incident
+                            && v.OwnerId == line.RecordId && v.DriverNameId != null && people.Contains(v.DriverNameId.Value), cancellationToken);
         // An entry ends when its role is changed, and another begins: with that done since the scope was confirmed, nobody decided on the person as
         // they are on the report now. One that ended before is history of it, which can be an offender's while the person stays as a witness.
         bool IsSince(DateTime? at) => order.ConfirmedAtUtc is { } confirmed && at > confirmed;
@@ -240,7 +267,7 @@ internal sealed partial class CourtOrderRemoval
         var victimGoes = ((await RolesOfAsync(named, cancellationToken)).Overlaps(VictimRoles)
                           || (order.Again && line.Journaled!.Rows.Any(r => r.Table == "IncidentVictims")))
                          && !(await RolesOfAsync(on.Where(x => x.IsLive && left.Contains(x.Id)).Select(x => x.Id), cancellationToken)).Overlaps(VictimRoles);
-        _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes, wasOffender);
+        _reportsCleared[line.RecordId] = new ClearedReport(line.Id, line.RecordId, people, left, isStillOn, victimGoes, wasOffender, onlyDrove);
         // Left on purpose, and said so: the certificate and the notice to the court would otherwise say that nothing of the person is on the report.
         if (isStillOn)
             NotCleared(CourtOrderStoreRules.PeopleOnReports, line.Id, unnamed.Count);
@@ -416,7 +443,7 @@ internal sealed partial class CourtOrderRemoval
         var moved = gone.Where(o => _moves.ContainsKey(("IncidentOffenders", o.Id))).Select(o => o.Number).ToHashSet();
         var numbers = gone.Select(o => o.Number).Except(moved).ToHashSet();
         // One that names nobody is the person's when none that does is, or somebody else's. The report's unknown offender is nobody's.
-        if (report.WasOffender && gone.Count == 0)
+        if (report.CanBeAnyOffender && gone.Count == 0)
             found.OfNobodyNamed += offenders.Count(o => o.Name is null && o.Number != IncidentOffender.UnknownSequenceNumber);
 
         var victims = await RowsAsync("IncidentVictims", "Relationships", "VictimType");
@@ -487,7 +514,7 @@ internal sealed partial class CourtOrderRemoval
             else if (moved.Contains(number) && offender.SkipLast(1).Any(c => row[3 + 1 + Array.IndexOf(offender, c)] is string { Length: > 0 }))
                 found.Edits.Add((texas.Name, id, offender.SkipLast(1).ToDictionary(c => c, _ => (object?)null)));
             // One the report says is unknown is nobody's. A number that no row has can be of an offender taken off it before, this one or another.
-            else if (report.WasOffender && number != IncidentOffender.UnknownSequenceNumber && !offenders.Exists(o => o.Number == number))
+            else if (report.CanBeAnyOffender && number != IncidentOffender.UnknownSequenceNumber && !offenders.Exists(o => o.Number == number))
                 found.OfNobodyListed++;
         }
     }

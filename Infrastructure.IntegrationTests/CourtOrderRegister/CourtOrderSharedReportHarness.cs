@@ -156,6 +156,14 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = '02ST' WHERE \"IncidentId\" = {r.IncidentId}");
     }
 
+    /// <summary>As if the report's vehicle had never named the person: it names nobody.</summary>
+    protected async Task WithoutTheirVehicleAsync(SharedReport r)
+    {
+        await using var db = CreateDb();
+        await db.VehicleInvolvements.Where(v => v.OwnerId == r.IncidentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.DriverNameId, (Guid?)null).SetProperty(v => v.OwnerNameId, (Guid?)null));
+    }
+
     protected async Task TellAsync(Guid incidentId, string title, string content) =>
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, title, content));
 
