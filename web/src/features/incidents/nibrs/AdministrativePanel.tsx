@@ -171,6 +171,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
           <SelectField
             id="nibrs-cargo-theft"
             label="Cargo theft (DE 2A)"
+            description={props.cargoMark}
             options={cargoOptions}
             selectedKey={cargoValue}
             onSelectionChange={(key) => {
@@ -182,7 +183,6 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
                 .finally(() => setCargoSending((n) => n - 1));
             }}
           />
-          {props.cargoMark && <p className={styles.muted}>{props.cargoMark}</p>}
         </div>
       )}
       {cargoProblem !== undefined && (

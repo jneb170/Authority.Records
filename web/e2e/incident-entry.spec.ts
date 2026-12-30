@@ -2,7 +2,7 @@
 // page, and the one save. Driven by role and name, by the keyboard alone, and again on a phone's width.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { antiforgery, chooseFirst, fillDateTime, signInAsVisitor, watchForErrors } from './helpers';
+import { antiforgery, chooseFirst, fillDateTime, focusInView, signInAsVisitor, watchForErrors } from './helpers';
 import { keepsLayoutRules } from './interfaceHelpers';
 
 /** The saves the page sent, with each answer's status: a second press must not send a second one. */
@@ -426,6 +426,105 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toBeFocused();
     await expect(page.getByText(/^Add what you saw and did\./)).toBeVisible();
     expect(saves).toEqual([]);
+    noErrors();
+  });
+
+  test('a vehicle burglary kept as a draft shows what was filled in, follows an item found missing later, and the submit is its check', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const choose = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    // On file already: on a draft, an item is chosen from the property index.
+    const serial = aSerial();
+    const filed = await page.request.post('/api/v1/property', {
+      headers: await antiforgery(page),
+      data: {
+        details: {
+          propertyDescriptionCode: '07',
+          isIdentifiable: true,
+          serialNumber: serial,
+          serialNumberState: 'Known',
+          make: 'Lenovo',
+        },
+      },
+    });
+    expect(filed.status(), await filed.text()).toBe(201);
+
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /Vehicle burglary/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Vehicle burglary/ })).toBeVisible();
+    await fillDateTime(page, 'Last seen fine', aMinute());
+    await fillDateTime(page, 'Found', aMinute(90));
+    await chooseFirst(page, 'Location', 'Ave');
+    await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await choose('Was anything taken?', 'No');
+    await choose(/chosen out of bias/, 'No');
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    await expect(page.getByText('You are editing')).toBeAttached();
+
+    // Open, with each answer nobody chose marked, and nothing to close it until the check.
+    const state = page.getByRole('region', { name: /^NIBRS/ }).first();
+    await expect(state).toContainText('Some of these were filled in from the type. Check them.');
+    await expect(state).toContainText(/Attempted\s+filled in, check it/);
+    await expect(state).toContainText(/Not Applicable\s+usual answer, check it/);
+    await expect(state.getByRole('button', { name: /(Open|Close) NIBRS/ })).toHaveCount(0);
+    expect(await fits()).toBe(true);
+    await keepsLayoutRules(page, 'a draft with its answers filled in, on a phone');
+
+    // The narrative starts from the entries, which alone are none.
+    const narratives = page.getByRole('region', { name: 'Narratives' });
+    await narratives.getByRole('button', { name: 'Start from the entries' }).tap();
+    const narrative = narratives.getByRole('textbox', { name: /^Narrative/ });
+    await expect(narrative).toHaveValue(
+      /^Nothing was reported taken from a vehicle parked at .+ between .+ and .+\. No suspect was seen\.$/,
+    );
+    await expect(narrative).toBeFocused();
+    await narratives.getByRole('button', { name: 'Add narrative' }).tap();
+    await expect(narrative).toHaveAccessibleDescription(/Add what you saw and did\./);
+    await narrative.press('Control+End');
+    await page.keyboard.type(' The rear window was broken.');
+    await narratives.getByRole('button', { name: 'Add narrative' }).tap();
+    await expect(narratives.getByRole('article')).toContainText('No suspect was seen. The rear window was broken.');
+
+    // The owner finds a laptop missing: what was filled in as an attempt with nothing taken follows it.
+    await page.getByRole('button', { name: 'Add property' }).tap();
+    const property = page.getByRole('region', { name: 'Property', exact: true });
+    const add = property.getByRole('region', { name: 'Add property to the report' });
+    await focusInView(add.getByRole('combobox', { name: /Item in the property index/ }));
+    await page.keyboard.type(serial);
+    await page
+      .getByRole('option', { name: /Lenovo/ })
+      .first()
+      .tap();
+    await add.getByRole('button', { name: /Role on this report/ }).tap();
+    await page.getByRole('option', { name: 'Stolen' }).tap();
+    await add.getByRole('button', { name: 'Put on the report' }).tap();
+    await expect(property).toContainText(
+      'Updated after your change: attempted is now completed; the property answer "None" is taken off.',
+    );
+    await expect(state).toContainText(/Completed\s+filled in, check it/);
+
+    // Submitting is the check, and says so where it is pressed.
+    await page.getByRole('button', { name: /^Save/ }).tap();
+    const review = page.getByRole('region', { name: /^Supervisor review/ });
+    await expect(review).toContainText('Submitting the report records that you checked them.');
+    await expect(review).toContainText('completed;');
+    expect(await fits()).toBe(true);
+    await review.getByRole('button', { name: 'Submit for review' }).tap();
+    await expect(review).toContainText('Waiting for review');
+    await expect(state).toContainText(/Filled in from the type, checked by .+ C[SD]T\./);
+    await expect(state).not.toContainText('check it');
+    const { offenses } = await nibrsOf(page);
+    expect(offenses).toMatchObject([{ offenseCode: '23F', details: { attemptedCompleted: 'C' } }]);
     noErrors();
   });
 });
