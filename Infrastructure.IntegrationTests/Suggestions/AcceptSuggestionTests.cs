@@ -17,6 +17,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Suggestions;
 
@@ -246,9 +247,16 @@ public sealed class AcceptSuggestionTests : SuggestionHarness
         Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceSuggestionRefusal.NotValid),
             ((await StoredSuggestionAsync()).Status, (await StoredSuggestionAsync()).LastRefusal!.Value));
 
-        // A place that is not there, or that they may not read, is refused before anything is marked.
-        Assert.Equal("Linked location not found.",
-            (await Assert.ThrowsAsync<InvalidOperationException>(() => AcceptAsync(suggestion.Id, new SuggestedReportValues(LocationId: Guid.NewGuid())))).Message);
+        // A place that is not there, that is of another jurisdiction, or that they may not read, is refused before anything is marked.
+        var elsewhere = new LocationFactory().Create(Guid.NewGuid(), "Elsewhere Rd", "Austin", streetNumber: "100");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(elsewhere);
+            await db.SaveChangesAsync();
+        }
+        foreach (var missing in new[] { Guid.NewGuid(), elsewhere.Id })
+            Assert.Equal("Linked location not found.",
+                (await Assert.ThrowsAsync<InvalidOperationException>(() => AcceptAsync(suggestion.Id, new SuggestedReportValues(LocationId: missing)))).Message);
         var place = await CreateLocationAsync("Oak", "Plano");
         ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.LocationRead).ToHashSet());
         Assert.Equal("Linked location not found.",

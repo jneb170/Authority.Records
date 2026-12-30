@@ -217,7 +217,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
-    public async Task ALocationOutsideTheJurisdiction_IsRefusedAsAnUnknownOne_OnEverySave()
+    public async Task ALocationOutsideTheJurisdiction_IsRefusedAsAnUnknownOne_OnASaveAndANewReport()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
@@ -234,7 +234,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var number = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
         Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = number, description = "Kept", locationId = own })).StatusCode);
 
-        // The two requests that take a place (POST /incidents takes none).
+        // The report's own two requests that take a place (POST /incidents takes none; accepting a suggestion: AcceptSuggestionTests).
         foreach (var save in new Func<Guid, Task<HttpResponseMessage>>[]
                  {
                      place => client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = number, description = "Not kept", locationId = place }),

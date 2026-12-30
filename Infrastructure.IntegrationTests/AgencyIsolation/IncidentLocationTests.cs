@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -13,7 +14,7 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 /// The place of an incident is one of the location index its agency shares with the others of its jurisdiction, chosen by
 /// someone who may read that index. A save refuses another as one that does not exist, so the refusal says nothing about a
 /// location of agencies outside the jurisdiction. A place the report already has is kept. New reports are refused the same
-/// over HTTP (<c>IncidentApiTests.ALocationOutsideTheJurisdiction_IsRefusedAsAnUnknownOne_OnEverySave</c>).
+/// over HTTP (<c>IncidentApiTests.ALocationOutsideTheJurisdiction_IsRefusedAsAnUnknownOne_OnASaveAndANewReport</c>).
 /// </summary>
 public sealed class IncidentLocationTests : MasterIndexHarness
 {
@@ -134,5 +135,18 @@ public sealed class IncidentLocationTests : MasterIndexHarness
         await SaveAsync(request, incidentId, oak, "Written on");
 
         Assert.Equal((oak, "Written on"), await StoredAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task A_save_made_on_an_older_version_is_told_so_before_its_location_is_asked_about()
+    {
+        var gone = await DeletedLocationAsync();
+        var incidentId = await ReportAsync();
+        var older = Versioned(new SaveIncidentPageCommand(incidentId, Details("26-000801", "On the older version"), gone));
+        await SaveAsync(nameof(SaveIncidentPageCommand), incidentId, null, "Saved since");
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(older));
+
+        Assert.Equal((null, "Saved since"), await StoredAsync(incidentId));
     }
 }

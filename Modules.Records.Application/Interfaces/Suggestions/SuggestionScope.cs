@@ -108,7 +108,8 @@ internal sealed record SuggestedFieldsOfReport(string CallNumber, DateTime? Repo
 
 /// <summary>
 /// Writes the answer on the suggestion, and the report's source row, in the report's own save (D15, D16). Called by the handlers of
-/// the commands a person's own screens send, after every check of theirs: the suggestion adds none and lifts none.
+/// the commands a person's own screens send, after every check of theirs: the suggestion adds none, and lifts one. An undo puts the
+/// report's earlier place back without asking whether the person may read locations (<see cref="Incidents.IncidentLocationRules"/>).
 /// </summary>
 internal static class SuggestionCompletion
 {
