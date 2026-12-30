@@ -843,4 +843,8 @@ internal sealed class NoOrderCarriedOut : ICourtOrderExecutor
         throw new InvalidOperationException("This harness carries no order out.");
 
     public Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken) => Task.FromResult<bool?>(false);
+
+    public Task SaveEndingAsync(
+        IApplicationDbContext db, Modules.Records.Domain.Entities.CourtOrder order, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken) =>
+        db.SaveChangesAsync(cancellationToken);
 }

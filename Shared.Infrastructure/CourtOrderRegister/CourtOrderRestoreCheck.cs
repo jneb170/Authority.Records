@@ -188,6 +188,8 @@ public sealed partial class CourtOrderRestoreCheck(
             foreach (var entry in journal.Where(e => carriedOut.Contains(e.Id)))
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
         }
+        // That an order was reduced is about the register alone (PR 10b): it says nothing of a record, and shares its line's place with the order's lift.
+        known.RemoveAll(e => e.IsOfReduction);
         // An entry of a seal took nothing either, and neither did the lift of an order that sealed: the seal is put on again by the one, and nothing is
         // lifted by the other (B6).
         // So is the entry of a record retained and closed inside an order to destroy, and the end of its line (PR 7b-3): held with the seals, apart
@@ -289,6 +291,10 @@ public sealed partial class CourtOrderRestoreCheck(
                 .ToHashSetAsync(cancellationToken);
         if (unproven.Count > 0)
             named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
+                .Where(o => o.ReductionJournalEntryId != null && unproven.Contains(o.ReductionJournalEntryId.Value)).Select(o => o.ReductionJournalEntryId!.Value)
+                .ToListAsync(cancellationToken));
+        if (unproven.Count > 0)
+            named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
                 .Where(o => o.Lift!.JournalEntryId != null && unproven.Contains(o.Lift.JournalEntryId.Value)).Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken));
         // The end of a retained line is named by the line that ended (PR 7b-3).
         if (unproven.Count > 0)
@@ -335,10 +341,11 @@ public sealed partial class CourtOrderRestoreCheck(
                 }).ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
         // The end of a retained line is an entry of that line, after the one that sealed its record: the two say what happened, one after the other.
-        var doubted = carriedOut.Where(e => e.Entry is not null).GroupBy(e => e.Entry!.LineId)
+        var ofLines = carriedOut.Where(e => e is { Entry: not null, IsOfReduction: false }).ToList();
+        var doubted = ofLines.GroupBy(e => e.Entry!.LineId)
             .Where(line => line.Select(e => e.Entry!.Disposition).Where(d => d != CourtOrderJournalEntry.Lifted).Distinct().Count() > 1)
             .SelectMany(line => line.Select(e => e.Id)).ToHashSet();
-        doubted.UnionWith(carriedOut.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
+        doubted.UnionWith(ofLines.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
                                          // A lift is of an order of nondisclosure, or of one that sealed, or the end of a line that an order to destroy

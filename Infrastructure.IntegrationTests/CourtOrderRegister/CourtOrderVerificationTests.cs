@@ -20,24 +20,11 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// How a carried-out order ends (roadmap 1.20 PR 10a; D10, D27, D28 and B15 (f)) through the real pipeline: its letters are printed and recorded as sent, what
 /// the search finds since is decided, somebody verifies it, and the register forgets the person of an order that took records away.
 /// </summary>
-public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
+public sealed class CourtOrderVerificationTests : CourtOrderEndingHarness
 {
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        base.ConfigureServices(services);
-        services.AddSingleton<ICourtOrderHostFacts>(new CourtOrderHostFacts(Options.Create(new CourtOrderOptions())));
-    }
-
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));
 
     private static async Task<string?> CodeAsync(Func<Task> step) => (await Assert.ThrowsAsync<DomainException>(step)).Code;
-
-    private async Task<Guid> VersionAsync(Guid orderId) => Guid.Parse((await GetAsync(orderId)).Version);
-
-    private async Task SentAsync(Guid orderId, string kind, DateOnly? on = null) =>
-        await Send(new RecordCourtOrderLetterCommand(orderId, await VersionAsync(orderId), kind, on ?? Today, CourtOrders.CertifiedMail));
-
-    private async Task VerifyAsync(Guid orderId) => await Send(new VerifyCourtOrderCommand(orderId, await VersionAsync(orderId)));
 
     /// <summary>An expunction of one arrest, carried out.</summary>
     private async Task<(Guid OrderId, Record Removed)> RemovedAsync()
@@ -47,18 +34,6 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, removed.ArrestId));
         await CarryOutAsync(orderId);
         return (orderId, removed);
-    }
-
-    /// <summary>An order on which nothing was found, closed by two people.</summary>
-    private async Task<Guid> ClosedAsync(string kind, string outcome)
-    {
-        var orderId = await LogAsync(Today.AddDays(-5), kind);
-        await Send(new ProposeCourtOrderCloseCommand(orderId, null, outcome, "Searched by name and date of birth."));
-        var asker = Acting;
-        ActAs(Supervisor, AgencyA);
-        await Send(new ConfirmCourtOrderCloseCommand(orderId, outcome, await VersionAsync(orderId)));
-        ActAs(asker.UserId, asker.AgencyId);
-        return orderId;
     }
 
     /// <summary>The queue as it opens: what somebody still has to do something about.</summary>
@@ -374,8 +349,8 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
     }
 
     /// <summary>
-    /// What says that an order was reduced comes with PR 10b. Until then the check after a restore meets orders that ended, and leaves them, and what they closed, as
-    /// they are; a file of theirs that a backup brings back alone goes again.
+    /// Where nothing of the records came back, the check after a restore leaves orders that ended, and what they closed, as they are; a file of theirs that a backup
+    /// brings back alone goes again.
     /// </summary>
     [Fact]
     public async Task The_check_after_a_restore_leaves_an_order_that_ended_as_it_is_and_takes_its_files_again()
@@ -414,13 +389,6 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
             Assert.Equal(RecordRestrictions.Sealed, await MarksOfAsync(retaining.Kept.ArrestId));
             await using var db = CreateDb();
             Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == ended.ArrestId));
-        }
-
-        async Task EndAsync(Guid id)
-        {
-            foreach (var kind in (await GetAsync(id)).LettersOwed)
-                await SentAsync(id, kind);
-            await VerifyAsync(id);
         }
     }
 

@@ -1,14 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
-using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -16,37 +12,8 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// A record that an earlier order sealed, restricted, kept closed or let somebody see is removed by a later one (roadmap 1.20 PR 10b; 3.3, B11 (4)): the earlier
 /// order's line ends and forgets it in the same transaction, with what stands beside it.
 /// </summary>
-public sealed class CourtOrderRecordRemovedTests : CourtOrderRetainedLineHarness
+public sealed class CourtOrderRecordRemovedTests : CourtOrderEndingHarness
 {
-    protected override void ConfigureServices(IServiceCollection services)
-    {
-        base.ConfigureServices(services);
-        services.AddSingleton<ICourtOrderHostFacts>(new CourtOrderHostFacts(Options.Create(new CourtOrderOptions())));
-    }
-
-    /// <summary>An arrest whose report says nothing for anybody to read.</summary>
-    private async Task<Record> QuietArrestAsync(string number, string last = "Quillfeather", string first = "Marlowe")
-    {
-        var arrest = await ArrestAsync(number, last, first);
-        await WithoutTextAsync(arrest.IncidentId);
-        return arrest;
-    }
-
-    /// <summary>A later order to destroy the arrests, carried out by the custodian who is signed in.</summary>
-    private async Task<Guid> DestroyedAsync(params Guid[] arrests)
-    {
-        var orderId = await ConfirmedAsync([.. arrests.Select(a => (CourtOrders.ArrestRecord, a))]);
-        await CarryOutAsync(orderId);
-        return orderId;
-    }
-
-    private async Task<Guid> VersionAsync(Guid orderId) => Guid.Parse((await GetAsync(orderId)).Version);
-
-    private async Task SendLetterAsync(Guid orderId, string kind) =>
-        await Send(new RecordCourtOrderLetterCommand(orderId, await VersionAsync(orderId), kind, Today, CourtOrders.CertifiedMail));
-
-    private async Task VerifyAsync(Guid orderId) => await Send(new VerifyCourtOrderCommand(orderId, await VersionAsync(orderId)));
-
     private static void AssertEnded(CourtOrderScopeLine line)
     {
         Assert.True(line.IsEndedAsRemoved);
@@ -97,7 +64,7 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderRetainedLineHarness
         Assert.Contains("Removed since, under another order", certificate);
         Assert.DoesNotContain(r.ArrestRecordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), certificate);
 
-        await SendLetterAsync(sealing, CourtOrders.SealingVerifiedLetter);
+        await SentAsync(sealing, CourtOrders.SealingVerifiedLetter);
         await VerifyAsync(sealing);
         order = await OrderInDbAsync(sealing);
         Assert.Equal((CourtOrders.Verified, true, string.Empty), (order.Status, order.IsReduced, order.SubjectName));
@@ -112,7 +79,7 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderRetainedLineHarness
         var restricting = await NondisclosureAsync(first.NameId, (CourtOrders.ArrestRecord, first.ArrestId), (CourtOrders.ArrestRecord, second.ArrestId));
         await CarryOutAsync(restricting);
         foreach (var kind in (await GetAsync(restricting)).LettersOwed)
-            await SendLetterAsync(restricting, kind);
+            await SentAsync(restricting, kind);
         await VerifyAsync(restricting);
         Assert.False((await OrderInDbAsync(restricting)).IsReduced);
 

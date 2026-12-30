@@ -82,8 +82,8 @@ public sealed partial class CourtOrder
     public bool IsReduced { get; private set; }
 
     /// <summary>
-    /// The entry of the carried-out journal that says the order was reduced, by which a restored backup that has it whole is reduced again (D29). Written
-    /// with the reduction from PR 10b; its column is here so that PR 10b adds no migration.
+    /// The entry of the carried-out journal that says the order was reduced, by which a restored backup that has it whole is reduced again (D29). Null for an
+    /// order that was reduced again without one that can be relied on.
     /// </summary>
     public Guid? ReductionJournalEntryId { get; private set; }
 
@@ -358,6 +358,17 @@ public sealed partial class CourtOrder
     {
         if (!_scopeLines.Any(l => l.KeepsClosed))
             Authority = null;
+    }
+
+    /// <summary>
+    /// The carried-out journal says in this entry that the order was reduced: named with the reduction, in its save, so that an entry no order names is known
+    /// for an attempt that was undone.
+    /// </summary>
+    public void ReductionSaidBy(Guid journalEntryId)
+    {
+        if (!IsReduced || ReductionJournalEntryId is not null || journalEntryId == Guid.Empty)
+            throw new InvalidOperationException("Only an order that is reduced has one entry that says so.");
+        ReductionJournalEntryId = journalEntryId;
     }
 
     /// <summary>Refuses what cannot be asked of an order the register has reduced (D28): what it would be read from is gone.</summary>

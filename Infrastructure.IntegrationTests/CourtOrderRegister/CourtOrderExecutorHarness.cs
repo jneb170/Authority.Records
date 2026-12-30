@@ -150,6 +150,9 @@ public sealed class CourtOrderExecutorServices : IDisposable
             inner.BeginMarkingAsync(db, order, cancellationToken);
 
         public Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken) => inner.WasCarriedOutAsync(orderId, cancellationToken);
+
+        public Task SaveEndingAsync(IApplicationDbContext db, CourtOrder order, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken) =>
+            inner.SaveEndingAsync(db, order, byUserId, nowUtc, cancellationToken);
     }
 
     private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval
@@ -169,6 +172,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
                 await write(db);
             return await inner.DeleteAsync(cancellationToken);
         }
+
+        public void NoteEndings(IReadOnlyCollection<CourtOrder> orders) => inner.NoteEndings(orders);
 
         public async Task CommitAsync(CancellationToken cancellationToken)
         {

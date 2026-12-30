@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -48,10 +49,25 @@ public sealed class CourtOrderJournalEntry
     public const int FormatOfSeal = 5;
 
     /// <summary>
+    /// The form with <see cref="CourtOrderJournalContent.Reduction"/> (PR 10b): the register forgot whom an order was about. Nothing went, and it names no
+    /// record, so a version that does not know it reports it and hides nothing.
+    /// </summary>
+    public const int FormatOfReduction = 6;
+
+    /// <summary>
     /// The <see cref="Disposition"/> of the entry that says that an order of nondisclosure was lifted (D20). It is about the whole order, so
     /// <see cref="LineId"/> is the order's id.
     /// </summary>
     public const string Lifted = "Lift";
+
+    /// <summary>
+    /// The <see cref="Disposition"/> of the entry that says that an order ended and was reduced (D28): the register no longer knows whom it was about. As a
+    /// lift's, its <see cref="LineId"/> is the order's id.
+    /// </summary>
+    public const string Reduced = "Reduce";
+
+    /// <summary>What an entry says of an order as a whole, after it was carried out or without it: that a line was carried out is not said by one of these.</summary>
+    public static readonly IReadOnlyList<string> OfWholeOrder = [Lifted, Reduced];
 
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
@@ -91,7 +107,8 @@ public sealed class CourtOrderJournalEntry
         LineId = lineId;
         Disposition = disposition;
         RecordsEpoch = recordsEpoch;
-        Format = disposition == CourtOrders.Seal ? FormatOfSeal
+        Format = content.Reduction is not null ? FormatOfReduction
+            : disposition == CourtOrders.Seal ? FormatOfSeal
             : content.Mark is not null ? FormatOfMark
             : content.Identity is not null ? FormatWithIdentity
             : content.Texts is null ? FormatOfRows : FormatWithTexts;
@@ -123,7 +140,7 @@ public sealed class CourtOrderJournalEntry
 }
 
 /// <summary>What went with one scope line, or what it marked.</summary>
-/// <param name="RecordType">The kind of record the line named; for a lift, the order itself.</param>
+/// <param name="RecordType">The kind of record the line named; for a lift, or an order that was reduced, the order itself.</param>
 /// <param name="RecordId">Its internal id.</param>
 /// <param name="Rows">
 /// The rows deleted, by table: each row's id, or for a table whose rows have no id of their own, the column and id it was
@@ -137,6 +154,7 @@ public sealed class CourtOrderJournalEntry
 /// <param name="Texts">The texts of records that stay which somebody read for this line (D23, D29); null when there was none.</param>
 /// <param name="Identity">For a mistaken identity: what doing it again needs beside the rows; null for any other line.</param>
 /// <param name="Mark">For a line that marked its record, and for a lift: what writing the order again needs; null for any other line. Nothing went, so all else is empty.</param>
+/// <param name="Reduction">For an order that was reduced: what is left of it; null for any other entry. Nothing went, so all else is empty.</param>
 public sealed record CourtOrderJournalContent(
     string RecordType,
     Guid RecordId,
@@ -145,8 +163,13 @@ public sealed record CourtOrderJournalContent(
     IReadOnlyList<CourtOrderJournalFile> Files,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CourtOrderJournalText>? Texts = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalIdentity? Identity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalMark? Mark = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalMark? Mark = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CourtOrderJournalReduction? Reduction = null)
 {
+    /// <summary>An order that ended and was reduced (D28): what the register still says of it.</summary>
+    public static CourtOrderJournalContent OfReduction(Guid orderId, CourtOrderJournalReduction reduction) =>
+        new(AuditSubjects.CourtOrder, orderId, new Dictionary<string, IReadOnlyList<string>>(), [], [], Reduction: reduction);
+
     public static CourtOrderJournalContent OfMark(string recordType, Guid recordId, CourtOrderJournalMark mark) =>
         new(recordType, recordId, new Dictionary<string, IReadOnlyList<string>>(), [], [], Mark: mark);
 
@@ -163,6 +186,27 @@ public sealed record CourtOrderJournalContent(
 /// <param name="KindCode">One of <see cref="Modules.Records.Domain.Common.CourtOrderKinds"/>.</param>
 /// <param name="PersonNameId">For an incident or a case: the name record of the person the order protects, whose details a release copy withholds.</param>
 public sealed record CourtOrderJournalMark(int Year, long Number, string KindCode, Guid? PersonNameId);
+
+/// <summary>
+/// An order that the register reduced (D28, PR 10b): as much as it takes to reduce it again in a restored register that has it whole, or to write it again
+/// in one that does not have it. As the register itself then does, it says no name, court or cause number, and nothing that was typed.
+/// </summary>
+/// <param name="Year">With <paramref name="Number"/>, the agency's own number of the order.</param>
+/// <param name="KindCode">One of <see cref="Modules.Records.Domain.Common.CourtOrderKinds"/>.</param>
+/// <param name="Status">What it ended as: <see cref="CourtOrders.Verified"/> or <see cref="CourtOrders.NoRecords"/>.</param>
+/// <param name="EndedAtUtc">When somebody ended it. A removal that took its last record later is an entry of its own.</param>
+/// <param name="EndedByUserId">Who did. Of an order that found no records the register has only who confirmed its close.</param>
+/// <param name="KeptCourtReference">The agency kept the court and the cause number, so that they stay where a backup has them. They are not here.</param>
+/// <param name="ReceivedOn">The day the agency got the order.</param>
+/// <param name="Letters">The letters that were recorded as sent.</param>
+public sealed record CourtOrderJournalReduction(
+    int Year, long Number, string KindCode, string Status, DateTime EndedAtUtc, Guid? EndedByUserId, bool KeptCourtReference, DateOnly? ReceivedOn,
+    IReadOnlyList<CourtOrderJournalLetter> Letters);
+
+/// <param name="Kind">One of <see cref="CourtOrders.LetterKinds"/>.</param>
+/// <param name="Method">One of <see cref="CourtOrders.Methods"/>.</param>
+/// <param name="IsOfEarlierReceipt">It answered the order as it first arrived, before a corrected one.</param>
+public sealed record CourtOrderJournalLetter(string Kind, DateOnly SentOn, string Method, bool IsOfEarlierReceipt);
 
 /// <summary>What became of a wrongly named person's place on a record that stays (D17). It says who has it now, by id, and not who had it.</summary>
 /// <param name="Basis">One of <see cref="Modules.Records.Domain.Common.CourtOrders.IdentityBases"/>.</param>
