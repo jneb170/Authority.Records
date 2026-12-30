@@ -920,12 +920,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
         var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
-            description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified,
+            description, "Cat", "Group", "Person", NextUcrCode(), Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified,
             isCitationEligible: true, statuteCode: statuteCode, statuteCitation: statuteCitation);
         db.Charges.Add(charge);
         await db.SaveChangesAsync();
         return charge.Id;
     }
+
+    private int _chargesAdded;
+
+    /// <summary>A code no other charge of this host has, and no crime code: an agency's charges of one name are told apart by it.</summary>
+    private string NextUcrCode() => $"{9000 + Interlocked.Increment(ref _chargesAdded)}";
 
     /// <summary>Test arrangement only: adds an active Texas charge to an agency's catalogue; its id.</summary>
     public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge", bool active = true)
@@ -938,7 +943,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
         var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
-            description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified, false);
+            description, "Cat", "Group", "Person", NextUcrCode(), Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified, false);
         if (!active)
             charge.Deactivate();
         db.Charges.Add(charge);
