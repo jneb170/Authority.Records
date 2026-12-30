@@ -49,12 +49,14 @@ public sealed class UpdateIncidentDetailsHandler : IRequestHandler<UpdateInciden
                 $"{nameof(request.Details)}.{nameof(IncidentDetails.Description)}", cancellationToken) ?? string.Empty,
         };
 
+        var storedLocationId = incident.LocationId;
         incident.SetLocation(request.LocationId, _modificationContext);
         incident.UpdateDetails(
             details,
             request.OccurredOn,
             _modificationContext,
             EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)));
+        await IncidentLocationRules.EnsureChoosableAsync(_dbContext, incident, storedLocationId, cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

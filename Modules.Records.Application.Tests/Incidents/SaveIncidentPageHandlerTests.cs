@@ -20,7 +20,6 @@ public sealed class SaveIncidentPageHandlerTests
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
         var userId = Guid.NewGuid();
-        var locationId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
         var modificationContext = new UserModificationContext(userId);
@@ -43,6 +42,10 @@ public sealed class SaveIncidentPageHandlerTests
         var chargeToRemove = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Remove", "Cat", "Group", "Person", "001", OffenseLevel.MisdemeanorUnspecified, false);
         var chargeToAdd = new Charge(jurisdictionId, agencyId, UsStates.Texas, "Add", "Cat", "Group", "Person", "002", OffenseLevel.FelonyUnspecified, false);
 
+        // The place a save names is one of the jurisdiction's (IncidentLocationRules).
+        var location = new LocationFactory().Create(jurisdictionId, "Main St", "Austin", streetNumber: "100");
+        var locationId = location.Id;
+        db.Locations.Add(location);
         db.Incidents.Add(incident);
         db.Charges.AddRange(chargeToRemove, chargeToAdd);
         db.IncidentChargeLinks.Add(new IncidentChargeLink(jurisdictionId, incident.Id, chargeToRemove.Id, userId));

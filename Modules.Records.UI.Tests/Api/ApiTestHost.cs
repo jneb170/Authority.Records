@@ -1191,6 +1191,18 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.True(await command.ExecuteNonQueryAsync() >= 1);
     }
 
+    /// <summary>Test arrangement only: gives a location to another jurisdiction, as if one of its agencies had added it.</summary>
+    public async Task MoveLocationOutOfTheJurisdictionAsync(Guid locationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Locations SET JurisdictionId = upper($jurisdiction) WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$jurisdiction", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$id", locationId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
     public async Task SoftDeleteLocationAsync(Guid locationId)
     {
