@@ -36,10 +36,18 @@ public abstract class CourtOrderRestoreHarness : CourtOrderSharedReportHarness
     /// <summary>The check, on the request of <paramref name="caller"/>, which opened a maintenance window, or at start-up, on nobody's.</summary>
     protected async Task<CourtOrderRestoreReport> CheckAsync(SignedIn? caller = null)
     {
+        CourtOrderRestoreReport report = null!;
+        await RunAsync(caller, async () => report = await Check.RunAsync(CancellationToken.None));
+        return report;
+    }
+
+    /// <summary>Runs what the host runs, on the request of <paramref name="caller"/> or on nobody's.</summary>
+    protected async Task RunAsync(SignedIn? caller, Func<Task> run)
+    {
         (_checking, _caller.Value) = (true, caller);
         try
         {
-            return await Check.RunAsync(CancellationToken.None);
+            await run();
         }
         finally
         {

@@ -387,6 +387,9 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     protected sealed record Arrested(
         Guid IncidentId, long IncidentNumber, Guid ArrestId, Guid NameId, Guid OtherNameId, Guid WitnessId, Guid VehicleId, Guid PhotoId, Guid KeptPhotoId);
 
+    /// <summary>The name record of whoever <see cref="ArrestWithEverythingAsync"/> arrests.</summary>
+    protected virtual Task<Guid> ArrestedPersonAsync() => CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+
     protected async Task<Arrested> ArrestWithEverythingAsync()
     {
         var incidentId = await CreateIncidentAsync();
@@ -394,7 +397,7 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         long incidentNumber;
         await using (var db = CreateDb())
             incidentNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
-        var nameId = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var nameId = await ArrestedPersonAsync();
         var otherId = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
         var witnessId = await CreateNameAsync("Bystander", "Benedek", new DateTime(1982, 6, 7));
         // A photo of the person that no arrest brought.
@@ -495,6 +498,17 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         Assert.Equal(2, merges.Count);
         Assert.All(merges, m => Assert.Equal((string.Empty, "The same person."), (m.EvidenceCodes, m.Reason)));
     }
+
+    /// <summary>As if the order had been carried out this long ago; null for one whose pass after the commit never ran.</summary>
+    protected async Task CompletedAsync(Guid orderId, TimeSpan? ago)
+    {
+        await using var accounts = CreateAccountsDb();
+        await accounts.CourtOrderJournalEntries.Where(e => e.OrderId == orderId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, ago is { } a ? DateTime.UtcNow - a : (DateTime?)null));
+    }
+
+    /// <summary>When the second look is due: no request that was running at the commit can be left.</summary>
+    protected static TimeSpan Due => CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1);
 
     /// <summary>The table that names a removed record by design: the order itself.</summary>
     protected static readonly string[] MayNameIt = ["CourtOrderScopeLines"];

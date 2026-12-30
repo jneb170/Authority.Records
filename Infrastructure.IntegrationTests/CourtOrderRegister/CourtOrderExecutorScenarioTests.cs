@@ -135,7 +135,7 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
         var withoutArrest = await DraftReleaseCopyAsync(r.IncidentId, key => !key.StartsWith("arrest.", StringComparison.Ordinal));
         await IssueReleaseCopyAsync(withoutArrest);
         var other = Guid.NewGuid();
-        await PublishBlotterAsync(r, other);
+        await PublishBlotterAsync(r.ArrestId, "AR-26-CO1", other);
         await using (var db = CreateDb())
         {
             Assert.Equal(2, await db.ReleaseCopyFiles.CountAsync());
@@ -314,26 +314,6 @@ public sealed class CourtOrderExecutorScenarioTests : CourtOrderExecutorHarness
         await using var db = CreateDb();
         await db.ReleaseRequests.ExecuteUpdateAsync(s => s.SetProperty(x => x.Description, string.Empty).SetProperty(x => x.ClosingSummary, (string?)null));
         await db.Database.ExecuteSqlRawAsync("UPDATE \"ReleaseRequestEntries\" SET \"Note\" = NULL");
-    }
-
-    private async Task PublishBlotterAsync(Record r, Guid other)
-    {
-        var now = DateTime.UtcNow;
-        BlotterRowContent Row(string type, Guid id, string number) => new($"{type.ToLowerInvariant()}.{id:D}", type, id, number, BlotterTreatment.Full, [], false,
-            new BlotterPrintedRow(type, number, "Monday", "Theft", null, null, null));
-        var file = Encoding.UTF8.GetBytes("the blotter as published");
-        var sha = IssuedPublicOutputFile.HashOf(file);
-        await using var db = CreateDb();
-        var prepared = PreparedPublicOutput.PrepareBlotter(JurisdictionId, AgencyA, Today,
-            PublicOutputContent.Serialize(new BlotterContent(Today, [Row(AuditSubjects.Arrest, r.ArrestId, "AR-26-CO1"), Row(AuditSubjects.Incident, other, "26-OTHER")], "", [])),
-            new string('a', PublicOutputs.Sha256Length), 2, 0, [], UserA, now);
-        var issued = IssuedPublicOutput.Issue(prepared, Guid.NewGuid(), "P-2026-000777", sha,
-            [(AuditSubjects.Arrest, r.ArrestId), (AuditSubjects.Incident, other)], [], null, UserB, now);
-        prepared.MarkIssued(issued.Id);
-        db.PreparedPublicOutputs.Add(prepared);
-        db.IssuedPublicOutputs.Add(issued);
-        db.IssuedPublicOutputFiles.Add(IssuedPublicOutputFile.For(issued, file, now));
-        await db.SaveChangesAsync();
     }
 
     [Fact]
