@@ -58,7 +58,8 @@ public sealed class CourtOrderInspectionPrint
 // The inspection order (roadmap 1.20; 3.3 D19, amendment B12). It changes no record and gives nobody a wider read: it lets a custodian of records print the
 // sealed records it lists for the person it names, until its last day. It runs Received, then CarriedOut when a custodian opens it, then Verified when the
 // inspection is over. No scope is confirmed and no second person is asked: the custodian is the one person the law lets reach these records, and every
-// print is logged against the order. It is never reduced: it is the record of who was shown a sealed record.
+// print is logged against the order. Its own close never reduces it: it is the record of who was shown a sealed record. Once other orders have removed every
+// record it lists it is reduced as any order left with no record is (B11 (4)), and forgets whom it named and for whom each print was made.
 public sealed partial class CourtOrder
 {
     /// <summary>For an inspection order: which kind of inspector it names (<see cref="CourtOrderKind.Inspectors"/>); null for every other order.</summary>

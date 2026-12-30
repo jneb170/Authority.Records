@@ -117,7 +117,7 @@ public sealed record CourtOrderNameFieldChoice(Guid NameId, string Field, string
 /// One field of a name record itself (its FBI number, its local number, its fingerprint classification, its method of operation) on a line that seals a
 /// record the name is on (B7). Until the order is carried out it is the decision to clear or to keep, for the content that was read, whose digest it
 /// holds: a field changed since is undecided again. Once it is carried out only the cleared ones are left, each with what it held, so that a lift can put
-/// it back. The order is a custodian's alone by then (D21), and the line is never reduced (D28).
+/// it back. The order is a custodian's alone by then (D21), and the line keeps it until the lift, or until another order removes its record (B11 (4)).
 /// </summary>
 public sealed class CourtOrderLineNameField
 {
