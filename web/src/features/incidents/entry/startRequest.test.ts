@@ -13,6 +13,7 @@ import {
   narrativeToSave,
   personErrors,
   refusedPart,
+  joinedVictimTypes,
   startQuestions,
   takeItemOff,
   takeItemOnFile,
@@ -302,8 +303,16 @@ describe('a person as a sentence names them', () => {
 describe('takeRecordOnFile', () => {
   it('makes one entry of two when the record is on the page already, with the roles of both', () => {
     expect(takeRecordOnFile([onFile, typed], 'b', { id: 'name-1', label: 'Doe, Jane' })).toEqual([
-      { ...onFile, roleIds: ['role-w', 'role-r'] },
+      { ...onFile, roleIds: ['role-w', 'role-r'], joined: ['b'] },
     ]);
+  });
+
+  it('leaves the kind of victim that was answered for the entry that went with the one that stays', () => {
+    const joined = takeRecordOnFile([onFile, typed], 'b', { id: 'name-1', label: 'Harlan Outfitters' });
+    expect(joinedVictimTypes({ b: 'B' }, joined)[onFile.ref]).toBe('B');
+    // Its own answer stands, and one that joined nothing gets none.
+    expect(joinedVictimTypes({ b: 'B', [onFile.ref]: 'G' }, joined)[onFile.ref]).toBe('G');
+    expect(joinedVictimTypes({ b: 'B' }, [onFile])[onFile.ref]).toBeUndefined();
   });
 
   it('changes nothing for a key the page does not hold', () => {

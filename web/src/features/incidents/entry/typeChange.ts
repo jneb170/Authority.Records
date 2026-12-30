@@ -21,6 +21,9 @@ export type TypeChangeResult = components['schemas']['IncidentEntryTypeChangeDto
 /** What the dialog asks where the new type leaves it open: the kind of theft, and whether it was a robbery. */
 export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'force'>;
 
+/** The type the report has now: all of it where the list for entry holds it, and its pattern alone where it does not. */
+export type TypeNow = Pick<EntryChoice, 'pattern'> & Partial<Pick<EntryChoice, 'putsChargeOn' | 'charges'>>;
+
 export interface TypeChange {
   removeOffenses: { id: string; code: string; name: string }[];
   removeCharges: { id: string; name: string }[];
@@ -61,8 +64,7 @@ export function typeChange(
   nibrs: Pick<IncidentNibrs, 'offenses' | 'charges' | 'property' | 'filledAnswers' | 'filledChargeIds'>,
   to: Pick<EntryChoice, 'pattern' | 'kind' | 'putsChargeOn' | 'charges'>,
   asked: TypeAnswers,
-  /** The pattern the report's type has now. */
-  fromPattern?: string,
+  from?: TypeNow,
 ): TypeChange {
   const crime = entryPattern(to.pattern)?.crime;
   const charge = to.putsChargeOn ? to.charges[0] : undefined;
@@ -70,7 +72,11 @@ export function typeChange(
   const [removed, kept] = [nibrs.charges, nibrs.charges].map((all, at) =>
     all.filter((c) => (typesOwn(c.chargeId) && c.chargeId !== charge?.id) === (at === 0)),
   ) as [IncidentNibrs['charges'], IncidentNibrs['charges']];
-  const addCharge = charge && !kept.some((c) => c.chargeId === charge.id) ? charge : undefined;
+  // The charge the report's type puts on, and the report has not: the officer took it off, and it stays off under any type
+  // that names it, the report's own included.
+  const takenOff = from?.putsChargeOn ? from.charges?.[0]?.id : undefined;
+  const addCharge =
+    charge && charge.id !== takenOff && !kept.some((c) => c.chargeId === charge.id) ? charge : undefined;
 
   const items = itemsOf(nibrs);
   const answers = { ...noCrimeAnswers, ...asked, items, anythingTaken: items.length > 0 ? 'yes' : '' } as const;
@@ -85,7 +91,7 @@ export function typeChange(
   // Between two types of a theft from a car, the report's own offenses hold what the officer said was attached to it, which an
   // item on file does not say.
   const asNow =
-    crime === 'VehicleBurglary' && entryPattern(fromPattern ?? '')?.crime === crime
+    crime === 'VehicleBurglary' && entryPattern(from?.pattern ?? '')?.crime === crime
       ? [...new Set(nibrs.offenses.map((o) => o.offenseCode))].filter((code) => isPatternOffense(code, crime))
       : [];
   const codes = !crime || why ? [] : asNow.length > 0 ? asNow : crimeOffenses(crime, answers, ctx);

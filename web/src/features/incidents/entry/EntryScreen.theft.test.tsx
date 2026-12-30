@@ -119,7 +119,9 @@ interface Body {
   victims: { personRef: string; details: { victimType: string; offenseCodes: string[] } }[];
   filledAnswers: { answer: string; value: string; kind: string }[];
 }
+const { ApiProblem } = await import('../../../api/problems');
 const sent: Body[] = [];
+let refuseNext: ((body: Body) => Error) | undefined;
 const saved = { id: 'i1', recordNumber: 10101, details: { incidentNum: '26-004600', description: '' } };
 const answer = (data: unknown) => Promise.resolve({ data });
 vi.mock('../../../api/client', async (original) => ({
@@ -137,6 +139,9 @@ vi.mock('../../../api/client', async (original) => ({
     POST: async (path: string, init: { body: Body }) => {
       if (path === '/api/v1/incidents/start') {
         sent.push(structuredClone(init.body));
+        const refusal = refuseNext?.(init.body);
+        refuseNext = undefined;
+        if (refusal) throw refusal;
         return { data: { incident: saved, recordNumber: 10101, linked: [] } };
       }
       return answer({ items: [] });
@@ -169,11 +174,13 @@ const changeTo = async (name: string) => {
 };
 const forceQuestion = 'Was any force or threat used, or did the victim resist?';
 
-async function addShop() {
+async function addShop(role: RegExp = /^Victim/) {
   await user.click(await screen.findByRole('button', { name: 'Add a business' }));
   await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Harlan Outfitters');
   await user.click(button('Add to the report'));
-  await user.click(await screen.findByRole('button', { name: /^Victim/ }));
+  if (role.source === '^Victim') return user.click(await screen.findByRole('button', { name: role }));
+  await user.click(await screen.findByRole('button', { name: /Role of Harlan Outfitters/ }));
+  await user.click(await screen.findByRole('option', { name: role }));
 }
 async function addCoat() {
   await choose('Did they get away with anything?', 'Yes');
@@ -184,6 +191,7 @@ async function addCoat() {
 
 beforeEach(() => {
   sent.length = 0;
+  refuseNext = undefined;
 });
 
 describe('the theft page', () => {
@@ -228,6 +236,42 @@ describe('the theft page', () => {
       expect.arrayContaining(['offense=23C', '9=08', '24=23C']),
     );
     expect(body.filledAnswers.some((f) => f.answer === '25')).toBe(false);
+  });
+
+  it('files the shop as the victim also where it was entered twice and is one record on file', async () => {
+    mount('t2');
+    await choose(forceQuestion, 'No');
+    await addShop(/^Reporting Party/);
+    await addShop();
+    await choose('What kind of victim is Harlan Outfitters?', /Business/);
+    const candidate = { nameId: 'n1', recordNumber: 41, lastOrBusinessName: 'Harlan Outfitters', nameType: 'Business' };
+    const matches = [{ action: 2, candidate: { ...candidate, firstName: null, middleName: null, evidence: [] } }];
+    refuseNext = (body) =>
+      new ApiProblem(409, {
+        status: 409,
+        code: 'report.possible-duplicates',
+        people: body.people.map(({ ref }) => ({ ref, matches })),
+        reports: [],
+      } as never);
+    await saveDraft();
+    const asked = within(await screen.findByRole('region', { name: /^Before this is saved/ }));
+    for (const use of asked.getAllByRole('button', { name: /^Use this one/ })) await user.click(use);
+    await user.click(asked.getByRole('button', { name: 'Save as draft with these answers' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const [shop, ...others] = sent[1]?.people ?? [];
+    expect([shop, others]).toEqual([expect.objectContaining({ nameId: 'n1' }), []]);
+    expect(sent[1]?.victims).toEqual([
+      expect.objectContaining({ personRef: shop?.ref, details: { victimType: 'B', offenseCodes: ['23C'] } }),
+    ]);
+  });
+
+  it('says why a business with the role Suspect is no offender for the state report', async () => {
+    mount('t2');
+    await choose(forceQuestion, 'No');
+    await choose('Do we know who did it?', /We know who/);
+    expect(block().getByText('Nobody yet: give them the role Suspect under Who.')).toBeInTheDocument();
+    await addShop(/^Suspect/);
+    expect(block().getByText(/^Nobody yet: only a person is an offender for the state report/)).toBeInTheDocument();
   });
 
   it('fills in no offense with force or a threat, says so, and keeps what was entered', async () => {
@@ -419,6 +463,16 @@ describe('"Change type" on the entry page', () => {
       'status',
     );
     expect(screen.queryByRole('radiogroup', { name: 'What kind of theft?' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing more of the sentences of the type before', async () => {
+    mount('t3');
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    await user.click(button('Save and submit'));
+    expect(await screen.findByText(/^Add what you saw and did\./)).toBeInTheDocument();
+    await changeTo('Other information report');
+    expect(screen.queryByText(/^Add what you saw and did/)).not.toBeInTheDocument();
   });
 
   it('saves nothing of a crime on a report of none, and says that it is kept', async () => {

@@ -321,8 +321,8 @@ export function WhoPart({
           {typingHeld && (
             <p id={typingHoldId} tabIndex={-1} className={own.entryError}>
               {typing.ref !== undefined
-                ? `Nothing is saved yet: the change to this person is not kept. Press “Keep the change” or “${dropLabel(typing)}”, and save again.`
-                : `Nothing is saved yet: this person is not on the report. Add them, or press “${dropLabel(typing)}”, and save again.`}
+                ? `Nothing is saved yet: the change to ${typedThing(typing)} is not kept. Press “Keep the change” or “${dropLabel(typing)}”, and save again.`
+                : `Nothing is saved yet: ${typedThing(typing)} is not on the report. Add ${typing.kind === 'organization' ? 'it' : 'them'}, or press “${dropLabel(typing)}”, and save again.`}
             </p>
           )}
           {typing.kind === 'organization' ? (
@@ -513,6 +513,8 @@ function useDescribedAs(enabled: boolean) {
 
 /** The button that puts what is typed away: nothing of it reaches the report. */
 const dropLabel = (typing: TypedPerson) => (typing.ref !== undefined ? 'Leave it as it was' : 'Don’t add');
+
+const typedThing = (typing: TypedPerson) => (typing.kind === 'organization' ? 'this business' : 'this person');
 
 /** The name search's label: the page names it too, where text in it was not chosen. */
 export const searchLabel = (people: number, takesBusinesses: boolean) =>

@@ -532,6 +532,8 @@ export interface StateBlockProps {
   checkedBy: string;
   /** Whether this person may put people on a report: without it Who has none, and none can be given a role there. */
   addsPeople: boolean;
+  /** Whether a business has the role Suspect: it is no offender for the state report, which the block then says. */
+  suspectsNoPerson?: boolean;
 }
 
 /** "For the state report": what was filled in, what the officer chose, and what is always asked. */
@@ -547,6 +549,7 @@ export function StateBlock({
   held,
   checkedBy,
   addsPeople,
+  suspectsNoPerson = false,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
   const offenseCodes = state.offenses.map((o) => o.offenseCode);
@@ -767,9 +770,11 @@ export function StateBlock({
               <span className={own.quiet}>
                 {answers.whoDidIt === ''
                   ? 'Answer “Do we know who did it?” above.'
-                  : addsPeople
-                    ? 'Nobody yet: give them the role Suspect under Who.'
-                    : nobodyWithoutRole}
+                  : !addsPeople
+                    ? nobodyWithoutRole
+                    : suspectsNoPerson
+                      ? 'Nobody yet: only a person is an offender for the state report. Under Who, a business has the role Suspect.'
+                      : 'Nobody yet: give them the role Suspect under Who.'}
               </span>
             )}
           </Dd>

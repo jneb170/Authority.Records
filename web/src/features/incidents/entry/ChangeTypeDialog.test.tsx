@@ -33,6 +33,10 @@ const types = [
   type('t3', 'Vehicle burglary', 'VehicleBurglary'),
   type('t5', 'Vandalism', 'Vandalism'),
   type('t6', 'Parts taken', 'VehicleBurglary'),
+  type('t7', 'Theft with a charge', 'Theft', {
+    putsChargeOn: true,
+    charges: [{ id: 'c1', name: 'Theft under $750', outsidePattern: false, nibrsCodes: ['23H'] }],
+  }),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -185,7 +189,21 @@ it('lists the types that have a page, without the one the report has', async () 
     'Theft',
     'Shoplifting',
     'Parts taken',
+    'Theft with a charge',
   ]);
+});
+
+it('does not put back a charge the officer took off, where the report’s own type is chosen to correct the kind', async () => {
+  const own = { id: 't7', name: 'Theft with a charge', pattern: 'Theft' };
+  typeNow = own;
+  mount({ incident: { ...draft, entryType: own } as Incident });
+  await chooseType('Theft with a charge');
+  await user.click(dialog().getByRole('radio', { name: /yard or a porch/ }));
+  expect(says('Goes on')).toHaveTextContent('23H');
+  expect(says('Goes on')).not.toHaveTextContent('Theft under $750');
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ entryTypeId: 't7', addOffenseCodes: ['23H'], addChargeIds: [] });
 });
 
 it('reads the report again after a refusal, and says why with the dialog open', async () => {

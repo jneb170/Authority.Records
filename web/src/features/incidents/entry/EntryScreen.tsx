@@ -104,6 +104,7 @@ import {
   answeredReports,
   changedSince,
   holdsTyped,
+  joinedVictimTypes,
   personErrors,
   refusedPart,
   startCodes,
@@ -581,7 +582,11 @@ function EntryForm({
           recoveredRoleId,
           state: crimeState(
             crime,
-            { ...crimeAnswers, items: with_.items ?? crimeAnswers.items },
+            {
+              ...crimeAnswers,
+              items: with_.items ?? crimeAnswers.items,
+              victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
+            },
             contextOf(with_.people ?? people, premiseType),
           ),
         }
@@ -779,7 +784,8 @@ function EntryForm({
         if (heldByCrime(then, answered.items ?? takenItems)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
-          setPeopleErrors(new Map(noRole.map((p) => [p.ref, ['Choose a role, or take this person off.']])));
+          const what = (p: StagedPerson) => (p.organization ? 'business' : 'person');
+          setPeopleErrors(new Map(noRole.map((p) => [p.ref, [`Choose a role, or take this ${what(p)} off.`]])));
           setFailedSaves((n) => n + 1);
           focusWhenPresent(() => document.getElementById(`${searchId}-role-${noRole[0]?.ref}`));
           return;
@@ -790,7 +796,11 @@ function EntryForm({
           { id: searchId, label: searchLabel(people.length, isCrime) },
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
-        if (answered.people) setPeople(answered.people);
+        const joined = answered.people;
+        if (joined) {
+          setPeople(joined);
+          setCrimeAnswers((a) => ({ ...a, victimTypes: joinedVictimTypes(a.victimTypes, joined) }));
+        }
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
         if (items) setCrimeAnswers((a) => ({ ...a, items }));
@@ -811,6 +821,8 @@ function EntryForm({
     setProblem(undefined);
     setWithoutType(false);
     setHeldQuestions([]);
+    // It speaks of the sentences of the type before.
+    setNarrativeError(undefined);
     setTypeSaid(`This report is now: ${next.name}. What you entered is kept.`);
     onChangeType(next);
   };
@@ -1375,6 +1387,7 @@ function EntryForm({
                 lists={codeLists.data}
                 patternName={pattern.crimeName}
                 victimLabels={new Map(people.map((p) => [p.ref, p.label]))}
+                suspectsNoPerson={inRole(roleValues.suspect, people).some((p) => p.organization)}
                 held={heldQuestions}
                 checkedBy={finishLabel}
               />

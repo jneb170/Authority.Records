@@ -248,7 +248,9 @@ function ChangeTypeForm({
   );
   const to = types.find((t) => t.id === toId);
   const crime = to && entryPattern(to.pattern)?.crime;
-  const change = to && draft ? typeChange(draft.nibrs, to, asked, draft.incident.entryType?.pattern) : undefined;
+  const typeNow = draft?.incident.entryType ?? undefined;
+  const from = choices.data?.types.find((t) => t.id === typeNow?.id) ?? typeNow;
+  const change = to && draft ? typeChange(draft.nibrs, to, asked, from) : undefined;
   const openQuestions = (): OpenQuestion[] => {
     if (crime !== 'Theft' || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });

@@ -65,6 +65,8 @@ export interface StagedPerson {
   review?: DuplicateReview | undefined;
   /** Other new entries of the page that the officer said are somebody else. */
   differentFromRefs: string[];
+  /** Entries of the page that went into this one, as the same record on file: what was answered of them is this one's. */
+  joined?: string[] | undefined;
 }
 
 /**
@@ -434,7 +436,15 @@ export function takeRecordOnFile(
   if (people.some((p) => p.ref !== ref && p.nameId === record.id))
     return people
       .filter((p) => p.ref !== ref)
-      .map((p) => (p.nameId === record.id ? { ...p, roleIds: [...new Set([...p.roleIds, ...typed.roleIds])] } : p));
+      .map((p) =>
+        p.nameId === record.id
+          ? {
+              ...p,
+              roleIds: [...new Set([...p.roleIds, ...typed.roleIds])],
+              joined: [...(p.joined ?? []), ref, ...(typed.joined ?? [])],
+            }
+          : p,
+      );
   return people.map((p) =>
     p.ref === ref
       ? {
@@ -449,6 +459,19 @@ export function takeRecordOnFile(
       : p,
   );
 }
+
+/** The kinds of victim answered, by entry: one that went into another entry leaves its answer there, unless that has its own. */
+export const joinedVictimTypes = (
+  victimTypes: Readonly<Record<string, string>>,
+  people: readonly StagedPerson[],
+): Record<string, string> =>
+  people.reduce<Record<string, string>>(
+    (all, p) => {
+      const said = all[p.ref] || p.joined?.map((ref) => victimTypes[ref]).find(Boolean);
+      return said ? { ...all, [p.ref]: said } : all;
+    },
+    { ...victimTypes },
+  );
 
 /** "Not the same": the records shown are confirmed as somebody else, with the reason where the agency asks for one. */
 export const answerNotTheSame = (

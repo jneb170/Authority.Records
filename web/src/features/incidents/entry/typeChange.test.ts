@@ -94,6 +94,19 @@ describe('typeChange', () => {
     const two = theft({ kind: 'Other', charges: [its('theft'), its('felony')] });
     expect(typeChange(report(), two, asked).addCharge).toBeUndefined();
   });
+  it('leaves off the charge the officer took off, under every type that puts it on', () => {
+    const now = theft({ putsChargeOn: true, charges: [its('theft')] });
+    const none = report({ charges: [], filledChargeIds: [] });
+    const say = { kindOfTheft: 'Shoplifting', force: 'no' } as const;
+    // The report's own type, chosen again to correct the kind, and another that puts the same charge on.
+    expect(typeChange(none, now, say, now).addCharge).toBeUndefined();
+    expect(typeChange(none, { ...now, kind: 'Other' }, asked, now).addCharge).toBeUndefined();
+    // Not taken off: the type it has puts on another one, or offers this one in a list, or says no more than its pattern.
+    const goesOn = { id: 'theft', name: 'Charge theft' };
+    expect(typeChange(none, now, say, { ...now, charges: [its('burglary')] }).addCharge).toEqual(goesOn);
+    expect(typeChange(none, now, say, theft({ charges: [its('theft'), its('felony')] })).addCharge).toEqual(goesOn);
+    expect(typeChange(none, now, say, { pattern: 'Theft' }).addCharge).toEqual(goesOn);
+  });
   it('fills in no offense with force, which is a robbery, and none before the kind is known', () => {
     const robbery = typeChange(report(), theft({ kind: 'PurseSnatched' }), { kindOfTheft: '', force: 'yes' });
     expect([robbery.addCodes, robbery.why]).toEqual([[], 'force']);
@@ -130,11 +143,11 @@ describe('typeChange', () => {
       filledAnswers: { answers: ['o1', 'o2'].map((entryId) => ({ answer: 'offense', entryId })) },
     });
     const other = theft({ id: 'v2', pattern: 'VehicleBurglary' });
-    const change = typeChange(nibrs, other, asked, 'VehicleBurglary');
+    const change = typeChange(nibrs, other, asked, { pattern: 'VehicleBurglary' });
     expect([change.removeOffenses, change.addCodes]).toEqual([[], []]);
     expect(change.keptOffenses.map((o) => o.code)).toEqual(['23F', '23G']);
     // From a theft the items are all there is to go by.
-    expect(typeChange(nibrs, other, asked, 'Theft').removeOffenses.map((o) => o.code)).toEqual(['23G']);
+    expect(typeChange(nibrs, other, asked, { pattern: 'Theft' }).removeOffenses.map((o) => o.code)).toEqual(['23G']);
   });
 
   it('takes the type’s offense off, and puts none on, for a report of no crime', () => {
