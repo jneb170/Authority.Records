@@ -385,7 +385,7 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d (built) |
-| [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
+| [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | 10a, 10b | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10; PR 6a to 7c (7b-4 apart) **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
