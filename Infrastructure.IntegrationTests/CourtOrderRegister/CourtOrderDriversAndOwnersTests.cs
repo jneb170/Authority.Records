@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
@@ -456,7 +457,11 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
 
         if (waits)
         {
-            Assert.Contains("all the report says of this person is that they drove a vehicle on it", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+            var refused = (await RefusedAsync(orderId)).Message;
+            Assert.Contains("the report does not say what this person's part in it was", refused, StringComparison.Ordinal);
+            // Whoever may not read vehicles can read this.
+            Assert.DoesNotContain("vehicle", refused, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("drove", refused, StringComparison.OrdinalIgnoreCase);
             var witness = await PutOnReportAsync(report, own.NameId, "Witness");
             await Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Obliterate, own.NameId, "The report is another's too.",
                 Instruction: "Adviser: take them out of it.", InvolvementIds: [witness]));
@@ -531,10 +536,10 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
     private static (int, int, int) Unfinished(CourtOrderRestoreReport report) => (report.RemovedAgain, report.Unresolved, report.Held);
 
     /// <summary>As the report's own screens save it: with when it was saved.</summary>
-    private async Task SetAsync(Guid entry, By by, Guid name)
+    private async Task SetAsync(Guid entry, By by, Guid name, DateTime? savedAt = null)
     {
         await using var db = CreateDb();
-        var now = DateTime.UtcNow;
+        var now = savedAt ?? DateTime.UtcNow;
         if (by == By.ItemOwner)
             await db.PropertyInvolvements.IgnoreQueryFilters().Where(x => x.Id == entry)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.OwnerNameId, name).SetProperty(x => x.ModifiedAt, now));
@@ -575,9 +580,12 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
     }
 
-    /// <summary>The backup is from before the order was entered, and says of one of the two vehicles that somebody else drove it: nobody is taken off the report on a guess.</summary>
+    /// <summary>
+    /// The backup is from before the order was entered, and names on one of the two vehicles whoever was there before the person. That neither names anybody is how the
+    /// order left them; of the one who was there before, nothing else is taken off the report: nobody is taken for the person on a guess.
+    /// </summary>
     [Fact]
-    public async Task Where_the_backup_has_two_people_on_the_vehicles_nobody_is_taken_off_on_a_guess()
+    public async Task A_vehicle_that_names_whoever_was_there_before_is_as_the_order_left_it_and_nothing_else_of_theirs_goes()
     {
         var other = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
         var (first, second) = (Guid.Empty, Guid.Empty);
@@ -585,6 +593,10 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         var (report, _) = await OfAnotherAsync();
         first = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, own.NameId);
         second = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, other);
+        var theirs = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.ItemOwner, other);
+        var entry = await PutOnReportAsync(report, other, "Suspect");
+        await PlantAsync("IncidentOffenders", ("IncidentId", report), ("SequenceNumber", 1), ("NameId", other), ("Age", "47"), ("Sex", "M"), ("Race", "W"));
+        await DeliverOutboxAsync();
         BackUp();
         await Send(new UpdateVehicleInvolvementCommand(second, new ReportVehicleFactsInput { DriverNameId = own.NameId }));
         var orderId = await LogAsync(Today.AddDays(-5));
@@ -594,11 +606,85 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         await CarryOutAsync(orderId);
         await RestoreAsync();
 
-        var found = await CheckAsync();
+        Assert.Equal((1, 0, 0), Unfinished(await CheckAsync()));
 
-        Assert.Equal((0, 1), (found.RemovedAgain, found.Unresolved));
-        Assert.Equal((own.NameId, other), (await NamedByAsync(first, By.Driver), await NamedByAsync(second, By.Driver)));
-        Assert.True((await MarksOfAsync(report)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        Assert.Equal((null, null), (await NamedByAsync(first, By.Driver), await NamedByAsync(second, By.Driver)));
+        Assert.Equal(other, await NamedByAsync(theirs, By.ItemOwner));
+        await using var db = CreateDb();
+        Assert.True(await db.NameInvolvements.AnyAsync(x => x.Id == entry && x.UnlinkedAtUtc == null));
+        Assert.Equal(other, Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == report)).Offenders).NameId);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+        Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+    }
+
+    /// <summary>
+    /// The arrest is another's, and says so: a vehicle on it that the order emptied is no reason to ask who that is. Only where the vehicle names the one arrested does
+    /// nothing say whether they are whom the order took off it, and the arrest stays hidden until somebody does.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task On_an_arrest_a_vehicle_is_emptied_again_where_it_does_not_name_the_one_arrested(bool namesArrestee)
+    {
+        var own = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await WithoutTextAsync(theirs.IncidentId);
+        var before = namesArrestee ? theirs.NameId : own.NameId;
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Arrest, theirs.ArrestId, By.Driver, before);
+        BackUp();
+        if (namesArrestee)
+            await Send(new UpdateVehicleInvolvementCommand(entry, new ReportVehicleFactsInput { DriverNameId = own.NameId }));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, theirs.ArrestId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        var found = await CheckAsync();
+        Assert.Equal(namesArrestee ? (0, 1) : (1, 0), (found.RemovedAgain, found.Unresolved));
+
+        Assert.Equal(namesArrestee ? before : null, await NamedByAsync(entry, By.Driver));
+        await using var db = CreateDb();
+        Assert.Equal(theirs.NameId, (await db.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == theirs.ArrestId)).NameId);
+        Assert.Equal(namesArrestee, (await MarksOfAsync(theirs.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+    }
+
+    /// <summary>
+    /// One line of the order waits for somebody and the other is done: what is there to do of the one that is done is done once, and the report of the one that waits
+    /// stays hidden however often the check runs.
+    /// </summary>
+    [Fact]
+    public async Task The_line_that_is_done_again_does_not_stand_for_the_one_that_waits()
+    {
+        var own = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await WithoutTextAsync(theirs.IncidentId);
+        var waits = await NameOnAsync(InvolvementOwnerTypes.Arrest, theirs.ArrestId, By.Driver, theirs.NameId);
+        var third = await ArrestAsync("AR-26-CO3", "Brack", "Ottoline", new DateTime(1971, 1, 1));
+        await WithoutTextAsync(third.IncidentId);
+        var done = await NameOnAsync(InvolvementOwnerTypes.Arrest, third.ArrestId, By.Driver, own.NameId);
+        BackUp();
+        await Send(new UpdateVehicleInvolvementCommand(waits, new ReportVehicleFactsInput { DriverNameId = own.NameId }));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, theirs.ArrestId, own.NameId);
+        await LineAsync(orderId, third.ArrestId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        for (var check = 0; check < 3; check++)
+        {
+            var found = await CheckAsync();
+            Assert.Equal((check == 0 ? 1 : 0, 1), (found.RemovedAgain, found.Unresolved));
+            // Whoever is put on it later is no concern of the order's, saved with a clock that is behind or not.
+            await SetAsync(done, By.Driver, theirs.NameId, DateTime.UtcNow.AddDays(-3));
+            Assert.True((await MarksOfAsync(theirs.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        }
+
+        Assert.Equal((theirs.NameId, theirs.NameId), (await NamedByAsync(waits, By.Driver), await NamedByAsync(done, By.Driver)));
+        Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
     }
 
     /// <summary>And whatever was saved since the order is as whoever saved it left it, where nothing says any more whom the order was about.</summary>

@@ -554,29 +554,30 @@ public sealed partial class CourtOrderRestoreCheck(
         var lines = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
                 .Select(o => new { o.Id, IsCarriedOut = o.CarriedOutAtUtc != null, Lines = o.ScopeLines.Select(l => new { l.Id, IsDone = l.JournalEntryId != null }).ToList() })
                 .ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => o.Lines.Where(l => o.IsCarriedOut || l.IsDone).Select(l => l.Id).ToHashSet());
-        // Of an order the backup does not have, only this check's own rows say how many of its lines were done again: with one left out, none is taken as settled.
+        // Of an order the backup does not have, only this check's own rows say which of its lines were done again.
         var doneAgain = (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
                 .Where(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredRecordsRemoved && orders.Contains(a.AggregateId))
                 .Select(a => new { a.AggregateId, a.Payload }).ToListAsync(cancellationToken))
-            .GroupBy(a => a.AggregateId).ToDictionary(g => g.Key, g => g.Sum(a => LinesIn(a.Payload)));
-        bool IsSettled(CourtOrderJournalEntry entry) => lines.TryGetValue(entry.OrderId, out var done)
-            ? done.Contains(entry.LineId)
-            : doneAgain.GetValueOrDefault(entry.OrderId) >= known.Where(e => e.Entry!.OrderId == entry.OrderId).Select(e => e.Entry!.LineId).Distinct().Count();
+            .GroupBy(a => a.AggregateId).ToDictionary(g => g.Key, g => g.SelectMany(a => LinesIn(a.Payload)).ToHashSet());
+        bool IsSettled(CourtOrderJournalEntry entry) =>
+            (lines.TryGetValue(entry.OrderId, out var done) || doneAgain.TryGetValue(entry.OrderId, out done)) && done.Contains(entry.LineId);
         // Of an order the backup does not have nothing says whom it took off: a vehicle or an item that somebody has saved since is as they left it.
-        return other.Concat(owned.Where(o => lines.ContainsKey(o.Entry.Entry!.OrderId) || o.Named.Exists(n => n.ChangedAtUtc <= o.Entry.Entry!.WrittenAtUtc)).Select(o => o.Entry))
+        return other.Concat(owned.Where(o => lines.ContainsKey(o.Entry.Entry!.OrderId) || o.Named.Exists(n => n.IsFromBefore(o.Entry.Entry!.WrittenAtUtc, o.Entry.Content!.Identity?.SubstituteNameId))).Select(o => o.Entry))
             .Where(e => !IsSettled(e.Entry!)).Select(e => e.Id).ToHashSet();
 
-        static int LinesIn(string? payload)
+        static IReadOnlyList<Guid> LinesIn(string? payload)
         {
             try
             {
                 using var document = JsonDocument.Parse(payload ?? "{}");
                 return document.RootElement is { ValueKind: JsonValueKind.Object } root
-                       && root.TryGetProperty("lines", out var count) && count.TryGetInt32(out var number) ? number : 0;
+                       && root.TryGetProperty("lineIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+                    ? ids.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.String).Select(id => Guid.TryParse(id.GetString(), out var line) ? line : Guid.Empty).ToList()
+                    : [];
             }
             catch (JsonException)
             {
-                return 0;
+                return [];
             }
         }
     }
@@ -791,7 +792,7 @@ public sealed partial class CourtOrderRestoreCheck(
             + (removal.LeftToAgencies.Count == 0 ? string.Empty : " Another agency's own log of a print of one of them stays, and that agency's administrator was told."),
             new
             {
-                lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
+                lines = of.Lines.Count, lineIds = of.Lines.Select(l => l.Id).ToList(), rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
                 ownersEmptied = removal.OwnersEmptied,
                 casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows.Count),
             }));

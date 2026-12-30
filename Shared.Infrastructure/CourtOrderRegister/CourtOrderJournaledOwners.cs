@@ -15,7 +15,11 @@ internal static class CourtOrderJournaledOwners
 
     /// <summary>One of those that names somebody.</summary>
     /// <param name="ChangedAtUtc">When somebody last saved the vehicle or the item on the record. An order writes past that, so a name entered after one is newer than its entry.</param>
-    public sealed record Named(string Table, string Column, Guid Id, Guid NameId, DateTime ChangedAtUtc);
+    public sealed record Named(string Table, string Column, Guid Id, Guid NameId, DateTime ChangedAtUtc)
+    {
+        /// <summary>Whether it is as it was before the order, whose entry was written then: nobody saved it since, and it does not name whom the order put in the person's place.</summary>
+        public bool IsFromBefore(DateTime writtenAtUtc, Guid? substitute) => ChangedAtUtc <= writtenAtUtc && NameId != substitute;
+    }
 
     /// <summary>How many of these edits take a name off one.</summary>
     public static int Count(IEnumerable<CourtOrderEdit> edits) =>
