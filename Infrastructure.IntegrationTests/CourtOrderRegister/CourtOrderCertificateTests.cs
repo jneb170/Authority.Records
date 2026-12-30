@@ -176,6 +176,12 @@ public sealed class CourtOrderCertificateTests : CourtOrderRetainedLineHarness
         Assert.Contains(Rows(await CertificateAsync(orderId), "not-cleared"),
             r => r.Contains($"One made before {Day(last.AddDays(-32))}, or on that day,", StringComparison.Ordinal)
                  && r.Contains($"deleted by {Day(last.AddDays(3))}, ", StringComparison.Ordinal));
+
+        // It is so whether or not the host says how long a backup is kept.
+        _host.BackupRetentionDays = null;
+        Assert.Contains(Rows(await CertificateAsync(orderId), "not-cleared"),
+            r => r.Contains($"One made before {Day(last.AddDays(-32))}, or on that day, can still hold the records as they were. How long each is kept is not stated by the host.",
+                StringComparison.Ordinal));
     }
 
     /// <summary>

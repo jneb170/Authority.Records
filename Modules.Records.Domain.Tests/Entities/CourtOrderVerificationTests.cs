@@ -301,6 +301,23 @@ public class CourtOrderVerificationTests
         marked.EnsureCertificatePossible(false);
     }
 
+    /// <summary>What can still be printed can be recorded as sent (D10). The letter that the verification rests on stays as it was recorded.</summary>
+    [Fact]
+    public void Of_a_verified_order_that_stays_whole_the_certificate_alone_can_still_go()
+    {
+        var order = CarriedOut(CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Seal);
+        Send(order, CourtOrders.SealingVerifiedLetter);
+        Verify(order);
+        Assert.Equal([CourtOrders.CertificateLetter], order.PossibleLetters);
+        Assert.Empty(order.LettersOwed);
+        Assert.Empty(order.VerificationWaitsFor(0, false));
+
+        Send(order, CourtOrders.CertificateLetter);
+        Assert.Equal([CourtOrders.CertificateLetter, CourtOrders.SealingVerifiedLetter], order.Letters.Select(l => l.Kind).Order(StringComparer.Ordinal));
+        Assert.Equal((CourtOrders.Verified, false), (order.Status, order.IsReduced));
+        Assert.Equal("court-order.status", Code(() => Send(order, CourtOrders.SealingVerifiedLetter)));
+    }
+
     [Fact]
     public void An_order_the_system_carries_out_again_after_a_restore_takes_no_letter_and_is_not_verified()
     {

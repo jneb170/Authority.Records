@@ -96,7 +96,8 @@ public sealed partial class CourtOrder
 
     /// <summary>
     /// The letters that can be recorded on the order as it stands, whether the law asks for them or not: those that say what became of it, and the
-    /// certificate of one that was carried out.
+    /// certificate of one that was carried out. One that is verified and stays whole can still have its certificate printed (<see cref="EnsureCertificatePossible"/>),
+    /// so that it went can be recorded too.
     /// </summary>
     public IReadOnlyList<string> PossibleLetters
     {
@@ -121,6 +122,8 @@ public sealed partial class CourtOrder
                         letters.Add(CourtOrders.ObliterationLetter);
                     letters.Add(CourtOrders.CertificateLetter);
                     return letters;
+                case CourtOrders.Verified:
+                    return [CourtOrders.CertificateLetter];
                 default:
                     return [];
             }
@@ -195,10 +198,14 @@ public sealed partial class CourtOrder
                 EnsureFoundSinceDecided(undecidedCandidates);
             return;
         }
-        throw Status is CourtOrders.CarriedOut or CourtOrders.NoRecords or CourtOrders.CannotIdentify
-            ? new DomainException(CourtOrders.LetterCode, $"\"{CourtOrders.LetterLabel(kind)}\" does not fit how this order ended.")
-            : new DomainException("court-order.status",
-                "A letter goes once the order is carried out, or once its close as no records or cannot identify is confirmed.");
+        throw Status switch
+        {
+            CourtOrders.CarriedOut or CourtOrders.NoRecords or CourtOrders.CannotIdentify =>
+                new DomainException(CourtOrders.LetterCode, $"\"{CourtOrders.LetterLabel(kind)}\" does not fit how this order ended."),
+            CourtOrders.Verified => new DomainException("court-order.status", "The order is verified already. Only its certificate can still go."),
+            _ => new DomainException("court-order.status",
+                "A letter goes once the order is carried out, or once its close as no records or cannot identify is confirmed."),
+        };
     }
 
     /// <summary>

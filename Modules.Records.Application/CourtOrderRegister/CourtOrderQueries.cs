@@ -185,7 +185,10 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// The order has ended and the register no longer keeps whom it was about (D28): <c>subjectName</c> is empty, the court's details, the matters and the set-asides
 /// are gone, and a line gives its record's type and what was done, but for a record the order lets the agency keep, whose line stays whole. It takes no change.
 /// </param>
-/// <param name="PossibleLetters">The letters that can be printed and recorded on the order as it stands, whether its law asks for them or not (D10).</param>
+/// <param name="PossibleLetters">
+/// The letters that fit how the order ended, whether its law asks for them or not (D10). One can still have to wait: each of an order that was carried out while
+/// <c>verificationWaitsFor</c> has Restore or Files, and the one that says the records are sealed while it has Candidates.
+/// </param>
 /// <param name="LettersOwed">Of those, the ones its law asks for and nobody recorded as sent. The order is not verified while there is one.</param>
 /// <param name="VerificationWaitsFor">
 /// What still has to happen before the order can be verified (D27): Restore, Files, Lines, Candidates or Letters. Empty for one that can be, that has ended, or that
@@ -629,7 +632,7 @@ public sealed class GetCourtOrderCandidatesHandler(
     public const string SetAside = "SetAside";
     public const string Undecided = "Undecided";
 
-    /// <summary>Of a sealing order that was carried out: nobody decided the record on it, and it is sealed by another (B15 (f)).</summary>
+    /// <summary>Of a sealing order that was carried out: nobody decided the record on it, and it is sealed already, by another order or as part of a record this one sealed (B15 (f)).</summary>
     public const string SealedApart = "Sealed";
 
     public async Task<CourtOrderCandidatesDto?> Handle(GetCourtOrderCandidatesQuery request, CancellationToken cancellationToken)

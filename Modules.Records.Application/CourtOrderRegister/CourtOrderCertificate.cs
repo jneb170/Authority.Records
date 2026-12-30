@@ -83,7 +83,7 @@ public sealed class PrintCourtOrderCertificateHandler(
 /// </summary>
 /// <param name="setAsides">Those of the order's set-asides whose record the caller can open.</param>
 /// <param name="foundSince">How many records the search finds now that nobody decided.</param>
-/// <param name="sealedApart">Of a sealing order: how many it finds that nobody decided on this order and that are sealed by another.</param>
+/// <param name="sealedApart">Of a sealing order: how many it finds that nobody decided on this order and that are sealed already, by another or as part of a record this one sealed.</param>
 /// <param name="textsLeft">How many texts beside a sealed record were read and left as they are.</param>
 internal sealed partial class CourtOrderCertificate(
     CourtOrder order,
@@ -259,9 +259,9 @@ internal sealed partial class CourtOrderCertificate(
         var gone = order.LastClearedAtUtc is { } later && later > order.CarriedOutAtUtc ? later : order.CarriedOutAtUtc ?? default;
         var on = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(gone, DateTimeKind.Utc), p.Zone));
         var kept = host.BackupRetentionDays is { } days
-            ? Text($"One made before {Day(on)}, or on that day, can still hold the records as they were. Each is kept {days} {(days == 1 ? "day" : "days")}, so the last of them is deleted by {Day(on.AddDays(days))}")
-            : "One made before the order was carried out still holds the records as they were. How long each is kept is not stated by the host. Each is deleted in its time";
-        return $"{kept}, {PreservedCopies}.{(host.PreservedBackups.Count == 0 ? " The host names no such copy." : "")}";
+            ? Text($"Each is kept {days} {(days == 1 ? "day" : "days")}, so the last of them is deleted by {Day(on.AddDays(days))}")
+            : "How long each is kept is not stated by the host. Each is deleted in its time";
+        return $"One made before {Day(on)}, or on that day, can still hold the records as they were. {kept}, {PreservedCopies}.{(host.PreservedBackups.Count == 0 ? " The host names no such copy." : "")}";
     }
 
     private ReportSection CopiesThatLeft()
@@ -303,7 +303,7 @@ internal sealed partial class CourtOrderCertificate(
         if (foundSince > 0)
             blocks.Add(new ReportNote(Text($"The search finds {foundSince} {(foundSince == 1 ? "record" : "records")} that nobody has decided since the order was carried out. The order was not carried out on {(foundSince == 1 ? "it" : "them")}.")));
         if (sealedApart > 0)
-            blocks.Add(new ReportNote(Text($"{sealedApart} more {(sealedApart == 1 ? "record" : "records")} the search finds {(sealedApart == 1 ? "is" : "are")} not on this order and {(sealedApart == 1 ? "is" : "are")} sealed by another.")));
+            blocks.Add(new ReportNote(Text($"{sealedApart} more {(sealedApart == 1 ? "record" : "records")} the search finds {(sealedApart == 1 ? "is" : "are")} not on this order and {(sealedApart == 1 ? "is" : "are")} sealed already.")));
         return new ReportSection("not-covered", "Records found that this order does not cover", blocks);
     }
 

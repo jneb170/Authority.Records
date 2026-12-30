@@ -93,7 +93,7 @@ public static class CourtOrderApiEndpoints
                 + "not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a "
                 + "custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows, or the order, not carried out yet, keeps a record closed. needsCustodian says that the agency "
                 + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. "
-                + $"letters are those recorded as sent, possibleLetters the kinds ({List(CourtOrders.LetterKinds)}) that fit how the order ended, lettersOwed those of them its law asks for and nobody "
+                + $"letters are those recorded as sent, possibleLetters the kinds ({List(CourtOrders.LetterKinds)}) that fit how the order ended (one can still have to wait, as verificationWaitsFor says), lettersOwed those of them its law asks for and nobody "
                 + $"recorded yet, and verificationWaitsFor what is still to happen before the order can be verified ({List(CourtOrders.VerificationWaits)}). isReduced says that the order has ended and the register "
                 + "forgot whom it was about: subjectName is empty, the court, the cause number, the matters, the set-asides and every typed text are gone unless the agency keeps the court's reference, and a line has no record "
                 + "but where the order lets the agency keep it. undecidedCandidates is also counted on a carried-out order, for what was entered since. Audited as a view of the order.");

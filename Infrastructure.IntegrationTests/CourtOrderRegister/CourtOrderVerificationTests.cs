@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
@@ -270,7 +271,7 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
         Assert.Equal([since.ArrestId, since.IncidentId],
             found.Candidates.Where(c => c.Decision == GetCourtOrderCandidatesHandler.SealedApart).OrderBy(c => c.RecordType, StringComparer.Ordinal).Select(c => c.RecordId));
         var certificate = Text(await Send(new PrintCourtOrderCertificateCommand(first)));
-        Assert.Contains("2 more records the search finds are not on this order and are sealed by another.", certificate, StringComparison.Ordinal);
+        Assert.Contains("2 more records the search finds are not on this order and are sealed already.", certificate, StringComparison.Ordinal);
         Assert.DoesNotContain("nobody has decided", certificate, StringComparison.Ordinal);
 
         await Send(new PrintCourtOrderLetterCommand(first, CourtOrders.SealingVerifiedLetter));
@@ -282,6 +283,35 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
         await LiftSealAsync(second);
         Assert.Contains((await Send(new GetCourtOrderCandidatesQuery(first)))!.Candidates,
             c => (c.RecordId, c.Decision) == (since.ArrestId, GetCourtOrderCandidatesHandler.Undecided));
+    }
+
+    /// <summary>
+    /// A case opened since on a report the order sealed is sealed with it, by no other order: it is answered, and the certificate says of it no more than that.
+    /// The certificate can still be recorded as sent once the order is verified, since it can still be printed.
+    /// </summary>
+    [Fact]
+    public async Task A_case_opened_since_on_a_report_the_order_sealed_is_sealed_with_it()
+    {
+        AsCustodian();
+        var closed = await ArrestAsync("AR-26-VG3");
+        await WithoutTextAsync(closed.IncidentId);
+        var orderId = await SealedAsync((CourtOrders.ArrestRecord, closed.ArrestId), (CourtOrders.IncidentRecord, closed.IncidentId));
+        var caseId = await Send(new OpenCaseCommand(closed.IncidentId));
+
+        AsCustodian();
+        Assert.Equal(0, (await GetAsync(orderId)).UndecidedCandidates);
+        Assert.Contains((await Send(new GetCourtOrderCandidatesQuery(orderId)))!.Candidates,
+            c => (c.RecordId, c.Decision) == (caseId, GetCourtOrderCandidatesHandler.SealedApart));
+        Assert.Contains("1 more record the search finds is not on this order and is sealed already.",
+            Text(await Send(new PrintCourtOrderCertificateCommand(orderId))), StringComparison.Ordinal);
+
+        await SentAsync(orderId, CourtOrders.SealingVerifiedLetter);
+        await VerifyAsync(orderId);
+        await Send(new PrintCourtOrderCertificateCommand(orderId));
+        await SentAsync(orderId, CourtOrders.CertificateLetter);
+        var ended = await GetAsync(orderId);
+        Assert.Equal((CourtOrders.Verified, 2), (ended.Status, ended.Letters.Count));
+        Assert.Equal([CourtOrders.CertificateLetter], ended.PossibleLetters);
     }
 
     /// <summary>The second look finds a file that a running request had stored, and its store does not answer: the order is carried out, and not done.</summary>

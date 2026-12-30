@@ -81,6 +81,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Shared.Infrastructure/Audit/Integrity/AuditEpochService.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditChainSealer.cs"] = "Audit rows, in the records database.",
         ["Shared.Infrastructure/Audit/Integrity/AuditRetention.cs"] = "Audit rows, in the records database.",
+        ["Shared.Infrastructure/CourtOrderRegister/CourtOrderAfterCommit.cs"] = "CourtOrder.LastClearedAtUtc, in the records database (roadmap 1.20 PR 10a).",
         ["Shared.Infrastructure/DemoVisits/DemoVisitLog.cs"] = "DemoVisits, which holds no account (roadmap 0.1).",
         ["Shared.Infrastructure/DemoVisits/DemoVisitUpkeep.cs"] = "DemoVisits, which holds no account (roadmap 0.1).",
     };
