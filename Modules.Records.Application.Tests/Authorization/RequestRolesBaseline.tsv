@@ -316,6 +316,7 @@ Modules.Records.Application.Incidents.EntryTypes.GetEntryTypesQuery	Admin,Superv
 Modules.Records.Application.Incidents.EntryTypes.ReorderEntryTypesCommand	Admin,Supervisor	administration
 Modules.Records.Application.Incidents.EntryTypes.SaveEntryTypeCommand	Admin,Supervisor	administration
 Modules.Records.Application.Incidents.EntryTypes.SetEntryTypeActiveCommand	Admin,Supervisor	administration
+Modules.Records.Application.Incidents.FamilyViolence.GetFamilyViolenceForEntryQuery	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.FamilyViolence.GetFamilyViolenceQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	incidents
 Modules.Records.Application.Incidents.FamilyViolence.SaveFamilyViolenceCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.AddOffensesFromChargesCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
