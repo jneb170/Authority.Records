@@ -179,6 +179,9 @@ const DEFAULT_PAGES = [
     // The vehicle burglary's page (4.13 PR 10a-2): as it opens, with "For the state report", and with an item being typed in.
     { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")'], waitFor: '#entry-state-title', as: 'vehicle burglary page' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")', '#entry-anything-taken label:has-text("Yes")', '#entry-who-did-it label:has-text("Someone was seen")'], waitFor: 'legend:has-text("What was taken")', as: 'vehicle burglary page an item' },
+    // A theft's page and "Change type" before anything is saved (4.13 PR 10b): with every question it can ask, and the dialog's lists.
+    { route: '/app/incidents/start', clicks: ['a:has-text("Theft")', 'label:has-text("shop")', 'button:has-text("Add a business")'], waitFor: 'legend:has-text("A business not on file")', as: 'theft page and business forms' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")', 'button:has-text("Change type")'], waitFor: '[role="dialog"]', as: 'entry page change type' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

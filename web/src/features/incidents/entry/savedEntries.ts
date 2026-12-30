@@ -8,8 +8,8 @@ import type { ReportProperty } from '../../property/api';
 import type { Incident } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
 import type { ReportPerson } from '../people';
-import { canBeTakenFromACar, codes, isPatternOffense, type WhoDidIt } from './fills';
-import { sentencesText, vehicleBurglarySentences, writtenPlace, writtenTime, type SentencePerson } from './sentences';
+import { canBeTaken, codes, isPatternOffense, type Crime, type WhoDidIt } from './fills';
+import { crimeSentences, sentencesText, writtenPlace, writtenTime, type SentencePerson } from './sentences';
 import { writtenName } from './startRequest';
 
 export interface SavedDraft {
@@ -44,15 +44,13 @@ export function savedPerson(p: ReportPerson): SentencePerson {
   };
 }
 
-/** A vehicle burglary's sentences from a saved draft, or '' where it holds nothing to say. */
-export function savedVehicleBurglarySentences(draft: SavedDraft, zone: string, clock: string | undefined): string {
+/** A crime pattern's sentences from a saved draft, or '' where it holds nothing to say. */
+export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, clock: string | undefined): string {
   const { incident, nibrs, place } = draft;
   const inRole = (value: string) => draft.persons.filter((p) => p.roleValue === value);
   const time = (utc: string | null | undefined) => (utc ? writtenTime(toLocalInput(utcInstant(utc), zone), clock) : '');
-  const items = draft.property.filter(
-    (i) => i.roleValue === stolenRole && canBeTakenFromACar(i.propertyDescriptionCode),
-  );
-  const thefts = nibrs.offenses.filter((o) => isPatternOffense(o.offenseCode));
+  const items = draft.property.filter((i) => i.roleValue === stolenRole && canBeTaken(i.propertyDescriptionCode));
+  const thefts = nibrs.offenses.filter((o) => isPatternOffense(o.offenseCode, crime));
   const nothingTaken = thefts.length > 0 && thefts.every((o) => o.propertyLoss === codes.lossNone);
   const suspects = inRole('Suspect').map(savedPerson);
   const unknown = nibrs.offenders.some((o) => o.isUnknown);
@@ -68,7 +66,7 @@ export function savedVehicleBurglarySentences(draft: SavedDraft, zone: string, c
           ? 'seen'
           : 'known';
   return sentencesText(
-    vehicleBurglarySentences({
+    crimeSentences[crime]({
       reportedBy: inRole('ReportingParty').map(savedPerson)[0],
       suspects,
       place: place ? writtenPlace(place) : undefined,

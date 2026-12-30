@@ -1,17 +1,29 @@
 // The patterns that have an entry page (roadmap 4.13, entry by type, "What each pattern asks"). A type on any other
 // pattern opens the blank report until its page is built, so the list never leads to a page that is not there.
+import type { Crime } from './fills';
+
 export interface EntryPattern {
   /** Under the narrative: the usual facts that have no field of their own (E8). */
   narrativeHint: string;
   /** A crime pattern: its own questions, the block "For the state report" and the sentences. */
-  crime?: 'VehicleBurglary';
+  crime?: Crime;
   /** What that crime is called in a sentence: "is not a vehicle burglary for the state report" (E3). A type has its own name. */
   crimeName?: string;
   /** The page's own words for the two occurred times. */
   whenLabels?: { occurredOn: string; occurredTo: string };
+  /** What waits for the saved report, in the line that ends the page. */
+  addedAfter?: string;
 }
 
 const pages: Record<string, EntryPattern> = {
+  // A theft of any kind but one from a car, which has its own page: where, when, from whom, what they got away with.
+  Theft: {
+    narrativeHint: 'How it was done, any cameras, who you spoke to, and what you did.',
+    crime: 'Theft',
+    crimeName: 'theft',
+    whenLabels: { occurredOn: 'When it happened, or last seen', occurredTo: 'Found missing' },
+    addedAfter: 'A suspect’s vehicle, family violence, files and evidence are added after the first save.',
+  },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
   // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.
@@ -20,6 +32,8 @@ const pages: Record<string, EntryPattern> = {
     crime: 'VehicleBurglary',
     crimeName: 'vehicle burglary',
     whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
+    addedAfter:
+      'The car it was taken from, a suspect’s vehicle, family violence, files and evidence are added after the first save.',
   },
 };
 

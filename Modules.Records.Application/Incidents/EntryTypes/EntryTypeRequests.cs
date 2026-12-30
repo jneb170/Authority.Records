@@ -58,7 +58,12 @@ public sealed record EntryTypeChoiceDto(
 
 /// <summary>A charge of a type an officer is offered: put on the report where the type says so, and otherwise one to choose (E3).</summary>
 /// <param name="OutsidePattern">Choosing it fills in no offense: its NIBRS codes hold none of the pattern's (E3).</param>
-public sealed record EntryTypeChoiceChargeDto(Guid Id, string Name, string? Statute, string? Level, bool OutsidePattern);
+/// <param name="NibrsCodes">
+/// The NIBRS codes it is known to stand for, none where they are not known: a charge the officer chose stays when they change the
+/// type (E10), and the entry page then asks the same of it for the other type's pattern.
+/// </param>
+public sealed record EntryTypeChoiceChargeDto(
+    Guid Id, string Name, string? Statute, string? Level, bool OutsidePattern, IReadOnlyList<string> NibrsCodes);
 
 /// <summary>The "What happened?" list an officer chooses from: the types that are on, in the agency's order.</summary>
 public sealed record EntryTypeChoicesDto(IReadOnlyList<EntryTypeChoiceDto> Types, IReadOnlyList<EntryPatternDto> Patterns);
@@ -241,7 +246,7 @@ public sealed class GetEntryTypesForEntryHandler(IApplicationDbContext db, ITena
         return new EntryTypeChoicesDto(
             [.. types.Select(t => new EntryTypeChoiceDto(
                 t.Id, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative, charges.PutOnBy(t) is not null,
-                [.. charges.OfferedOf(t).Select(c => new EntryTypeChoiceChargeDto(c.Id!.Value, c.Name ?? string.Empty, c.Statute, c.Level, c.OutsidePattern))]))],
+                [.. charges.OfferedOf(t).Select(c => new EntryTypeChoiceChargeDto(c.Id!.Value, c.Name ?? string.Empty, c.Statute, c.Level, c.OutsidePattern, charges.NibrsCodesOf(c.Id.Value)))]))],
             EntryTypeRules.Patterns);
     }
 }

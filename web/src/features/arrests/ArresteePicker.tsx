@@ -143,6 +143,7 @@ export function NameSearch({
   fieldError,
   onTyped,
   given = 0,
+  orBusiness = false,
 }: {
   /**
    * The name chosen, with its record number (a citation's officer keeps it with the name record) and date of birth, and
@@ -156,6 +157,8 @@ export function NameSearch({
     lastName: string;
     firstName?: string | null | undefined;
     middleName?: string | null | undefined;
+    /** "Person" or "Business". */
+    nameType?: string | null | undefined;
   }) => void;
   onActivity?: (() => void) | undefined;
   label?: string;
@@ -166,6 +169,8 @@ export function NameSearch({
   onTyped?: ((term: string) => void) | undefined;
   /** How many people the field was given beside the search (the Recent panel, a new person): with each, what was typed goes. */
   given?: number;
+  /** Businesses and other organizations are found too, each marked as one. */
+  orBusiness?: boolean;
 }) {
   const [text, setText] = useState('');
   const [givenBefore, setGivenBefore] = useState(given);
@@ -178,7 +183,7 @@ export function NameSearch({
   const tooMany = !blocked && tooManyNameWords(text);
   const wanted = tooMany ? '' : (safeNameTerm(text)?.trim() ?? '');
   const term = useDebounced(wanted);
-  const { data, isFetching, error } = useQuery(nameSearchQuery(term));
+  const { data, isFetching, error } = useQuery(nameSearchQuery(term, orBusiness));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
   const items: NameResult[] = text.trim() && !blocked && !tooMany ? (data?.items ?? []) : [];
   return (
@@ -190,7 +195,7 @@ export function NameSearch({
         // The name index search matches a name as the search box does (NameContains, roadmap 1.14 A8): the start of
         // each word, or "Doe, John"; the hint and the empty text say what it takes, never to add the person.
         description={blocked ? identifierNotSearched : tooMany ? tooManyNameWordsText : undefined}
-        placeholder="Doe or Doe, J"
+        placeholder={orBusiness ? 'Doe, Doe, J or a business name' : 'Doe or Doe, J'}
         inputValue={text}
         onInputChange={(value) => {
           setText(value);
@@ -204,6 +209,7 @@ export function NameSearch({
           <span>
             <strong>{nameLabel(n)}</strong>
             <span className={styles.rowMeta}>
+              {n.nameType === 'Business' ? ' · business or organization' : ''}
               {n.dateOfBirth ? ` · born ${formatWallDate(n.dateOfBirth)}` : ''} · #{n.recordNumber}
             </span>
           </span>
@@ -217,6 +223,7 @@ export function NameSearch({
             lastName: n.lastOrBusinessName,
             firstName: n.firstName,
             middleName: n.middleName,
+            nameType: n.nameType,
           });
           setText('');
         }}

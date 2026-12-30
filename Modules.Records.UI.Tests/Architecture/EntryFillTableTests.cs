@@ -62,12 +62,18 @@ public sealed partial class EntryFillTableTests
         Assert.Contains("From Motor Vehicle", NibrsOffenses.Find("23F")!.Name, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Parts", NibrsOffenses.Find("23G")!.Name, StringComparison.OrdinalIgnoreCase);
 
-        // "asksCargoTheft" in fills.ts: of the two, only 23F asks about cargo theft.
-        Assert.Contains("23F", NibrsCodes.CargoTheftOffenses);
-        Assert.DoesNotContain("23G", NibrsCodes.CargoTheftOffenses);
+        // A theft is any offense of its pattern, from the type's kind or the officer's answer; never a robbery (120).
+        var theft = EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes;
+        Assert.Equal(theft, rows["theft-type"].Values);
+        Assert.Equal(theft, rows["theft-kind"].Values);
+        // The two of a theft from a car are the other page's; its victim's row names them.
+        Assert.Equal(theft.Except(rows["victim-offenses"].Values), rows["victim-theft"].Values);
 
-        // Both use property, so "nothing taken" may be answered None on either.
-        Assert.All(rows["offense-items"].Values, code => Assert.True(NibrsOffenseFields.UsesProperty(code)));
+        // "asksCargoTheft" in fills.ts: of the thefts, 23D, 23F and 23H ask about cargo theft.
+        Assert.Equal(theft.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
+
+        // Each uses property, so "nothing taken" may be answered None on any.
+        Assert.All(theft, code => Assert.True(NibrsOffenseFields.UsesProperty(code)));
         Assert.Equal([NibrsCodes.LossNone], rows["nothing-taken"].Values);
 
         // "Kind of place": street, parking lot, home. Never 25, Other/Unknown, by itself.
@@ -76,12 +82,57 @@ public sealed partial class EntryFillTableTests
         Assert.Contains("Street", places["13"], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Parking", places["18"], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Residence", places["20"], StringComparison.OrdinalIgnoreCase);
+        // A shop's shelves: which kind of shop.
+        Assert.Equal(["07", "08", "12", "24"], rows["place-store"].Values);
+        Assert.Equal(rows["place-store"].Values, ListOf("storeTypes"));
+        Assert.Contains("Convenience", places["07"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Department", places["08"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Grocery", places["12"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Specialty", places["24"], StringComparison.OrdinalIgnoreCase);
 
         Assert.Equal(["A", "C"], rows["attempted"].Values);
         Assert.All(rows["attempted"].Values, code => Assert.Contains(NibrsCodes.AttemptedCompleted.Codes, c => c.Code == code));
         Assert.Contains(NibrsCodes.VictimType.Codes, c => c.Code == "I" && c.Meaning.Contains("Individual", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(NibrsCodes.PropertyDescription.Codes, c => c.Code == "38" && c.Meaning.Contains("Vehicle Parts", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void Each_kind_of_theft_is_the_offense_the_server_has_for_it()
+    {
+        var kinds = KindLine().Matches(Source()).Select(m => (Code: m.Groups["id"].Value, Offense: m.Groups["offense"].Value));
+
+        Assert.Equal(
+            EntryPatterns.Get(EntryPatterns.Theft).Kinds.Select(k => (k.Code, Offense: k.OffenseCode)).Order(),
+            kinds.Order());
+    }
+
+    /// <summary>
+    /// The kinds of item the page offers no item of are those error 390 refuses for that offense. The page leaves structures out of
+    /// "anything else" (23H) too, which the edit allows and nobody carries off.
+    /// </summary>
+    [Fact]
+    public void The_items_the_page_offers_are_ones_the_state_report_takes()
+    {
+        string[] never = [.. ListOf("motorVehicles"), .. ListOf("structures")];
+        string[] shop = [.. never, .. ListOf("notFromAShop")];
+        string[] pocket = [.. shop, .. ListOf("norFromAPocket")];
+        Assert.Equal(NibrsCodes.MotorVehicleDescriptions.Order(), ListOf("motorVehicles").Order());
+
+        Assert.All(EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, code =>
+        {
+            var left = code switch { "23A" or "23B" => pocket, "23C" => shop, _ => never };
+            var refused = NibrsIncidentCheck.IllogicalDescriptions[code];
+            Assert.Equal((code == "23H" ? refused.Union(ListOf("structures")) : refused).Order(), left.Order());
+        });
+    }
+
+    /// <summary>The quoted codes of a list the page's rules keep under this name.</summary>
+    private static IEnumerable<string> ListOf(string name) => QuotedValue()
+        .Matches(Regex.Match(Source(), $@"const {name}: readonly string\[\] = \[(?<values>[^\]]*)\]").Groups["values"].Value)
+        .Select(m => m.Groups[1].Value);
+
+    [GeneratedRegex(@"\{ id: '(?<id>[^']+)', offense: '(?<offense>[^']+)' \}")]
+    private static partial Regex KindLine();
 
     [GeneratedRegex(@"\{ id: '(?<id>[^']+)', answer: '(?<answer>[^']+)', kind: '(?<kind>[^']+)', values: \[(?<values>[^\]]*)\] \}")]
     private static partial Regex RowLine();

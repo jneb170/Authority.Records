@@ -1,6 +1,6 @@
 // A report entered by type (roadmap 4.13, entry by type, E7 to E11 and E19 to E22): "What happened?", the type's own
 // page, and the one save. Driven by role and name, by the keyboard alone, and again on a phone's width.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 import { antiforgery, chooseFirst, fillDateTime, focusInView, signInAsVisitor, watchForErrors } from './helpers';
 import { keepsLayoutRules } from './interfaceHelpers';
@@ -34,6 +34,7 @@ async function nibrsOf(page: Page) {
     offenses: { offenseCode: string; details: { attemptedCompleted: string | null; biasMotivations: string[] } }[];
     victims: { details: { offenseCodes: string[] } }[];
     offenders: { isUnknown: boolean }[];
+    property: { segments: { lossType: string }[] | null } | null;
   };
 }
 
@@ -299,6 +300,93 @@ test('a vehicle burglary entered by keyboard alone fills in the state report, an
   noErrors();
 });
 
+test('a shoplifting entered by keyboard alone, with the shop as its victim, files the theft and says when it is a robbery', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('theft');
+  await page.getByRole('link', { name: /Theft/ }).first().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Theft/ })).toBeVisible();
+  const happened = aMinute();
+  await fillDateTime(page, 'When it happened, or last seen', happened);
+
+  const press = async (question: string | RegExp, option: string | RegExp) => {
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
+    await page.keyboard.press('Space');
+  };
+  await press('What kind of theft?', /shop/i);
+  await expect(stateReport(page)).toContainText('(23C)');
+  // With force it is a robbery: no offense is filled in and nothing entered is lost.
+  await press(/^Was any force or threat used/, 'Yes');
+  await expect(
+    page.getByText(/^With force or a threat this is a robbery for the state report\./).first(),
+  ).toBeVisible();
+  await expect(stateReport(page)).not.toContainText('(23C)');
+  await press(/^Was any force or threat used/, 'No');
+  await expect(stateReport(page)).toContainText('(23C)');
+
+  // The shop, which is not on file: nothing of it is saved until the report is.
+  const shop = `Shoptest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+  await page.getByRole('button', { name: 'Add a business' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Name of the business' })).toBeFocused();
+  await page.keyboard.type(shop);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Victim(?!, and)/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: `Roles of ${shop}` })).toContainText('Victim');
+
+  await press('Do we know who did it?', 'Nobody saw anyone');
+  await press('Did they get away with anything?', 'Yes');
+  await taken(page)
+    .getByRole('button', { name: /Kind of item/ })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.type('Clothes');
+  await page.keyboard.press('Enter');
+  await taken(page).getByRole('textbox', { name: 'Value, in dollars' }).focus();
+  await page.keyboard.type('120');
+  // Got back at the door: on the report as stolen and as recovered, with the date the state report wants.
+  await taken(page).getByRole('checkbox', { name: 'It has been recovered' }).focus();
+  await page.keyboard.press('Space');
+  await taken(page).getByLabel('Date recovered').fill(happened.slice(0, 10));
+  await page.keyboard.press('Enter');
+  await expect(taken(page).getByRole('button', { name: 'Another item' })).toBeFocused();
+
+  // Asked and never filled in: what kind of victim a business is, and bias.
+  const kindOfVictim = stateReport(page).getByRole('radiogroup', { name: `What kind of victim is ${shop}?` });
+  await expect(kindOfVictim.getByRole('radio', { checked: true })).toHaveCount(0);
+  await kindOfVictim.getByRole('radio', { name: /^Business/ }).focus();
+  await page.keyboard.press('Space');
+  await press(/chosen out of bias/, 'No');
+  await keepsLayoutRules(page, 'the theft page');
+
+  await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' The clerk showed me the empty rack.');
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await expect(page.getByText(shop).first()).toBeVisible();
+  expect(saves).toEqual([201]);
+  const state = await nibrsOf(page);
+  expect(state.offenses).toMatchObject([
+    { offenseCode: '23C', details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
+  ]);
+  expect(state.victims).toMatchObject([{ details: { offenseCodes: ['23C'], victimType: 'B' } }]);
+  expect(state.property?.segments?.map((segment) => segment.lossType).sort()).toEqual(['5', '7']);
+  expect(state.offenders).toMatchObject([{ isUnknown: true }]);
+  noErrors();
+});
+
 test('an item whose serial number is on file is asked about, and the record on file is used', async ({ page }) => {
   const noErrors = watchForErrors(page, [409]);
   const saves = watchSaves(page);
@@ -528,6 +616,74 @@ test.describe('on a phone', () => {
     await expect(state).not.toContainText('check it');
     const { offenses } = await nibrsOf(page);
     expect(offenses).toMatchObject([{ offenseCode: '23F', details: { attemptedCompleted: 'C' } }]);
+    noErrors();
+  });
+
+  test('a shoplifting fits a phone, and a draft started as a vehicle burglary is changed to a theft', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (within: Page | Locator, question: string | RegExp, option: string | RegExp) =>
+      within
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: typeof option === 'string' ? new RegExp(`^${option}$`) : option })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /Vehicle burglary/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Vehicle burglary/ })).toBeVisible();
+
+    // Before anything is saved: the page asks what the other type asks, and what was entered stays.
+    const description = `Taken from the counter, ${Date.now()}`;
+    await page.getByRole('textbox', { name: 'Description' }).fill(description);
+    await page.getByRole('button', { name: 'Change type' }).tap();
+    const onPage = page.getByRole('dialog', { name: 'Change type' });
+    expect(await fits()).toBe(true);
+    await onPage.getByRole('button', { name: /^Theft/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Theft/ })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(description);
+    await chooseIn(page, 'What kind of theft?', /shop/i);
+    await chooseIn(page, /^Was any force or threat used/, 'No');
+    await expect(stateReport(page)).toContainText('(23C)');
+    expect(await fits()).toBe(true);
+    await keepsLayoutRules(page, 'the theft page on a phone');
+
+    // Back to the burglary, and saved as one.
+    await page.getByRole('button', { name: 'Change type' }).tap();
+    await onPage.getByRole('button', { name: /^Vehicle burglary/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Vehicle burglary/ })).toBeVisible();
+    await fillDateTime(page, 'Last seen fine', aMinute());
+    await fillDateTime(page, 'Found', aMinute(90));
+    await chooseIn(page, 'Do we know who did it?', 'Nobody saw anyone');
+    await chooseIn(page, 'Was anything taken?', 'No');
+    await chooseIn(page, /chosen out of bias/, 'No');
+    await page.getByRole('button', { name: /^Save (as )?draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    expect((await nibrsOf(page)).offenses).toMatchObject([{ offenseCode: '23F' }]);
+    // A draft of a crime opens with its type's parts open, also those with nothing in them (E11).
+    await expect(page.getByRole('button', { name: 'Add property' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /^Narrative/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Change type' }).tap();
+    const onDraft = page.getByRole('dialog', { name: 'Change type' });
+    await onDraft.getByRole('button', { name: /Type of report/ }).tap();
+    await page.getByRole('option', { name: 'Theft', exact: true }).tap();
+    // Nothing is sent before the kind of theft is known.
+    await onDraft.getByRole('button', { name: 'Change type' }).tap();
+    await expect(onDraft.getByText('Answer this before the type is changed.')).toBeVisible();
+    await chooseIn(onDraft, 'What kind of theft?', /building/i);
+    await expect(onDraft.getByText('23F', { exact: false }).first()).toBeVisible();
+    await expect(onDraft.getByText('23D', { exact: false }).first()).toBeVisible();
+    expect(await fits()).toBe(true);
+    await keepsLayoutRules(page, 'the change of a draft on a phone');
+    await onDraft.getByRole('button', { name: 'Change type' }).tap();
+    await expect(page.getByText('This report is now: Theft')).toBeVisible();
+    await expect(onDraft).toBeHidden();
+    const state = await nibrsOf(page);
+    // The officer's own answer moved to the new offense.
+    expect(state.offenses).toMatchObject([{ offenseCode: '23D', details: { biasMotivations: ['88'] } }]);
     noErrors();
   });
 });

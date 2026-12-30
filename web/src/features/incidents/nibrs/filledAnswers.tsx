@@ -84,17 +84,18 @@ export function useFilledAnswersCheck(incidentId: string) {
     return lists && filledWords(nibrs, lists).join('; ');
   };
   /**
-   * Why the request is not sent, or undefined where the list still says what it said at the press. Reads what the page has not
-   * read yet, and throws where it cannot: nobody can then have seen the answers.
+   * Why the request is not sent, or undefined where the list still says what it said at the press. The answers are read again
+   * each time, whatever the page holds of them: a read that failed, one still on its way, or a change made elsewhere leaves
+   * the list as it was, and the server would record the check of answers nobody was shown. Throws where they cannot be read.
    * @param notDone "Not submitted". @param again "submit".
    */
   const heldBecause = async (atPress: string | undefined, notDone: string, again: string) => {
-    const nibrs = await queryClient.ensureQueryData(incidentNibrsQuery(incidentId));
+    const nibrs = await queryClient.fetchQuery({ ...incidentNibrsQuery(incidentId), staleTime: 0 });
     if (nibrs.filledAnswers) await queryClient.ensureQueryData(nibrsCodeListsQuery());
     if ((said() ?? '') === (atPress ?? '')) return undefined;
     return atPress === undefined
       ? `${notDone}: the answers filled in for the state report were not on the page yet. Check them, then ${again} the report.`
-      : `${notDone}: an answer filled in for the state report changed with your last save. Check it, then ${again} the report.`;
+      : `${notDone}: an answer filled in for the state report has changed since it was listed here. Check it, then ${again} the report.`;
   };
   return { said, heldBecause };
 }

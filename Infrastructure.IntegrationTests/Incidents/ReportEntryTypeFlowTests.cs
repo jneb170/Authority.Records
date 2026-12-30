@@ -402,9 +402,12 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         Assert.Null(report.StateAnswersCheckedOnUtc);
         // The NIBRS view names the offense and not the charge, which is no answer of the state report; a print, an export and a
         // release copy, which read the report as recorded, name neither.
-        var shown = (await Send(new GetIncidentNibrsQuery(id))).FilledAnswers;
-        Assert.Equal([(IncidentFilledAnswer.Offense, (Guid?)offense.Id)], shown!.Answers.Select(a => (a.Answer, a.EntryId)));
-        Assert.Null((await Send(new GetIncidentNibrsQuery(id) { AsRecorded = true })).FilledAnswers);
+        var shown = await Send(new GetIncidentNibrsQuery(id));
+        Assert.Equal([(IncidentFilledAnswer.Offense, (Guid?)offense.Id)], shown.FilledAnswers!.Answers.Select(a => (a.Answer, a.EntryId)));
+        Assert.Equal([graffiti], shown.FilledChargeIds);
+        var recorded = await Send(new GetIncidentNibrsQuery(id) { AsRecorded = true });
+        Assert.Null(recorded.FilledAnswers);
+        Assert.Empty(recorded.FilledChargeIds);
 
         // The same request again, from the page's old copy: refused, and nothing is put on twice.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
@@ -483,6 +486,47 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
 
         // The offense's row stays: only the charge's went.
         Assert.Equal(IncidentFilledAnswer.Offense, Assert.Single((await ReportAsync(id)).FilledAnswers).Answer);
+    }
+
+    [Fact]
+    public async Task A_charge_the_officer_adds_that_a_type_put_on_meanwhile_is_theirs_and_stays_on_the_report_once()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290");
+        var tagging = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, graffiti);
+        var id = await DraftAsync();
+        // Chosen on the report's screen and not saved yet, when the type is changed to one that puts the same charge on.
+        await Send(new ChangeIncidentEntryTypeCommand(id, tagging.Id, await VersionAsync(id), AddOffenseCodes: ["290"], AddChargeIds: [graffiti]));
+        var report = await ReportAsync(id);
+
+        await Send(new SaveIncidentPageCommand(id, report.Details, ChargeIdsToAdd: [graffiti], ExpectedVersion: report.ContentVersion));
+
+        Assert.Equal(IncidentFilledAnswer.Offense, Assert.Single((await ReportAsync(id)).FilledAnswers).Answer);
+        Assert.Empty((await Send(new GetIncidentNibrsQuery(id))).FilledChargeIds);
+        var next = await Send(new ChangeIncidentEntryTypeCommand(id, (await TypeAsync("theft")).Id, await VersionAsync(id), RemoveChargeIds: [graffiti]));
+        Assert.Equal([graffiti], next.KeptChargeIds);
+        await using var db = CreateDb();
+        Assert.Equal([graffiti], await db.IncidentChargeLinks.Where(l => l.IncidentId == id).Select(l => l.ChargeId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Past_draft_the_NIBRS_view_names_no_charge_as_the_types_own()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290");
+        var tagging = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, graffiti);
+        var id = await DraftAsync();
+        await Send(new ChangeIncidentEntryTypeCommand(id, tagging.Id, await VersionAsync(id), AddChargeIds: [graffiti]));
+        Assert.Equal([graffiti], (await Send(new GetIncidentNibrsQuery(id))).FilledChargeIds);
+
+        await using (var db = CreateDb())
+        {
+            var row = await db.Incidents.SingleAsync(i => i.Id == id);
+            row.Open(new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA),
+                new Modules.Records.Domain.Common.Policies.DefaultLifecyclePolicy<Incident>(new Modules.Records.Domain.Common.Policies.DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Single((await ReportAsync(id)).FilledAnswers);
+        Assert.Empty((await Send(new GetIncidentNibrsQuery(id))).FilledChargeIds);
     }
 
     [Fact]

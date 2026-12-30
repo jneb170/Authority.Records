@@ -59,6 +59,71 @@
   font-size: var(--font-size-200);
 }
 
+/* "Change type": the same rows as buttons, with no number key. */
+.typeButton {
+  display: grid;
+  width: 100%;
+  min-height: var(--touch-target);
+  align-content: center;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.typeButton:hover,
+.typeButton[aria-current] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-sunken);
+}
+
+.typeButton .typeName,
+.typeButton .typeHint {
+  grid-column: 1;
+}
+
+.changeType {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.changeType p {
+  margin: 0;
+}
+
+/* The questions under the description, each apart from the one before it. */
+.whatAsks {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.changes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.changes dt {
+  color: var(--color-text-muted);
+}
+
+.changes dd {
+  display: grid;
+  margin: 0;
+}
+
+.changes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .others {
   display: flex;
   flex-wrap: wrap;
@@ -77,6 +142,13 @@
 
 .entryError {
   margin: 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+}
+
+/* What is wrong with an item already on the list, on a line of its own under it. */
+.itemProblem {
+  display: block;
   color: var(--color-danger);
   font-size: var(--font-size-200);
 }

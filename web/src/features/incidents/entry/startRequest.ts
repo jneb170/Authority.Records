@@ -22,6 +22,9 @@ export const startCodes = {
   alreadyStarted: 'report.already-started',
 } as const;
 
+/** No answer that says what became of a request: the server may have done what it asked. */
+export const answerLost = (error: unknown) => !(error instanceof ApiProblem) || error.status >= 500;
+
 /** The title the page gives the report's first narrative: the page asks for the text alone. */
 export const narrativeTitle = 'Narrative';
 
@@ -53,6 +56,8 @@ export interface StagedPerson {
    * this user may see only by a pseudonym, so a name in parts is never a pseudonym.
    */
   filed?: NameParts | undefined;
+  /** A business or another organization, never a person: it has a name and no parts of one, and cannot be a suspect. */
+  organization?: boolean | undefined;
   /** Somebody not identified, as described: never matched with a name on file, so never a question. */
   unidentified?: UnidentifiedValues | undefined;
   roleIds: string[];
@@ -60,6 +65,8 @@ export interface StagedPerson {
   review?: DuplicateReview | undefined;
   /** Other new entries of the page that the officer said are somebody else. */
   differentFromRefs: string[];
+  /** Entries of the page that went into this one, as the same record on file: what was answered of them is this one's. */
+  joined?: string[] | undefined;
 }
 
 /**
@@ -67,7 +74,9 @@ export interface StagedPerson {
  * so the page holds its save, and its leaving, while one has anything in it: it is never dropped in silence.
  */
 export type TypedPerson = (
-  { kind: 'person'; values: NewPerson } | { kind: 'unidentified'; values: UnidentifiedValues }
+  | { kind: 'person'; values: NewPerson }
+  | { kind: 'organization'; values: NewPerson }
+  | { kind: 'unidentified'; values: UnidentifiedValues }
 ) & {
   /** The entry on the list being changed; left out, a new one. */
   ref?: string | undefined;
@@ -108,6 +117,8 @@ export interface CrimePart {
   items: readonly StagedItem[];
   /** The agency's role for a stolen item (`PropertyInvolvementRole`, the one whose value is loss type 7). */
   stolenRoleId: string | undefined;
+  /** And its role for a recovered one (loss type 5), which an item already got back is put on in as well. */
+  recoveredRoleId?: string | undefined;
   state: StateAnswers;
 }
 
@@ -139,17 +150,21 @@ export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, str
 }
 
 /**
- * An item as the save takes it, on the report as stolen with its value. A new one goes by its kind, make, model and
+ * An item as the save takes it, on the report as stolen with its value, and as recovered too where it was got back: the state
+ * report counts the two apart, and takes the second with its date (data element 17). A new one goes by its kind, make, model and
  * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
  * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
  * officer answered "Use this one" for is sent as the record on file and nothing new.
  */
-const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => {
+const itemRequest = (
+  item: StagedItem,
+  stolenRoleId: string,
+  recoveredRoleId: string | undefined,
+): components['schemas']['StartReportItemRequest'] => {
+  const facts = { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null };
   const roles = [
-    {
-      roleId: stolenRoleId,
-      facts: { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null },
-    },
+    { roleId: stolenRoleId, facts },
+    ...(item.recoveredOn && recoveredRoleId ? [{ roleId: recoveredRoleId, involvedOn: item.recoveredOn, facts }] : []),
   ];
   if (item.propertyItemId) return { ref: item.ref, propertyItemId: item.propertyItemId, roles, differentFromRefs: [] };
   const serial = (item.serialNumber ?? '').trim();
@@ -178,8 +193,12 @@ type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTi
 /** The type's charge, where the list says the type puts one on (never because it lists one: "As built: PR 8a"). */
 export const typeChargeOf = (type: EntryPage['type']) => (type.putsChargeOn ? type.charges[0] : undefined);
 
-const newName = (p: NewPerson, review: DuplicateReview | undefined): components['schemas']['CreateNameRequest'] => ({
-  nameType: 'Person',
+const newName = (
+  p: NewPerson,
+  review: DuplicateReview | undefined,
+  organization: boolean | undefined,
+): components['schemas']['CreateNameRequest'] => ({
+  nameType: organization ? 'Business' : 'Person',
   lastOrBusinessName: p.lastName.trim(),
   firstName: p.firstName.trim() || null,
   middleName: p.middleName.trim() || null,
@@ -221,7 +240,9 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       ...(p.nameId
         ? { nameId: p.nameId }
         : {
-            new: p.unidentified ? unidentifiedNameRequest(p.unidentified) : newName(p.fresh ?? emptyPerson, p.review),
+            new: p.unidentified
+              ? unidentifiedNameRequest(p.unidentified)
+              : newName(p.fresh ?? emptyPerson, p.review, p.organization),
           }),
       roles: p.roleIds.map(
         (roleId) => (p.unidentified && unidentifiedRowRequest(p.unidentified, roleId)) || { roleId },
@@ -245,7 +266,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     notTheSameReportAs: [...page.notTheSameReportAs],
     // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
     ...(crime && {
-      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId)) : [],
+      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId, crime.recoveredRoleId)) : [],
       offenses: crime.state.offenses,
       victims: crime.state.victims,
       offenders: crime.state.offenders,
@@ -415,7 +436,15 @@ export function takeRecordOnFile(
   if (people.some((p) => p.ref !== ref && p.nameId === record.id))
     return people
       .filter((p) => p.ref !== ref)
-      .map((p) => (p.nameId === record.id ? { ...p, roleIds: [...new Set([...p.roleIds, ...typed.roleIds])] } : p));
+      .map((p) =>
+        p.nameId === record.id
+          ? {
+              ...p,
+              roleIds: [...new Set([...p.roleIds, ...typed.roleIds])],
+              joined: [...(p.joined ?? []), ref, ...(typed.joined ?? [])],
+            }
+          : p,
+      );
   return people.map((p) =>
     p.ref === ref
       ? {
@@ -430,6 +459,19 @@ export function takeRecordOnFile(
       : p,
   );
 }
+
+/** The kinds of victim answered, by entry: one that went into another entry leaves its answer there, unless that has its own. */
+export const joinedVictimTypes = (
+  victimTypes: Readonly<Record<string, string>>,
+  people: readonly StagedPerson[],
+): Record<string, string> =>
+  people.reduce<Record<string, string>>(
+    (all, p) => {
+      const said = all[p.ref] || p.joined?.map((ref) => victimTypes[ref]).find(Boolean);
+      return said ? { ...all, [p.ref]: said } : all;
+    },
+    { ...victimTypes },
+  );
 
 /** "Not the same": the records shown are confirmed as somebody else, with the reason where the agency asks for one. */
 export const answerNotTheSame = (
@@ -473,9 +515,14 @@ export function takeItemOnFile(
 ): StagedItem[] {
   const taken = items.find((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId);
   if (taken) {
-    // One item entered twice: the entry that stays takes what only the other one says, so neither's value is dropped.
+    // One item entered twice: the entry that stays takes what only the other one says, so neither's value, nor
+    // that it was recovered, is dropped.
     const other = items.find((i) => i.ref === ref);
-    const joined = { value: taken.value || (other?.value ?? ''), color: taken.color || (other?.color ?? '') };
+    const joined = {
+      value: taken.value || (other?.value ?? ''),
+      color: taken.color || (other?.color ?? ''),
+      recoveredOn: taken.recoveredOn || other?.recoveredOn,
+    };
     return takeItemOff(items, ref).map((i) => (i.ref === taken.ref ? { ...i, ...joined } : i));
   }
   return items.map((i) =>
@@ -627,7 +674,10 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
     ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
     ['property', ofOffenses((o) => o.propertyLoss)],
-    ['victims', JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.offenseCodes]))],
+    [
+      'victims',
+      JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.victimType, v.details?.offenseCodes])),
+    ],
     ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
     ['cargo theft', JSON.stringify([state.cargoTheft, state.filled.some((f) => f.answer === '2A')])],
   ];
@@ -646,17 +696,21 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     a.ref === b.ref || (a.nameId !== undefined && a.nameId === b.nameId);
   // As the request sends them, so a space at the end of a name or roles given in another order are no change.
   const saysOf = (p: StagedPerson) =>
-    JSON.stringify([p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined), [...p.roleIds].sort()]);
+    JSON.stringify([
+      p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined, p.organization),
+      [...p.roleIds].sort(),
+    ]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
   const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
   const sameItem = (a: StagedItem, b: StagedItem) =>
     a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
   const saysOfItem = (i: StagedItem) =>
-    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, ''));
+    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, '', 'recovered'));
   const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
   const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
   for (const sent of tries) {
     const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
+    if (sent.type.id !== now.type.id) add('Type of report');
     if (differs('description')) add('Description');
     if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) add('When it happened');
     if (differs('reportedOn', 'reportedOnChoice')) add('When it was reported');

@@ -4,7 +4,7 @@
 // browser keeps): the cache is in memory and cleared on every sign-in, sign-out and change of user
 // (auth/session.ts, main.tsx). The editor takes them once.
 import type { QueryClient } from '@tanstack/react-query';
-import type { Charge } from './api';
+import type { StagedCharge } from './offenses';
 import type { IncidentFormValues } from './incidentForm';
 
 export interface IncidentHandover {
@@ -14,7 +14,7 @@ export interface IncidentHandover {
     'occurredOn' | 'occurredOnChoice' | 'occurredTo' | 'occurredToChoice' | 'locationId'
   >;
   /** Charges to add with the next save. */
-  charges: Charge[];
+  charges: StagedCharge[];
   /** Why they were not saved. */
   problem: unknown;
 }

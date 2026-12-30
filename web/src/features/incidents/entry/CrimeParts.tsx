@@ -1,5 +1,5 @@
-// A crime pattern's own parts of the entry page (roadmap 4.13, entry by type, "Vehicle burglary", E12 to E16): what was
-// taken, kept on the page until the one save, and the block "For the state report", which stands above the bar and never
+// A crime pattern's own parts of the entry page (roadmap 4.13, entry by type, "Vehicle burglary", "Theft", E12 to E16): what
+// was taken, kept on the page until the one save, and the block "For the state report", which stands above the bar and never
 // folds. The block says line by line what the page filled in for the officer to check, apart from what the officer
 // chose, and asks what is never filled in: bias, once per offense. The rules are in fills.ts; nothing here decides one.
 import { useId, useState } from 'react';
@@ -7,22 +7,33 @@ import { Button } from '../../../components/Button';
 import { ChoiceField, yesNo } from '../../../components/ChoiceField';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { kindWords } from '../../../components/entryWords';
 import { Dd, StandIn } from '../../../components/Value';
 import { normalizeNumber, propertyLimits } from '../../property/propertyForm';
-import { factLimits } from '../../property/reportFacts';
+import { dateIssues, factLimits } from '../../property/reportFacts';
 import type { NibrsCodeList, NibrsCodeLists } from '../nibrs/api';
+import { formatCalendarDate } from '../people';
 import {
   answersAboutOffense,
+  asksForce,
   attachedAhead,
+  biasKey,
+  canBeTaken,
   cargoAsked,
   codes,
+  crimeOffenses,
+  kindsOfTheft,
   noBiasAnswer,
+  whyNoOffense,
   type BiasAnswer,
+  type Crime,
+  type CrimeAnswers,
   type FillContext,
+  type KindOfTheft,
+  type OpenQuestion,
   type OwnAnswers,
   type StagedItem,
   type StateAnswers,
-  type VehicleBurglaryAnswers,
 } from './fills';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
@@ -38,6 +49,9 @@ export interface TypedItem {
   serialNumber: string;
   /** "Was it attached to the car?", once the officer answered it; until then it follows the kind of item. */
   attached?: boolean | undefined;
+  /** "It has been recovered", and the calendar date it was. */
+  recovered?: boolean | undefined;
+  recoveredOn?: string | undefined;
 }
 export const emptyItem: TypedItem = {
   descriptionCode: '',
@@ -49,7 +63,10 @@ export const emptyItem: TypedItem = {
 };
 export const holdsTypedItem = (typed: TypedItem | undefined) =>
   typed !== undefined &&
-  [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value, typed.serialNumber].some((v) => v.trim());
+  (typed.recovered === true ||
+    [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value, typed.serialNumber].some((v) =>
+      v.trim(),
+    ));
 
 /** What is wrong with a serial number as typed, by the property form's own rules (PropertyItemDetailsValidator). */
 export function serialProblem(typed: string): string | undefined {
@@ -66,28 +83,125 @@ export const itemHoldId = 'entry-item-hold';
 export const takenQuestionId = 'entry-anything-taken';
 const addItemId = 'entry-add-item';
 const usingId = 'entry-suspected-of-using';
+const kindOfTheftId = 'entry-kind-of-theft';
+const forceId = 'entry-force';
+
+/** The pattern's one plain question for attempted or completed (data element 7). */
+export const takenQuestion: Record<Crime, string> = {
+  VehicleBurglary: 'Was anything taken?',
+  Theft: 'Did they get away with anything?',
+};
 
 const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
 
+const askedText = 'Answer this before the report is submitted.';
+
+export interface TheftPartProps {
+  answers: CrimeAnswers;
+  onChange: (answers: CrimeAnswers) => void;
+  ctx: FillContext;
+  /** The questions that hold "Save and submit", once it was pressed. */
+  held: readonly OpenQuestion[];
+  /** A type for a theft from a car, which asks what was attached to it: offered where the officer says it was from one. */
+  vehicleBurglary?: { name: string; onChoose: () => void } | undefined;
+  /** What is said at a question that holds the press, where the press is another one than "Save and submit". */
+  heldText?: string;
+}
+
+/** "What kind of theft?", where the type has not chosen one, and the line to robbery. */
+export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary, heldText = askedText }: TheftPartProps) {
+  const offenseCodes = crimeOffenses('Theft', answers, ctx);
+  const isHeld = (ask: OpenQuestion['ask']) => held.some((q) => q.ask === ask);
+  return (
+    <>
+      {!ctx.typeKind && (
+        <ChoiceField
+          id={kindOfTheftId}
+          label="What kind of theft?"
+          options={kindsOfTheft.map((k) => ({ id: k.id, label: kindWords('Theft', k.id) }))}
+          value={answers.kindOfTheft}
+          onChange={(kind) => onChange({ ...answers, kindOfTheft: kind as KindOfTheft })}
+          error={isHeld('kind') && answers.kindOfTheft === '' ? heldText : undefined}
+        />
+      )}
+      {!ctx.typeKind && answers.kindOfTheft === 'FromVehicle' && vehicleBurglary && (
+        <p className={own.quiet}>
+          “{vehicleBurglary.name}” asks what was attached to the car too. What you entered is kept.{' '}
+          <Button variant="quiet" onPress={vehicleBurglary.onChoose}>
+            Change to {vehicleBurglary.name}
+          </Button>
+        </p>
+      )}
+      {asksForce('Theft', offenseCodes, answers.force) && (
+        <ForceQuestion answers={answers} onChange={onChange} error={isHeld('force') ? heldText : undefined} />
+      )}
+    </>
+  );
+}
+
+/** The line to robbery. A vehicle burglary asks it only where it was answered before the type was changed. */
+export function ForceQuestion({
+  answers,
+  onChange,
+  error,
+}: Pick<TheftPartProps, 'answers' | 'onChange'> & { error?: string | undefined }) {
+  return (
+    <ChoiceField
+      id={forceId}
+      label="Was any force or threat used, or did the victim resist?"
+      options={yesNo}
+      value={answers.force}
+      onChange={(force) => onChange({ ...answers, force: force as CrimeAnswers['force'] })}
+      description={answers.force === 'yes' ? robberyText : undefined}
+      error={answers.force === '' ? error : undefined}
+    />
+  );
+}
+
+/** What the page says in place of an offense, with force or a threat: a robbery is never filled in. */
+export const robberyText =
+  'With force or a threat this is a robbery for the state report. Choose the offense in the NIBRS part.';
+
 export interface TakenPartProps {
+  crime: Crime;
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
-  answers: VehicleBurglaryAnswers;
-  onChange: (answers: VehicleBurglaryAnswers) => void;
+  answers: CrimeAnswers;
+  onChange: (answers: CrimeAnswers) => void;
   /** The agency's property descriptions (data element 15), by code. */
   descriptions: readonly { value: string; label: string }[];
+  /** The offenses the page is about: an item listed before the kind of theft was changed may be one they do not take. */
+  offenseCodes: readonly string[];
+  /** What a date recovered is held to; left out where the agency has no role for a recovered item, and none is offered. */
+  recovery: { today: string; occurredOn: string | undefined } | undefined;
   typing: TypedItem | undefined;
   onTyping: (typing: TypedItem | undefined) => void;
   typingHeld: boolean;
 }
 
-/** "Was anything taken?" and the items, each with "Was it attached to the car?". */
-export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onTyping, typingHeld }: TakenPartProps) {
+/** "Was anything taken?" and the items, on a vehicle burglary each with "Was it attached to the car?". */
+export function TakenPart({
+  crime,
+  canAdd,
+  answers,
+  onChange,
+  descriptions,
+  offenseCodes,
+  recovery,
+  typing,
+  onTyping,
+  typingHeld,
+}: TakenPartProps) {
   const kindId = useId();
-  const [wrong, setWrong] = useState<{ field: 'descriptionCode' | 'value' | 'serialNumber'; says: string }>();
+  const asksAttached = crime === 'VehicleBurglary';
+  const [wrong, setWrong] = useState<{
+    field: 'descriptionCode' | 'value' | 'serialNumber' | 'recoveredOn';
+    says: string;
+  }>();
   const [said, setSaid] = useState('');
   const valueId = useId();
   const serialId = useId();
+  const recoveredId = useId();
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;
     if (wrong?.field === field) setWrong(undefined);
@@ -96,7 +210,7 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
   /** What is wrong is said on its field, which takes the focus: so it is read out too. */
   const refuse = (field: NonNullable<typeof wrong>['field'], says: string) => {
     setWrong({ field, says });
-    const id = { descriptionCode: kindId, value: valueId, serialNumber: serialId }[field];
+    const id = { descriptionCode: kindId, value: valueId, serialNumber: serialId, recoveredOn: recoveredId }[field];
     focusWhenPresent(() => document.getElementById(id));
   };
   const errorOf = (field: NonNullable<typeof wrong>['field']) =>
@@ -104,6 +218,9 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
   const names = itemNames(answers.items);
   const typed = holdsTypedItem(typing);
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
+  /** What is wrong with a date recovered, by the property part's own rules. */
+  const recoveryProblem = (date: string) =>
+    recovery && dateIssues(date, 'recovered', recovery.today, recovery.occurredOn, () => true)[0];
   const label = (code: string) => descriptions.find((d) => d.value === code)?.label ?? code;
 
   const add = () => {
@@ -115,6 +232,9 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
       return refuse('value', `The value cannot be more than $${factLimits.valueMax.toLocaleString('en-US')}.`);
     const serialError = serialProblem(typing.serialNumber);
     if (serialError) return refuse('serialNumber', serialError);
+    const recoveredOn = typing.recovered ? (typing.recoveredOn ?? '') : undefined;
+    const dateError = recoveredOn === undefined ? undefined : recoveryProblem(recoveredOn);
+    if (dateError) return refuse('recoveredOn', dateError);
     const item: StagedItem = {
       ref: crypto.randomUUID(),
       descriptionCode: typing.descriptionCode,
@@ -125,6 +245,7 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
       value,
       attached,
       serialNumber: typing.serialNumber.trim(),
+      recoveredOn,
     };
     const items = [...answers.items, item];
     onChange({ ...answers, items });
@@ -145,11 +266,11 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
     <div className={own.who}>
       <ChoiceField
         id={takenQuestionId}
-        label="Was anything taken?"
+        label={takenQuestion[crime]}
         options={yesNo}
         value={answers.anythingTaken}
         onChange={(value) => {
-          onChange({ ...answers, anythingTaken: value as VehicleBurglaryAnswers['anythingTaken'] });
+          onChange({ ...answers, anythingTaken: value as CrimeAnswers['anythingTaken'] });
           if (value === 'yes' && canAdd && answers.items.length === 0 && !typing) onTyping(emptyItem);
           // With No, what is typed stays, as the items listed do: the line below says that it will not be saved.
           if (value === 'no' && !typed) onTyping(undefined);
@@ -191,19 +312,35 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
                         </>
                       ) : null}
                       {item.propertyItemId ? ` · on file, No. ${item.recordNumber ?? ''}`.trimEnd() : null}
+                      {item.recoveredOn ? ` · recovered ${formatCalendarDate(item.recoveredOn) ?? ''}` : null}
                     </span>
+                    {offenseCodes.length > 0 && !canBeTaken(item.descriptionCode, offenseCodes) && (
+                      <span className={own.itemProblem}>
+                        The state report takes no item of this kind in this kind of theft. Check the kind of theft, or
+                        take the item off.
+                      </span>
+                    )}
+                    {item.recoveredOn && recoveryProblem(item.recoveredOn) && (
+                      <span className={own.itemProblem}>
+                        Check the date it was recovered. {recoveryProblem(item.recoveredOn)}
+                      </span>
+                    )}
                   </span>
-                  <ChoiceField
-                    label={`Was it attached to the car? (${names.get(item.ref) ?? itemLabel(item)})`}
-                    options={yesNo}
-                    value={yesNoId(item.attached)}
-                    onChange={(value) =>
-                      onChange({
-                        ...answers,
-                        items: answers.items.map((i) => (i.ref === item.ref ? { ...i, attached: value === 'yes' } : i)),
-                      })
-                    }
-                  />
+                  {asksAttached && (
+                    <ChoiceField
+                      label={`Was it attached to the car? (${names.get(item.ref) ?? itemLabel(item)})`}
+                      options={yesNo}
+                      value={yesNoId(item.attached)}
+                      onChange={(value) =>
+                        onChange({
+                          ...answers,
+                          items: answers.items.map((i) =>
+                            i.ref === item.ref ? { ...i, attached: value === 'yes' } : i,
+                          ),
+                        })
+                      }
+                    />
+                  )}
                   <Button
                     variant="quiet"
                     onPress={() => {
@@ -285,13 +422,39 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
                   {...errorOf('serialNumber')}
                 />
               </div>
-              <ChoiceField
-                label="Was it attached to the car?"
-                description="A catalytic converter, a license plate, wheels or tires: Yes."
-                options={yesNo}
-                value={yesNoId(attached)}
-                onChange={(value) => onTyping({ ...typing, attached: value === 'yes' })}
-              />
+              {asksAttached && (
+                <ChoiceField
+                  label="Was it attached to the car?"
+                  description="A catalytic converter, a license plate, wheels or tires: Yes."
+                  options={yesNo}
+                  value={yesNoId(attached)}
+                  onChange={(value) => onTyping({ ...typing, attached: value === 'yes' })}
+                />
+              )}
+              {recovery && (
+                <CheckboxField
+                  label="It has been recovered"
+                  isSelected={typing.recovered === true}
+                  onChange={(recovered) => {
+                    if (wrong?.field === 'recoveredOn') setWrong(undefined);
+                    onTyping({ ...typing, recovered });
+                  }}
+                />
+              )}
+              {recovery && typing.recovered && (
+                <div className={own.newPersonFields}>
+                  <TextField
+                    id={recoveredId}
+                    label="Date recovered"
+                    type="date"
+                    isRequired
+                    value={typing.recoveredOn ?? ''}
+                    onChange={set('recoveredOn')}
+                    onKeyDown={onKey}
+                    {...errorOf('recoveredOn')}
+                  />
+                </div>
+              )}
               <div className={own.newPersonActions}>
                 <Button onPress={add}>Add the item</Button>
                 <Button
@@ -335,9 +498,27 @@ const nobodyWithoutRole = 'Nobody yet: people are added once the report is saved
 export const biasQuestionId = (offenseCode: string) => `entry-bias-${offenseCode}`;
 export const biasKindId = (offenseCode: string) => `${biasQuestionId(offenseCode)}-kind`;
 
+/** The question that holds the save, by the field that asks it: after a bias "Yes" that is the kind of bias. */
+export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: CrimeAnswers) => {
+  switch (question.ask) {
+    case 'kind':
+      return kindOfTheftId;
+    case 'force':
+      return forceId;
+    case 'victimType':
+      return victimTypeId(question.personRef);
+    case 'bias':
+      return answers.bias[biasKey(crime, question.offenseCode)]?.answer === 'yes'
+        ? biasKindId(question.offenseCode)
+        : biasQuestionId(question.offenseCode);
+  }
+};
+const victimTypeId = (personRef: string) => `entry-victim-type-${personRef}`;
+
 export interface StateBlockProps {
-  answers: VehicleBurglaryAnswers;
-  onChange: (answers: VehicleBurglaryAnswers) => void;
+  crime: Crime;
+  answers: CrimeAnswers;
+  onChange: (answers: CrimeAnswers) => void;
   state: StateAnswers;
   ctx: FillContext;
   lists: NibrsCodeLists | undefined;
@@ -345,16 +526,19 @@ export interface StateBlockProps {
   patternName: string | undefined;
   /** The people in a victim's role, as the page names them, by key. */
   victimLabels: ReadonlyMap<string, string>;
-  /** The offenses whose bias question holds "Save and submit", once it was pressed. */
-  biasHeld: readonly string[];
+  /** The questions that hold "Save and submit", once it was pressed. */
+  held: readonly OpenQuestion[];
   /** The button that records the check: "Save and submit", or "Save and open" where the agency reviews no reports (E14). */
   checkedBy: string;
   /** Whether this person may put people on a report: without it Who has none, and none can be given a role there. */
   addsPeople: boolean;
+  /** Whether a business has the role Suspect: it is no offender for the state report, which the block then says. */
+  suspectsNoPerson?: boolean;
 }
 
 /** "For the state report": what was filled in, what the officer chose, and what is always asked. */
 export function StateBlock({
+  crime,
   answers,
   onChange,
   state,
@@ -362,9 +546,10 @@ export function StateBlock({
   lists,
   patternName,
   victimLabels,
-  biasHeld,
+  held,
   checkedBy,
   addsPeople,
+  suspectsNoPerson = false,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
   const offenseCodes = state.offenses.map((o) => o.offenseCode);
@@ -409,7 +594,9 @@ export function StateBlock({
     delete others.suspectedOfUsing;
     onChange({ ...answers, own: others });
   };
-  const setBias = (code: string, bias: BiasAnswer) => onChange({ ...answers, bias: { ...answers.bias, [code]: bias } });
+  const setBias = (code: string, bias: BiasAnswer) =>
+    onChange({ ...answers, bias: { ...answers.bias, [biasKey(crime, code)]: bias } });
+  const why = whyNoOffense(crime, answers, ctx);
 
   return (
     <div className={own.state}>
@@ -425,7 +612,13 @@ export function StateBlock({
                 {offenseName(code)} ({code})
               </strong>{' '}
               {mark('offense')}
-              <span className={own.quiet}> Follows “Was it attached to the car?”.</span>
+              <span className={own.quiet}>
+                {crime === 'VehicleBurglary'
+                  ? ' Follows “Was it attached to the car?”.'
+                  : ctx.typeKind
+                    ? ' Follows from the type.'
+                    : ' Follows “What kind of theft?”.'}
+              </span>
             </Dd>
           </div>
         ))}
@@ -433,12 +626,20 @@ export function StateBlock({
           <div>
             <dt>Offense</dt>
             <Dd standIn>
-              <strong>None filled in.</strong> The charge on this report is not a {patternName} for the state report.
-              Choose the offense in the report’s NIBRS part once it is saved.
-              {answersAboutOffense(answers) && (
+              {why === 'kind' ? (
+                <span className={own.quiet}>Answer “What kind of theft?” above.</span>
+              ) : (
+                <>
+                  <strong>None filled in.</strong>{' '}
+                  {why === 'force'
+                    ? robberyText
+                    : `The charge on this report is not a ${patternName ?? 'crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
+                </>
+              )}
+              {why !== 'kind' && answersAboutOffense(answers) && (
                 <span className={own.stateLine}>
                   What you answered about the offense (the kind of place, bias and the rest) is not saved while it is
-                  so. It is back when the charge is taken off.
+                  so. It is back when {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
                 </span>
               )}
             </Dd>
@@ -455,7 +656,7 @@ export function StateBlock({
                     {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
                   </>
                 ) : (
-                  <span className={own.quiet}>Answer “Was anything taken?” above.</span>
+                  <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
                 )}
                 {open === 'attempted' && (
                   <SelectField
@@ -470,10 +671,18 @@ export function StateBlock({
             {answers.anythingTaken === 'no' && (
               <div>
                 <dt>Property</dt>
-                <Dd>
-                  <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
-                  <span className={own.quiet}> Follows “Was anything taken?”.</span>
-                </Dd>
+                {isFilled('14') ? (
+                  <Dd>
+                    <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
+                    <span className={own.quiet}> Follows “{takenQuestion[crime]}”.</span>
+                  </Dd>
+                ) : (
+                  <Dd standIn>
+                    <span className={own.quiet}>
+                      Not filled in: “None” goes with an attempted theft only, and you answered otherwise above.
+                    </span>
+                  </Dd>
+                )}
               </div>
             )}
             <div>
@@ -500,17 +709,38 @@ export function StateBlock({
             <div>
               <dt>Victim</dt>
               <Dd>
-                {state.victims.length === 0 ? (
+                {ctx.victimRefs.length === 0 ? (
                   <span className={own.quiet}>
                     {addsPeople ? 'Nobody yet: give the victim the role Victim under Who.' : nobodyWithoutRole}
                   </span>
                 ) : (
-                  state.victims.map((v) => (
-                    <span key={v.ref} className={own.stateLine}>
-                      <strong>{victimLabels.get(v.personRef ?? '') ?? 'A person'}</strong>: an individual (
-                      {codes.individual}), victim of {offenseCodes.join(' and ')} {mark('25')}
-                    </span>
-                  ))
+                  ctx.victimRefs.map((ref) => {
+                    const name = victimLabels.get(ref) ?? 'A person';
+                    if (!ctx.organizationRefs?.includes(ref))
+                      return (
+                        <span key={ref} className={own.stateLine}>
+                          <strong>{name}</strong>: an individual ({codes.individual}), victim of{' '}
+                          {offenseCodes.join(' and ')} {mark('25')}
+                        </span>
+                      );
+                    const isHeld = held.some((q) => q.ask === 'victimType' && q.personRef === ref);
+                    return (
+                      <ChoiceField
+                        key={ref}
+                        id={victimTypeId(ref)}
+                        label={`What kind of victim is ${name}?`}
+                        options={options(lists?.victimType).filter((o) =>
+                          lists?.rules.organizationVictimTypes.includes(o.id),
+                        )}
+                        value={answers.victimTypes[ref] ?? ''}
+                        onChange={(type) =>
+                          onChange({ ...answers, victimTypes: { ...answers.victimTypes, [ref]: type } })
+                        }
+                        description={answers.victimTypes[ref] ? `Victim of ${offenseCodes.join(' and ')}.` : undefined}
+                        error={isHeld && !answers.victimTypes[ref] ? askedText : undefined}
+                      />
+                    );
+                  })
                 )}
               </Dd>
             </div>
@@ -540,9 +770,11 @@ export function StateBlock({
               <span className={own.quiet}>
                 {answers.whoDidIt === ''
                   ? 'Answer “Do we know who did it?” above.'
-                  : addsPeople
-                    ? 'Nobody yet: give them the role Suspect under Who.'
-                    : nobodyWithoutRole}
+                  : !addsPeople
+                    ? nobodyWithoutRole
+                    : suspectsNoPerson
+                      ? 'Nobody yet: only a person is an offender for the state report. Under Who, a business has the role Suspect.'
+                      : 'Nobody yet: give them the role Suspect under Who.'}
               </span>
             )}
           </Dd>
@@ -603,8 +835,8 @@ export function StateBlock({
         </fieldset>
       )}
       {offenseCodes.map((code) => {
-        const bias = answers.bias[code] ?? noBiasAnswer;
-        const held = biasHeld.includes(code);
+        const bias = answers.bias[biasKey(crime, code)] ?? noBiasAnswer;
+        const isHeld = held.some((q) => q.ask === 'bias' && q.offenseCode === code);
         return (
           <div key={code} className={own.described}>
             <ChoiceField
@@ -623,7 +855,7 @@ export function StateBlock({
               onChange={(value) =>
                 setBias(code, { answer: value as BiasAnswer['answer'], kinds: value === 'yes' ? bias.kinds : [] })
               }
-              error={held && bias.answer === '' ? 'Answer this before the report is submitted.' : undefined}
+              error={isHeld && bias.answer === '' ? askedText : undefined}
             />
             {bias.answer === 'yes' && (
               <SelectField
@@ -636,7 +868,7 @@ export function StateBlock({
                 selectedKey={bias.kinds[0] ?? null}
                 placeholder="Choose"
                 onSelectionChange={(kind) => setBias(code, { answer: 'yes', kinds: [kind] })}
-                error={held && bias.kinds.length === 0 ? 'Choose the kind of bias.' : undefined}
+                error={isHeld && bias.kinds.length === 0 ? 'Choose the kind of bias.' : undefined}
               />
             )}
           </div>
