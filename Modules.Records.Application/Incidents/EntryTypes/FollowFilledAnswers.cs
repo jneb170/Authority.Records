@@ -26,7 +26,11 @@ public sealed record FilledAnswerToFollow([property: AuditKeep] string Answer, G
 public sealed record FilledAnswerFollowedDto(string Answer, Guid? EntryId, string Outcome, string? Value);
 
 /// <param name="Version">The report's version after the request, to send with the next save.</param>
-public sealed record FilledAnswersFollowedDto(Guid IncidentId, Guid Version, IReadOnlyList<FilledAnswerFollowedDto> Answers);
+/// <param name="VersionBefore">
+/// The report's version this request changed it from. A form holding changes not saved, begun from that version, may go on from
+/// <paramref name="Version"/>: only this request came between. One begun from another version may not, since somebody else's change did.
+/// </param>
+public sealed record FilledAnswersFollowedDto(Guid IncidentId, Guid Version, Guid VersionBefore, IReadOnlyList<FilledAnswerFollowedDto> Answers);
 
 /// <summary>
 /// Keeps untouched filled-in answers of a draft in step with a later entry (roadmap 4.13, entry by type, E13): for each answer
@@ -77,6 +81,7 @@ public sealed class FollowFilledAnswersHandler(IApplicationDbContext db, ITenant
     public async Task<FilledAnswersFollowedDto> Handle(FollowFilledAnswersCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        var before = incident.ContentVersion;
         var answers = new List<FilledAnswerFollowedDto>(request.Answers.Count);
         foreach (var named in request.Answers)
         {
@@ -91,6 +96,6 @@ public sealed class FollowFilledAnswersHandler(IApplicationDbContext db, ITenant
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return new FilledAnswersFollowedDto(incident.Id, incident.ContentVersion, answers);
+        return new FilledAnswersFollowedDto(incident.Id, incident.ContentVersion, before, answers);
     }
 }

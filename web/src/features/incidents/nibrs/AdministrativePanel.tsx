@@ -20,6 +20,8 @@ import { Dd, StandIn } from '../../../components/Value';
 
 export interface AdministrativePanelProps {
   admin: NibrsAdministrative;
+  /** Beside the cargo theft answer, that the entry page filled it in (E16). */
+  cargoMark?: ReactNode;
   lists: NibrsCodeLists;
   /** The segment answers may change: the report is edited under this user's lock. */
   canWrite: boolean;
@@ -148,7 +150,10 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
         {showCargoTheft && !canWrite && (
           <div className={styles.fact}>
             <dt>Cargo theft (DE 2A)</dt>
-            <Dd>{cargoOptions.find((o) => o.id === cargoValue)?.label}</Dd>
+            <Dd>
+              {cargoOptions.find((o) => o.id === cargoValue)?.label}
+              {props.cargoMark}
+            </Dd>
           </div>
         )}
         <div className={styles.fact}>
@@ -177,6 +182,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
                 .finally(() => setCargoSending((n) => n - 1));
             }}
           />
+          {props.cargoMark && <p className={styles.muted}>{props.cargoMark}</p>}
         </div>
       )}
       {cargoProblem !== undefined && (

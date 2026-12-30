@@ -3,7 +3,7 @@
 // NIBRS check finds now (the NIBRS view's counts, the same read as the NIBRS section's, so the numbers match the
 // findings listed there). Each line links to where the reviewer reads the detail. Presentational: the reads are the
 // review slot's, the rules the server's, and neither line holds an action back.
-import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Info, XCircle } from 'lucide-react';
 import { FieldLink } from '../../../components/ReadinessChecklist';
 import type { IncidentReadiness } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
@@ -30,13 +30,15 @@ export interface ReviewChecksProps {
   nibrs: IncidentNibrs | undefined;
   /** Where each missing item is supplied on the screen; an item with none is text. */
   targets?: Partial<ReadinessTargets>;
+  /** That answers of the state report were filled in from the type, and who checked them (4.13, entry by type, E14). */
+  filled?: string | undefined;
   /** Approve is offered: what approving would do with what is found is said beside it. */
   canApprove: boolean;
   /** The report is a draft, which approving opens: the server then refuses one that lacks a required item. */
   isDraft: boolean;
 }
 
-export function ReviewChecks({ readiness, nibrs, targets, canApprove, isDraft }: ReviewChecksProps) {
+export function ReviewChecks({ readiness, nibrs, targets, filled, canApprove, isDraft }: ReviewChecksProps) {
   if (!readiness && !nibrs) return null;
   const missing = readiness && !readiness.isComplete ? readiness.missing : [];
   const errors = nibrs?.errorCount ?? 0;
@@ -101,6 +103,15 @@ export function ReviewChecks({ readiness, nibrs, targets, canApprove, isDraft }:
               </span>
             </li>
           ))}
+        {filled && (
+          <li>
+            <Info aria-hidden="true" className={styles.reviewCheckMuted} />
+            <span>
+              Some answers of the state report were {filled.charAt(0).toLowerCase() + filled.slice(1)}{' '}
+              <FieldLink targets={['sec-nibrs']}>Read them</FieldLink>
+            </span>
+          </li>
+        )}
       </ul>
     </section>
   );

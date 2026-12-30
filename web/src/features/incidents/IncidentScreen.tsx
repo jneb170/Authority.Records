@@ -102,6 +102,8 @@ import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
+import { useFollowFilledAnswers } from './useFollowFilledAnswers';
+import { useStartFromEntries } from './useStartFromEntries';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import {
@@ -341,6 +343,11 @@ function IncidentEditor({
   // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
   // meanwhile (after a lapse or a take-over).
   const baseVersion = useEditBaseVersion(incident.version, pending);
+  // On a draft, an answer the entry page filled in follows what is saved after it (4.13, entry by type, E13), which moves the
+  // report's version. Edits not saved yet go on from the new one where only that request came between.
+  const { follow, settled, notice } = useFollowFilledAnswers(incident, user, (before, now) => {
+    if (baseVersion.current === before) baseVersion.current = now;
+  });
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
@@ -370,6 +377,7 @@ function IncidentEditor({
     try {
       // Untouched fields go back as the newest read has them, not as this screen first loaded them.
       const sent = withLatest(values, defaults, formState.dirtyFields);
+      await settled();
       const updated = await saveIncident(incident.id, {
         ...toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
         officers: stagedOfficers ? toOfficersRequest(stagedOfficers) : null,
@@ -383,6 +391,9 @@ function IncidentEditor({
       setStaged(noStagedCharges);
       setStagedOfficers(null);
       setSaved(true);
+      const inStep = await follow('report', defaults.locationId || null);
+      // Before a submit or an open, which end the draft: the notice says what is left, and pressing again goes on.
+      if (keepLock && !inStep) return false;
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       if (!keepLock) await lock.stopEditing().catch(() => undefined);
       return true;
@@ -444,6 +455,7 @@ function IncidentEditor({
   const offersSupplements =
     !(editing && editability.sections.narratives) && !incident.isDeleted && review?.actions.canWriteSupplement === true;
   const writesSupplements = narrativeTypedAs === undefined ? offersSupplements : narrativeTypedAs === 'supplement';
+  const startNarrative = useStartFromEntries(incident, user, settings, editing && editability.sections.narratives);
   const noteNarrativeText = (hasText: boolean) =>
     setNarrativeTypedAs((held) => (hasText ? (held ?? (writesSupplements ? 'supplement' : 'report')) : undefined));
   // Correct incident number (owner, 14 Dec): in read mode, for those granted it, on a report that can still change. The
@@ -950,6 +962,7 @@ function IncidentEditor({
               // An empty form takes no room: it waits behind its button until somebody asks for it, but for a narrative the
               // agency requires and the report lacks.
               foldAddLabel={writesSupplements ? 'Write a supplement' : 'Add a narrative'}
+              start={writesSupplements ? undefined : startNarrative}
               startAdding={
                 folding.adding === 'narratives' ||
                 (editing && !writesSupplements && readiness?.missing.includes('Narrative') === true)
@@ -991,11 +1004,13 @@ function IncidentEditor({
             <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Property
             </h2>
+            {notice('property')}
             <IncidentPropertySection
               incident={incident}
               settings={settings}
               headingId="sec-property"
               onDraft={setPropertyDraft}
+              onChanged={() => follow('property')}
               approval={approvedChange}
               startAdding={folding.adding === 'property'}
             />
@@ -1121,6 +1136,8 @@ function IncidentEditor({
               headingId="sec-nibrs"
               onActivity={() => lock.noteActivity()}
               onDraft={setNibrsDraft}
+              onChanged={() => follow('nibrs')}
+              followNotice={notice('nibrs')}
             />
           </section>
         )}
@@ -1222,6 +1239,7 @@ function IncidentEditor({
                 }
               />
             )}
+            {notice('report')}
             {lifecycleDone && (
               <div ref={doneRef} tabIndex={-1}>
                 <StatusMessage kind="success" dismissible onDismiss={() => setLifecycleDone(undefined)}>

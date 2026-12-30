@@ -16,6 +16,7 @@ import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
+import { FilledAnswersToCheck } from './nibrs/filledAnswers';
 import styles from './incidents.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
@@ -162,6 +163,8 @@ export function LifecycleBar({
         >
           {asking.confirmBody}
           {pending && asking.needsReadiness && <p>Your changes are saved first.</p>}
+          {/* Where the agency reviews no reports, opening the draft is the check of what was filled in (E14, E23). */}
+          {asking.id === 'open' && <FilledAnswersToCheck incidentId={incident.id} doing="Opening" inDialog />}
         </ConfirmDialog>
       )}
       {asking?.needsReason && (

@@ -69,11 +69,22 @@ export const addOffense = (incidentId: string, offenseCode: string, details: Off
     api.POST('/api/v1/incidents/{id}/nibrs/offenses', { ...path(incidentId), body: { offenseCode, details } }),
   );
 
-export const updateOffense = (incidentId: string, offenseId: string, offenseCode: string, details: OffenseDetails) =>
+/**
+ * `expectedVersion`: the `incidentVersion` of a read whose offense is the one the form opened on. An answer the entry page
+ * filled in can follow a later entry while the form is open (4.13, entry by type, E13), and the form saves every field: a
+ * save over that is refused (409 `concurrency`), or the old value would be put back as the officer's own.
+ */
+export const updateOffense = (
+  incidentId: string,
+  offenseId: string,
+  offenseCode: string,
+  details: OffenseDetails,
+  expectedVersion: string | null,
+) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/nibrs/offenses/{offenseId}', {
       params: { path: { id: incidentId, offenseId } },
-      body: { offenseCode, details },
+      body: { offenseCode, details, expectedVersion },
     }),
   );
 
@@ -152,18 +163,19 @@ export const setCargoTheft = (incidentId: string, cargoTheft: boolean | null) =>
 /**
  * An offense's property answer (DE 14, D8 and D16): 1 = None, 8 = Unknown, or null to clear it (with the drug types).
  * `drugTypesNotSeized`, for a 35A answered None only, replaces the stored ones; null keeps none. Its own request, never
- * part of the offense's save, so an editor that does not change it never clears it.
+ * part of the offense's save, so an editor that does not change it never clears it. `expectedVersion` as in `updateOffense`.
  */
 export const setPropertyLoss = (
   incidentId: string,
   offenseId: string,
   propertyLoss: string | null,
   drugTypesNotSeized: string[] | null,
+  expectedVersion: string | null,
 ) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/nibrs/offenses/{offenseId}/property-loss', {
       params: { path: { id: incidentId, offenseId } },
-      body: { propertyLoss, drugTypesNotSeized },
+      body: { propertyLoss, drugTypesNotSeized, expectedVersion },
     }),
   );
 

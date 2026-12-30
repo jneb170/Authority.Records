@@ -22880,11 +22880,16 @@
           "version": {
             "format": "uuid",
             "type": "string"
+          },
+          "versionBefore": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
           "incidentId",
           "version",
+          "versionBefore",
           "answers"
         ],
         "type": "object"
@@ -24387,6 +24392,62 @@
         ],
         "type": "object"
       },
+      "IncidentFilledAnswerDto": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "entryId",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "IncidentFilledAnswersDto": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentFilledAnswerDto"
+            },
+            "type": "array"
+          },
+          "checkedAs": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkedOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "type": "object"
+      },
       "IncidentListParameters": {
         "properties": {
           "createdFrom": {
@@ -24620,6 +24681,16 @@
           "errorCount": {
             "format": "int32",
             "type": "integer"
+          },
+          "filledAnswers": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentFilledAnswersDto"
+              }
+            ]
           },
           "findings": {
             "items": {
@@ -83347,7 +83418,7 @@
     },
     "/api/v1/incidents/{id}/filled-answers/follow": {
       "post": {
-        "description": "Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, left out for 2A; value is what it should now hold, as the report stores it, left out to empty it (a victim's type, 25, is never empty: 422 nibrs.victim.type-required, and nothing follows). Each is compared and set: it changes only while it is on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the officer's own answer, never changed), Differs (listed, and changed since: left alone) or Kept (listed, and the new value would erase the drug types not seized entered beside it: left alone). A followed answer is one nobody has checked, so the report's record of the check is emptied. version is the report's version after the request.",
+        "description": "Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, left out for 2A; value is what it should now hold, as the report stores it, left out to empty it (a victim's type, 25, is never empty: 422 nibrs.victim.type-required, and nothing follows). Each is compared and set: it changes only while it is on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the officer's own answer, never changed), Differs (listed, and changed since: left alone) or Kept (listed, and the new value would erase the drug types not seized entered beside it: left alone). A followed answer is one nobody has checked, so the report's record of the check is emptied. version is the report's version after the request, and versionBefore the one it changed the report from: a form begun from versionBefore may send version with its save, and one begun from another may not.",
         "parameters": [
           {
             "in": "path",
@@ -83598,7 +83669,7 @@
     },
     "/api/v1/incidents/{id}/nibrs": {
       "get": {
-        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. property (the Property Segments with their report items, and the drug order) needs property.read: without it property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null without property.read. reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did, and on the answers of POST .../acceptance and .../deletion; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.",
+        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. property (the Property Segments with their report items, and the drug order) needs property.read: without it property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null without property.read. filledAnswers names the answers of this view that the entry page filled in and nobody has chosen since, or is null where there are none: every row is one, whether or not it holds the value filled in. Its checkedAs is Checked where whoever submitted the report for review is the one who started it, Submitted where they are not, and Opened where the agency reviews no reports and somebody else opened it. reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did, and on the answers of POST .../acceptance and .../deletion; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.",
         "parameters": [
           {
             "in": "path",

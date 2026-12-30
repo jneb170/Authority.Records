@@ -28,6 +28,7 @@ import {
 } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import { incidentNibrsQuery } from '../nibrs/api';
+import { checkedLine, FilledAnswersToCheck } from '../nibrs/filledAnswers';
 import { readinessLabels, type ReadinessTargets } from '../ReadinessPanel';
 import { ReviewChecks } from './ReviewChecks';
 import styles from '../incidents.module.css';
@@ -322,9 +323,14 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
           readiness={readiness}
           nibrs={nibrs}
           targets={readinessTargets}
+          filled={nibrs?.filledAnswers && zone && clock ? checkedLine(nibrs.filledAnswers, zone, clock) : undefined}
           canApprove={review.actions.canApprove}
           isDraft={incident.status === 'Draft'}
         />
+      )}
+      {/* Submitting is the check of what the entry page filled in (4.13, entry by type, E14), whoever entered the report. */}
+      {incident.status === 'Draft' && (steps.includes('submit') || steps.includes('approveNow')) && (
+        <FilledAnswersToCheck incidentId={incident.id} doing="Submitting" />
       )}
       {steps.length > 0 && (!deciding || checksSettled) && (
         <div role="group" aria-label="Review actions" className={styles.lifecycleActions}>

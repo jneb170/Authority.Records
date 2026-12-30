@@ -93,6 +93,8 @@ export interface IncidentPropertySectionProps {
   headingId: string;
   /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
   onDraft?: ((hasInput: boolean) => void) | undefined;
+  /** After a change here was saved and read again: what the report says elsewhere may follow it (4.13, entry by type, E13). */
+  onChanged?: (() => Promise<unknown>) | undefined;
   /** On an approved report: whether the user's amendment is open, and whether they may open one. */
   approval?: ApprovalState | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
@@ -104,6 +106,7 @@ export function IncidentPropertySection({
   settings,
   headingId,
   onDraft,
+  onChanged,
   approval,
   startAdding = false,
 }: IncidentPropertySectionProps) {
@@ -131,6 +134,7 @@ export function IncidentPropertySection({
     await queryClient.invalidateQueries({ queryKey: propertyKeys.onIncident(incident.id) });
     // The items' report lists name this incident too.
     await queryClient.invalidateQueries({ queryKey: ['property', 'detail'] });
+    await onChanged?.();
   };
 
   // Entries by item number, then role, as the API lists them; one item can be on the report in several roles.
