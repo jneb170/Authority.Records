@@ -47,6 +47,7 @@ export const asksCargoTheft = (offenseCode: string) => offenseCode === codes.the
 
 /** The offenses this page files, and so the ones a charge of this pattern stands for (E3). */
 const patternOffenses: readonly string[] = [codes.theftFromVehicle, codes.theftOfVehicleParts];
+export const isPatternOffense = (offenseCode: string) => patternOffenses.includes(offenseCode);
 
 /**
  * Whether a charge is of another offense for the state report: its NIBRS codes are known and hold none of this page's, as

@@ -112,6 +112,7 @@ import {
   type OffenseForm,
   type VictimForm,
 } from './forms';
+import { checkedLine, isToCheck, marksOf, type MarkOf } from './filledAnswers';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
 import { Dd } from '../../../components/Value';
@@ -129,6 +130,13 @@ export interface NibrsSectionProps {
   onActivity: () => void;
   /** Whether an editor holds unsaved input: leaving asks first, and Submit waits for it. */
   onDraft?: (hasInput: boolean) => void;
+  /**
+   * After a change here was saved: the answers filled in from other entries follow it (E13). Told at once, with the reads
+   * it waits for, so whatever is pressed while they are out waits for what follows them.
+   */
+  onChanged?: (read: Promise<unknown>) => Promise<unknown>;
+  /** What followed that change, or why it could not. */
+  followNotice?: ReactNode;
 }
 
 /**
@@ -140,7 +148,7 @@ type Open =
   | { kind: 'victim'; key: string; base: string; form: VictimForm; typed?: VictimForm }
   | { kind: 'offender'; key: string; base: string; form: OffenderForm; typed?: OffenderForm };
 
-/** A segment as the view lists it; a victim and an offender carry the incident's version they were read with. */
+/** A segment as the view lists it, with the incident's version it was read with. */
 type Entry = { id: string; details: unknown; offenseCode?: string; incidentVersion?: string | null };
 
 /** What an entry's save replaces: its code and details, not the labels the view adds (a name's display can change). */
@@ -168,6 +176,8 @@ export function NibrsSection({
   headingId,
   onActivity,
   onDraft,
+  onChanged,
+  followNotice,
 }: NibrsSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
@@ -240,9 +250,11 @@ export function NibrsSection({
     clearanceDraft ||
     panelDrafts.length > 0 ||
     panelHolds.length > 0;
+  // Until the check (submitting, or opening the report), what was filled in stays in front of whoever may change it (E14).
+  const toCheck = view.data !== undefined && isToCheck(view.data, incident.status === 'Draft');
   const opening = usePartOpening({
     headingId,
-    held,
+    held: held || (toCheck && canChange),
     settled: (view.data !== undefined && lists.data !== undefined) || Boolean(view.error ?? lists.error),
   });
   const { shown } = opening;
@@ -271,6 +283,12 @@ export function NibrsSection({
         ? [queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id), exact: true })]
         : []),
     ]);
+  const refreshAndFollow = async () => {
+    const read = refresh();
+    const followed = onChanged?.(read);
+    await read;
+    await followed;
+  };
   /**
    * After the state's answer is recorded: the view, and the work queue and submission lists that came here (the queue
    * opens an incident's row at this section), so going back does not show the report as still to resubmit or delete.
@@ -299,7 +317,7 @@ export function NibrsSection({
     try {
       const result = await action();
       sent = true;
-      await refresh();
+      await refreshAndFollow();
       say(message(result));
     } catch (e) {
       if (isShown(e)) fail(e);
@@ -311,7 +329,7 @@ export function NibrsSection({
   };
 
   const saved = async (text: string) => {
-    await refresh();
+    await refreshAndFollow();
     setOpen(undefined);
     say(text);
   };
@@ -326,7 +344,7 @@ export function NibrsSection({
    * editor keeps what was typed through a lapsed lock, so without this a save after Modify again could put the old
    * values over a change someone made meanwhile (frontend-conventions, "A save sends untouched fields from the newest
    * read"). The segments carry no version of their own, so the saved fields are compared. Answers the entry as read now:
-   * a victim's or offender's save sends its `incidentVersion` (roadmap 1.27 follow-up), a version at which the entry was
+   * its save sends its `incidentVersion` (roadmap 1.27 follow-up; an offense's too since 4.13, entry by type), a version at which the entry was
    * the one the editor opened on, so the server refuses the save if the incident moves on before it lands (a victim's
    * pseudonym withdrawn, which also changes the entry this check compares: no name id while it hid the person, theirs
    * after). The report's own save meanwhile leaves the entry as it was, so it does not refuse the editor.
@@ -436,7 +454,10 @@ export function NibrsSection({
   const caseNote = canClear ? clearanceRefusal(nibrs.administrative) : null;
   // The arrestees' findings stand in their rows, which a closed section does not draw: the check then lists every finding.
   const listedByCheck = shown ? checkFindings(nibrs) : nibrs.findings;
-  const { reportStatus } = nibrs;
+  const { reportStatus, filledAnswers } = nibrs;
+  const mark = marksOf(filledAnswers, toCheck);
+  const checked =
+    filledAnswers && !toCheck ? checkedLine(filledAnswers, settings.timeZoneId, settings.timeDisplayFormat) : undefined;
   const last = reportStatus?.lastSubmission;
 
   return (
@@ -451,6 +472,10 @@ export function NibrsSection({
         </>
       }
     >
+      {/* Never folded until the check (E14); after it, who checked, for whoever opens the part. */}
+      {toCheck && <StatusMessage kind="info">Some of these were filled in from the type. Check them.</StatusMessage>}
+      {shown && checked && <p className={styles.partNote}>{checked}</p>}
+      {followNotice}
       {shown && (
         <p className={styles.muted}>
           What the FBI receives for this incident: each Group A offense, who it happened to and who did it. Missing
@@ -513,6 +538,7 @@ export function NibrsSection({
         <>
           <OffensesBlock
             nibrs={nibrs}
+            mark={mark}
             codes={codes}
             canWrite={free}
             busy={busy}
@@ -521,7 +547,7 @@ export function NibrsSection({
             setPropertyAnswer={(o, loss, drugs) => {
               const label = offenseLabel(codes, o.offenseCode);
               return run(
-                () => setPropertyLoss(id, o.id, loss, drugs),
+                () => setPropertyLoss(id, o.id, loss, drugs, o.incidentVersion ?? null),
                 () =>
                   drugs !== null && loss === '1' && o.propertyLoss === '1'
                     ? `Drug types not seized saved for ${label}.`
@@ -536,9 +562,10 @@ export function NibrsSection({
                 initial={o.typed ?? o.form}
                 onSave={async (form) => {
                   const details = toOffenseDetails(form, codes);
-                  if (form.id) await ensureUnchanged('offense', form.id, o.base);
-                  if (form.id) await updateOffense(id, form.id, form.code, details);
-                  else await addOffense(id, form.code, details);
+                  if (form.id) {
+                    const now = await ensureUnchanged('offense', form.id, o.base);
+                    await updateOffense(id, form.id, form.code, details, now.incidentVersion ?? null);
+                  } else await addOffense(id, form.code, details);
                   await saved(`Offense ${offenseLabel(codes, form.code)} saved.`);
                 }}
               />
@@ -559,6 +586,7 @@ export function NibrsSection({
 
           <VictimsBlock
             nibrs={nibrs}
+            mark={mark}
             codes={codes}
             canWrite={free}
             busy={busy}
@@ -588,6 +616,7 @@ export function NibrsSection({
 
           <OffendersBlock
             nibrs={nibrs}
+            mark={mark}
             codes={codes}
             canWrite={free}
             busy={busy}
@@ -641,6 +670,7 @@ export function NibrsSection({
             </h3>
             <AdministrativePanel
               admin={nibrs.administrative}
+              cargoMark={mark('2A', null)}
               lists={codes}
               canWrite={canWrite}
               canClear={canClear}
@@ -911,6 +941,8 @@ function StatusOnLine({ status }: { status: NibrsReportStatus }) {
 
 interface BlockProps<TItem, TForm> {
   nibrs: IncidentNibrs;
+  /** The mark of an answer that was filled in, or nothing. */
+  mark: MarkOf;
   codes: NibrsCodeLists;
   canWrite: boolean;
   /** A change is being sent: the buttons stay, disabled. */
@@ -996,6 +1028,7 @@ type NibrsOffenderItem = IncidentNibrs['offenders'][number];
 
 function OffensesBlock({
   nibrs,
+  mark,
   codes,
   canWrite,
   busy,
@@ -1046,13 +1079,18 @@ function OffensesBlock({
               <li key={o.id} className={styles.entry}>
                 <div className={styles.entryHead}>
                   <h4 className={styles.entryTitle}>{label}</h4>
+                  {mark('offense', o.id)}
                   <span className={styles.tag}>Against {o.crimeAgainst.toLowerCase()}</span>
                 </div>
                 <dl className={styles.facts}>
                   <Fact term="Attempted or completed">
                     {meaningOf(codes.attemptedCompleted, d.attemptedCompleted) || '—'}
+                    {mark('7', o.id)}
                   </Fact>
-                  <Fact term="Location">{meaningOf(codes.locationType, d.locationType) || '—'}</Fact>
+                  <Fact term="Location">
+                    {meaningOf(codes.locationType, d.locationType) || '—'}
+                    {mark('9', o.id)}
+                  </Fact>
                   <Fact term="Weapon or force">
                     {(d.weapons ?? []).length === 0
                       ? '—'
@@ -1064,6 +1102,7 @@ function OffensesBlock({
                     {(d.offenderSuspectedOfUsing ?? [])
                       .map((c) => meaningOf(codes.offenderSuspectedOfUsing, c))
                       .join(', ') || '—'}
+                    {mark('8', o.id)}
                   </Fact>
                   <Fact term="Bias motivation">
                     {(d.biasMotivations ?? []).map((c) => meaningOf(codes.biasMotivation, c)).join(', ') || '—'}
@@ -1078,7 +1117,10 @@ function OffensesBlock({
                   )}
                   {d.premisesEntered != null && <Fact term="Rooms or units entered">{d.premisesEntered}</Fact>}
                   {usesProperty(codes, o.offenseCode) && (
-                    <Fact term="Property involved">{propertyInvolvedText(o, nibrs, codes)}</Fact>
+                    <Fact term="Property involved">
+                      {propertyInvolvedText(o, nibrs, codes)}
+                      {mark('14', o.id)}
+                    </Fact>
                   )}
                   {!canWrite && takesDrugsNotSeized(o, codes) && (
                     <Fact term="Drug types not seized">
@@ -1138,6 +1180,7 @@ function NameOf({
 
 function VictimsBlock({
   nibrs,
+  mark,
   codes,
   canWrite,
   busy,
@@ -1183,11 +1226,15 @@ function VictimsBlock({
                 <div className={styles.entryHead}>
                   <h4 className={styles.entryTitle}>Victim {v.sequenceLabel}</h4>
                   <span className={styles.tag}>{meaningOf(codes.victimType, d.victimType)}</span>
+                  {mark('25', v.id)}
                   <NameOf nameId={d.nameId} name={v.nameDisplay} pseudonym={v.pseudonym} />
                 </div>
                 {person && <p>{personSummary(d, codes)}</p>}
                 <dl className={styles.facts}>
-                  <Fact term="Offenses">{(d.offenseCodes ?? []).join(', ') || '—'}</Fact>
+                  <Fact term="Offenses">
+                    {(d.offenseCodes ?? []).join(', ') || '—'}
+                    {mark('24', v.id)}
+                  </Fact>
                   {person && (
                     <Fact term="Injury">
                       {(d.injuries ?? []).map((c) => meaningOf(codes.injury, c)).join(', ') || '—'}
@@ -1229,6 +1276,7 @@ function VictimsBlock({
 
 function OffendersBlock({
   nibrs,
+  mark,
   codes,
   canWrite,
   busy,
@@ -1277,6 +1325,7 @@ function OffendersBlock({
               <li key={o.id} className={styles.entry}>
                 <div className={styles.entryHead}>
                   <h4 className={styles.entryTitle}>Offender {o.sequenceLabel}</h4>
+                  {mark('36', o.id)}
                   {!o.isUnknown && <NameOf nameId={o.details.nameId} name={o.nameDisplay} pseudonym={o.pseudonym} />}
                 </div>
                 <p>{o.isUnknown ? 'Nothing is known about the offenders.' : personSummary(o.details, codes)}</p>

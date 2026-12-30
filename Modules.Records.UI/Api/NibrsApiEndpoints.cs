@@ -74,7 +74,10 @@ public static class NibrsApiEndpoints
                 + "property (the Property Segments with their report items, and the drug order) needs property.read: without it "
                 + "property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and "
                 + "drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null "
-                + "without property.read. " + LastSubmission);
+                + "without property.read. filledAnswers names the answers of this view that the entry page filled in and nobody has chosen since, or is "
+                + "null where there are none: every row is one, whether or not it holds the value filled in. Its checkedAs is Checked where whoever "
+                + "submitted the report for review is the one who started it, Submitted where they are not, and Opened where the agency reviews no reports "
+                + "and somebody else opened it. " + LastSubmission);
         MapSegments(incident);
         incident.MapPut("/drug-priority", SetDrugPriorityAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Choose the drug types the incident reports first when more than three drug entries were seized (DE 20)")

@@ -21,7 +21,7 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 One per line, so two PRs adding different areas merge cleanly:
 
 - sign-in
-- incidents (4.13 PR 9a: `POST /incidents/start`, a whole new report at once, all or nothing; `startKey` with every try, and a refusal's `part`: `Documents/specs/4.13-entry-by-type.md`, "As built: PR 9a"; PR 9b: its property, vehicles, state answers and family violence section, and `POST /incidents/{id}/filled-answers/follow`: "As built: PR 9b")
+- incidents (4.13 PR 9a: `POST /incidents/start`, a whole new report at once, all or nothing; `startKey` with every try, and a refusal's `part`: `Documents/specs/4.13-entry-by-type.md`, "As built: PR 9a"; PR 9b: its property, vehicles, state answers and family violence section, and `POST /incidents/{id}/filled-answers/follow`: "As built: PR 9b"; PR 10a-2: `filledAnswers` on `GET /incidents/{id}/nibrs`, and `versionBefore` on the follow's answer)
 - narratives (post-MVP 12: `kindId` when one is added; a save changes the kind only with `changeKind`; the answer names the kind and who wrote it, `Documents/specs/narrative-kinds.md`)
 - narrative-templates (2.4; 3.11 PR 13a: a role's beside the agency's and `/narrative-templates/{id}/hidden`, the region's at `/region/narrative-templates`, a person's own at `/me/narrative-templates`; 422 `narrative-template.own-not-allowed`; PR 13b: `/narrative-templates/roles`)
 - arrests

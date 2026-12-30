@@ -12,6 +12,7 @@ using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.EntryTypes;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
@@ -399,6 +400,11 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
             report.FilledAnswers.Select(a => (a.Answer, a.Value)).Order());
         Assert.All(report.FilledAnswers, a => Assert.Equal(FilledAnswerKind.FromType, a.Kind));
         Assert.Null(report.StateAnswersCheckedOnUtc);
+        // The NIBRS view names the offense and not the charge, which is no answer of the state report; a print, an export and a
+        // release copy, which read the report as recorded, name neither.
+        var shown = (await Send(new GetIncidentNibrsQuery(id))).FilledAnswers;
+        Assert.Equal([(IncidentFilledAnswer.Offense, (Guid?)offense.Id)], shown!.Answers.Select(a => (a.Answer, a.EntryId)));
+        Assert.Null((await Send(new GetIncidentNibrsQuery(id) { AsRecorded = true })).FilledAnswers);
 
         // The same request again, from the page's old copy: refused, and nothing is put on twice.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>

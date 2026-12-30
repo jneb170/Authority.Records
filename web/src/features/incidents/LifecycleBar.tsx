@@ -16,6 +16,7 @@ import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
+import { FilledAnswersToCheck, useFilledAnswersCheck } from './nibrs/filledAnswers';
 import styles from './incidents.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
@@ -30,6 +31,8 @@ export interface LifecycleBarProps {
   isSaving?: boolean;
   /** Saves the form; resolves true when saved. Its own errors are shown by the form. */
   save: () => Promise<boolean>;
+  /** Resolves once what an earlier save set going has answered, so the report opens with it (useFollowFilledAnswers). */
+  settled?: (() => Promise<unknown>) | undefined;
   /** After an action that ends editing on the server (close, void, delete). */
   onEditingEnded: (action: LifecycleAction) => Promise<void> | void;
   /** After any action that succeeded. */
@@ -45,6 +48,7 @@ export function LifecycleBar({
   heldBy,
   isSaving = false,
   save,
+  settled,
   onEditingEnded,
   onDone,
   showReadiness,
@@ -56,12 +60,16 @@ export function LifecycleBar({
   const problemRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   if (held && !heldBy) setHeld(false);
+  const filledAnswers = useFilledAnswersCheck(incident.id);
+  const [unchecked, setUnchecked] = useState<string>();
 
   if (actions.length === 0) return null;
 
   const run = async (action: LifecycleAction, reason?: string) => {
     setBusy(true);
     setProblem(undefined);
+    setUnchecked(undefined);
+    const shown = filledAnswers.said();
     try {
       if (pending && action.needsReadiness) {
         if (!(await save())) {
@@ -70,6 +78,18 @@ export function LifecycleBar({
         }
       }
       if (action.needsReadiness) {
+        await settled?.();
+        // Opening is the check of what the question listed (E14, E23): not of an answer that this save, or the one before,
+        // changed since, nor of a list it did not show yet.
+        const heldBecause =
+          action.id === 'open' &&
+          (await filledAnswers.heldBecause(shown, pending ? 'Saved, but not opened' : 'Not opened', 'open'));
+        if (heldBecause) {
+          setAsking(undefined);
+          setUnchecked(heldBecause);
+          focusAfterDialog(() => problemRef.current);
+          return;
+        }
         const readiness = await queryClient.fetchQuery({ ...incidentReadinessQuery(incident.id), staleTime: 0 });
         if (!readiness.isComplete) {
           setAsking(undefined);
@@ -112,6 +132,7 @@ export function LifecycleBar({
   const press = (action: LifecycleAction) => {
     if (action.id === 'close' && heldBy) {
       setProblem(undefined);
+      setUnchecked(undefined);
       setHeld(true);
       focusAfterDialog(() => problemRef.current);
     } else if (action.skipConfirm) void run(action);
@@ -142,6 +163,13 @@ export function LifecycleBar({
           </StatusMessage>
         </div>
       )}
+      {unchecked && !held && (
+        <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
+          <StatusMessage kind="warning" dismissible onDismiss={() => setUnchecked(undefined)}>
+            {unchecked}
+          </StatusMessage>
+        </div>
+      )}
       {problem && (
         <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
           <ProblemMessage
@@ -162,6 +190,8 @@ export function LifecycleBar({
         >
           {asking.confirmBody}
           {pending && asking.needsReadiness && <p>Your changes are saved first.</p>}
+          {/* Where the agency reviews no reports, opening the draft is the check of what was filled in (E14, E23). */}
+          {asking.id === 'open' && <FilledAnswersToCheck incidentId={incident.id} doing="Opening" inDialog />}
         </ConfirmDialog>
       )}
       {asking?.needsReason && (

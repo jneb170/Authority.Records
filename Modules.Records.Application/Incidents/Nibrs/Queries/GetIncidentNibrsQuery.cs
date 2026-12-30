@@ -49,7 +49,8 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<IncidentArresteeDto> Arrestees,
     IncidentNibrsTexasDto? Texas = null,
     NibrsReportStatusDto? ReportStatus = null,
-    IncidentNibrsPropertyDto? Property = null)
+    IncidentNibrsPropertyDto? Property = null,
+    IncidentFilledAnswersDto? FilledAnswers = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -67,6 +68,34 @@ public sealed record IncidentNibrsDto(
             .Take(Math.Max(0, IncidentOffense.MaxPerIncident - Offenses.Count))
             .ToList();
 }
+
+/// <summary>
+/// Which of the report's state answers the entry page filled in and nobody has chosen since (roadmap 4.13, entry by type, E13 and
+/// E14), and who checked them. Every row is one, whether or not it still holds the value filled in: a reader never compares. It
+/// names answers of this view and holds no value, so it tells a reader nothing the view does not. A charge the type put on the
+/// report is no answer of the state report and is left out.
+/// </summary>
+/// <param name="CheckedOnUtc">When they were checked: by the submit for review, or by the open where the agency reviews no reports. Null while nobody has.</param>
+/// <param name="CheckedBy">The name of whoever submitted or opened the report then; null while nobody has.</param>
+/// <param name="CheckedAs">
+/// <see cref="ByWhoEntered"/> only where that person is the one who started the report; else <see cref="BySubmitting"/> or
+/// <see cref="ByOpening"/>, which claim no more than what they did (E14).
+/// </param>
+public sealed record IncidentFilledAnswersDto(
+    IReadOnlyList<IncidentFilledAnswerDto> Answers,
+    DateTime? CheckedOnUtc = null,
+    string? CheckedBy = null,
+    string? CheckedAs = null)
+{
+    public const string ByWhoEntered = "Checked";
+    public const string BySubmitting = "Submitted";
+    public const string ByOpening = "Opened";
+}
+
+/// <param name="Answer">The NIBRS data element's number ("7", "24", "2A"), or <c>offense</c> for the offense itself.</param>
+/// <param name="EntryId">The offense, victim or offender of this view the answer is on; null for an answer of the whole report.</param>
+/// <param name="Kind">FromType, FromEntries or Usual (E12, E16).</param>
+public sealed record IncidentFilledAnswerDto(string Answer, Guid? EntryId, string Kind);
 
 /// <summary>
 /// The incident's Administrative Segment as reported (roadmap 1.2): the agency's ORI (DE 1) and
@@ -190,7 +219,7 @@ public sealed class GetIncidentNibrsValidator : AbstractValidator<GetIncidentNib
     public GetIncidentNibrsValidator() => RuleFor(x => x.IncidentId).NotEmpty();
 }
 
-public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext reader)
+public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext reader, IUserLookupService users)
     : IRequestHandler<GetIncidentNibrsQuery, IncidentNibrsDto>
 {
     public async Task<IncidentNibrsDto> Handle(GetIncidentNibrsQuery request, CancellationToken cancellationToken)
@@ -374,8 +403,31 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             };
         }
 
+        // Not on a print, an export or a release copy: they say what the report holds, not how it was entered.
+        var filled = request.AsRecorded ? null : await FilledAnswersAsync(incident, cancellationToken);
+
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property);
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property, filled);
+    }
+
+    private async Task<IncidentFilledAnswersDto?> FilledAnswersAsync(Incident incident, CancellationToken cancellationToken)
+    {
+        var answers = incident.FilledAnswers
+            .Where(a => a.Answer != IncidentFilledAnswer.Charge)
+            .OrderBy(a => a.FilledOnUtc).ThenBy(a => a.Answer, StringComparer.Ordinal).ThenBy(a => a.EntryId)
+            .Select(a => new IncidentFilledAnswerDto(a.Answer, a.EntryId == incident.Id ? null : a.EntryId, a.Kind.ToString()))
+            .ToList();
+        if (answers.Count == 0)
+            return null;
+        if (incident.StateAnswersCheckedOnUtc is not { } on || incident.StateAnswersCheckedByUserId is not { } by)
+            return new IncidentFilledAnswersDto(answers);
+
+        // A name only, of a user in the jurisdiction: never the e-mail address a user without a name falls back to.
+        var named = await users.GetNamesInJurisdictionAsync([by], incident.JurisdictionId, cancellationToken);
+        return new IncidentFilledAnswersDto(answers, on, named.GetValueOrDefault(by, "Unknown user"),
+            incident.CreatedBy == by ? IncidentFilledAnswersDto.ByWhoEntered
+            : incident.Reviews.Any(r => r.SubmittedByUserId == by) ? IncidentFilledAnswersDto.BySubmitting
+            : IncidentFilledAnswersDto.ByOpening);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch

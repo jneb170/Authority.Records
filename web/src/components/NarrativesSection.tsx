@@ -193,6 +193,17 @@ export interface NarrativeOwner {
   onAddHasText?: (hasText: boolean) => void;
 }
 
+/** Text a new narrative may start from, made from what the record already says. */
+export interface NarrativeStart {
+  /** The button's words. */
+  label: string;
+  /** The title the narrative gets where none is typed. */
+  title: string;
+  text: string;
+  /** Why the text alone is not saved as a narrative: what the writer has to add to it. */
+  alone: string;
+}
+
 export interface NarrativesSectionProps {
   owner: NarrativeOwner;
   user: CurrentUser;
@@ -208,6 +219,8 @@ export interface NarrativesSectionProps {
   foldAddLabel?: string | undefined;
   /** Opens with the add form showing, though it would be folded: its button on another part of the page was pressed. */
   startAdding?: boolean | undefined;
+  /** Offered on the record's first narrative while its box is empty (4.13, entry by type, E18, rules 7 and 8). */
+  start?: NarrativeStart | undefined;
 }
 
 /** What the editor of one narrative needs of its owner. */
@@ -227,6 +240,7 @@ export function NarrativesSection({
   headingId,
   foldAddLabel,
   startAdding = false,
+  start,
 }: NarrativesSectionProps) {
   const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
@@ -356,6 +370,7 @@ export function NarrativesSection({
           onHasText={setAddHasText}
           hotkeys={settings.hotkeys}
           user={user}
+          start={data?.length === 0 ? start : undefined}
           onClose={
             foldAddLabel !== undefined
               ? () => {
@@ -493,8 +508,10 @@ function AddNarrative({
   onHasText,
   hotkeys,
   user,
+  start,
   onClose,
 }: {
+  start?: NarrativeStart | undefined;
   /** The form can be put away again (it was opened from a button): Cancel is offered, and asks first when text is typed. */
   onClose?: (() => void) | undefined;
   user: CurrentUser;
@@ -521,6 +538,8 @@ function AddNarrative({
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<string>();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // What "Start from …" put in the box: alone it is no narrative, whatever the record says by the time it is sent.
+  const [started, setStarted] = useState<{ text: string; alone: string }>();
   const formRef = useRef<HTMLFormElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
   // The default title alone is nothing typed.
@@ -539,6 +558,7 @@ function AddNarrative({
     event.stopPropagation();
     if (busy) return;
     const found = checkNarrative(values);
+    if (!found.content && started && values.content.trim() === started.text.trim()) found.content = started.alone;
     setErrors(found);
     if (Object.keys(found).length) return;
     setBusy(true);
@@ -601,6 +621,27 @@ function AddNarrative({
           });
         }}
       />
+      {start && !values.content && (
+        <div className={styles.formActions}>
+          <Button
+            onPress={() => {
+              set('content')(start.text);
+              if (!values.title.trim()) set('title')(start.title);
+              setStarted({ text: start.text, alone: start.alone });
+              // After React has put the text in the box, the cursor stands after it, where the writer goes on.
+              requestAnimationFrame(() => {
+                contentRef.current?.focus();
+                contentRef.current?.setSelectionRange(start.text.length, start.text.length);
+              });
+            }}
+          >
+            {start.label}
+          </Button>
+        </div>
+      )}
+      {started && values.content.trim() === started.text.trim() && (
+        <p className={styles.muted}>Started from what is on the report. {started.alone}</p>
+      )}
       <NarrativeFields
         idPrefix="new-narrative"
         contentRef={contentRef}

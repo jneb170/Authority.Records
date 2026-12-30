@@ -28,6 +28,7 @@ import {
 } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import { incidentNibrsQuery } from '../nibrs/api';
+import { checkedLine, FilledAnswersToCheck, useFilledAnswersCheck } from '../nibrs/filledAnswers';
 import { readinessLabels, type ReadinessTargets } from '../ReadinessPanel';
 import { ReviewChecks } from './ReviewChecks';
 import styles from '../incidents.module.css';
@@ -52,6 +53,8 @@ export interface ReviewSlotProps {
    * opened. Moving the slot would close it, so the screen leaves it where it is.
    */
   onUse?: () => void;
+  /** Resolves once what a save set going has answered, so a submit freezes the report with it (useFollowFilledAnswers). */
+  settled?: (() => Promise<unknown>) | undefined;
 }
 
 type ReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
@@ -157,7 +160,7 @@ export function decidesReview(review: IncidentReview | undefined): boolean {
   return review?.reviewStatus === 'Pending' && (review.actions.canApprove || review.actions.canReturn);
 }
 
-export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUse }: ReviewSlotProps) {
+export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUse, settled }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
@@ -192,6 +195,10 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
+  const filledAnswers = useFilledAnswersCheck(incident.id);
+  // What the list beside the buttons said when one was pressed: the question before a self-approval covers the list.
+  const listedAtPress = useRef<string>(undefined);
+  const [unchecked, setUnchecked] = useState<string>();
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   if (incident.isDeleted) return null;
@@ -230,7 +237,19 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);
+    setUnchecked(undefined);
     try {
+      if (step === 'submit' || step === 'approveNow') {
+        await settled?.();
+        // Submitting is the check of what was listed beside the button (E14): not of an answer that changed since the press,
+        // nor of a list that was not there yet.
+        const heldBecause = await filledAnswers.heldBecause(listedAtPress.current, 'Not submitted', 'submit');
+        if (heldBecause) {
+          setUnchecked(heldBecause);
+          focusAfterDialog(() => outcomeRef.current);
+          return false;
+        }
+      }
       const updated = await runReviewStep(incident.id, step, review.pendingReviewId, comments);
       if (updated) queryClient.setQueryData(incidentKeys.review(incident.id), updated);
       await refresh();
@@ -255,6 +274,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
   };
   const press = (step: ReviewStep) => {
     onUse?.();
+    listedAtPress.current = filledAnswers.said();
     if (step === 'submit' || step === 'withdraw') void run(step);
     else setAsking(step);
   };
@@ -304,6 +324,11 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
             {message}
           </StatusMessage>
         )}
+        {unchecked && (
+          <StatusMessage kind="warning" dismissible onDismiss={() => setUnchecked(undefined)}>
+            {unchecked}
+          </StatusMessage>
+        )}
         {problem !== undefined && (
           <ProblemMessage
             error={problem}
@@ -322,9 +347,15 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
           readiness={readiness}
           nibrs={nibrs}
           targets={readinessTargets}
+          filled={nibrs?.filledAnswers && zone && clock ? checkedLine(nibrs.filledAnswers, zone, clock) : undefined}
           canApprove={review.actions.canApprove}
           isDraft={incident.status === 'Draft'}
         />
+      )}
+      {/* Submitting is the check of what the entry page filled in (4.13, entry by type, E14), whoever entered the report. The
+          server records it at every submit, so the list is there past Draft too: a report reopened or amended. */}
+      {(steps.includes('submit') || steps.includes('approveNow')) && (
+        <FilledAnswersToCheck incidentId={incident.id} doing="Submitting" />
       )}
       {steps.length > 0 && (!deciding || checksSettled) && (
         <div role="group" aria-label="Review actions" className={styles.lifecycleActions}>

@@ -101,7 +101,8 @@ public static class EntryTypeApiEndpoints
                 + "on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the "
                 + "officer's own answer, never changed), Differs (listed, and changed since: left alone) or Kept (listed, and the new value would erase the "
                 + "drug types not seized entered beside it: left alone). A followed answer is one nobody has checked, so the report's "
-                + "record of the check is emptied. version is the report's version after the request.");
+                + "record of the check is emptied. version is the report's version after the request, and versionBefore the one it changed the report from: a form begun "
+                + "from versionBefore may send version with its save, and one begun from another may not.");
 
         return types;
     }

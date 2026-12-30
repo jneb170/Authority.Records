@@ -55,9 +55,10 @@ public sealed record LocationDto(
 
     /// <summary>
     /// The street or streets of <see cref="StreetLine"/> alone, without a place's name or description or its coordinates: what an
-    /// output that must not give those prints. Empty when the location has no street; null when it wasn't resolved.
+    /// output that must not give those prints, and what a sentence made for a narrative says of a named or described place (roadmap 4.13,
+    /// E18), since a place's name can be a person's. Empty when the location has no street; null when it wasn't resolved.
     /// </summary>
-    internal string? Streets { get; init; }
+    public string? Streets { get; init; }
 
     /// <summary>What the location is: Address, Intersection, NamedPlace, DescribedPlace or CoordinatesOnly (roadmap 1.12, D1).</summary>
     public string Kind { get; init; } = LocationKinds.Address;

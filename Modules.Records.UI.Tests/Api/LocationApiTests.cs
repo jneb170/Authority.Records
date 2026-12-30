@@ -108,6 +108,8 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             (location.GetProperty("kind").GetString(), location.GetProperty("verificationStatus").GetString(),
              location.GetProperty("commonPlaceName").GetString(), location.GetProperty("streetLine").GetString()));
         Assert.Equal([park, "Old City Park"], location.GetProperty("placeNames").EnumerateArray().Select(n => n.GetString()));
+        // Its streets are told apart from its name, which can be a person's: it has none.
+        Assert.Equal("", location.GetProperty("streets").GetString());
         Assert.Equal(("Collin", "18", 0),
             (location.GetProperty("county").GetString(), location.GetProperty("premiseTypeCode").GetString(), location.GetProperty("floors").GetInt32()));
 
@@ -117,8 +119,19 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var corner = await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Equal(("Intersection", "15th & K", "K"),
             (corner.GetProperty("kind").GetString(), corner.GetProperty("streetLine").GetString(), corner.GetProperty("crossStreetName").GetString()));
+        Assert.Equal("15th & K", corner.GetProperty("streets").GetString());
         Assert.Empty(corner.GetProperty("placeNames").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, corner.GetProperty("county").ValueKind);
+
+        // A named place with a street leads with its name; the street alone stands beside it.
+        var residence = Unique("Diaz residence");
+        var house = await client.PostAsync("/api/v1/locations", new
+        {
+            kind = "NamedPlace", streetNumber = "4512", streetAddress = "Harborview", city = "Plano", placeNames = new[] { residence },
+        });
+        Assert.True(house.StatusCode == HttpStatusCode.Created, await house.Content.ReadAsStringAsync());
+        var home = await house.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(($"{residence}, 4512 Harborview", "4512 Harborview"), (home.GetProperty("streetLine").GetString(), home.GetProperty("streets").GetString()));
     }
 
     /// <summary>

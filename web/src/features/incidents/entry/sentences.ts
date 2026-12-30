@@ -3,6 +3,7 @@
 // it was entered. Never in one: a pronoun, a date of birth, an identifier, a phone number, a code, a statute, the bias
 // answer or the family violence answers; an item is written by its kind, make, model and colour, never from a field
 // that holds a number (E18, rule 5).
+import type { Location } from '../../../api/lookups';
 import type { WhoDidIt } from './fills';
 
 export interface SentencePerson {
@@ -15,6 +16,12 @@ export interface SentencePerson {
   withheld?: boolean | undefined;
   /** Described and not identified. */
   unidentified?: boolean | undefined;
+}
+
+export interface SentencePlace {
+  line: string;
+  /** Not to be written: "the location" stands in its place. */
+  withheld?: boolean | undefined;
 }
 
 export interface SentenceItem {
@@ -32,14 +39,25 @@ export interface SentenceEntries {
   reportedBy: SentencePerson | undefined;
   /** The people in the role Suspect. */
   suspects: readonly SentencePerson[];
-  /** The place as the page shows it. */
-  place: { line: string; withheld?: boolean | undefined } | undefined;
+  /** The place by its streets (`writtenPlace`). */
+  place: SentencePlace | undefined;
   /** "Last seen fine" and "Found", as the page shows a time. */
   from: string;
   to: string;
   anythingTaken: '' | 'yes' | 'no';
   items: readonly SentenceItem[];
   whoDidIt: WhoDidIt;
+}
+
+/**
+ * A place as a sentence writes it: by its streets, or its coordinates where they are all that says where it is. Never by its
+ * name or its description, which can name a person ("Rosa Diaz residence") whom another report protects and whom this one
+ * does not mention; and never by the "Named place" a user sees in place of a name withheld from them. A place with no street
+ * of its own is "the location" (E18, rule 1).
+ */
+export function writtenPlace(place: Pick<Location, 'kind' | 'streetLine' | 'streets'>): SentencePlace {
+  const line = (place.kind === 'CoordinatesOnly' ? place.streetLine : place.streets)?.trim() ?? '';
+  return line ? { line } : { line, withheld: true };
 }
 
 const listed = (parts: readonly string[]) =>
@@ -60,11 +78,13 @@ export function itemWords(item: SentenceItem): string {
 
 const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
 
-/** The sum of the items that have a value, as "$1,250", or undefined with fewer than two valued items. */
+/** The sum of the items that have a value, as "$1,250" ("$950.50" with cents), or undefined with fewer than two valued items. */
 export function totalLoss(items: readonly SentenceItem[]): string | undefined {
   const values = items.map((i) => dollars(i.value)).filter((n) => Number.isFinite(n) && n > 0);
   if (values.length < 2) return undefined;
-  return `$${values.reduce((sum, n) => sum + n, 0).toLocaleString('en-US')}`;
+  const total = Math.round(values.reduce((sum, n) => sum + n, 0) * 100) / 100;
+  const cents = Number.isInteger(total) ? 0 : 2;
+  return `$${total.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
 }
 
 /** A time of the form (`yyyy-mm-ddThh:mm`) as a sentence writes it, by the agency's clock. */

@@ -1155,7 +1155,7 @@ describe('editing', () => {
     );
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Not answered', 'None', 'Unknown']);
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
-    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null);
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null, null);
     await saveSaid('Property involved in 220 Burglary/Breaking & Entering: None.');
 
     // The offense's own save never sends the answer (D16).
@@ -1280,7 +1280,7 @@ describe('editing', () => {
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 2/ }));
     await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
-    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-4', '1', ['E', 'A']);
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-4', '1', ['E', 'A'], null);
     expect(
       await screen.findByText('Drug types not seized saved for 35A Drug/Narcotic Violations.'),
     ).toBeInTheDocument();
@@ -1304,7 +1304,7 @@ describe('editing', () => {
     view = emptyNibrs({ offenses: [{ ...drugCase, propertyLoss: '8' }] });
     await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'Unknown' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null, null);
     await saveSaid('Property involved in 35A Drug/Narcotic Violations: Unknown.');
     await waitFor(() => expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown'));
 
@@ -1312,7 +1312,7 @@ describe('editing', () => {
     view = emptyNibrs({ offenses: [drugCase] });
     await userEvent.click(screen.getByRole('button', { name: /Property involved/ }));
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E']);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E'], null);
     await saveSaid('Property involved in 35A Drug/Narcotic Violations: None.');
 
     // A refused save of the drug types shows the stored ones again, not the pick.
@@ -1320,7 +1320,7 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Drug type not seized 1/ }));
     await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
-    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A']);
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A'], null);
     expect(await screen.findByText('You may not change this report.', { exact: false })).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Drug type not seized 1/ })).toHaveTextContent('E = Marijuana'),
@@ -1591,6 +1591,20 @@ describe('an open editor', () => {
     await userEvent.click(within(moved).getByRole('button', { name: 'Save' }));
     expect(await within(moved).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
     expect(calls.updateVictim).not.toHaveBeenCalled();
+  });
+
+  it('sends, with an offense too, the incident version of the read it checked the entry against', async () => {
+    // A filled-in answer that follows between that read and the save (4.13, entry by type, E13) moves the version, so the
+    // server refuses the save rather than take the old answer back as the officer's own.
+    view = emptyNibrs({ offenses: [{ ...assault(), incidentVersion: 'ver-1' }] });
+    const { reread } = show({ editing: true });
+    const editor = await editAssault();
+    view = emptyNibrs({ offenses: [{ ...assault(), incidentVersion: 'ver-2' }] });
+    await reread();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+    expect(calls.updateOffense.mock.calls[0]?.[1]).toBe(assault().id);
+    expect(calls.updateOffense.mock.calls[0]?.[4]).toBe('ver-2');
   });
 
   it('sends the incident version of a read whose victim or offender is the one the editor opened on', async () => {

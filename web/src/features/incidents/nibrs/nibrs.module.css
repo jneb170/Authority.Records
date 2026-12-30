@@ -133,6 +133,16 @@
   background: var(--color-success-subtle);
   color: var(--color-text);
 }
+/* Beside an answer the entry page filled in (4.13, entry by type, E14): the page's word, not a value. It goes to the
+   next line whole: broken in two it would read as two boxes. */
+.filled {
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-200);
+  font-weight: 400;
+  white-space: nowrap;
+}
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));

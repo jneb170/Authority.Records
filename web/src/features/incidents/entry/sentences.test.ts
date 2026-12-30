@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { itemWords, totalLoss, vehicleBurglarySentences, writtenTime, type SentenceEntries } from './sentences';
+import {
+  itemWords,
+  totalLoss,
+  vehicleBurglarySentences,
+  writtenPlace,
+  writtenTime,
+  type SentenceEntries,
+} from './sentences';
 
 const laptop = { kind: 'Computer Hardware/Software', make: 'Dell', model: 'Latitude', color: 'black', value: '900' };
 const bag = { kind: 'Purses/Handbags/Wallets', make: '', model: '', color: '', value: '50' };
@@ -59,6 +66,36 @@ describe('the sentences of a vehicle burglary', () => {
     expect(made[0]).toContain('parked at the location between');
     expect(made[0]).not.toContain('withheld');
   });
+  it.each([
+    ['an address', { kind: 'Address', streetLine: '100 Main St', streets: '100 Main St' }, '100 Main St'],
+    [
+      'a corner',
+      { kind: 'Intersection', streetLine: '15th St & K Ave', streets: '15th St & K Ave' },
+      '15th St & K Ave',
+    ],
+    [
+      'a named place, without its name',
+      { kind: 'NamedPlace', streetLine: 'Rosa Diaz residence, 4512 Harborview Ln', streets: '4512 Harborview Ln' },
+      '4512 Harborview Ln',
+    ],
+    [
+      'a described place, without its description',
+      { kind: 'DescribedPlace', streetLine: 'Behind the Diaz barn, FM 1461', streets: 'FM 1461' },
+      'FM 1461',
+    ],
+    ['a point', { kind: 'CoordinatesOnly', streetLine: '33.0198,-96.6989', streets: '' }, '33.0198,-96.6989'],
+  ])('writes %s by what says where it is', (_, place, line) => {
+    expect(writtenPlace(place)).toEqual({ line });
+  });
+  it.each([
+    ['a named place', { kind: 'NamedPlace', streetLine: 'Rosa Diaz residence', streets: '' }],
+    ['a named place whose name is withheld', { kind: 'NamedPlace', streetLine: 'Named place', streets: '' }],
+    ['a place whose streets were not read', { kind: 'Address', streetLine: '100 Main St', streets: null }],
+  ])('writes %s with no street as "the location"', (_, place) => {
+    const made = vehicleBurglarySentences(entries({ place: writtenPlace(place) }));
+    expect(made[0]).toContain('parked at the location between');
+    expect(made[0]).not.toMatch(/Diaz|Named place|Main St/);
+  });
   it('writes a negative only when it was answered', () => {
     expect(vehicleBurglarySentences(entries({ whoDidIt: 'nobody' })).at(-1)).toBe('No suspect was seen.');
     expect(vehicleBurglarySentences(entries()).join(' ')).not.toContain('suspect');
@@ -111,6 +148,13 @@ describe('an item in a sentence', () => {
     expect(totalLoss([laptop])).toBeUndefined();
     expect(totalLoss([laptop, { ...bag, value: '' }])).toBeUndefined();
     expect(totalLoss([laptop, { ...bag, value: '1,100' }])).toBe('$2,000');
+    expect(totalLoss([{ ...laptop, value: '900.50' }, bag])).toBe('$950.50');
+    expect(
+      totalLoss([
+        { ...laptop, value: '0.1' },
+        { ...bag, value: '0.2' },
+      ]),
+    ).toBe('$0.30');
   });
 });
 

@@ -716,6 +716,9 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var started = await ReadAsync(await client.PostAsync(Route, Request(cargo, cargoTheft: false)), HttpStatusCode.Created);
         var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
         Assert.Equal(("2A", incident.Id, "N", FilledAnswerKind.Usual), Assert.Single(incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value, a.Kind))));
+        // The report's own answer is on no entry of the view: the screen finds it by that.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{incident.Id}/nibrs"), HttpStatusCode.OK);
+        Assert.Equal(("2A", null, "Usual"), Assert.Single(ListedIn(nibrs)));
 
         // Where the agency does not review incident reports there is no submit: opening the report is the officer's check (E14, E23).
         await host.SetAgencySettingAsync(scene.Agency, ConfigurationKeys.ReportApprovalRequired, "None");
@@ -747,6 +750,8 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         // The listed value went with the answer: it is still one nobody chose.
         Assert.Equal("A", stored.FilledAnswers.Single(a => a.Answer == "7").Value);
         Assert.Equal(followed.GetProperty("version").GetGuid(), stored.ContentVersion);
+        // The version it changed the report from, so a form begun from that one may go on from the new one.
+        Assert.Equal(read, followed.GetProperty("versionBefore").GetGuid());
 
         // An editor that was open before still holds the old value: saved, it would be the officer's own though they never touched it.
         var stale = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{offense.Id}", new
@@ -786,5 +791,108 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             .Where(r => r.RequestName is not null && r.RequestName.Contains("FollowFilledAnswers", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(trail);
         Assert.All(trail, r => Assert.DoesNotContain("\"value\"", r.Payload ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static List<(string Answer, Guid? EntryId, string Kind)> ListedIn(JsonElement nibrs) => nibrs.GetProperty("filledAnswers").GetProperty("answers").EnumerateArray()
+        .Select(a => (a.GetProperty("answer").GetString()!, a.GetProperty("entryId").ValueKind == JsonValueKind.Null ? (Guid?)null : a.GetProperty("entryId").GetGuid(), a.GetProperty("kind").GetString()!))
+        .OrderBy(a => a.Item1, StringComparer.Ordinal).ToList();
+
+    [Fact]
+    public async Task The_nibrs_view_names_what_was_filled_in_and_who_checked_it_by_what_they_did()
+    {
+        var scene = await SceneAsync();
+        var author = await host.CreateUserAsync(RoleNames.Officer, scene.Agency);
+        using var client = await host.SignedInAsync(author);
+        var started = await ReadAsync(await client.PostAsync(Route, VehicleBurglary(scene, Guid.NewGuid(), NewPerson(Unique("Lindqvist"), "Eva", "1988-02-03"), Plate())), HttpStatusCode.Created);
+        var id = started.GetProperty("incidentId").GetGuid();
+        var stored = await StoredAsync(id);
+        var (offense, victim, offender) = (stored.Offenses.Single().Id, stored.Victims.Single().Id, stored.Offenders.Single().Id);
+
+        // Every row the report lists, by the entry of this view it is on; no value, since the view holds each answer itself.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
+        List<(string, Guid?, string)> all =
+        [
+            ("24", victim, "FromEntries"), ("25", victim, "FromEntries"), ("36", offender, "FromEntries"), ("7", offense, "FromEntries"),
+            ("8", offense, "Usual"), ("9", offense, "FromEntries"), ("offense", offense, "FromType"),
+        ];
+        Assert.Equal(all, ListedIn(nibrs));
+        var list = nibrs.GetProperty("filledAnswers");
+        Assert.Equal(["answer", "entryId", "kind"], list.GetProperty("answers")[0].EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.All(new[] { "checkedOnUtc", "checkedBy", "checkedAs" }, name => Assert.Equal(JsonValueKind.Null, list.GetProperty(name).ValueKind));
+
+        // A reader of the report reads the same list; somebody the report is not shown to reads nothing.
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, scene.Agency));
+        Assert.Equal(all, ListedIn(await ReadAsync(await reader.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)));
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/v1/incidents/{id}/nibrs")).StatusCode);
+
+        // The officer's own answer leaves the list.
+        var mine = await client.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{offense}", new
+        {
+            offenseCode = "23F",
+            details = new { attemptedCompleted = "A", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "18" },
+        });
+        Assert.True(mine.IsSuccessStatusCode, await mine.Content.ReadAsStringAsync());
+        Assert.Equal(all.Where(a => a.Item1 != "7"), ListedIn(await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)));
+
+        // Submitted by whoever started it: they checked it, and nobody else is said to have.
+        var submitted = await client.PostAsync($"/api/v1/incidents/{id}/review/submit", new { });
+        Assert.True(submitted.IsSuccessStatusCode, await submitted.Content.ReadAsStringAsync());
+        var after = (await ReadAsync(await reader.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)).GetProperty("filledAnswers");
+        Assert.Equal("Checked", after.GetProperty("checkedAs").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(after.GetProperty("checkedBy").GetString()));
+        Assert.Equal((await StoredAsync(id)).StateAnswersCheckedOnUtc, after.GetProperty("checkedOnUtc").GetDateTime().ToUniversalTime());
+    }
+
+    [Theory]
+    [InlineData(true, "Submitted", "Oduya")]
+    [InlineData(false, "Opened", "Marchetti")]
+    public async Task Somebody_else_who_submits_or_opens_the_report_is_not_said_to_have_checked_it(bool reviews, string checkedAs, string owner)
+    {
+        var scene = await SceneAsync();
+        if (!reviews)
+            await host.SetAgencySettingAsync(scene.Agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var started = await ReadAsync(await client.PostAsync(Route, VehicleBurglary(scene, Guid.NewGuid(), NewPerson(Unique(owner), "Kemi", "1979-06-07"), Plate())), HttpStatusCode.Created);
+        var id = started.GetProperty("incidentId").GetGuid();
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, scene.Agency));
+
+        var sent = await other.PostAsync($"/api/v1/incidents/{id}/{(reviews ? "review/submit" : "open")}", new { });
+
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
+        var list = (await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)).GetProperty("filledAnswers");
+        Assert.Equal(checkedAs, list.GetProperty("checkedAs").GetString());
+        Assert.Equal(7, list.GetProperty("answers").GetArrayLength());
+    }
+
+    /// <summary>An account with no name is said to be nobody known: its e-mail address is not told to the report's readers.</summary>
+    [Fact]
+    public async Task Whoever_checked_it_is_never_named_by_their_e_mail_address()
+    {
+        var scene = await SceneAsync();
+        var author = await host.CreateUserAsync(RoleNames.Officer, scene.Agency);
+        using var client = await host.SignedInAsync(author);
+        var started = await ReadAsync(await client.PostAsync(Route, VehicleBurglary(scene, Guid.NewGuid(), NewPerson(Unique("Tavares"), "Ines", "1984-05-06"), Plate())), HttpStatusCode.Created);
+        var id = started.GetProperty("incidentId").GetGuid();
+        var submitted = await client.PostAsync($"/api/v1/incidents/{id}/review/submit", new { });
+        Assert.True(submitted.IsSuccessStatusCode, await submitted.Content.ReadAsStringAsync());
+        async Task<string?> CheckedByAsync() => (await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK)).GetProperty("filledAnswers").GetProperty("checkedBy").GetString();
+        Assert.Equal(author.DisplayName, await CheckedByAsync());
+
+        await host.ClearUserNamesAsync(author.UserId);
+
+        Assert.Equal("Unknown user", await CheckedByAsync());
+    }
+
+    [Fact]
+    public async Task A_report_that_was_not_filled_in_names_no_list()
+    {
+        var scene = await SceneAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var started = await ReadAsync(await client.PostAsync(Route, VehicleBurglary(scene, Guid.NewGuid(), NewPerson(Unique("Petrov"), "Ivo", "1971-01-09"), Plate(), [])), HttpStatusCode.Created);
+
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{started.GetProperty("incidentId").GetGuid()}/nibrs"), HttpStatusCode.OK);
+
+        Assert.Equal(JsonValueKind.Null, nibrs.GetProperty("filledAnswers").ValueKind);
     }
 }

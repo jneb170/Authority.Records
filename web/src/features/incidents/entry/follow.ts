@@ -1,0 +1,115 @@
+// What an untouched filled-in answer of a draft should be after a later entry (roadmap 4.13, entry by type, E13), by the same
+// rules as the entry page's (fills.ts), read from the saved report. The page asks the server to set each one, and the
+// server changes an answer only while nobody has chosen it (POST /incidents/{id}/filled-answers/follow), so nothing here has
+// to know what the officer answered. A rule speaks only where the report says what the answer rests on: where it no longer
+// does (the last item taken off again), the answer stays, marked to check, and the NIBRS check asks.
+import type { components } from '../../../api/schema.gen';
+import { meaningOf } from '../nibrs/forms';
+import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
+import { canBeTakenFromACar, codes, isPatternOffense } from './fills';
+
+export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
+export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
+
+/** The kind of the report's place (data element 9), as the location's record holds it now. */
+export interface PlaceOfReport {
+  premiseType: string | undefined;
+  /** Where saves moved the report: the kinds of the places it had before, since its answers were last in step. */
+  kindsBefore?: readonly string[] | undefined;
+}
+
+/** A property segment's type of loss 7, Stolen: items somebody took. */
+const stolenLoss = '7';
+
+/** Whether the report lists an item taken that these offenses can hold; a stolen vehicle is another offense's (error 390). */
+const itemsTaken = (nibrs: IncidentNibrs) =>
+  (nibrs.property?.segments ?? []).some(
+    (s) => s.lossType === stolenLoss && s.descriptions.some((d) => canBeTakenFromACar(d.code)),
+  );
+
+const same = (one: string | null, other: string | null) =>
+  one === other ||
+  (one !== null && other !== null && one.split(',').sort().join(',') === other.split(',').sort().join(','));
+
+/** The untouched filled-in answers of a draft that no longer say what the report does, each with what it should be. */
+export function answersToFollow(nibrs: IncidentNibrs, place: PlaceOfReport): AnswerToFollow[] {
+  const listed = nibrs.filledAnswers?.answers ?? [];
+  const taken = itemsTaken(nibrs);
+  const patternCodes = nibrs.offenses.map((o) => o.offenseCode).filter(isPatternOffense);
+  const wanted: AnswerToFollow[] = [];
+  const follow = (answer: string, entryId: string | null, now: string | null, value: string | null) => {
+    if (!same(now, value)) wanted.push({ answer, entryId, value });
+  };
+
+  for (const { answer, entryId } of listed) {
+    if (answer === '2A') {
+      // The cargo answer goes with the last offense that asks it.
+      if (nibrs.administrative.cargoTheft !== null && !nibrs.administrative.usesCargoTheft)
+        follow(answer, null, 'N', null);
+      continue;
+    }
+    const offense = nibrs.offenses.find((o) => o.id === entryId);
+    const victim = nibrs.victims.find((v) => v.id === entryId);
+    if (offense && entryId) {
+      const now = offense.details;
+      if (answer === '7' && taken && isPatternOffense(offense.offenseCode))
+        follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
+      if (answer === '14' && taken && isPatternOffense(offense.offenseCode))
+        follow(answer, entryId, offense.propertyLoss ?? null, null);
+      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16): with anybody else, it is asked.
+      if (answer === '8' && !nibrs.offenders.some((o) => o.isUnknown))
+        follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
+      if (answer === '9') {
+        const kind = now.locationType ?? null;
+        if (place.premiseType) follow(answer, entryId, kind, place.premiseType);
+        // It came from a place the report had before. One the officer gave as "Kind of place" is the report's and stays.
+        else if (kind && place.kindsBefore?.includes(kind)) follow(answer, entryId, kind, null);
+      }
+    }
+    if (victim && entryId && answer === '24') {
+      // As on the entry page: a victim of this theft is the victim of both its offenses.
+      const now = victim.details.offenseCodes ?? [];
+      if (now.some(isPatternOffense)) {
+        const missing = patternCodes.filter((code) => !now.includes(code));
+        follow(answer, entryId, now.join(','), [...now, ...missing].join(','));
+      }
+    }
+  }
+  return wanted;
+}
+
+/** What a follow changed, in a sentence for the officer ("Updated after your change: attempted is now completed."), or none. */
+export function followedText(
+  answers: readonly FollowedAnswer[],
+  before: IncidentNibrs,
+  lists: NibrsCodeLists,
+): string | undefined {
+  const says = answers
+    .filter((a) => a.outcome === 'Followed')
+    .map((a) => {
+      const offense = before.offenses.find((o) => o.id === a.entryId);
+      switch (a.answer) {
+        case '7':
+          return `${meaningOf(lists.attemptedCompleted, offense?.details.attemptedCompleted).toLowerCase() || 'attempted or completed'} is now ${meaningOf(lists.attemptedCompleted, a.value).toLowerCase()}`;
+        case '8':
+          return 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
+        case '9':
+          return a.value
+            ? `the kind of place is now ${meaningOf(lists.locationType, a.value)}`
+            : 'the kind of place is no longer answered, since it was that of the place the report had before';
+        case '14':
+          return 'the property answer "None" is taken off';
+        case '24': {
+          const victim = before.victims.find((v) => v.id === a.entryId);
+          return `victim ${victim?.sequenceLabel ?? ''} is now connected to ${(a.value ?? '').split(',').join(' and ')}`;
+        }
+        case '2A':
+          return 'cargo theft is no longer answered, since no offense asks it';
+        default:
+          return undefined;
+      }
+    })
+    .filter((said) => said !== undefined);
+  const once = [...new Set(says)];
+  return once.length > 0 ? `Updated after your change: ${once.join('; ')}.` : undefined;
+}
