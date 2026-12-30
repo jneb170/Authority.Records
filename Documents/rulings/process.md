@@ -244,7 +244,7 @@ Answered by: the owner ("all as recommended", to the coordinator's post of 03:09
 Source: the daily token-efficiency check of 29 December (in chat, no PR)
 
 - **A big build is split in two pull requests, server first and screens second.** Carried out in:
-  `.claude/skills/ship/SKILL.md` (step 1), `Documents/conductor-runs.md` ("`lean`" 4).
+  `.claude/skills/ship/SKILL.md` (step 1), `Documents/conductor-runs.md` ("`lean`" 4, "Context hygiene" 5).
 - **Round 2 of a high-risk review runs in a fresh session**, as round 3 does. Carried out in:
   `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
 - **The context check is made after each commit too**, not only after review rounds, with the handover at about 250K
