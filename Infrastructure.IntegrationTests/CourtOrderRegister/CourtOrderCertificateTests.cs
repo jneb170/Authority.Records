@@ -107,7 +107,7 @@ public sealed class CourtOrderCertificateTests : CourtOrderRetainedLineHarness
         await using var read = CreateDb();
         var counts = await read.CourtOrderStoreCounts.Where(c => c.OrderId == orderId).ToListAsync();
         Assert.Contains(counts, c => c.Store == "Arrests" && (c.Found, c.Cleared) == (1, 1));
-        Assert.Equal(counts.Select(c => $"1 | {CourtOrderCertificate.Store(c.Store)} | {c.Found} | {c.Cleared}").Order(StringComparer.Ordinal),
+        Assert.Equal(counts.GroupBy(c => CourtOrderCertificate.Store(c.Store)).Select(g => $"1 | {g.Key} | {g.Sum(c => c.Found)} | {g.Sum(c => c.Cleared)}").Order(StringComparer.Ordinal),
             Rows(report, "records", 1).Order(StringComparer.Ordinal));
 
         // What the system does not reach is there whatever the host states.
@@ -169,6 +169,35 @@ public sealed class CourtOrderCertificateTests : CourtOrderRetainedLineHarness
         Assert.Contains("Copy preserved for a security incident | The snapshot of 12 December 2026", rows);
         Assert.Contains("Other copy the host keeps | The copy made before a deployment, until the next one", rows);
         Assert.DoesNotContain(rows, r => r.Contains("tated by the host", StringComparison.Ordinal) || r.Contains("names no such copy", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Who opens an arrest need not be able to open a warrant on it, and is told of none by the count of one table (D8): such records are counted together, in
+    /// the same words whatever they are.
+    /// </summary>
+    [Fact]
+    public async Task Records_of_other_kinds_and_who_could_open_the_record_are_counted_together()
+    {
+        var removed = await ArrestAsync("AR-26-CF9");
+        await WithoutTextAsync(removed.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, removed.ArrestId));
+        await CarryOutAsync(orderId);
+        await using (var db = CreateDb())
+        {
+            var line = await db.CourtOrders.Where(o => o.Id == orderId).SelectMany(o => o.ScopeLines).Select(l => l.Id).SingleAsync();
+            await db.CourtOrderStoreCounts.Where(c => c.OrderId == orderId && c.Store != "Arrests").ExecuteDeleteAsync();
+            db.CourtOrderStoreCounts.AddRange(
+                new(orderId, line, "WarrantServices", 2, 1), new(orderId, line, "VictimPseudonyms", 1, 1), new(orderId, line, "RecordAccessGrants", 3, 3));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await CertificateAsync(orderId);
+
+        Assert.Equal([$"1 | {CourtOrderCertificate.OtherParts} | 6 | 5", "1 | Arrests | 1 | 1"], Rows(report, "records", 1).OrderDescending(StringComparer.Ordinal));
+        Assert.Contains(Rows(report, "not-cleared"), r => r.StartsWith($"{CourtOrderCertificate.OtherParts}: 1 | Not cleared when", StringComparison.Ordinal));
+        Assert.All(["Warrant services", "Victim pseudonyms", "Record access grants"], t => Assert.DoesNotContain(t, Text(report)));
+        Assert.All(CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.OtherRecord),
+            s => Assert.Equal(CourtOrderCertificate.OtherParts, CourtOrderCertificate.Store(s.Table)));
     }
 
     [Fact]

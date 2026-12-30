@@ -517,6 +517,8 @@ public sealed class GetCourtOrderHandler(
         var access = db.Access;
         var custody = await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+        // A reduced order keeps the internal id of a case it left, as it does its lines', and tells it to nobody (D28).
+        var setAsides = order.IsReduced ? [] : order.SetAsides;
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, currentUser, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
         var hidesDetail = order.Status == CourtOrders.Scoped && allReadable
@@ -572,10 +574,10 @@ public sealed class GetCourtOrderHandler(
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), [], null, null, null, null)).ToList(),
-            order.SetAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
+            setAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
                 .Select(a => new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
                     names.GetValueOrDefault(a.SetAsideByUserId)))
-                .Concat(order.SetAsides.Where(a => !readableSetAsides.Contains(a.Id)).OrderBy(a => a.Id)
+                .Concat(setAsides.Where(a => !readableSetAsides.Contains(a.Id)).OrderBy(a => a.Id)
                     .Select(a => new CourtOrderSetAsideDto(a.Id, false, null, null, null, null, null, null, null)))
                 .ToList(),
             undecided,

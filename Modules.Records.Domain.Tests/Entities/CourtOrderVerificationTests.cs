@@ -489,6 +489,21 @@ public class CourtOrderVerificationTests
     }
 
     [Fact]
+    public void A_reduced_order_keeps_the_internal_id_of_a_case_it_left_on_a_report_and_nothing_that_was_said_of_it()
+    {
+        var order = Log();
+        Add(order, CourtOrders.Obliterate, CourtOrders.IncidentRecord);
+        var (left, elsewhere) = (Guid.NewGuid(), Guid.NewGuid());
+        order.SetAside([new(CourtOrders.CaseRecord, left, null), new(CourtOrders.CaseRecord, elsewhere, null)], CourtOrders.OtherSetAside, Typed, Clerk, Now);
+        CarryOut(order);
+        Send(order, CourtOrders.ObliterationLetter);
+        order.Verify(0, CourtOrderReduction.Of(false) with { CasesLeft = new HashSet<Guid> { left } }, Supervisor, Later);
+
+        var kept = Assert.Single(order.SetAsides);
+        Assert.Equal((CourtOrders.CaseRecord, left, null, CourtOrders.NotCoveredByOrder, null), (kept.RecordType, kept.RecordId, kept.RecordNumber, kept.Reason, kept.Note));
+    }
+
+    [Fact]
     public void An_order_that_found_no_records_is_reduced_once_its_letter_went()
     {
         var owed = Closed(CourtOrders.NoRecords);
@@ -498,6 +513,12 @@ public class CourtOrderVerificationTests
         Send(owed, CourtOrders.NoRecordsLetter);
         Assert.Equal((CourtOrders.NoRecords, true, string.Empty), (owed.Status, owed.IsReduced, owed.SubjectName));
         Assert.Equal((Now, Supervisor), (owed.ClosedAtUtc, owed.ClosedByUserId));
+        // The trail says that this letter ended the order, and so who did and when; and not that the person was forgotten.
+        Assert.Equal(["letter recorded as sent", "ended"], owed.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
+
+        var unknown = Closed(CourtOrders.CannotIdentify);
+        Send(unknown, CourtOrders.CannotIdentifyLetter);
+        Assert.Equal(["letter recorded as sent"], unknown.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
     }
 
     [Fact]
@@ -507,6 +528,7 @@ public class CourtOrderVerificationTests
         Assert.False(ended.IsReduced);
         Assert.Equal(Subject, ended.SubjectName);
         Verify(ended);
+        Assert.Equal(["ended"], ended.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What));
         // Ending it is not a second close: who confirmed it, and when, stay.
         Assert.Equal((CourtOrders.NoRecords, true, Now), (ended.Status, ended.IsReduced, ended.ClosedAtUtc));
 

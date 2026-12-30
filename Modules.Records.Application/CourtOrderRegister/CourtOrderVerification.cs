@@ -93,23 +93,36 @@ internal static class CourtOrderEnding
 
     /// <summary>
     /// What the order has to know to forget the person: whether the agency keeps the court's reference, and for each record it keeps closed the name record on it
-    /// that the search matches to the person, as the one that stands after merges; the first by id where there are several. Read by the system: who verifies the
-    /// order need not be able to open the record.
+    /// that the search matches to the person, as the one that stands after merges; the first by id where there are several. And which cases were set aside on a
+    /// report the order takes a person out of. Read by the system: who verifies the order need not be able to open the record.
     /// </summary>
     public static async Task<CourtOrderReduction> ReductionAsync(
         IApplicationDbContext db, Guid jurisdictionId, CourtOrder order, bool keepsCourtReference, CancellationToken cancellationToken)
     {
+        var access = db.Access;
+        var left = await CasesLeftAsync(db, access, order, cancellationToken);
         var closed = order.ScopeLines.Where(l => l.KeepsClosed).ToList();
         if (closed.Count == 0)
-            return CourtOrderReduction.Of(keepsCourtReference);
-        var access = db.Access;
+            return CourtOrderReduction.Of(keepsCourtReference) with { CasesLeft = left };
         using var system = SystemAccess.Begin();
         var person = await CourtOrderCandidateSearch.PersonAsync(db, access, jurisdictionId, order, cancellationToken, evenSealed: true);
         var on = await CourtOrderNameFieldReading.NamesOnAsync(db, closed.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
         var matched = closed.ToDictionary(l => l.Id, l => on[l.RecordId].Where(person.Contains).ToList());
         var stands = await CourtOrderInvolvements.SurvivorsAsync(db, access, matched.Values.SelectMany(n => n).ToHashSet(), cancellationToken);
         return new CourtOrderReduction(keepsCourtReference,
-            matched.Where(m => m.Value.Count > 0).ToDictionary(m => m.Key, m => m.Value.Select(n => stands[n]).Order().First()));
+            matched.Where(m => m.Value.Count > 0).ToDictionary(m => m.Key, m => m.Value.Select(n => stands[n]).Order().First())) { CasesLeft = left };
+    }
+
+    private static async Task<IReadOnlySet<Guid>> CasesLeftAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var aside = order.SetAsides.Where(a => a.RecordType == CourtOrders.CaseRecord).Select(a => a.RecordId).ToList();
+        var reports = order.ScopeLines.Where(l => l.RecordType == CourtOrders.IncidentRecord && CourtOrders.TakesPersonOut(l.Disposition))
+            .Select(l => l.RecordId).ToList();
+        return aside.Count == 0 || reports.Count == 0
+            ? new HashSet<Guid>()
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => aside.Contains(c.Id) && reports.Contains(c.IncidentId))
+                .Select(c => c.Id).ToHashSetAsync(cancellationToken);
     }
 
     /// <summary>

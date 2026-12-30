@@ -178,11 +178,11 @@ internal sealed partial class CourtOrderCertificate(
                 "No record is on this order.", [0.4f, 1.6f, 4f, 1f]),
             new ReportNote("What the system held of each record, and what it cleared. A part of the system that held nothing of a record is not listed."),
             new ReportTable(["No.", "Part of the system", "Found", "Cleared"],
-                _lines.SelectMany((l, i) => ofLine[l.Id].OrderBy(c => Store(c.Store), StringComparer.Ordinal).Select(c => (IReadOnlyList<string?>)
+                _lines.SelectMany((l, i) => ofLine[l.Id].GroupBy(c => Store(c.Store)).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (IReadOnlyList<string?>)
                 [
-                    Number(i), Store(c.Store), Text($"{c.Found}"),
+                    Number(i), g.Key, Text($"{g.Sum(c => c.Found)}"),
                     // A mark on a record that stays is what the order asked for: nothing of it went.
-                    c.Store == CourtOrderStoreRules.RestrictionMarks && !CourtOrders.TakesAway(l.Disposition) ? "Marked" : Text($"{c.Cleared}"),
+                    g.First().Store == CourtOrderStoreRules.RestrictionMarks && !CourtOrders.TakesAway(l.Disposition) ? "Marked" : Text($"{g.Sum(c => c.Cleared)}"),
                 ])).ToList(),
                 "Nothing was found to clear.", [0.4f, 4f, 0.8f, 0.8f]),
             .. textsLeft == 0 ? Array.Empty<ReportBlock>() :
@@ -194,8 +194,8 @@ internal sealed partial class CourtOrderCertificate(
     private ReportSection NotCleared()
     {
         var rows = counts.Where(c => c.Cleared < c.Found)
-            .GroupBy(c => c.Store).OrderBy(g => Store(g.Key), StringComparer.Ordinal)
-            .Select(g => (IReadOnlyList<string?>)[Text($"{Store(g.Key)}: {g.Sum(c => c.Found - c.Cleared)}"), Why(g.Key, g.Sum(c => c.Found - c.Cleared))]).ToList();
+            .GroupBy(c => Store(c.Store)).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (IReadOnlyList<string?>)[Text($"{g.Key}: {g.Sum(c => c.Found - c.Cleared)}"), Why(g.First().Store, g.Sum(c => c.Found - c.Cleared))]).ToList();
         rows.Add(["Backups of the system", Backups()]);
         rows.AddRange(host.PreservedBackups.Select(b => (IReadOnlyList<string?>)["Copy preserved for a security incident", b]));
         if (host.OtherCopies.Count == 0)
@@ -340,9 +340,22 @@ internal sealed partial class CourtOrderCertificate(
         _ => $"{Words(type)} {Plain(number)}".TrimEnd(),
     };
 
+    /// <summary>
+    /// What the records of other kinds are counted under, together and for every reader: who can open the arrest need not be able to open a warrant on it, or know
+    /// that somebody on its report has a protected name (D8). The words are the same whichever of them there are.
+    /// </summary>
+    internal const string OtherParts =
+        "Records of other kinds that named it (warrants, protection orders, field contacts, calls, evidence, requests for records), protected names, and who could open it";
+
+    private static readonly IReadOnlySet<string> WhoCouldOpenIt = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "VictimPseudonyms", "VictimPseudonymDuties", "RecordAccessGrants", "RecordAccessListEntries", "RecordRestrictionLedger", "RestrictedRefusalChecks",
+    };
+
     /// <summary>A part of the system in words, from its table's name: "ArrestChargeLinks" is "Arrest charge links".</summary>
     internal static string Store(string table) => table switch
     {
+        _ when WhoCouldOpenIt.Contains(table) || CourtOrderStoreCatalog.Find(table)?.Class == CourtOrderStoreClass.OtherRecord => OtherParts,
         CourtOrderStoreRules.RestrictionMarks => "Marks that restrict the record",
         CourtOrderStoreRules.NamesOfSealedRecords => "Name records",
         _ => Words(table).Replace("Nibrs", "NIBRS", StringComparison.Ordinal),

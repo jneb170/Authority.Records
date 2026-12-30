@@ -39,6 +39,12 @@ public sealed record CourtOrderReduction(bool KeepsCourtReference, IReadOnlyDict
 {
     private static readonly IReadOnlyDictionary<Guid, Guid> Nobody = new Dictionary<Guid, Guid>();
 
+    /// <summary>
+    /// The cases that were set aside, each of a report the order takes a person out of. Nothing else says that the order left such a case as it is, and the
+    /// check of the audit trail would take what was done to it for something the order had emptied.
+    /// </summary>
+    public IReadOnlySet<Guid> CasesLeft { get; init; } = new HashSet<Guid>();
+
     /// <summary>For an order that keeps no record closed.</summary>
     public static CourtOrderReduction Of(bool keepsCourtReference) => new(keepsCourtReference, Nobody);
 }
@@ -49,6 +55,9 @@ public sealed record CourtOrderReduction(bool KeepsCourtReference, IReadOnlyDict
 /// </summary>
 public sealed partial class CourtOrder
 {
+    /// <summary>What the trail says when an order that found no records ends (D28). One that was carried out says that it is verified.</summary>
+    private const string Ended = "ended";
+
     private readonly List<CourtOrderLetter> _letters = [];
 
     /// <summary>The letters that were recorded as sent.</summary>
@@ -57,7 +66,8 @@ public sealed partial class CourtOrder
     /// <summary>
     /// The order has ended and the register no longer knows whom it was about (D28): the name, the date of birth, the court and its cause number, the
     /// matters, the records set aside and everything that was typed are gone. Its number, kind, dates, steps, counts and letters stay, and so does each
-    /// line's record type and internal id, which the carried-out journal is compared with. It takes no change any more, but for the steps of a record
+    /// line's record type and internal id, which the carried-out journal is compared with, and the internal id of a case left as it is on a report that has a
+    /// line (<see cref="CourtOrderReduction.CasesLeft"/>). It takes no change any more, but for the steps of a record
     /// retained and closed.
     /// </summary>
     public bool IsReduced { get; private set; }
@@ -209,7 +219,10 @@ public sealed partial class CourtOrder
         MarkContentChanged();
         AddDomainEvent(Changed("letter recorded as sent"));
         if (Status == CourtOrders.NoRecords && LettersOwed.Count == 0 && CourtOrders.ForgetsPerson(Effect, Status))
+        {
+            AddDomainEvent(Changed(Ended));
             Reduce(CourtOrderReduction.Of(keepsCourtReference));
+        }
     }
 
     /// <summary>
@@ -238,7 +251,7 @@ public sealed partial class CourtOrder
         if (Status == CourtOrders.CarriedOut)
             CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
         else
-            AddDomainEvent(Changed("ended"));
+            AddDomainEvent(Changed(Ended));
         if (CourtOrders.ForgetsPerson(Effect, Status))
             Reduce(reduction);
     }
@@ -267,7 +280,10 @@ public sealed partial class CourtOrder
     /// The register forgets the person (D28). What stays of a line is what the carried-out journal is compared with after a restore; a line whose record the
     /// order lets the agency keep stays as it is, because it says why that record is closed and until when (D16).
     /// </summary>
-    /// <remarks>The trail has the step that ended the order and no row for this: it would say that the order is of a kind that takes records away (D25).</remarks>
+    /// <remarks>
+    /// The trail says who ended the order and when, whichever step did it: the move to verified, or that an order which found no records ended. It has no row that
+    /// says the person was forgotten. Of an order that found no records nothing else there says what the order asked for (D25).
+    /// </remarks>
     private void Reduce(CourtOrderReduction reduction)
     {
         (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
@@ -278,7 +294,9 @@ public sealed partial class CourtOrder
         ClearHold();
         ClearProposedClose();
         _matters.Clear();
-        _setAsides.Clear();
+        _setAsides.RemoveAll(a => a.RecordType != CourtOrders.CaseRecord || !reduction.CasesLeft.Contains(a.RecordId));
+        foreach (var left in _setAsides)
+            left.Reduce();
         foreach (var line in _scopeLines)
         {
             if (line.Disposition != CourtOrders.Retain)

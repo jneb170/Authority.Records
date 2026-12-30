@@ -544,7 +544,7 @@ public sealed class CourtOrderScopeLine
 /// <summary>
 /// A record the candidate search proposed that a person decided the order does not cover, and why (decision D8). Before
 /// the scope is declared complete every candidate is either on a scope line or set aside, so nothing the search found is
-/// left undecided. Deleted when the order is reduced (D28).
+/// left undecided. Deleted when the order is reduced (D28), but for the internal id of a case left on a report that stays.
 /// </summary>
 public sealed class CourtOrderSetAside
 {
@@ -586,6 +586,9 @@ public sealed class CourtOrderSetAside
         SetAsideByUserId = byUserId;
         SetAsideAtUtc = nowUtc;
     }
+
+    /// <summary>The order is reduced and the case stays named by its internal id alone: nothing that was typed or decided of it.</summary>
+    internal void Reduce() => (RecordNumber, Reason, Note) = (null, CourtOrders.NotCoveredByOrder, null);
 
     /// <summary>The record set aside again: it takes the new reason and note, and keeps its id.</summary>
     internal void Replace(long? recordNumber, string reason, string? note, Guid byUserId, DateTime nowUtc)
