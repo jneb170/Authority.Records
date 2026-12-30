@@ -128,6 +128,12 @@ public static class IncidentApiEndpoints
                 + "asked, asksLethality whether the agency records lethality assessments. points are what is still owed (missing, due, past) and what "
                 + "follows from what is recorded (note): nothing is refused for one. law cites the agency's own state's law, and only where it is "
                 + "on file. Times are the clock in the incident's own zone (timeZoneId) with its instant.");
+        incidents.MapGet("/family-violence/for-entry", (ISender sender, CancellationToken ct) => sender.Send(new GetFamilyViolenceForEntryQuery(), ct))
+            .Produces<FamilyViolenceForEntryDto>()
+            .WithSummary("What the family violence section asks on a report that is not saved yet")
+            .WithDescription("Needs incident.write. For the page that enters a new report and sends the section as familyViolence of POST /incidents/start. "
+                + "choices, asksByStateLaw, asksLethality and law are as in GET /incidents/{id}/family-violence, by today's date and the agency's own state. "
+                + "signRelationships are the relationships of a victim to an offender that put the section to the officer. Nothing here is an answer.");
         incidents.MapPut("/{id:guid}/family-violence", SaveFamilyViolenceAsync).Produces<FamilyViolenceDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's family violence section (requires the lock)")
             .WithDescription("Part of what the report says, so it takes the lock, and an approved report an amendment, as the NIBRS section does. Every field is "

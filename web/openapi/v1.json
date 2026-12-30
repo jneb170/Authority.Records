@@ -19672,6 +19672,54 @@
         ],
         "type": "object"
       },
+      "FamilyViolenceForEntryDto": {
+        "properties": {
+          "asksByStateLaw": {
+            "type": "boolean"
+          },
+          "asksLethality": {
+            "type": "boolean"
+          },
+          "assaultMilitaryLaw": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "choices": {
+            "$ref": "#/components/schemas/FamilyViolenceChoicesDto"
+          },
+          "law": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FamilyViolenceLawDto"
+              }
+            ]
+          },
+          "signRelationships": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timeZoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeZoneId",
+          "asksByStateLaw",
+          "asksLethality",
+          "choices",
+          "signRelationships",
+          "law",
+          "assaultMilitaryLaw"
+        ],
+        "type": "object"
+      },
       "FamilyViolenceLawDto": {
         "properties": {
           "breathing": {
@@ -82138,6 +82186,27 @@
         "summary": "Export the incidents list, as filtered and sorted, to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/incidents/family-violence/for-entry": {
+      "get": {
+        "description": "Needs incident.write. For the page that enters a new report and sends the section as familyViolence of POST /incidents/start. choices, asksByStateLaw, asksLethality and law are as in GET /incidents/{id}/family-violence, by today's date and the agency's own state. signRelationships are the relationships of a victim to an offender that put the section to the officer. Nothing here is an answer.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyViolenceForEntryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the family violence section asks on a report that is not saved yet",
+        "tags": [
+          "Incidents"
         ]
       }
     },
