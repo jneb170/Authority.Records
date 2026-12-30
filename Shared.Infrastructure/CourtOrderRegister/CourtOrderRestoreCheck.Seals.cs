@@ -38,10 +38,11 @@ public sealed partial class CourtOrderRestoreCheck
     /// <param name="seals">The entries of lines that sealed, and of lifts of orders that sealed, that this version understands.</param>
     /// <param name="inDoubt">Every entry that was carried out and cannot be relied on, those included that this version does not understand.</param>
     /// <param name="sealing">The orders that seal, by what the journal says.</param>
+    /// <param name="wentAt">When each record that an order removed first went (<see cref="WentSealed"/>).</param>
     /// <returns>How many orders were put right, how many lines are not as they should be, and of these the entries whose records are to be hidden.</returns>
     private async Task<(int Set, int Unresolved, List<CourtOrderJournaled> Failed)> SetSealsAsync(
         IReadOnlyList<CourtOrderJournaled> seals, IReadOnlyCollection<CourtOrderJournaled> inDoubt, IReadOnlySet<Guid> sealing,
-        Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
+        IReadOnlyDictionary<Guid, DateTime> wentAt, Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
     {
         var (set, unresolved, failed) = (0, 0, new List<CourtOrderJournaled>());
         var orders = new List<SealedOrder>();
@@ -70,9 +71,9 @@ public sealed partial class CourtOrderRestoreCheck
             try
             {
                 // Looked at first, with nothing held: nearly always nothing is missing, and nobody waits for the check.
-                var (isSet, isLeft) = await SetSealsAsync(order, apply: false, cancellationToken);
+                var (isSet, isLeft) = await SetSealsAsync(order, wentAt, apply: false, cancellationToken);
                 if (apply && isLeft)
-                    (isSet, isLeft) = await SetSealsAsync(order, apply: true, cancellationToken);
+                    (isSet, isLeft) = await SetSealsAsync(order, wentAt, apply: true, cancellationToken);
                 set += isSet ? 1 : 0;
                 unresolved += isLeft ? Math.Max(order.Lines.Count, 1) : 0;
             }
@@ -117,7 +118,8 @@ public sealed partial class CourtOrderRestoreCheck
 
     /// <summary>One order: its seals, what they emptied of a name, and its place in the register, in one transaction.</summary>
     /// <returns>Whether something was put right, and whether something is not as it should be.</returns>
-    private async Task<(bool Set, bool Left)> SetSealsAsync(SealedOrder marked, bool apply, CancellationToken cancellationToken)
+    private async Task<(bool Set, bool Left)> SetSealsAsync(
+        SealedOrder marked, IReadOnlyDictionary<Guid, DateTime> wentAt, bool apply, CancellationToken cancellationToken)
     {
         var of = marked.Of;
         // A rebuild of the read models would write back what it read of a record before its seal (B15 h). While one runs nothing is sealed here: the
@@ -144,6 +146,7 @@ public sealed partial class CourtOrderRestoreCheck
         // And an order that another left with no record holds no seal, and has nothing to lift (B11 (4)).
         if (order is { IsLifted: true } or { HasNoRecordLeft: true } || (order is null && there.Count == 0))
             return (false, false);
+        var gone = marked.Lines.Where(e => !owners.ContainsKey(e.Content!.RecordId) && WentSealed(e, marked.Lift, wentAt)).ToList();
         // So it will be of one whose records are all gone, once its lines are ended (EndLinesOfRemovedAsync).
         var isLeftWithout = lines.Count > 0 && !lines.Exists(l => owners.ContainsKey(l.RecordId))
                             && order?.ScopeLines.Any(l => l.Disposition == CourtOrders.Exempt && !l.IsEndedAsRemoved) != true;
@@ -159,10 +162,9 @@ public sealed partial class CourtOrderRestoreCheck
         // Whether or not the journal says that the order was lifted since (B6).
         var added = (await CourtOrderMarking.PutOnAsync(
             db, there.Select(l => (l.RecordType, l.RecordId)), of.JurisdictionId, of.AgencyId, cancellationToken, RecordRestrictions.Sealed)).Added;
-        // The fields of a name that the journal says each line emptied: emptied again only with the order written, whose line keeps what they hold.
-        var emptied = marked.Lines.Where(e => there.Any(l => l.Id == e.Entry!.LineId))
-            .SelectMany(e => e.Content!.Emptied.SelectMany(c => c.Ids.Select(id => new CourtOrderNameFieldToClear(
-                e.Entry!.LineId, Guid.Parse(id), CourtOrderJournalForm.NameFieldOf(tables, c.Column)!)))).Distinct().ToList();
+        // The fields of a name that the journal says each line emptied: emptied again only with the order written, whose line keeps what they hold. The line of
+        // a record that went since gives it up again as it ends (EndLinesOfRemovedAsync).
+        var emptied = marked.Lines.Where(e => there.Any(l => l.Id == e.Entry!.LineId)).Concat(gone).SelectMany(e => EmptiedBy(e, tables)).Distinct().ToList();
         var toRepeat = marked.Lift is { } said && stands && order?.Lift?.JournalEntryId != said.Id;
 
         var isNew = added.Count > 0 || toWrite || toRepeat;
@@ -222,9 +224,9 @@ public sealed partial class CourtOrderRestoreCheck
             var access = RecordAccess.AllOf(of.AgencyId);
             var zone = scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(of.AgencyId);
             // A record that is gone since went with another order: whether everyone could open it can no longer be asked.
-            var gone = lines.Where(l => !owners.ContainsKey(l.RecordId)).Select(l => l.Id).ToHashSet();
+            var absent = lines.Where(l => !owners.ContainsKey(l.RecordId)).Select(l => l.Id).ToHashSet();
             var done = marked.Lines.Select(e => new CourtOrderMarkedLine(e.Entry!.LineId, e.Content!.RecordType, e.Content.RecordId, null,
-                new CourtOrderLineRemoval(e.Id, restricted.Contains(e.Entry.LineId) || gone.Contains(e.Entry.LineId), WasSealed: true,
+                new CourtOrderLineRemoval(e.Id, restricted.Contains(e.Entry.LineId) || absent.Contains(e.Entry.LineId), WasSealed: true,
                     cleared.Where(c => c.LineId == e.Entry.LineId).Select(c => new CourtOrderClearedNameField(c.NameId, c.Field, c.Value)).ToList()),
                 CourtOrders.Seal)).ToList();
             var counts = there.Where(l => CourtOrderMarking.HasMark(l.RecordType))

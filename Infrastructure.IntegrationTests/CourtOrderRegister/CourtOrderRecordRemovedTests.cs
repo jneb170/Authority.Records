@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
@@ -252,6 +253,11 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderEndingHarness
         Assert.Equal(r.OtherId, Assert.Single((await OrderInDbAsync(ofAnother)).ScopeLines).PersonNameId);
         Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.Nondisclosed));
         Assert.Equal(ReleaseRefusals.Nondisclosed, (await Assert.ThrowsAsync<DomainException>(() => DraftReleaseCopyAsync(r.IncidentId))).Code);
+
+        // Beside the order's subject the line says who was on the report: it stays with whoever may read name records, as before the id went.
+        Assert.True((await GetAsync(earlier)).ScopeLines.Single(l => l.Id == report.Id).Readable);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        Assert.False((await GetAsync(earlier)).ScopeLines.Single(l => l.Id == report.Id).Readable);
     }
 
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));

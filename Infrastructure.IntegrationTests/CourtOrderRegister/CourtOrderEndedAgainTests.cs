@@ -446,6 +446,206 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
         Assert.Empty(await SaidAsync(sealing));
     }
 
+    // ---- What a seal had emptied of a name, where the sealed record went since (B7) ----
+
+    /// <summary>
+    /// The number on the name says that the person was booked. The order that sealed the arrest took it off, and the one that destroyed the arrest let it go for good: a backup
+    /// from before the seal has it on the name again. A number that somebody enters after the restore is another one, and stays.
+    /// </summary>
+    [Theory]
+    [InlineData(Before, true)]
+    [InlineData(Before, false)]
+    [InlineData(Confirmed, true)]
+    [InlineData(Confirmed, false)]
+    [InlineData(Done, false)]
+    public async Task What_a_seal_emptied_of_a_name_goes_again_where_another_order_removed_the_record(string backUpAt, bool ended)
+    {
+        var r = await QuietArrestAsync("AR-26-EN1");
+        await SetNameFieldsAsync(r.NameId, Fbi, local: "L-4471");
+        var sealing = await SealedAndDestroyedAsync(r, backUpAt);
+        if (ended)
+            await EndAsync(sealing);
+        var before = ended ? await EndingAsync(sealing) : null;
+        Assert.Equal((null, null), await NumbersAsync(r.NameId));
+
+        await RestoreAsync();
+        await CheckAsync();
+
+        Assert.False(await HasArrestAsync(r.ArrestId));
+        Assert.Equal((null, null), await NumbersAsync(r.NameId));
+        if (ended)
+            Assert.Equal(before, await EndingAsync(sealing));
+        else
+            Assert.Equal(backUpAt != Before, await HasOrderAsync(sealing));
+
+        await SetNameFieldsAsync(r.NameId, "998877AA1");
+        var (rows, alerts) = ((await RowsOfTheCheckAsync()).Count, (await AlertsAsync()).Count);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal(("998877AA1", null), await NumbersAsync(r.NameId));
+        Assert.Equal((rows, alerts), ((await RowsOfTheCheckAsync()).Count, (await AlertsAsync()).Count));
+    }
+
+    [Fact]
+    public async Task What_a_seal_emptied_goes_again_where_the_order_still_seals_another_record()
+    {
+        var gone = await QuietArrestAsync("AR-26-EN2");
+        var stays = await QuietArrestAsync("AR-26-EN3", "Harrowgate", "Linus");
+        await SetNameFieldsAsync(gone.NameId, Fbi);
+        await SetNameFieldsAsync(stays.NameId, "551020CD4");
+        BackUp();
+        var sealing = await SealingAsync((CourtOrders.ArrestRecord, gone.ArrestId), (CourtOrders.ArrestRecord, stays.ArrestId));
+        await ClearEveryNameFieldAsync(sealing);
+        await CarryOutAsync(sealing);
+        await DestroyedAsync(gone.ArrestId);
+
+        await RestoreAsync();
+        await CheckTwiceAsync(endedAgain: 1);
+
+        Assert.Equal(((null, null), (null, null)), (await NumbersAsync(gone.NameId), await NumbersAsync(stays.NameId)));
+        var order = await OrderInDbAsync(sealing);
+        Assert.Equal("551020CD4", Assert.Single(order.ScopeLines.SelectMany(l => l.NameFields)).Kept);
+        await LiftSealAsync(sealing);
+        Assert.Equal(((null, null), ("551020CD4", null)), (await NumbersAsync(gone.NameId), await NumbersAsync(stays.NameId)));
+    }
+
+    /// <summary>As when the arrest went the first time: the order that still seals a record of the person keeps the number, and its lift puts it back.</summary>
+    [Theory]
+    [InlineData(Before)]
+    [InlineData(Confirmed)]
+    public async Task What_a_seal_emptied_goes_to_the_order_that_still_seals_a_record_of_the_person_after_a_restore_too(string backUpAt)
+    {
+        var r = await QuietArrestAsync("AR-26-EN4");
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        var contact = await ContactAsync(r.NameId);
+        if (backUpAt == Before)
+            BackUp();
+        var ofArrest = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(ofArrest);
+        if (backUpAt == Confirmed)
+            BackUp();
+        await CarryOutAsync(ofArrest);
+        var ofContact = await SealedAsync((CourtOrders.FieldContactRecord, contact));
+        var destroying = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(destroying, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await Send(new SetAsideCourtOrderCandidatesCommand(destroying, null, [new(CourtOrders.FieldContactRecord, contact)], CourtOrders.NotCoveredByOrder, "Sealed by itself."));
+        await ConfirmAsync(destroying);
+        await CarryOutAsync(destroying);
+
+        await RestoreAsync();
+        await CheckAsync();
+
+        Assert.Equal((Sealed, (null, null)), (await MarksOfAsync(contact), await NumbersAsync(r.NameId)));
+        Assert.Equal(Fbi, Assert.Single(Assert.Single((await OrderInDbAsync(ofContact)).ScopeLines).NameFields).Kept);
+        await LiftSealAsync(ofContact);
+        Assert.Equal((Fbi, null), await NumbersAsync(r.NameId));
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal((Fbi, null), await NumbersAsync(r.NameId));
+    }
+
+    [Theory]
+    [InlineData(Before)]
+    [InlineData(Confirmed)]
+    public async Task What_a_lift_had_put_back_before_the_record_went_stays_on_the_name(string backUpAt)
+    {
+        var r = await QuietArrestAsync("AR-26-EN5");
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        await SealedAndDestroyedAsync(r, backUpAt, lifted: true);
+        Assert.Equal((Fbi, null), await NumbersAsync(r.NameId));
+
+        await RestoreAsync();
+        await CheckAsync();
+
+        Assert.False(await HasArrestAsync(r.ArrestId));
+        Assert.Equal((Fbi, null), await NumbersAsync(r.NameId));
+        Assert.False((await CheckAsync()).NeedsAttention);
+    }
+
+    /// <summary>The same of a record that an order to destroy kept closed, and that a later one destroyed.</summary>
+    [Theory]
+    [InlineData(Before, true)]
+    [InlineData(Before, false)]
+    [InlineData(Confirmed, true)]
+    [InlineData(Confirmed, false)]
+    [InlineData(Done, false)]
+    public async Task What_the_seal_of_a_record_kept_closed_emptied_goes_again_where_a_later_order_removed_it(string backUpAt, bool ended)
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        await SetNameFieldsAsync(kept.NameId, Fbi);
+        if (backUpAt == Before)
+            BackUp();
+        var order = await ConfirmedRetainingAsync(removed, kept, clear: true);
+        if (backUpAt == Confirmed)
+            BackUp();
+        await CarryOutAsync(order.OrderId);
+        if (backUpAt == Done)
+            BackUp();
+        if (ended)
+            await EndAsync(order.OrderId);
+        await DestroyedAsync(kept.ArrestId);
+        Assert.Equal((null, null), await NumbersAsync(kept.NameId));
+
+        await RestoreAsync();
+        await CheckAsync();
+
+        Assert.Equal((false, false), (await HasArrestAsync(removed.ArrestId), await HasArrestAsync(kept.ArrestId)));
+        Assert.Equal((null, null), await NumbersAsync(kept.NameId));
+        Assert.Equal(ended || backUpAt != Before, await HasOrderAsync(order.OrderId));
+        if (await HasOrderAsync(order.OrderId))
+            Assert.True((await OrderInDbAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId) is { IsEndedAsRemoved: true, NameFields.Count: 0 });
+
+        await SetNameFieldsAsync(kept.NameId, "998877AA1");
+        var (rows, alerts) = ((await RowsOfTheCheckAsync()).Count, (await AlertsAsync()).Count);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal(("998877AA1", null), await NumbersAsync(kept.NameId));
+        Assert.Equal((rows, alerts), ((await RowsOfTheCheckAsync()).Count, (await AlertsAsync()).Count));
+    }
+
+    [Fact]
+    public async Task One_that_only_looks_counts_what_a_seal_had_emptied_and_leaves_it_there()
+    {
+        var r = await QuietArrestAsync("AR-26-EN6");
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        await SealedAndDestroyedAsync(r, Before);
+        await RestoreAsync();
+        // The arrest is gone already, and the number is not.
+        await CheckAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.ActionType == IntegrityActions.RestoredSealsSet).ExecuteDeleteAsync();
+
+        var report = await Check.LookAsync(CancellationToken.None);
+
+        Assert.Equal((0, 1), (report.MarksSet, report.Unresolved));
+        Assert.Equal((Fbi, null), await NumbersAsync(r.NameId));
+        await CheckAsync();
+        Assert.Equal((null, null), await NumbersAsync(r.NameId));
+    }
+
+    /// <summary>An order that sealed the arrest and emptied every field of the person's name, with a backup from one of its steps, and one that destroyed the arrest after it.</summary>
+    private async Task<Guid> SealedAndDestroyedAsync(Record r, string backUpAt, bool lifted = false)
+    {
+        AsCustodian();
+        if (backUpAt == Before)
+            BackUp();
+        var sealing = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(sealing);
+        if (backUpAt == Confirmed)
+            BackUp();
+        await CarryOutAsync(sealing);
+        if (backUpAt == Done)
+            BackUp();
+        if (lifted)
+            await LiftSealAsync(sealing);
+        await DestroyedAsync(r.ArrestId);
+        return sealing;
+    }
+
+    private async Task<(string? Fbi, string? Local)> NumbersAsync(Guid nameId)
+    {
+        var name = await NameAsync(nameId);
+        return (name.FbiNumber, name.LocalNumber);
+    }
+
     /// <summary>The journal still says whom the earlier order protects on the report: it is written again with them, and forgets them in the same check.</summary>
     [Theory]
     [InlineData(Before)]

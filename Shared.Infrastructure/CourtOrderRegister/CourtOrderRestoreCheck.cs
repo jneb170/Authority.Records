@@ -23,7 +23,7 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// <param name="Unresolved">Lines whose records are back and could not be removed again (or, by a look, are back).</param>
 /// <param name="Held">Records hidden until somebody has dealt with them.</param>
 /// <param name="Damaged">Entries of which a copy is not as it was written, or whose copies differ.</param>
-/// <param name="MarksSet">Orders of nondisclosure whose marks, lift or place in the register were as before, and were put right.</param>
+/// <param name="MarksSet">Orders that mark or seal records whose marks, lift or place in the register were as before, or what a seal had emptied of a name, and were put right.</param>
 /// <param name="EndedAgain">Orders that had ended, or that still named a record another order removed, were as before, and were put right (PR 10b).</param>
 public sealed record CourtOrderRestoreReport(int Entries, int RemovedAgain, int Unresolved, int Held, int Damaged, int MarksSet = 0, int EndedAgain = 0)
 {
@@ -55,7 +55,7 @@ public sealed class CourtOrderRestoreStatus
 /// against each other. What has come back is removed again, by the rules it went by. What cannot be removed exactly is hidden from
 /// everyone but those who carry court orders out (<see cref="RecordRestrictions.HeldForCourtOrder"/>), until somebody has dealt with it.
 /// An order that only marks its records, and its lift, are done again as well (CourtOrderRestoreCheck.Marks.cs), and one that had ended ends again
-/// (CourtOrderRestoreCheck.Endings.cs).
+/// (CourtOrderRestoreCheck.Endings.cs). So are the seals (CourtOrderRestoreCheck.Seals.cs and Retained.cs) and what they had emptied of a name (CourtOrderRestoreCheck.Names.cs).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -219,6 +219,10 @@ public sealed partial class CourtOrderRestoreCheck(
         var endings = EndedOrders(notes, understood, known.Concat(marks).Concat(seals), doubted, order => isAllRead && !notUnderstood.Contains(order));
         var sealedRecords = seals.Where(e => e.Entry!.Disposition == CourtOrders.Seal).Select(e => e.Content!.RecordId).ToHashSet();
         var removedRecords = known.SelectMany(e => e.Records(CourtOrderRemoval.SubjectTables)).Select(r => r.Id).ToHashSet();
+        // By the rows that went: a record that somebody was taken out of is named by its entry too, and stayed.
+        var wentAt = known.Where(e => !doubted.Contains(e.Id)).SelectMany(e => e.Content!.Rows.Where(t => CourtOrderRemoval.SubjectTables.Contains(t.Key))
+                .SelectMany(t => t.Value.Select(id => (Id: Guid.Parse(id), e.Entry!.WrittenAtUtc))))
+            .GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.Min(r => r.WrittenAtUtc));
 
         var (again, unresolved, held) = (0, 0, 0);
         var hidden = new HashSet<Guid>();
@@ -265,10 +269,13 @@ public sealed partial class CourtOrderRestoreCheck(
             .Concat(journal.Where(e => e.IsOfSeal && !IsOfRetainedLine(e)).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
         var (set, notSet, failed) = await SetMarksAsync(marks, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
-        var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         (set, unresolved) = (set + setSeals, unresolved + notSealed);
         // With every order in the register that the journal can put there: what they say of a record that is gone goes, and then those end that have none left.
         var (linesEnded, linesLeft) = await EndLinesOfRemovedAsync(known.Where(e => !doubted.Contains(e.Id)), sealedRecords, endings, apply, cancellationToken);
+        // Before those that ended are written again: a line that names its entry is taken for one that has emptied, or given up, what that says.
+        var (emptied, notEmptied) = await EmptyNamesOfGoneAsync(seals, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        (set, unresolved) = (set + emptied, unresolved + notEmptied);
         var (othersEnded, othersLeft) = await SetEndingsAsync(endings.Values.Where(e => !e.Removes).ToList(), stillBack, removedRecords, sealedRecords, apply, cancellationToken);
         unresolved += linesLeft + othersLeft;
         // Each order by itself: what is hidden, and who is told, is of one order's agency.

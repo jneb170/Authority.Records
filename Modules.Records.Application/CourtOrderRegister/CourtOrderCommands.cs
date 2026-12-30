@@ -434,8 +434,11 @@ internal static class CourtOrderRules
     /// <summary>
     /// Whether the line says whom it takes out of its record, or puts in their place. The person that a reduced order keeps on the line of a record it closed
     /// (<see cref="CourtOrder.IsReduced"/>) is there for the queue of retained records alone, and no answer gives it: such a line is read as it was before.
+    /// So is one that lost the id of a name record that is gone (<see cref="CourtOrder.RecordsRemovedElsewhere"/>): beside the order's subject it still says who was
+    /// on the record.
     /// </summary>
-    private static bool NamesPerson(CourtOrder order, CourtOrderScopeLine line) => line.PersonNameId is not null && !order.IsReduced;
+    private static bool NamesPerson(CourtOrder order, CourtOrderScopeLine line) =>
+        !order.IsReduced && (line.PersonNameId is not null || (!line.IsEndedAsRemoved && CourtOrders.NeedsPerson(line.Disposition, line.RecordType)));
 
     /// <summary>
     /// Of <paramref name="lines"/>, those on a report with a victim whose name is kept from the caller (1.27), on its case, or taking somebody off its arrest:

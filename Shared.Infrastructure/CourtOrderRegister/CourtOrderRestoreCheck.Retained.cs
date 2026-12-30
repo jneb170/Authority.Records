@@ -114,8 +114,7 @@ public sealed partial class CourtOrderRestoreCheck
             : marked.Lines.Where(e => there.Any(l => l.Id == e.Entry!.LineId)
                                       && order!.ScopeLines.Any(l => l.Id == e.Entry!.LineId && l.KeepsClosed && l.JournalEntryId != e.Id)).ToList();
         // The fields of a name that the journal says each line emptied: emptied again only with the line written, which keeps what they hold.
-        var emptied = toWrite.SelectMany(e => e.Content!.Emptied.SelectMany(c => c.Ids.Select(id => new CourtOrderNameFieldToClear(
-            e.Entry!.LineId, Guid.Parse(id), CourtOrderJournalForm.NameFieldOf(tables, c.Column)!)))).Distinct().ToList();
+        var emptied = toWrite.SelectMany(e => EmptiedBy(e, tables)).Distinct().ToList();
         // Those that no line of the register says, and that cannot be written now. What their seal had emptied of a name is there for everybody to read.
         var notWritten = marked.Lines.Where(e => there.Any(l => l.Id == e.Entry!.LineId) && !toWrite.Contains(e)
                                                  && !(isCarriedOut && order!.ScopeLines.Any(l => l.Id == e.Entry!.LineId && l.JournalEntryId == e.Id))).ToList();
