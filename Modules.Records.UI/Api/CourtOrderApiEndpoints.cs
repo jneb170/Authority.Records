@@ -179,7 +179,7 @@ public static class CourtOrderApiEndpoints
                 + "Retain that leaves it in ordinary use, not while the order closes its incident (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the "
                 + "report are taken off it: left out, those in an offender's role; given, it holds every one of those and only "
                 + "the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or "
-                + "the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with "
+                + "the crime data alone makes them an offender there, or only a vehicle or an item on it names them, as its driver or owner. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with "
                 + "a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, or a record linked to such an arrest that you can open is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the "
                 + "order's subject needs the instruction too. retainClosed says whether a retained record is closed. "
                 + $"ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of {List(CourtOrders.IdentityBases)} "

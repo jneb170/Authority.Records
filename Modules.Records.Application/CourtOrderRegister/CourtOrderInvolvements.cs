@@ -51,14 +51,16 @@ public static class CourtOrderInvolvements
             if (given is null && wasOffender.Count > 0)
                 return wasOffender;
             if (asOffender.Count + wasOffender.Count == 0
-                && ((given is null && live.Count > 0)
-                    || !(await IsConcernedAsync(db, access, incidentId, names, cancellationToken)
-                         || (live.Count == 0 && await IsNamedByVehicleOrItemAsync(db, access, incidentId, names, cancellationToken)))))
-                throw new DomainException(CourtOrders.InvolvementCode, live.Count == 0
-                    ? await IsCrimeDataVictimAsync(db, access, incidentId, names, cancellationToken)
-                        ? "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first."
-                        : "The person named is not on this report."
-                    : "The person named is on this report in no offender's role. Say which of their entries are taken off it.");
+                && ((given is null && live.Count > 0) || !await IsConcernedAsync(db, access, incidentId, names, cancellationToken)))
+            {
+                if (live.Count > 0)
+                    throw new DomainException(CourtOrders.InvolvementCode, "The person named is on this report in no offender's role. Say which of their entries are taken off it.");
+                // Before a vehicle or an item is asked about: what was stolen from them names them too, and carrying the order out would refuse the line at the very end.
+                if (await IsCrimeDataVictimAsync(db, access, incidentId, names, cancellationToken))
+                    throw new DomainException(CourtOrders.InvolvementCode, "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first.");
+                if (!await IsNamedByVehicleOrItemAsync(db, access, incidentId, names, cancellationToken))
+                    throw new DomainException(CourtOrders.InvolvementCode, "The person named is not on this report.");
+            }
             if (given is null)
                 return [];
         }

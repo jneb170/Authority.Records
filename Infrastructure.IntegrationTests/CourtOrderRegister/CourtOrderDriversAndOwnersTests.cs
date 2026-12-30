@@ -414,6 +414,31 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
 
     /// <summary>What they drove says nothing of which of their entries go: whoever has some says which.</summary>
     [Fact]
+    public async Task A_victim_of_the_crime_data_whose_vehicle_or_item_is_on_the_report_is_refused_when_the_line_is_added()
+    {
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        await PlantAsync("IncidentVictims", ("IncidentId", report), ("SequenceNumber", 1), ("NameId", own.NameId), ("VictimType", "I"));
+        await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.ItemOwner, own.NameId);
+        await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.VehicleOwner, own.NameId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+
+        const string victim = "The report's crime data lists the person as a victim, and no entry of theirs does. Take them off there first.";
+        Assert.Equal(victim, (await NotTakenAsync(() => TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId))).Message);
+        // Whoever may not read what is theirs is told the same.
+        ActWith(Clerk.Except([Permissions.PropertyRead, Permissions.VehicleRead]).ToHashSet());
+        Assert.Equal(victim, (await NotTakenAsync(() => TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId))).Message);
+        ActWith(Clerk);
+
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentVictims\" WHERE \"IncidentId\" = {report}");
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+    }
+
+    [Fact]
     public async Task A_witness_who_drove_as_well_is_not_taken_out_before_their_entry_is_named()
     {
         var own = await ArrestAsync();
@@ -458,8 +483,9 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         if (waits)
         {
             var refused = (await RefusedAsync(orderId)).Message;
-            Assert.Contains("the report does not say what this person's part in it was", refused, StringComparison.Ordinal);
-            // Whoever may not read vehicles can read this.
+            // Word for word what is said of somebody an arrest makes an offender: whoever may not read vehicles can read this.
+            Assert.Contains("lists somebody and does not say who it is: this person, or somebody else. Link that entry to their name record, or list this person there as an "
+                            + "entry of their own. If they were no offender in it, put them on the report in the role they had instead", refused, StringComparison.Ordinal);
             Assert.DoesNotContain("vehicle", refused, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("drove", refused, StringComparison.OrdinalIgnoreCase);
             var witness = await PutOnReportAsync(report, own.NameId, "Witness");
@@ -768,5 +794,157 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
 
         Assert.Equal(later, await NamedByAsync(entry, By.Driver));
         Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+    }
+
+    /// <summary>
+    /// The backup is from when the order was entered and nothing on it was decided yet, so the check does its lines on the journal's word and the register's order never
+    /// says that they were done. Whoever drives later is no concern of the order's, whether or not somebody then finishes it by hand.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task What_an_order_of_an_earlier_stage_took_is_removed_again_once(bool hasLines, bool finishedByHand)
+    {
+        var own = await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        var entry = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, own.NameId);
+        await DeliverOutboxAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        if (!hasLines)
+            BackUp();
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, own.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, own.IncidentId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, own.NameId);
+        if (hasLines)
+            BackUp();
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Equal((3, 0, 0), Unfinished(await CheckAsync()));
+        Assert.Null(await NamedByAsync(entry, By.Driver));
+        if (finishedByHand)
+        {
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, own.NameId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            await ConfirmAsync(orderId);
+            await ReadTextsAsync(orderId);
+            await CarryOutAsync(orderId);
+            Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        }
+
+        var later = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await Send(new UpdateVehicleInvolvementCommand(entry, new ReportVehicleFactsInput { DriverNameId = later }));
+        for (var check = 0; check < 2; check++)
+            Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+
+        Assert.Equal(later, await NamedByAsync(entry, By.Driver));
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+        Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
+    }
+
+    /// <summary>So with an arrest that somebody was mistaken on: whoever is entered on it after the check is not taken for whom the order took off it.</summary>
+    [Fact]
+    public async Task Whoever_is_entered_on_an_arrest_after_an_order_of_an_earlier_stage_was_done_again_stays_on_it()
+    {
+        var own = await ArrestAsync();
+        await WithoutTextAsync(own.IncidentId);
+        await DeliverOutboxAsync();
+        var orderId = await MistakenAsync();
+        BackUp();
+        await LineAsync(orderId, own.ArrestId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Equal((1, 0, 0), Unfinished(await CheckAsync()));
+
+        var later = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == own.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, later));
+        for (var check = 0; check < 2; check++)
+            Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+
+        await using (var db = CreateDb())
+            Assert.Equal(later, (await db.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == own.ArrestId)).NameId);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(own.ArrestId));
+    }
+
+    /// <summary>
+    /// The line is done by the check, and by hand as well when an item of the person's is entered later, and that is restored too: the item is emptied again, and
+    /// whoever drove since the first time stays. Each name is held against the entry that says it was emptied.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_that_was_carried_out_twice_takes_nobody_who_was_entered_in_between(bool confirmed)
+    {
+        await ArrestAsync();
+        var (report, _) = await OfAnotherAsync();
+        Guid person;
+        await using (var db = CreateDb())
+            person = await db.Names.Where(n => n.LastOrBusinessName == "Quillfeather").Select(n => n.Id).SingleAsync();
+        var car = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.Driver, person);
+        await DeliverOutboxAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, report, person);
+        BackUp();
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Equal((1, 0, 0), Unfinished(await CheckAsync()));
+        var later = await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1));
+        await Send(new UpdateVehicleInvolvementCommand(car, new ReportVehicleFactsInput { DriverNameId = later }));
+        var item = await NameOnAsync(InvolvementOwnerTypes.Incident, report, By.ItemOwner, person);
+        await DeliverOutboxAsync();
+        if (!confirmed)
+            BackUp();
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        if (confirmed)
+            BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Equal((later, null), (await NamedByAsync(car, By.Driver), await NamedByAsync(item, By.ItemOwner)));
+        await RestoreAsync();
+        Assert.Equal(person, await NamedByAsync(item, By.ItemOwner));
+
+        Assert.Equal((1, 0, 0), Unfinished(await CheckAsync()));
+
+        Assert.Equal((later, null), (await NamedByAsync(car, By.Driver), await NamedByAsync(item, By.ItemOwner)));
+        Assert.Equal((0, 0, 0), Unfinished(await CheckAsync()));
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(report));
+    }
+
+    /// <summary>
+    /// In the backup the vehicle still names somebody who was arrested on the report, and whom the report has as its offender. The order took that arrest, and took
+    /// somebody else out of the report who only drove: a line about the one arrested would have taken the offender too, so they are not whom it was about.
+    /// </summary>
+    [Fact]
+    public async Task Whom_a_vehicle_named_before_is_not_taken_for_the_driver_where_the_report_has_them_as_its_offender()
+    {
+        var own = await ArrestAsync();
+        var theirs = await ArrestAsync("AR-26-CO2", "Vexley", "Orson", new DateTime(1979, 9, 1));
+        await WithoutTextAsync(theirs.IncidentId);
+        var car = await NameOnAsync(InvolvementOwnerTypes.Incident, theirs.IncidentId, By.Driver, theirs.NameId);
+        await PlantAsync("IncidentOffenders", ("IncidentId", theirs.IncidentId), ("SequenceNumber", 1), ("NameId", theirs.NameId), ("Age", "47"), ("Sex", "M"), ("Race", "W"));
+        await DeliverOutboxAsync();
+        BackUp();
+        await Send(new UpdateVehicleInvolvementCommand(car, new ReportVehicleFactsInput { DriverNameId = own.NameId }));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, theirs.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, theirs.IncidentId, own.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+
+        Assert.Equal(0, (await CheckAsync()).Unresolved);
+
+        Assert.Null(await NamedByAsync(car, By.Driver));
+        await using var db = CreateDb();
+        Assert.Equal(theirs.NameId, Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == theirs.IncidentId)).Offenders).NameId);
+        Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == theirs.ArrestId));
+        Assert.Contains("\"textsToRead\":1", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
     }
 }

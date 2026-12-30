@@ -48,6 +48,16 @@ internal static class CourtOrderJournaledOwners
             .Where(n => emptied.Contains((n.Table, n.Column, n.Id))).ToList();
     }
 
+    /// <summary>Of those that the line emptied, the ones that name somebody as they did before: each held against the entry that says it was emptied.</summary>
+    /// <param name="substitute">Whom the order put in the person's place, who may be named since.</param>
+    public static async Task<IReadOnlyList<Named>> AsBeforeAsync(
+        AppDbContext db, CourtOrderJournaledLine line, Guid? substitute, CancellationToken cancellationToken)
+    {
+        var emptiedAt = line.Entries.SelectMany(e => In([e.Content]).Select(thing => (Thing: thing, e.WrittenAtUtc)))
+            .GroupBy(e => e.Thing).ToDictionary(g => g.Key, g => g.Max(e => e.WrittenAtUtc));
+        return (await NamedAsync(db, line.Contents, cancellationToken)).Where(n => n.IsFromBefore(emptiedAt[(n.Table, n.Column, n.Id)], substitute)).ToList();
+    }
+
     private static bool IsOne(string table, string column) =>
         (table, column) is (Vehicles, nameof(VehicleInvolvement.DriverNameId) or nameof(VehicleInvolvement.OwnerNameId)) or (Items, nameof(PropertyInvolvement.OwnerNameId));
 }

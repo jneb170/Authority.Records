@@ -287,7 +287,7 @@ internal static class CourtOrderCandidateSearch
             }
 
             // ---- And every record on which a vehicle names them as who drove or owned it, or an item as its owner: that is a name record of its own too.
-            // Whoever may not read vehicles, or property, is not told that one names somebody, on the record itself or here: only that the record is to be decided. ----
+            // Whoever may not read vehicles, or property, is told neither which one it is nor whom it names, as on the record itself: only that the record is to be decided. ----
             // What they may read comes first, so that beside its reason nothing says that there is more.
             foreach (var x in (await CourtOrderDriversAndOwners.NamingAsync(db, access, personIds, cancellationToken)).OrderByDescending(x => access.MayBeTold(x.ByVehicle)))
             {
