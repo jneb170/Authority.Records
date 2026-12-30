@@ -18,6 +18,22 @@ public sealed partial class CourtOrder
     public bool HasNoRecordLeft => _scopeLines.Count > 0 && _scopeLines.TrueForAll(l => l.IsEndedAsRemoved);
 
     /// <summary>
+    /// The lines that <see cref="RecordsRemovedElsewhere"/> ends when these records are gone. What such a line keeps of a name (B7) is given up before it is
+    /// ended (<see cref="GiveUpNameFields"/>), once whoever still seals a record of that name has it.
+    /// </summary>
+    public IReadOnlyList<CourtOrderScopeLine> LinesEndedWith(IReadOnlyCollection<CourtOrderGoneRecord> records) =>
+        IsFinishedBySystem || CarriedOutAtUtc is null ? [] : _scopeLines.FindAll(l => records.Any(r => r.RecordType == l.RecordType && r.RecordId == l.RecordId) && CanEndAsRemoved(l));
+
+    /// <summary>
+    /// The record of <paramref name="lineId"/> is gone, and what the line kept of a name has gone to another order that still seals a record of that name, or
+    /// goes: it is never put back on the name, as at a lift.
+    /// </summary>
+    public void GiveUpNameFields(Guid lineId) => _scopeLines.Single(l => l.Id == lineId).GiveBack();
+
+    /// <summary>Not one that took a person out of its record: its own order's end empties it (D28).</summary>
+    private static bool CanEndAsRemoved(CourtOrderScopeLine line) => !line.IsEndedAsRemoved && !CourtOrders.TakesAway(line.Disposition);
+
+    /// <summary>
     /// Another order removed records of the agency. Each line of this one that names such a record, and did not itself take a person out of it, ends as removed and is
     /// emptied: it keeps the record's type and internal id, which the carried-out journal is compared with, and what was done. So is a line of an order that
     /// ended without being carried out, of which nothing was done that could end. What was set aside of such a record goes. An order that is left with no record
@@ -39,11 +55,11 @@ public sealed partial class CourtOrder
         var changed = _setAsides.RemoveAll(a => gone.ContainsKey((a.RecordType, a.RecordId))) > 0;
         foreach (var line in _scopeLines)
         {
-            if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record) || line.IsEndedAsRemoved)
+            if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record))
                 continue;
             if (CarriedOutAtUtc is null)
                 changed |= !IsOpen && line.Empty();
-            else if (!CourtOrders.TakesAway(line.Disposition))
+            else if (CanEndAsRemoved(line))
             {
                 line.EndAsRemoved(record.WasRestricted, record.WasSealed, nowUtc);
                 changed = true;

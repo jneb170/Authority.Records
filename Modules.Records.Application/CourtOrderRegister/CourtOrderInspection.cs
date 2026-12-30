@@ -213,6 +213,15 @@ internal static class CourtOrderInspections
             .Where(o => o.AgencyId == lifted.AgencyId && o.Effect == CourtOrders.Inspect && CourtOrders.OpenStatuses.Contains(o.Status)
                         && o.ScopeLines.Any(l => touched.Contains(l.RecordId)))
             .ToListAsync(cancellationToken);
+        await CloseWhereNothingIsSealedAsync(db, inspections, unsealed, byUserId, nowUtc, cancellationToken);
+    }
+
+    /// <summary>Closes those of <paramref name="inspections"/>, open inspection orders, that list nothing sealed any more (B12). The caller saves.</summary>
+    /// <param name="unsealed">The records whose seal comes off in the save that follows: the database still says that they are sealed.</param>
+    /// <param name="byUserId">Null for the check after a restore.</param>
+    public static async Task CloseWhereNothingIsSealedAsync(
+        IApplicationDbContext db, IReadOnlyCollection<CourtOrder> inspections, IReadOnlySet<Guid> unsealed, Guid? byUserId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
         if (inspections.Count == 0)
             return;
         var listed = inspections.SelectMany(o => o.ScopeLines).Select(l => l.RecordId).Distinct().ToList();

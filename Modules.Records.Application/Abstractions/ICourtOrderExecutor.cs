@@ -231,7 +231,12 @@ public sealed record CourtOrderSurvivors(
 /// <param name="Counts">What each line found and cleared, table by table (D27).</param>
 /// <param name="Files">The files to delete once the transaction is committed.</param>
 /// <param name="Lines">For each line that took a record, the journal entry that will say so.</param>
+/// <param name="Gone">
+/// Every whole record that went, those the lines name and those that went with one, such as a report's case: other orders of the agency can name them
+/// (B11 (4), <c>CourtOrderRecordsRemoved</c>).
+/// </param>
 public sealed record CourtOrderRemovalResult(
     IReadOnlyList<CourtOrderStoreCount> Counts,
     IReadOnlyList<CourtOrderPendingFile> Files,
-    IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
+    IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines,
+    IReadOnlyList<CourtOrderGoneRecord> Gone);

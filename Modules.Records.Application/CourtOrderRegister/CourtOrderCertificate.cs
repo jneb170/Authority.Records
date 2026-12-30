@@ -336,6 +336,9 @@ internal sealed partial class CourtOrderCertificate(
     {
         if (line.DoneAtUtc is null)
             return "Not done yet";
+        // Whatever this order did with it: nothing of that stands any more (B11 (4)).
+        if (line.IsEndedAsRemoved)
+            return "Removed since, under another order";
         return line.Disposition switch
         {
             CourtOrders.Remove => "Removed",

@@ -50,6 +50,9 @@ internal sealed partial class CourtOrderRemoval(
     private Dictionary<Guid, CourtOrderLineRemoval> _entries = [];
     private HashSet<Guid> _restricted = [];
     private HashSet<Guid> _sealed = [];
+
+    /// <summary>Of a removal repeated, the lines whose record was gone before it: whether everyone could open it can no longer be asked.</summary>
+    private readonly HashSet<Guid> _notThere = [];
     private Dictionary<Guid, CourtOrderJournalContent> _journaled = [];
     private bool _planned;
     private bool _deleted;
@@ -190,6 +193,7 @@ internal sealed partial class CourtOrderRemoval(
             var owners = (await _tables.SelectAsync(table, "Id", group.Select(l => l.RecordId).ToList(), ["JurisdictionId", "AgencyId"],
                     cancellationToken, forUpdate: !order.OnlyLook))
                 .ToDictionary(r => CourtOrderTables.ToGuid(r[0]), r => (Jurisdiction: CourtOrderTables.ToGuid(r[1]), Agency: CourtOrderTables.ToGuid(r[2])));
+            _notThere.UnionWith(group.Where(l => !owners.ContainsKey(l.RecordId)).Select(l => l.Id));
             foreach (var line in group)
                 if (!owners.TryGetValue(line.RecordId, out var owner)
                         ? !order.Again // removed again, a record can be gone and something of it be back
@@ -692,7 +696,9 @@ internal sealed partial class CourtOrderRemoval(
         return new CourtOrderRemovalResult(
             counts.OrderBy(c => c.Key.Table, StringComparer.Ordinal)
                 .Select(c => new CourtOrderStoreCount(order.OrderId, c.Key.Line, c.Key.Table, c.Value.Found, c.Value.Cleared)).ToList(),
-            _files, _entries);
+            _files, _entries,
+            SubjectTables.SelectMany(table => _taken.In(table).Values.Where(r => r.Id is not null)
+                .Select(r => new CourtOrderGoneRecord(TypeOf(table), r.Id!.Value, _restricted.Contains(r.Line) || _notThere.Contains(r.Line), _sealed.Contains(r.Line)))).ToList());
     }
 
     private CourtOrderJournalContent JournalOf(CourtOrderSubjectLine line) => new(

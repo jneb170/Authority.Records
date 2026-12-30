@@ -351,7 +351,10 @@ public static class CourtOrders
     /// <summary>The condition came about: the seal comes off, and the record lives on in ordinary use.</summary>
     public const string EndedAsLifted = "Lifted";
 
-    /// <summary>The reason to retain has passed: the line is carried out as a removal. Not built before roadmap 1.20 PR 7b-4.</summary>
+    /// <summary>
+    /// The record is gone: another order removed it, which ends a line that seals, restricts, exempts or lists it as well (B11 (4)). That a person ends a retained
+    /// line so, once the reason to retain has passed, is not built before roadmap 1.20 PR 7b-4.
+    /// </summary>
     public const string EndedAsRemoved = "Removed";
 
     /// <summary>The two recorded endings of a retained line (D16).</summary>

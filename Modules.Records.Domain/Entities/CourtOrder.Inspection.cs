@@ -192,12 +192,13 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
-    /// The seal came off a record it lists (a sealing order was lifted): an open inspection order that lists nothing sealed any more has nothing left to show
+    /// The seal came off a record it lists (a sealing order was lifted), or another order removed one: an open inspection order that lists nothing sealed any more has nothing left to show
     /// and closes (B12). One that still lists a sealed record stays open for it; a print of the others is refused because they are not sealed.
     /// </summary>
     /// <param name="stillSealed">Those of the records it lists that are sealed now, by whichever order, a case by its report.</param>
+    /// <param name="byUserId">Null for the check after a restore, which ends what another order removed again.</param>
     /// <returns>Whether the order closed.</returns>
-    public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid byUserId, DateTime nowUtc)
+    public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid? byUserId, DateTime nowUtc)
     {
         if (!IsInspection || !IsOpen || _scopeLines.Count == 0)
             return false;

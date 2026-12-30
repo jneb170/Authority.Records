@@ -692,6 +692,8 @@ public sealed partial class CourtOrderRestoreCheck(
         var gone = await removal.GoneAsync(all, cancellationToken);
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
+        // The backup has the agency's other orders as they were too: what they say of these records goes again (B11 (4)).
+        await CourtOrderRecordsRemoved.EndAsync(db, of.AgencyId, of.OrderId, done.Gone, byUserId: null, DateTime.UtcNow, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
         var cases = await CasesToldAsync(scope.ServiceProvider, of.AgencyId, removal.CasesOpenedSince, cancellationToken);
         if (order is not null)

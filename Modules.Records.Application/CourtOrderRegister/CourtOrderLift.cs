@@ -60,10 +60,14 @@ public static class CourtOrderLifts
             throw new DomainException(CourtOrderRules.DemoCode, "A court order cannot be lifted in the demo: every visitor shares its records.");
         var order = await CourtOrderRules.FindAsync(db, id, cancellationToken);
         RequireCustodianOfSeal(db.Access, order);
-        if ((await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)).Count != order.ScopeLines.Count)
+        if (!EveryLineIsRead(order, await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)))
             throw new DomainException("court-order.scope.unreadable", $"This order's scope holds a record you cannot open, so you cannot {what}.");
         return order;
     }
+
+    /// <summary>The caller reads every line the lift changes something for: not one whose record another order removed (B11 (4)), which holds nothing any more.</summary>
+    internal static bool EveryLineIsRead(CourtOrder order, IReadOnlySet<Guid> readable) =>
+        order.ScopeLines.All(l => l.IsEndedAsRemoved || readable.Contains(l.Id));
 
     /// <summary>
     /// An order that sealed is found only by a custodian of records once it is carried out (D21, <c>WhereVisibleTo</c>). Asked here as well, of the lift
