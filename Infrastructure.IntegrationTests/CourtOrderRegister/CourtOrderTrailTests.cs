@@ -78,6 +78,46 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
         async Task<Guid> VersionAsync() => Guid.Parse((await GetAsync(orderId)).Version);
     }
 
+    /// <summary>
+    /// An order can be verified before the second look at what a running request wrote, and the register has forgotten by then whom it took out of a record that
+    /// stays. The entry that has the two together loses the person all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_running_request_writes_of_the_person_goes_though_the_order_forgot_them_before_the_second_look(bool isMistakenArrest)
+    {
+        var r = await SharedReportAsync();
+        Guid orderId;
+        if (isMistakenArrest)
+        {
+            orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, r.PersonId, r.VictimId);
+            await ConfirmAsync(orderId);
+        }
+        else
+            orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await CarryOutAsync(orderId);
+        foreach (var kind in (await GetAsync(orderId)).LettersOwed)
+            await Send(new RecordCourtOrderLetterCommand(orderId, await VersionAsync(), kind, Today.AddDays(-1), CourtOrders.CertifiedMail));
+        await Send(new VerifyCourtOrderCommand(orderId, await VersionAsync()));
+        Assert.True((await GetAsync(orderId)).IsReduced);
+
+        var ago = CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1);
+        var record = isMistakenArrest ? r.ArrestId : r.IncidentId;
+        var meanwhile = await AccessedAsync(DateTime.UtcNow - ago - TimeSpan.FromMinutes(1), "Viewed 3 records (GetPeopleOnReport).", "{}",
+            AuditSubject.ById(isMistakenArrest ? AuditSubjects.Arrest : AuditSubjects.Incident, record), AuditSubject.ById(AuditSubjects.Name, r.PersonId),
+            AuditSubject.ById(AuditSubjects.Name, r.VictimId));
+        await CompletedAsync(ago);
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        await using var db = CreateDb();
+        Assert.Equal([record, null, r.VictimId],
+            await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == meanwhile).OrderBy(s => s.Ordinal).Select(s => s.RecordId).ToListAsync());
+
+        async Task<Guid> VersionAsync() => Guid.Parse((await GetAsync(orderId)).Version);
+    }
+
     /// <summary>An entry as a request writes one, once it ends.</summary>
     private async Task<Guid> AccessedAsync(DateTime at, string message, string payload, params AuditSubject[] subjects)
     {

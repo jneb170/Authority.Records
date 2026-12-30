@@ -35,6 +35,15 @@ public class CourtOrderLetterTextsTests
         });
     }
 
+    /// <summary>One order can have records that were removed, others that were obliterated and one it lets the agency keep, and then owes both letters.</summary>
+    [Fact]
+    public void Neither_letter_of_an_expunction_speaks_for_every_record_the_order_covers()
+    {
+        Assert.Contains("the records and files that it removed under the order", CourtOrderLetterTexts.TexasReturnOfRecords);
+        Assert.All([CourtOrderLetterTexts.TexasReturnOfRecords, CourtOrderLetterTexts.TexasObliteration],
+            t => Assert.DoesNotContain("that are subject to the order", t));
+    }
+
     [Fact]
     public void No_text_and_no_law_is_on_file_for_an_agency_outside_Texas() =>
         Assert.All(CourtOrders.LetterKinds, kind =>

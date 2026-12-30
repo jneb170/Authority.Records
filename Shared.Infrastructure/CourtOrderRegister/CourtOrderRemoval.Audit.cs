@@ -12,6 +12,9 @@ internal sealed partial class CourtOrderRemoval
 {
     private Dictionary<(string RecordType, long Number), Guid> _numbers = [];
 
+    /// <summary>Who was taken out of each record that stays, for the second look as well (<see cref="CourtOrderAfterCommit.Knows"/>).</summary>
+    private IReadOnlyList<AuditPersonOnRecord> _peopleTakenOut = [];
+
     /// <summary>
     /// The records' numbers, read before they go: a request can name a record by its number alone. A case has none of its own:
     /// it goes by its incident's, and an entry names it by its id.
@@ -53,6 +56,12 @@ internal sealed partial class CourtOrderRemoval
             foreach (var (id, line) in await CourtOrderTrail.ChangedAsync(db, _walk, order.OrderId,
                          _lines.Where(l => l.AreRowsBack).SelectMany(l => l.Journaled!.Contents.Select(c => new CourtOrderTrail.Line(l.Id, l.Disposition, c))).ToList(), cancellationToken))
                 changed.TryAdd(id, line);
+        _peopleTakenOut = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
+            .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
+            .Concat(_identities.Values.SelectMany(i => i.People.Select(name => new AuditPersonOnRecord(name, i.Record, i.Line.Id))))
+            // One that names no arrest is on a case the order may leave as it is, and its packet's entry lists the defendant beside it.
+            .Concat(_filingsMoved.SelectMany(f => PeopleOf(f.Value).Select(name => new AuditPersonOnRecord(name, f.Key, f.Value))))
+            .Where(p => lines.Contains(p.Key)), cancellationToken);
         return await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(order.JurisdictionId)
         {
             Removed = await CourtOrderTrail.GoneAsync(_tables, _taken, cancellationToken),
@@ -61,12 +70,7 @@ internal sealed partial class CourtOrderRemoval
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,
-            People = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
-                .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
-                .Concat(_identities.Values.SelectMany(i => i.People.Select(name => new AuditPersonOnRecord(name, i.Record, i.Line.Id))))
-                // One that names no arrest is on a case the order may leave as it is, and its packet's entry lists the defendant beside it.
-                .Concat(_filingsMoved.SelectMany(f => PeopleOf(f.Value).Select(name => new AuditPersonOnRecord(name, f.Key, f.Value))))
-                .Where(p => lines.Contains(p.Key)), cancellationToken),
+            People = _peopleTakenOut,
         }, cancellationToken);
     }
 }

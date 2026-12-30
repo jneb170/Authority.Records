@@ -21,14 +21,20 @@ public static class CourtOrderLetterTexts
         "This agency is unable to comply with the order described above. The information in the order is incorrect or is not sufficient for this agency to "
         + "identify the records that are subject to it.";
 
-    /// <summary>Art. 55A.353(1)(B). A record is obliterated only where returning it is impracticable.</summary>
+    /// <summary>
+    /// Art. 55A.353(1)(B). A record is obliterated only where returning it is impracticable. Written for an order all of whose records are, and for one that
+    /// owes the letter of return beside it.
+    /// </summary>
     public const string TexasObliteration =
-        "Some of the records that are subject to the order described above could not practicably be returned to the court. This agency has obliterated every "
-        + "part of those records that identifies the person who is the subject of the order.";
+        "The order described above covers records that could not practicably be returned to the court. This agency has obliterated every part of those records "
+        + "that identifies the person who is the subject of the order.";
 
-    /// <summary>Art. 55A.353(1)(A) and (2).</summary>
+    /// <summary>
+    /// Art. 55A.353(1)(A) and (2). It speaks of the records that were removed alone: the same order can have others that were obliterated, or that it lets the
+    /// agency keep.
+    /// </summary>
     public const string TexasReturnOfRecords =
-        "This agency returns to the court, with this letter, the records and files that are subject to the order described above. It has deleted them, and "
+        "This agency returns to the court, with this letter, the records and files that it removed under the order described above. It has deleted them, and "
         + "the index references to them, from its records system.";
 
     /// <summary>The state's text for a letter of <paramref name="kind"/>, or null where none is on file.</summary>

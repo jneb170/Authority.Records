@@ -782,7 +782,7 @@ internal sealed partial class CourtOrderRemoval(
         // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
         await transaction.CommitAsync(CancellationToken.None);
         AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
-        afterCommit.Knows(order.OrderId, _numbers);
+        afterCommit.Knows(order.OrderId, _numbers, _peopleTakenOut);
         await afterCommit.TryRunAsync(order.OrderId, CancellationToken.None);
     }
 

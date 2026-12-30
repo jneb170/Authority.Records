@@ -66,9 +66,12 @@ public sealed class CourtOrderAfterCommit(
     // The rows of another agency's own log that its administrator was told of. A restart forgets them, and the alerts are asked then.
     private readonly ConcurrentDictionary<Guid, bool> _told = new();
 
-    // The numbers of the records that went, for an entry written meanwhile that names one by number alone. The journal holds none, so a restart
-    // forgets them.
-    private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<(string RecordType, long Number), Guid>> _numbers = new();
+    // What an entry written meanwhile is known by and the second look cannot read any more. The journal holds neither, so a restart forgets them.
+    private readonly ConcurrentDictionary<Guid, Known> _known = new();
+
+    /// <param name="Numbers">The numbers of the records that went, for an entry that names one by number alone.</param>
+    /// <param name="People">Who was taken out of a record that stays: the register forgets them once the order is verified (D28), which can be before that look.</param>
+    private sealed record Known(IReadOnlyDictionary<(string RecordType, long Number), Guid> Numbers, IReadOnlyList<AuditPersonOnRecord> People);
 
     /// <summary>
     /// A pass for one order right after its commit, or with null for every order. An order is carried out whatever happens here: the
@@ -98,8 +101,9 @@ public sealed class CourtOrderAfterCommit(
         _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet()), (_, before) => (at, before.Lines.Union(lines).ToHashSet()));
     }
 
-    /// <summary>The numbers of the records that an order's removal took, kept until its second look is done.</summary>
-    internal void Knows(Guid orderId, IReadOnlyDictionary<(string RecordType, long Number), Guid> numbers) => _numbers[orderId] = numbers;
+    /// <summary>The numbers of the records that an order's removal took, and whom it took out of those that stay, kept until its second look is done.</summary>
+    internal void Knows(Guid orderId, IReadOnlyDictionary<(string RecordType, long Number), Guid> numbers, IReadOnlyList<AuditPersonOnRecord> people) =>
+        _known[orderId] = new Known(numbers, people);
 
     /// <summary>Works off one order, or with null every order that has something left.</summary>
     public async Task RunAsync(Guid? orderId, CancellationToken cancellationToken)
@@ -381,12 +385,13 @@ public sealed class CourtOrderAfterCommit(
         var looked = entries.Where(e => again.Lines is null || again.Lines.Contains(e.LineId)).ToList();
         var ended = again.Lines is not null ? again.At : looked.Max(e => Earlier(e.CompletedAtUtc!.Value, e.WrittenAtUtc + SweepAgainAfter));
         var said = looked.Select(e => new CourtOrderTrail.Line(e.LineId, e.Disposition, journaled[e.Id])).ToList();
+        var known = _known.GetValueOrDefault(orderId);
         var emptied = await tombstones.ReplaceAsync(db, new AuditTombstoneRequest(entries[0].JurisdictionId)
         {
             Removed = await CourtOrderTrail.GoneAsync(tables, rows, cancellationToken),
-            Numbers = _numbers.GetValueOrDefault(orderId, new Dictionary<(string, long), Guid>()),
+            Numbers = known?.Numbers ?? new Dictionary<(string, long), Guid>(),
             Changed = await CourtOrderTrail.ChangedAsync(db, walk, orderId, said, cancellationToken),
-            People = (await CourtOrderTrail.PeopleAsync(db, entries[0].AgencyId, orderId, said, cancellationToken)).People,
+            People = [.. (await CourtOrderTrail.PeopleAsync(db, entries[0].AgencyId, orderId, said, cancellationToken)).People.Union(known?.People ?? [])],
             ChangedBeforeUtc = ended,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,
@@ -422,7 +427,7 @@ public sealed class CourtOrderAfterCommit(
         if (!preparing && again.Lines is not null && again.At <= now - SweepAgainAfter)
             _removedAgain.TryRemove(KeyValuePair.Create(orderId, again));
         if (!_removedAgain.ContainsKey(orderId) && _sweptAgain.ContainsKey(orderId))
-            _numbers.TryRemove(orderId, out _);
+            _known.TryRemove(orderId, out _);
     }
 
     private static DateTime Earlier(DateTime one, DateTime other) => one < other ? one : other;
