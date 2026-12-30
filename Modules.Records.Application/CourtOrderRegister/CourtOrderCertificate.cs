@@ -53,7 +53,7 @@ public sealed class PrintCourtOrderCertificateHandler(
         var access = db.Access;
         var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access).FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException(CourtOrderRules.NotFound);
-        order.EnsureCertificatePossible();
+        order.EnsureCertificatePossible(await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken));
         var copies = await GetCourtOrderCopiesThatLeftHandler.ReadAsync(db, timeZones, users, currentUser, agencyId, order, cancellationToken);
         if (copies.HiddenLineCount > 0)
             throw new DomainException("court-order.scope.unreadable",
@@ -63,12 +63,12 @@ public sealed class PrintCourtOrderCertificateHandler(
         await p.LoadAsync(cancellationToken);
         var counts = await db.CourtOrderStoreCounts.AsNoTracking().Where(c => c.OrderId == order.Id).ToListAsync(cancellationToken);
         var setAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, currentUser, access, order, cancellationToken);
-        var foundSince = await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, timeZones, agencyId, order, cancellationToken);
+        var found = await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, timeZones.GetTimeZone(agencyId), cancellationToken);
         // Texts beside a sealed record are read and may stay as they are (B8); every other order's reviews went when it was carried out.
         var textsLeft = await db.CourtOrderTextReviews.AsNoTracking()
             .CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken);
         var names = await p.NamesAsync(CourtOrderCertificate.People(order), cancellationToken);
-        var sections = new CourtOrderCertificate(order, counts, copies, setAsides, foundSince, textsLeft, host, names, p).Sections();
+        var sections = new CourtOrderCertificate(order, counts, copies, setAsides, found.Undecided(order).Count, found.SealedApart(order).Count, textsLeft, host, names, p).Sections();
 
         // As for the letters: the log keeps the order alone, and not the court (D25).
         var reservation = await p.LogAsync(RecordOutputs.CourtOrderCertificate, AuditSubjects.CourtOrder, order.Id, order.Number, [], recipient: null, cancellationToken);
@@ -83,6 +83,7 @@ public sealed class PrintCourtOrderCertificateHandler(
 /// </summary>
 /// <param name="setAsides">Those of the order's set-asides whose record the caller can open.</param>
 /// <param name="foundSince">How many records the search finds now that nobody decided.</param>
+/// <param name="sealedApart">Of a sealing order: how many it finds that nobody decided on this order and that are sealed by another.</param>
 /// <param name="textsLeft">How many texts beside a sealed record were read and left as they are.</param>
 internal sealed partial class CourtOrderCertificate(
     CourtOrder order,
@@ -90,6 +91,7 @@ internal sealed partial class CourtOrderCertificate(
     CourtOrderCopiesThatLeftDto copies,
     IReadOnlySet<Guid> setAsides,
     int foundSince,
+    int sealedApart,
     int textsLeft,
     ICourtOrderHostFacts host,
     IReadOnlyDictionary<Guid, string> names,
@@ -112,6 +114,9 @@ internal sealed partial class CourtOrderCertificate(
     /// <summary>The records in the order the order's page lists them, each under the number the other tables call it by.</summary>
     private readonly IReadOnlyList<CourtOrderScopeLine> _lines = [.. order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)];
 
+    /// <summary>The lines whose person stays on the report in another role.</summary>
+    private readonly IReadOnlySet<Guid> _staysOn = CourtOrderEnding.StaysOn(counts);
+
     public static IEnumerable<Guid> People(CourtOrder order) =>
         new[] { order.LoggedByUserId, order.ScopedByUserId, order.ConfirmedByUserId, order.CarriedOutByUserId, order.ClosedByUserId, order.Lift?.ConfirmedByUserId }
             .OfType<Guid>();
@@ -123,7 +128,10 @@ internal sealed partial class CourtOrderCertificate(
     {
         var steps = new List<IReadOnlyList<string?>>
         {
-            Step("Logged", order.LoggedAtUtc, order.LoggedByUserId),
+            // One the system wrote again by its journal (WriteAgain) has nobody who logged it, and the day that did it is on the paper alone.
+            order.LoggedByUserId == Guid.Empty
+                ? ["Logged", "Not known: the system wrote the order again after a restored backup", null]
+                : Step("Logged", order.LoggedAtUtc, order.LoggedByUserId),
             Step("Records listed", order.ScopedAtUtc, order.ScopedByUserId),
             Step("Confirmed", order.ConfirmedAtUtc, order.ConfirmedByUserId),
             Step("Carried out", order.CarriedOutAtUtc, order.CarriedOutByUserId),
@@ -158,13 +166,18 @@ internal sealed partial class CourtOrderCertificate(
             [
                 new ReportTable(["Letter to the court", "Sent on", "How"],
                     order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
-                        .Select(l => (IReadOnlyList<string?>)[CourtOrders.LetterLabel(l.Kind), Day(l.SentOn), Words(l.Method)]).ToList(),
+                        .Select(l => (IReadOnlyList<string?>)
+                        [
+                            CourtOrders.LetterLabel(l.Kind) + (l.IsOfEarlierReceipt ? ", about the order as it first arrived" : ""), Day(l.SentOn), Words(l.Method),
+                        ]).ToList(),
                     Widths: [2f, 2f, 2f]),
             ],
         ]);
 
         IReadOnlyList<string?> Step(string step, DateTime? at, Guid? by) =>
-            [step, at is { } when ? p.Time(when) : "Not recorded", by is { } who ? names.GetValueOrDefault(who, "Unknown user") : at is null ? null : "The system"];
+            [step, at is { } when ? p.Time(when) : "Not recorded",
+                // Who carried it out is not in the journal, by which the system does it again after a restore (D29).
+                by is { } who ? names.GetValueOrDefault(who, "Unknown user") : at is null ? null : "Not known since a backup was restored"];
     }
 
     /// <summary>What was done with each record, and what was found of it and cleared in each part of the system.</summary>
@@ -206,7 +219,7 @@ internal sealed partial class CourtOrderCertificate(
         rows.Add(
         [
             "The system's journal of what was carried out",
-            "It holds internal ids and check values, and nothing of who the person is. By it the order is carried out again when an older backup is restored, "
+            "It holds internal ids and check values, and no name, date of birth or number of the person. By it the order is carried out again when an older backup is restored, "
             + "so it is kept, and its file has to be backed up apart from the databases.",
         ]);
         return new ReportSection("not-cleared", "What is not cleared, and why", [new ReportTable(["What", "Why"], rows, Widths: [2f, 5f])]);
@@ -216,6 +229,8 @@ internal sealed partial class CourtOrderCertificate(
     {
         "NibrsSubmissionFiles" => $"The file as it was sent to the state's crime reporting program. It cannot be changed and still be what was sent. {Months(left)}".TrimEnd(),
         "NibrsSubmissionResponses" => $"What the state answered about such a file, as it came. It cannot be changed and still be the answer. {Months(null)}".TrimEnd(),
+        CourtOrderStoreRules.PeopleOnReports =>
+            "The person stays on the report in another role than the one the order was carried out on, by the agency's decision. What the report says of them in that role stays.",
         "InterfaceMessageContents" => "What another system sent this agency, as it came. It is deleted once the time the agency keeps such messages is over.",
         "AuditTrailEntries" or "AuditEntrySubjects" =>
             "The order was carried out before the system emptied its audit trail of such a record. It does so by itself when it starts again.",
@@ -240,9 +255,11 @@ internal sealed partial class CourtOrderCertificate(
 
     private string Backups()
     {
-        var on = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(order.CarriedOutAtUtc ?? default, DateTimeKind.Utc), p.Zone);
+        // The last of it can have gone later: a file, or what a restored backup had brought back. A backup made in between holds that.
+        var gone = order.LastClearedAtUtc is { } later && later > order.CarriedOutAtUtc ? later : order.CarriedOutAtUtc ?? default;
+        var on = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(gone, DateTimeKind.Utc), p.Zone));
         var kept = host.BackupRetentionDays is { } days
-            ? Text($"One made before the order was carried out still holds the records as they were. Each is kept {days} {(days == 1 ? "day" : "days")}, so the last of them is deleted by {Day(DateOnly.FromDateTime(on).AddDays(days))}")
+            ? Text($"One made before {Day(on)}, or on that day, can still hold the records as they were. Each is kept {days} {(days == 1 ? "day" : "days")}, so the last of them is deleted by {Day(on.AddDays(days))}")
             : "One made before the order was carried out still holds the records as they were. How long each is kept is not stated by the host. Each is deleted in its time";
         return $"{kept}, {PreservedCopies}.{(host.PreservedBackups.Count == 0 ? " The host names no such copy." : "")}";
     }
@@ -285,6 +302,8 @@ internal sealed partial class CourtOrderCertificate(
             blocks.Add(new ReportNote(Text($"{hidden} more {(hidden == 1 ? "record was" : "records were")} looked at and left as {(hidden == 1 ? "it is" : "they are")}. Whoever printed this certificate cannot open {(hidden == 1 ? "it" : "them")}, so neither the number nor the reason is given.")));
         if (foundSince > 0)
             blocks.Add(new ReportNote(Text($"The search finds {foundSince} {(foundSince == 1 ? "record" : "records")} that nobody has decided since the order was carried out. The order was not carried out on {(foundSince == 1 ? "it" : "them")}.")));
+        if (sealedApart > 0)
+            blocks.Add(new ReportNote(Text($"{sealedApart} more {(sealedApart == 1 ? "record" : "records")} the search finds {(sealedApart == 1 ? "is" : "are")} not on this order and {(sealedApart == 1 ? "is" : "are")} sealed by another.")));
         return new ReportSection("not-covered", "Records found that this order does not cover", blocks);
     }
 
@@ -320,7 +339,11 @@ internal sealed partial class CourtOrderCertificate(
         return line.Disposition switch
         {
             CourtOrders.Remove => "Removed",
+            CourtOrders.Obliterate when _staysOn.Contains(line.Id) =>
+                "The person was taken out of it in part: they stay on it in another role, by the agency's decision. The record stays, because it concerns others",
             CourtOrders.Obliterate => "The person was taken out of it. The record stays, because it concerns others",
+            CourtOrders.ReIdentify when _staysOn.Contains(line.Id) =>
+                "The person was taken out of it in part, as a mistaken identity: they stay on it in another role, by the agency's decision. The record stays",
             CourtOrders.ReIdentify => "The person was taken out of it: a mistaken identity. The record stays",
             CourtOrders.Restrict => line.RecordType == CourtOrders.CaseRecord ? "Not disclosed to the public, with its report" : "Marked: not disclosed to the public",
             CourtOrders.Seal => line.RecordType == CourtOrders.CaseRecord ? "Sealed, with its report" : "Sealed",

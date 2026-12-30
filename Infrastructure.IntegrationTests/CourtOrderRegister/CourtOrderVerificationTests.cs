@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -7,6 +10,8 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -16,6 +21,12 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
 {
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<ICourtOrderHostFacts>(new CourtOrderHostFacts(Options.Create(new CourtOrderOptions())));
+    }
+
     private static string Text(RecordReport report) => JsonSerializer.Serialize(report.Sections.Select(s => new { s.Title, Blocks = s.Blocks.Cast<object>() }));
 
     private static async Task<string?> CodeAsync(Func<Task> step) => (await Assert.ThrowsAsync<DomainException>(step)).Code;
@@ -230,6 +241,159 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
         Assert.Equal((CourtOrders.Verified, None), ((await GetAsync(orderId)).Status, await MarksOfAsync(closed.ArrestId)));
     }
 
+    /// <summary>
+    /// The other answer to a match found since (B15 (f)): the same paper is logged as a further order, which seals it. Nothing is left to decide on the first one,
+    /// and neither of the reasons to set a record aside would be true of it.
+    /// </summary>
+    [Fact]
+    public async Task A_match_that_a_further_order_sealed_is_answered_and_the_first_order_ends()
+    {
+        AsCustodian();
+        var closed = await ArrestAsync("AR-26-VG1");
+        await WithoutTextAsync(closed.IncidentId);
+        var first = await SealedAsync((CourtOrders.ArrestRecord, closed.ArrestId), (CourtOrders.IncidentRecord, closed.IncidentId));
+        var since = await ArrestAsync("AR-26-VG2");
+        await WithoutTextAsync(since.IncidentId);
+        Assert.Equal(2, (await GetAsync(first)).UndecidedCandidates);
+
+        // Before it is carried out, an order has each of its candidates decided, a sealed one too.
+        var second = await SealingAsync((CourtOrders.ArrestRecord, since.ArrestId), (CourtOrders.IncidentRecord, since.IncidentId));
+        Assert.All((await Send(new GetCourtOrderCandidatesQuery(second)))!.Candidates, c => Assert.NotEqual(GetCourtOrderCandidatesHandler.SealedApart, c.Decision));
+        await CarryOutAsync(second);
+
+        AsCustodian();
+        var answered = await GetAsync(first);
+        Assert.Equal(0, answered.UndecidedCandidates);
+        Assert.Equal([CourtOrders.WaitsForLetters], answered.VerificationWaitsFor);
+        var found = (await Send(new GetCourtOrderCandidatesQuery(first)))!;
+        Assert.Equal((0, 0), (found.UndecidedCount, found.HiddenUndecidedCount));
+        Assert.Equal([since.ArrestId, since.IncidentId],
+            found.Candidates.Where(c => c.Decision == GetCourtOrderCandidatesHandler.SealedApart).OrderBy(c => c.RecordType, StringComparer.Ordinal).Select(c => c.RecordId));
+        var certificate = Text(await Send(new PrintCourtOrderCertificateCommand(first)));
+        Assert.Contains("2 more records the search finds are not on this order and are sealed by another.", certificate, StringComparison.Ordinal);
+        Assert.DoesNotContain("nobody has decided", certificate, StringComparison.Ordinal);
+
+        await Send(new PrintCourtOrderLetterCommand(first, CourtOrders.SealingVerifiedLetter));
+        await SentAsync(first, CourtOrders.SealingVerifiedLetter);
+        await VerifyAsync(first);
+        Assert.Equal(CourtOrders.Verified, (await GetAsync(first)).Status);
+
+        // Once the other seal is off, nothing answers the match any more.
+        await LiftSealAsync(second);
+        Assert.Contains((await Send(new GetCourtOrderCandidatesQuery(first)))!.Candidates,
+            c => (c.RecordId, c.Decision) == (since.ArrestId, GetCourtOrderCandidatesHandler.Undecided));
+    }
+
+    /// <summary>The second look finds a file that a running request had stored, and its store does not answer: the order is carried out, and not done.</summary>
+    [Fact]
+    public async Task An_order_waits_for_a_file_found_after_it_was_carried_out()
+    {
+        AsCustodian();
+        var (orderId, _) = await RemovedAsync();
+        await using (var db = CreateDb())
+        {
+            db.CourtOrderPendingFiles.Add(new(orderId, CourtOrderPendingFile.MugshotStore, "2026/12/late.jpg", DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var waits = await GetAsync(orderId);
+        Assert.Equal((CourtOrders.CarriedOut, true), (waits.Status, waits.VerificationWaitsFor.Contains(CourtOrders.WaitsForFiles)));
+        Assert.All(
+            new[]
+            {
+                await CodeAsync(() => Send(new PrintCourtOrderCertificateCommand(orderId))),
+                await CodeAsync(() => Send(new PrintCourtOrderLetterCommand(orderId, CourtOrders.ReturnOfRecordsLetter))),
+                await CodeAsync(() => SentAsync(orderId, CourtOrders.ReturnOfRecordsLetter)),
+                await CodeAsync(() => VerifyAsync(orderId)),
+            },
+            code => Assert.Equal("court-order.status", code));
+
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        await SentAsync(orderId, CourtOrders.ReturnOfRecordsLetter);
+        await VerifyAsync(orderId);
+        Assert.True((await GetAsync(orderId)).IsReduced);
+    }
+
+    /// <summary>Outside Texas no kind has a law of its own: the order has the only words for it, and the closed record's prints go on naming it.</summary>
+    [Fact]
+    public async Task The_prints_of_a_record_kept_closed_name_its_law_after_the_order_is_reduced()
+    {
+        AsCustodian();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        const string Law = "22 O.S. 18";
+        var (removed, kept) = await TwoArrestsAsync();
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.GenericRemove, Law);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, removed.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        var lineId = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, kept.ArrestId, CourtOrders.Retain,
+            Note: Clause, RetainClosed: true, Instruction: "Adviser: as the order says."));
+        var order = new Retaining(orderId, removed, kept, lineId);
+        await SayTermsAsync(order);
+        await DecideKeptNameFieldsAsync(order, false);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        Assert.Equal(Law, (await GetAsync(orderId)).Authority);
+        await VerifyAsync(orderId);
+
+        Assert.Contains(Law, (await Send(new PrintArrestReportCommand(kept.ArrestId))).Header.Marking, StringComparison.Ordinal);
+        // The order's own page does not: it would tell whoever reads it that a record is kept closed.
+        Assert.Equal((true, (string?)null), ((await GetAsync(orderId)).IsReduced, (await GetAsync(orderId)).Authority));
+        await AskEndAsync(order);
+        await ConfirmEndAsync(order);
+        Assert.Null((await OrderInDbAsync(orderId)).Authority);
+    }
+
+    /// <summary>
+    /// What says that an order was reduced comes with PR 10b. Until then the check after a restore meets orders that ended, and leaves them, and what they closed, as
+    /// they are; a file of theirs that a backup brings back alone goes again.
+    /// </summary>
+    [Fact]
+    public async Task The_check_after_a_restore_leaves_an_order_that_ended_as_it_is_and_takes_its_files_again()
+    {
+        AsCustodian();
+        var ended = await ArrestWithEverythingAsync();
+        BackUp();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, ended.ArrestId));
+        await CarryOutAsync(orderId);
+        await EndAsync(orderId);
+        var retaining = await RetainedAsync();
+        await EndAsync(retaining.OrderId);
+        AsCustodian();
+        var files = StoredFiles.Files.Count;
+
+        await CheckAsync();
+        await AssertAsItWasAsync();
+        Assert.Empty(await RowsOfTheCheckAsync());
+
+        var before = (await OrderInDbAsync(orderId)).LastClearedAtUtc;
+        await RestoreFilesAsync();
+        Assert.True(StoredFiles.Files.Count > files);
+        await CheckAsync();
+        await AssertAsItWasAsync();
+        var after = (await OrderInDbAsync(orderId)).LastClearedAtUtc;
+        Assert.True(after > before, $"{after} is not after {before}");
+
+        async Task AssertAsItWasAsync()
+        {
+            Assert.Equal(files, StoredFiles.Files.Count);
+            foreach (var id in new[] { orderId, retaining.OrderId })
+            {
+                var order = await OrderInDbAsync(id);
+                Assert.Equal((CourtOrders.Verified, true, string.Empty), (order.Status, order.IsReduced, order.SubjectName));
+            }
+            Assert.Equal(RecordRestrictions.Sealed, await MarksOfAsync(retaining.Kept.ArrestId));
+            await using var db = CreateDb();
+            Assert.False(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == ended.ArrestId));
+        }
+
+        async Task EndAsync(Guid id)
+        {
+            foreach (var kind in (await GetAsync(id)).LettersOwed)
+                await SentAsync(id, kind);
+            await VerifyAsync(id);
+        }
+    }
+
     [Fact]
     public async Task The_letter_that_nothing_was_found_ends_a_sealing_order_and_an_expunction_is_ended_by_somebody()
     {
@@ -270,6 +434,23 @@ public sealed class CourtOrderVerificationTests : CourtOrderRetainedLineHarness
 
         var told = await GetAsync(orderId);
         Assert.Equal((CourtOrders.CannotIdentify, false, SubjectName), (told.Status, told.IsReduced, told.SubjectName));
+        Assert.False(await IsQueuedAsync(orderId));
+
+        // The corrected order arrives the day the letter went, and nobody can be found by it either: the court is told again.
+        await using (var db = CreateDb())
+        {
+            var order = await db.CourtOrders.SingleAsync(o => o.Id == orderId);
+            order.ReceiveOrder(new CourtOrderReceipt(Today, CourtOrders.FromCourt, CourtOrders.SecureEmail), 30, Today, UserA, DateTime.UtcNow);
+            order.ProposeClose(CourtOrders.CannotIdentify, null, UserA, DateTime.UtcNow, 0);
+            order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, DateTime.UtcNow, 0);
+            await db.SaveChangesAsync();
+        }
+        var again = await GetAsync(orderId);
+        Assert.Equal((Today, true), Assert.Single(again.Letters) is var l ? (l.SentOn, l.AnsweredEarlierOrder) : default);
+        Assert.Equal([CourtOrders.CannotIdentifyLetter], again.LettersOwed);
+        Assert.True(await IsQueuedAsync(orderId));
+        await SentAsync(orderId, CourtOrders.CannotIdentifyLetter);
+        Assert.Empty((await GetAsync(orderId)).LettersOwed);
         Assert.False(await IsQueuedAsync(orderId));
     }
 

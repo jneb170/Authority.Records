@@ -23,11 +23,12 @@ public static class CourtOrderLetterTexts
 
     /// <summary>
     /// Art. 55A.353(1)(B). A record is obliterated only where returning it is impracticable. Written for an order all of whose records are, and for one that
-    /// owes the letter of return beside it.
+    /// owes the letter of return beside it. It speaks of what the order covers in those records: the same person can stay on one in another role, as its
+    /// victim or a witness (D14), and the print says so beside this text whatever the agency's wording is.
     /// </summary>
     public const string TexasObliteration =
         "The order described above covers records that could not practicably be returned to the court. This agency has obliterated every part of those records "
-        + "that identifies the person who is the subject of the order.";
+        + "that is subject to the order and identifies the person named above.";
 
     /// <summary>
     /// Art. 55A.353(1)(A) and (2). It speaks of the records that were removed alone: the same order can have others that were obliterated, or that it lets the

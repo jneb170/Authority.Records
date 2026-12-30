@@ -201,6 +201,8 @@ public sealed partial class CourtOrderRestoreCheck
             }));
         // Through the context: what stands beside each record is worked out again in the save that seals it (RecordRestrictionStamper).
         await db.SaveChangesAsync(cancellationToken);
+        if (added.Count + cleared.Count > 0)
+            await CourtOrderAfterCommit.GoneNowAsync(db, of.OrderId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (isNew)
             logger.LogWarning(

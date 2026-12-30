@@ -92,6 +92,20 @@ internal static class CourtOrderEnding
         order.EndWaitsForCandidates ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken) : 0;
 
     /// <summary>
+    /// Whether a file of a record the order removed waits to be deleted. The order's status says so of the first ones; a file that a running request stored, found
+    /// ten minutes later, is known by its row alone.
+    /// </summary>
+    public static Task<bool> FilesWaitAsync(IApplicationDbContext db, Guid orderId, CancellationToken cancellationToken) =>
+        db.CourtOrderPendingFiles.AnyAsync(f => f.OrderId == orderId, cancellationToken);
+
+    /// <summary>
+    /// The lines that took the person out of a report they stay on in another role, by the clerk's decision (D14): as its victim or a witness. The carry-out counted
+    /// those entries as found and not cleared, and once the order has forgotten the person nothing else says so.
+    /// </summary>
+    public static IReadOnlySet<Guid> StaysOn(IEnumerable<CourtOrderStoreCount> counts) =>
+        counts.Where(c => c.Store == CourtOrderStoreRules.PeopleOnReports && c.Cleared < c.Found).Select(c => c.LineId).ToHashSet();
+
+    /// <summary>
     /// What the order has to know to forget the person: whether the agency keeps the court's reference, and for each record it keeps closed the name record on it
     /// that the search matches to the person, as the one that stands after merges; the first by id where there are several. And which cases were set aside on a
     /// report the order takes a person out of. Read by the system: who verifies the order need not be able to open the record.
@@ -174,7 +188,9 @@ public sealed class PrintCourtOrderLetterHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException(CourtOrderRules.NotFound);
-        order.EnsureLetterPossible(request.Kind, await CourtOrderEnding.UndecidedAsync(db, tenant, timeZones, agencyId, order, cancellationToken));
+        order.EnsureLetterPossible(request.Kind, await CourtOrderEnding.UndecidedAsync(db, tenant, timeZones, agencyId, order, cancellationToken),
+            await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken));
+        var staysOn = request.Kind == CourtOrders.ObliterationLetter ? await StaysOnAsync(order, cancellationToken) : 0;
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         var key = CourtOrderSettings.LetterTextKey(request.Kind);
         if (!settings.LetterTexts.TryGetValue(request.Kind, out var text))
@@ -203,6 +219,12 @@ public sealed class PrintCourtOrderLetterHandler(
                         new("Agency's order number", order.DisplayNumber),
                     ]),
                     new ReportNote(text),
+                    // Whatever the agency's wording is: it is written once, for every order.
+                    .. staysOn == 0 ? Array.Empty<ReportBlock>() :
+                    [
+                        new ReportNote(string.Create(CultureInfo.InvariantCulture,
+                            $"On {staysOn} of these records the person named above stays in another role than the one the order was carried out on, by this agency's decision. What the record says of them in that role was not obliterated.")),
+                    ],
                     new ReportSigning(
                     [
                         new ReportSigningPart(null, "Signature, for the agency"),
@@ -211,6 +233,19 @@ public sealed class PrintCourtOrderLetterHandler(
                     ]),
                 ]),
             ], []);
+    }
+
+    /// <summary>
+    /// How many of the obliterated records the person stays on. The letter speaks of every one of them, so whoever cannot open one cannot print it, as with the
+    /// certificate: refused whether or not anybody stays on it, or the refusal would say so.
+    /// </summary>
+    private async Task<int> StaysOnAsync(CourtOrder order, CancellationToken cancellationToken)
+    {
+        var obliterated = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Obliterate).Select(l => l.Id).ToHashSet();
+        if (!obliterated.IsSubsetOf(await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)))
+            throw new DomainException("court-order.scope.unreadable", "This order's scope holds a record you cannot open, so you cannot print this letter.");
+        return CourtOrderEnding.StaysOn(await db.CourtOrderStoreCounts.AsNoTracking().Where(c => c.OrderId == order.Id).ToListAsync(cancellationToken))
+            .Count(obliterated.Contains);
     }
 
     private static string? Day(DateOnly? day) => day?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
@@ -226,7 +261,8 @@ public sealed class RecordCourtOrderLetterHandler(IApplicationDbContext db, ITen
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.RecordLetter(request.Kind, request.SentOn, request.Method, CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow),
-            await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken), settings.KeepsCourtReference);
+            await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken),
+            await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken), settings.KeepsCourtReference);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -243,6 +279,7 @@ public sealed class VerifyCourtOrderHandler(IApplicationDbContext db, ITenantPro
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.Verify(
             await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken),
+            await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken),
             await CourtOrderEnding.ReductionAsync(db, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
             tenant.GetUserId(), DateTime.UtcNow);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);

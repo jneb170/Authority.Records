@@ -6840,6 +6840,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<DateTime?>("LastClearedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("LoggedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -18787,6 +18790,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         {
                             b1.Property<Guid>("Id")
                                 .HasColumnType("uuid");
+
+                            b1.Property<bool>("IsOfEarlierReceipt")
+                                .HasColumnType("boolean");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()

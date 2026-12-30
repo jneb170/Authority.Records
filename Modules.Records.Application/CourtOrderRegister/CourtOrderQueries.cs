@@ -253,7 +253,8 @@ public sealed record CourtOrderDto(
 /// <summary>A letter about the order that was recorded as sent (D10).</summary>
 /// <param name="Kind">One of SealingVerified, NoRecords, CannotIdentify, Obliteration, ReturnOfRecords, Certificate.</param>
 /// <param name="Method">How it went: one of the ways a copy is handed over.</param>
-public sealed record CourtOrderLetterDto(string Kind, string Label, DateOnly SentOn, string Method);
+/// <param name="AnsweredEarlierOrder">It answered the order as it first arrived, before a corrected one: what the law asks for now is still owed (D6).</param>
+public sealed record CourtOrderLetterDto(string Kind, string Label, DateOnly SentOn, string Method, bool AnsweredEarlierOrder);
 
 /// <summary>The lift of a carried-out order of nondisclosure (D20), or of one that sealed (B11).</summary>
 /// <param name="Authority">The later order, as typed. Null when a restored backup had lost it.</param>
@@ -336,7 +337,7 @@ public sealed record CourtOrderCandidatePersonDto(
 /// <param name="ConcernsOthers">Under an order to destroy records: an incident or case that concerns someone besides the person, or an arrest or citation of someone else (not a name the index matches to the subject), so removing it needs the adviser's instruction. Under an order that lets somebody see sealed records: an arrest or citation of someone else; null for its other records and under any other effect.</param>
 /// <param name="CarriesOthersMatter">Under an order to seal: an incident or case that carries somebody else's criminal matter as well, so sealing it needs the adviser's instruction (B5); null under any other effect.</param>
 /// <param name="IsSealed">A court sealed the record already. Only a custodian of records is shown one.</param>
-/// <param name="Decision">InScope, SetAside or Undecided.</param>
+/// <param name="Decision">InScope, SetAside, Undecided, or Sealed: on a sealing order that was carried out, by another order since, which leaves nothing to decide.</param>
 public sealed record CourtOrderCandidateDto(
     string RecordType,
     Guid RecordId,
@@ -367,7 +368,7 @@ public sealed record CourtOrderCandidateDto(
 /// <param name="On">The day it was issued, or the contact happened; null for a deleted one the caller may not see, which is shown by its number only.</param>
 /// <param name="Roles">How it names a matched person: Subject (a warrant), Restrained or Protected (a protection order), Contacted, Driver, Passenger or Companion (a field contact).</param>
 /// <param name="PersonNameIds">The matched name records it names (see <c>persons</c>).</param>
-/// <param name="Decision">SetAside or Undecided.</param>
+/// <param name="Decision">SetAside, Undecided, or Sealed as for a candidate.</param>
 /// <param name="SetAsideReason">DifferentPerson, NotCoveredByOrder, Other or HandledByHand.</param>
 /// <param name="IsSealed">A court sealed the record already (a field contact). Only a custodian of records is shown one.</param>
 public sealed record CourtOrderOtherRecordDto(
@@ -454,7 +455,7 @@ public sealed class GetCourtOrdersHandler(
             || (withWaiting && o.Effect == CourtOrders.Seal && o.Lift != null && o.Lift.ConfirmedAtUtc == null && o.Lift.JournalEntryId != null)
             || (withWaiting && o.Status == CourtOrders.NoRecords && !o.IsReduced && CourtOrders.ForgottenWithNoRecords.Contains(o.Effect))
             || (withWaiting && o.Status == CourtOrders.CannotIdentify && tellTheCourt.Contains(o.KindCode)
-                && !o.Letters.Any(l => l.Kind == CourtOrders.CannotIdentifyLetter && !(l.SentOn < o.ReceivedOn))));
+                && !o.Letters.Any(l => l.Kind == CourtOrders.CannotIdentifyLetter && !l.IsOfEarlierReceipt)));
 
         var total = await query.CountAsync(cancellationToken);
         var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)request.PageSize));
@@ -529,6 +530,7 @@ public sealed class GetCourtOrderHandler(
         int? undecided = order.Status == CourtOrders.Scoped || closeRestsOnCandidates || order is { Status: CourtOrders.CarriedOut, IsInspection: false }
             ? await CourtOrderCandidateSearch.UndecidedAsync(db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken)
             : null;
+        var filesWait = order.Status == CourtOrders.CarriedOut && await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken);
         var linesNeedingInstruction = order.Status == CourtOrders.Scoped
             ? await CourtOrderRules.LinesNeedingInstructionAsync(db, access, tenant, zones, agencyId, order, cancellationToken)
             : 0;
@@ -543,7 +545,8 @@ public sealed class GetCourtOrderHandler(
             : null;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
-            kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
+            // What a reduced order still has of it is for the prints of a record it keeps closed, and would tell whoever reads the order that it keeps one (D21).
+            kind?.Authority ?? (order.IsReduced ? null : order.Authority), order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
             order.SubjectName, order.SubjectDateOfBirth, order.ReturnOnly, kind?.ReturnOnlyHelp, order.HearingOn,
             order.ReceivedOn, order.ReceivedFrom, order.ReceivedBy, order.StatutoryDueOn, order.DueOn, order.DueBasis,
             order.DueSetByHand, order.DueNote, CourtOrderViews.DaysLeft(order, today), CourtOrderViews.NoticeDueOn(order),
@@ -596,8 +599,8 @@ public sealed class GetCourtOrderHandler(
             await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
             order.IsReduced,
             order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
-                .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method)).ToList(),
-            order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0),
+                .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method, l.IsOfEarlierReceipt)).ToList(),
+            order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0, filesWait),
             order.ContentVersion.ToString());
     }
 }
@@ -625,6 +628,9 @@ public sealed class GetCourtOrderCandidatesHandler(
     public const string InScope = "InScope";
     public const string SetAside = "SetAside";
     public const string Undecided = "Undecided";
+
+    /// <summary>Of a sealing order that was carried out: nobody decided the record on it, and it is sealed by another (B15 (f)).</summary>
+    public const string SealedApart = "Sealed";
 
     public async Task<CourtOrderCandidatesDto?> Handle(GetCourtOrderCandidatesQuery request, CancellationToken cancellationToken)
     {
@@ -728,7 +734,7 @@ public sealed class GetCourtOrderCandidatesHandler(
                 concerns,
                 sealing && c.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord ? othersMatter.Contains(c.RecordId) : null,
                 c.IsSealed,
-                line is not null ? InScope : setAside is not null ? SetAside : Undecided,
+                line is not null ? InScope : setAside is not null ? SetAside : CourtOrderCandidateSet.IsSealedApart(order, c) ? SealedApart : Undecided,
                 line?.Id, line?.Disposition, setAside?.Id, setAside?.Reason, setAside?.Note);
         })
             // Ordered by what is shown, so a date withheld from the caller cannot be read from the record's place.
@@ -743,19 +749,19 @@ public sealed class GetCourtOrderCandidatesHandler(
                 deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType) ? null : c.On,
                 c.Roles.ToList(),
                 shownPersons is null ? [] : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
-                setAside is not null ? SetAside : Undecided,
+                setAside is not null ? SetAside : CourtOrderCandidateSet.IsSealedApart(order, c) ? SealedApart : Undecided,
                 setAside?.Id, setAside?.Reason, setAside?.Note, c.IsSealed);
         })
             // Ordered by what is shown, as the candidates are.
             .OrderBy(c => Array.IndexOf(TypeOrder, c.RecordType)).ThenByDescending(c => c.On).ThenByDescending(c => c.RecordNumber)
             .ThenBy(c => c.RecordId).ToList();
 
+        var undecided = found.Undecided(order);
         return new CourtOrderCandidatesDto(
             order.Id, order.ScopeVersion.ToString(), order.ContentVersion.ToString(), kind?.ReachesPersonNote, kind?.JuvenileNote,
             removing ? CourtOrders.SharedReportNote : null, removing ? CourtOrders.OtherPersonsRecordNote : null,
             sealing ? CourtOrders.OthersMatterNote : null, persons, items,
-            otherItems, found.Undecided(order).Count, hidden.Count,
-            hidden.Count(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId)));
+            otherItems, undecided.Count, hidden.Count, hidden.Count(undecided.Contains));
     }
 
     private static readonly string[] TypeOrder =

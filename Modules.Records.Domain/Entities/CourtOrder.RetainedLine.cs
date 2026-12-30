@@ -113,6 +113,8 @@ public sealed partial class CourtOrder
         if (journalEntryId == Guid.Empty)
             throw new ArgumentException("The end of a retained line has its entry in the carried-out journal.", nameof(journalEntryId));
         Line(lineId).End(byUserId, nowUtc, journalEntryId);
+        if (IsReduced)
+            ForgetAuthority();
         MarkContentChanged();
         AddDomainEvent(Changed("retained line ended"));
     }

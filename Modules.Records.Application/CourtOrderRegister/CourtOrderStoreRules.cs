@@ -51,6 +51,12 @@ public static class CourtOrderStoreRules
     /// <summary>The table of the name records: one stays in use when a record it is on is sealed, less what a custodian decided it does not keep (B7).</summary>
     public const string NamesOfSealedRecords = "Names";
 
+    /// <summary>
+    /// The table of who is on a report and in which role. The same person can stay on one that they are taken out of, as its victim or a witness (D14): those
+    /// entries are counted as found and not cleared.
+    /// </summary>
+    public const string PeopleOnReports = "NameInvolvements";
+
     /// <summary>What the disposition does to the table, or null when no rule is written for it: the order is refused.</summary>
     /// <param name="retainClosed">For <see cref="CourtOrders.Retain"/>: the record is kept closed rather than in ordinary use.</param>
     public static CourtOrderStoreEffect? For(CourtOrderStore store, string disposition, bool? retainClosed = false) =>

@@ -717,6 +717,8 @@ public sealed partial class CourtOrderRestoreCheck(
                 casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows.Count),
             }));
         await db.SaveChangesAsync(cancellationToken);
+        if (removed)
+            await CourtOrderAfterCommit.GoneNowAsync(db, of.OrderId, cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
         // After the commit: an alert about what did not happen would send somebody looking for nothing. Each on its agency's own log, of which
         // only those who manage that agency's log read what it says: who opened a case is not another agency's to know, nor is what an agency printed.
@@ -824,6 +826,7 @@ public sealed partial class CourtOrderRestoreCheck(
                     + (allKnown ? string.Empty : " Nothing says any more whom the order took out of a record that stays: entries that name both can be left."),
                     new { entries = emptied.Sum(e => e.Entries), listed = emptied.Sum(e => e.Subjects), peopleKnown = allKnown }));
                 await db.SaveChangesAsync(cancellationToken);
+                await CourtOrderAfterCommit.GoneNowAsync(db, of.OrderId, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 logger.LogWarning(
                     "The audit trail still said, or said again, what court order {OrderId} removed. {Count} entries were emptied.",

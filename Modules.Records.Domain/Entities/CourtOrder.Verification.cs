@@ -21,12 +21,21 @@ public sealed class CourtOrderLetter
     /// <summary>One of <see cref="CourtOrders.Methods"/>.</summary>
     public string Method { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// It answered the order as it first arrived, and a corrected one came after it (<see cref="CourtOrder.ReceiveOrder"/>, D6): what the law asks for now is
+    /// not answered by it. Its day does not say so, since both can be of one day.
+    /// </summary>
+    public bool IsOfEarlierReceipt { get; private set; }
+
     private CourtOrderLetter() { }
 
     internal CourtOrderLetter(Guid orderId, string kind, DateOnly sentOn, string method) =>
         (Id, OrderId, Kind, SentOn, Method) = (Guid.NewGuid(), orderId, kind, sentOn, method);
 
-    internal void Replace(DateOnly sentOn, string method) => (SentOn, Method) = (sentOn, method);
+    internal void Replace(DateOnly sentOn, string method) => (SentOn, Method, IsOfEarlierReceipt) = (sentOn, method, false);
+
+    /// <summary>A corrected order arrived after it.</summary>
+    internal void OrderCameAgain() => IsOfEarlierReceipt = true;
 }
 
 /// <summary>What the caller has to know to reduce an order (<see cref="CourtOrder.IsReduced"/>).</summary>
@@ -79,6 +88,13 @@ public sealed partial class CourtOrder
     public Guid? ReductionJournalEntryId { get; private set; }
 
     /// <summary>
+    /// When the last of what the order took was gone, where that was not in the transaction that carried it out: a file deleted afterwards, what a request
+    /// that was running then wrote, or what a restored backup had brought back. A backup made before then can still hold it, so the certificate counts the
+    /// last day of the backups from here (D27). Written by the system beside the order's own version: nothing that somebody was shown changes with it.
+    /// </summary>
+    public DateTime? LastClearedAtUtc { get; private set; }
+
+    /// <summary>
     /// The letters that can be recorded on the order as it stands, whether the law asks for them or not: those that say what became of it, and the
     /// certificate of one that was carried out.
     /// </summary>
@@ -96,7 +112,8 @@ public sealed partial class CourtOrder
                     return [CourtOrders.CannotIdentifyLetter];
                 case CourtOrders.CarriedOut:
                     var letters = new List<string>();
-                    if (Effect == CourtOrders.Seal && !IsLifted)
+                    // An order can seal nothing, where it reaches none of the records on it (B15 (e)): there is no seal to tell the court of.
+                    if (!IsLifted && _scopeLines.Any(l => l.Disposition == CourtOrders.Seal))
                         letters.Add(CourtOrders.SealingVerifiedLetter);
                     if (_scopeLines.Any(l => l.Disposition == CourtOrders.Remove))
                         letters.Add(CourtOrders.ReturnOfRecordsLetter);
@@ -112,15 +129,14 @@ public sealed partial class CourtOrder
 
     /// <summary>
     /// The letters the law of the order's kind asks for and nobody recorded as sent since the order arrived (D10). None for a kind with no law on file, and
-    /// none for a sealing order that was lifted before its letter went: there is no seal left to verify.
+    /// none for a sealing order that was lifted before its letter went, or that sealed nothing: there is no seal to verify.
     /// </summary>
     public IReadOnlyList<string> LettersOwed
     {
         get
         {
             var owes = CourtOrderKinds.FindAny(KindCode)?.OwesLetters;
-            // A letter from before a corrected order arrived (D6) answered the first one.
-            return owes is null ? [] : [.. PossibleLetters.Where(k => owes.Contains(k) && !_letters.Any(l => l.Kind == k && !(l.SentOn < ReceivedOn)))];
+            return owes is null ? [] : [.. PossibleLetters.Where(k => owes.Contains(k) && !_letters.Any(l => l.Kind == k && !l.IsOfEarlierReceipt))];
         }
     }
 
@@ -132,14 +148,18 @@ public sealed partial class CourtOrder
     /// be, or has ended.
     /// </summary>
     /// <param name="undecidedCandidates">What the search finds now that nobody decided; it holds up a sealing order alone.</param>
-    public IReadOnlyList<string> VerificationWaitsFor(int undecidedCandidates)
+    /// <param name="filesWait">
+    /// Whether a file of a removed record waits to be deleted. One can also be found once the order is said to be carried out: a request that was running
+    /// then had stored it.
+    /// </param>
+    public IReadOnlyList<string> VerificationWaitsFor(int undecidedCandidates, bool filesWait)
     {
         if (IsReduced || IsInspection || (CarriedOutAtUtc is null && !IsFinishedBySystem && Status != CourtOrders.NoRecords))
             return [];
         var waits = new List<string>();
         if (IsFinishedBySystem)
             waits.Add(CourtOrders.WaitsForRestore);
-        else if (CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed)
+        else if (FilesAreLeft(filesWait))
             waits.Add(CourtOrders.WaitsForFiles);
         if (!IsFinishedBySystem && _scopeLines.Any(l => l.DoneAtUtc is null))
             waits.Add(CourtOrders.WaitsForLines);
@@ -150,18 +170,25 @@ public sealed partial class CourtOrder
         return waits;
     }
 
+    /// <summary>Whether a file of a record the order removed is still there: the order waits for its first ones, or another was found since.</summary>
+    private bool FilesAreLeft(bool filesWait) =>
+        CarriedOutAtUtc is not null && (Status == CourtOrders.Confirmed || (filesWait && Status == CourtOrders.CarriedOut));
+
     /// <summary>
     /// Refuses a letter the order cannot send as it stands, before it is printed or recorded. The one that says every record is sealed waits for each record
-    /// found since the order was carried out (B15 (f)).
+    /// found since the order was carried out (B15 (f)); each letter of an order that was carried out waits for the last file, since it says what is gone.
     /// </summary>
     /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>.</param>
-    public void EnsureLetterPossible(string kind, int undecidedCandidates)
+    /// <param name="filesWait">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void EnsureLetterPossible(string kind, int undecidedCandidates, bool filesWait)
     {
         if (!CourtOrders.LetterKinds.Contains(kind))
             throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.LetterKinds)}.");
         EnsureNotReduced();
         EnsureNotInspection("no letter is owed for it");
         EnsureNotFinishedBySystem();
+        if (FilesAreLeft(filesWait))
+            throw new DomainException("court-order.status", "Files of the removed records are still being deleted. The letter can go once they are gone.");
         if (PossibleLetters.Contains(kind))
         {
             if (kind == CourtOrders.SealingVerifiedLetter)
@@ -170,24 +197,24 @@ public sealed partial class CourtOrder
         }
         throw Status is CourtOrders.CarriedOut or CourtOrders.NoRecords or CourtOrders.CannotIdentify
             ? new DomainException(CourtOrders.LetterCode, $"\"{CourtOrders.LetterLabel(kind)}\" does not fit how this order ended.")
-            : new DomainException("court-order.status", CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed
-                ? "Files of the removed records are still being deleted. The letter can go once they are gone."
-                : "A letter goes once the order is carried out, or once its close as no records or cannot identify is confirmed.");
+            : new DomainException("court-order.status",
+                "A letter goes once the order is carried out, or once its close as no records or cannot identify is confirmed.");
     }
 
     /// <summary>
     /// Refuses the certificate of an order that has none (D27): one that is not carried out to the last file, or whose person the register has forgotten. One that
     /// restricts or seals has it after it is verified and after it is lifted as well.
     /// </summary>
-    public void EnsureCertificatePossible()
+    /// <param name="filesWait">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void EnsureCertificatePossible(bool filesWait)
     {
         EnsureNotReduced();
         EnsureNotInspection("no certificate is made of it");
         EnsureNotFinishedBySystem();
+        if (FilesAreLeft(filesWait))
+            throw new DomainException("court-order.status", "Files of the removed records are still being deleted. The certificate can be printed once they are gone.");
         if (Status is not (CourtOrders.CarriedOut or CourtOrders.Verified))
-            throw new DomainException("court-order.status", CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed
-                ? "Files of the removed records are still being deleted. The certificate can be printed once they are gone."
-                : "Only an order that was carried out has a certificate.");
+            throw new DomainException("court-order.status", "Only an order that was carried out has a certificate.");
     }
 
     /// <summary>
@@ -196,9 +223,11 @@ public sealed partial class CourtOrder
     /// </summary>
     /// <param name="today">Today on the agency's calendar.</param>
     /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>: the letter that says every record is sealed waits for them (B15 (f)).</param>
-    public void RecordLetter(string kind, DateOnly sentOn, string method, DateOnly today, int undecidedCandidates, bool keepsCourtReference)
+    /// <param name="filesWait">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void RecordLetter(
+        string kind, DateOnly sentOn, string method, DateOnly today, int undecidedCandidates, bool filesWait, bool keepsCourtReference)
     {
-        EnsureLetterPossible(kind, undecidedCandidates);
+        EnsureLetterPossible(kind, undecidedCandidates, filesWait);
         if (!CourtOrders.Methods.Contains(method))
             throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.Methods)}.");
         if (sentOn > today)
@@ -208,7 +237,7 @@ public sealed partial class CourtOrder
 
         if (_letters.Find(l => l.Kind == kind) is { } earlier)
         {
-            if ((earlier.SentOn, earlier.Method) == (sentOn, method))
+            if ((earlier.SentOn, earlier.Method, earlier.IsOfEarlierReceipt) == (sentOn, method, false))
                 return;
             earlier.Replace(sentOn, method);
         }
@@ -231,12 +260,13 @@ public sealed partial class CourtOrder
     /// order that found no records and owes no letter ends the same way, and keeps its status.
     /// </summary>
     /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>.</param>
-    public void Verify(int undecidedCandidates, CourtOrderReduction reduction, Guid byUserId, DateTime nowUtc)
+    /// <param name="filesWait">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void Verify(int undecidedCandidates, bool filesWait, CourtOrderReduction reduction, Guid byUserId, DateTime nowUtc)
     {
         EnsureNotReduced();
         EnsureNotInspection("there is nothing to verify");
         EnsureNotFinishedBySystem();
-        var waits = VerificationWaitsFor(undecidedCandidates);
+        var waits = VerificationWaitsFor(undecidedCandidates, filesWait);
         if (waits.Contains(CourtOrders.WaitsForFiles))
             throw new DomainException("court-order.status", "Files of the removed records are still being deleted. The order can be verified once they are gone.");
         if (Status != CourtOrders.CarriedOut && !(Status == CourtOrders.NoRecords && CourtOrders.ForgetsPerson(Effect, Status)))
@@ -289,7 +319,8 @@ public sealed partial class CourtOrder
         (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
         if (!reduction.KeepsCourtReference)
             (Court, CauseNumber) = (null, null);
-        (County, SignedOn, FinalOn, HearingOn, Authority, ReturnOnly) = (null, null, null, null, null, false);
+        (County, SignedOn, FinalOn, HearingOn, ReturnOnly) = (null, null, null, null, false);
+        ForgetAuthority();
         (DueNote, ClosedNote) = (null, null);
         ClearHold();
         ClearProposedClose();
@@ -306,6 +337,16 @@ public sealed partial class CourtOrder
         }
         IsReduced = true;
         MarkContentChanged();
+    }
+
+    /// <summary>
+    /// The law a reduced order rests on goes with the rest, but not while one of its lines keeps a record closed: every print of that record names the law
+    /// it is closed by (B9), and for a kind no state defines this is the only place that has it.
+    /// </summary>
+    private void ForgetAuthority()
+    {
+        if (!_scopeLines.Any(l => l.KeepsClosed))
+            Authority = null;
     }
 
     /// <summary>Refuses what cannot be asked of an order the register has reduced (D28): what it would be read from is gone.</summary>

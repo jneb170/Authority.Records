@@ -831,6 +831,8 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         RequireCourtFor(receipt.From, Court);
         var from = Status;
         ApplyReceipt(Kind(), receipt, targetDays, today);
+        foreach (var letter in _letters)
+            letter.OrderCameAgain();
         Status = CourtOrders.Received;
         ClosedAtUtc = null;
         ClosedByUserId = null;

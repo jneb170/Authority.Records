@@ -79,10 +79,10 @@ public class CourtOrderVerificationTests
     }
 
     private static void Send(CourtOrder order, string letter, DateOnly? on = null, string method = CourtOrders.CertifiedMail, int undecided = 0, bool keeps = false) =>
-        order.RecordLetter(letter, on ?? Today, method, Today, undecided, keeps);
+        order.RecordLetter(letter, on ?? Today, method, Today, undecided, false, keeps);
 
     private static void Verify(CourtOrder order, int undecided = 0, bool keeps = false) =>
-        order.Verify(undecided, CourtOrderReduction.Of(keeps), Supervisor, Later);
+        order.Verify(undecided, false, CourtOrderReduction.Of(keeps), Supervisor, Later);
 
     // ---- Letters ----
 
@@ -180,9 +180,9 @@ public class CourtOrderVerificationTests
             new CourtOrderInspectionDetails(CourtOrderKinds.TexasProsecutor, "Example County", "Punishment", Today.AddDays(9)));
         Assert.Equal(CourtOrders.InspectionCode, Code(() => Send(inspection, CourtOrders.CertificateLetter)));
         Assert.Equal(CourtOrders.InspectionCode, Code(() => Verify(inspection)));
-        Assert.Equal(CourtOrders.InspectionCode, Code(inspection.EnsureCertificatePossible));
+        Assert.Equal(CourtOrders.InspectionCode, Code(() => inspection.EnsureCertificatePossible(false)));
         Assert.Empty(inspection.LettersOwed);
-        Assert.Empty(inspection.VerificationWaitsFor(3));
+        Assert.Empty(inspection.VerificationWaitsFor(3, false));
     }
 
     [Fact]
@@ -202,6 +202,62 @@ public class CourtOrderVerificationTests
         Assert.Equal(Today, Assert.Single(order.Letters).SentOn);
     }
 
+    /// <summary>Both can be of one day, and the day the corrected order arrived can itself be corrected: it is the order that came again, not a date, that says so.</summary>
+    [Fact]
+    public void A_letter_sent_the_day_the_corrected_order_arrives_does_not_answer_it_either()
+    {
+        var order = Closed(CourtOrders.CannotIdentify);
+        Send(order, CourtOrders.CannotIdentifyLetter);
+        Assert.Empty(order.LettersOwed);
+
+        order.ReceiveOrder(new CourtOrderReceipt(Today, CourtOrders.FromCourt, CourtOrders.Fax), 30, Today, Clerk, Later);
+        order.CorrectReceipt(new CourtOrderReceipt(Today.AddDays(-1), CourtOrders.FromCourt, CourtOrders.Fax), 30, Today);
+        order.ProposeClose(CourtOrders.CannotIdentify, null, Clerk, Later, 0);
+        order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, Later, 0);
+        Assert.Equal([CourtOrders.CannotIdentifyLetter], order.LettersOwed);
+        Assert.True(Assert.Single(order.Letters).IsOfEarlierReceipt);
+
+        // The same day and the same way again: another letter all the same.
+        Send(order, CourtOrders.CannotIdentifyLetter);
+        Assert.Empty(order.LettersOwed);
+        Assert.False(Assert.Single(order.Letters).IsOfEarlierReceipt);
+    }
+
+    /// <summary>The order reaches none of its records (B15 (e)): a letter that says they are sealed would say what is not so.</summary>
+    [Fact]
+    public void A_sealing_order_that_sealed_nothing_owes_no_letter_and_can_send_none_that_says_it_did()
+    {
+        var order = CarriedOut(CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Exempt);
+        Assert.Equal([CourtOrders.CertificateLetter], order.PossibleLetters);
+        Assert.Empty(order.LettersOwed);
+        Assert.Equal(CourtOrders.LetterCode, Code(() => Send(order, CourtOrders.SealingVerifiedLetter)));
+        Verify(order);
+        Assert.Equal(CourtOrders.Verified, order.Status);
+
+        Assert.Equal([CourtOrders.SealingVerifiedLetter], CarriedOut(CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Exempt, CourtOrders.Seal).LettersOwed);
+    }
+
+    /// <summary>A file that a running request stored is found after the order was said to be carried out: what the papers say is not so while it is there.</summary>
+    [Fact]
+    public void A_file_found_after_the_order_was_carried_out_holds_up_its_papers_and_its_end()
+    {
+        var order = CarriedOut(CourtOrderKinds.TexasExpunction, CourtOrders.Remove);
+        Assert.Equal([CourtOrders.WaitsForFiles, CourtOrders.WaitsForLetters], order.VerificationWaitsFor(0, true));
+        Assert.All(
+            new Action[]
+            {
+                () => order.EnsureCertificatePossible(true),
+                () => order.EnsureLetterPossible(CourtOrders.ReturnOfRecordsLetter, 0, true),
+                () => order.RecordLetter(CourtOrders.ReturnOfRecordsLetter, Today, CourtOrders.CertifiedMail, Today, 0, true, false),
+            },
+            step => Assert.Equal("court-order.status", Code(step)));
+        Send(order, CourtOrders.ReturnOfRecordsLetter);
+        Assert.Equal("court-order.status", Code(() => order.Verify(0, true, CourtOrderReduction.Of(false), Supervisor, Later)));
+        Assert.False(order.IsReduced);
+        Verify(order);
+        Assert.True(order.IsReduced);
+    }
+
     // ---- Verify ----
 
     [Fact]
@@ -210,16 +266,16 @@ public class CourtOrderVerificationTests
         var order = Log();
         Add(order, CourtOrders.Remove);
         Assert.Equal("court-order.status", Code(() => Verify(order)));
-        Assert.Empty(order.VerificationWaitsFor(0));
+        Assert.Empty(order.VerificationWaitsFor(0, false));
         CarryOut(order, filesToDelete: true);
-        Assert.Equal([CourtOrders.WaitsForFiles], order.VerificationWaitsFor(0));
+        Assert.Equal([CourtOrders.WaitsForFiles], order.VerificationWaitsFor(0, false));
         Assert.Equal("court-order.status", Code(() => Verify(order)));
         order.FilesDeleted();
-        Assert.Equal([CourtOrders.WaitsForLetters], order.VerificationWaitsFor(0));
+        Assert.Equal([CourtOrders.WaitsForLetters], order.VerificationWaitsFor(0, false));
         Assert.Equal(CourtOrders.LetterCode, Code(() => Verify(order)));
 
         Send(order, CourtOrders.ReturnOfRecordsLetter);
-        Assert.Empty(order.VerificationWaitsFor(0));
+        Assert.Empty(order.VerificationWaitsFor(0, false));
         Verify(order);
         Assert.Equal((CourtOrders.Verified, Later, Supervisor), (order.Status, order.ClosedAtUtc!.Value, order.ClosedByUserId!.Value));
         Assert.False(order.IsOpen);
@@ -229,20 +285,20 @@ public class CourtOrderVerificationTests
     public void A_certificate_is_of_an_order_that_is_carried_out_to_the_last_file_and_not_forgotten()
     {
         var waiting = Log();
-        Assert.Equal("court-order.status", Code(waiting.EnsureCertificatePossible));
+        Assert.Equal("court-order.status", Code(() => waiting.EnsureCertificatePossible(false)));
         Add(waiting, CourtOrders.Remove);
         CarryOut(waiting, filesToDelete: true);
-        Assert.Equal("court-order.status", Code(waiting.EnsureCertificatePossible));
-        Assert.All(CourtOrders.ClosingOutcomes, outcome => Assert.Equal("court-order.status", Code(Closed(outcome).EnsureCertificatePossible)));
+        Assert.Equal("court-order.status", Code(() => waiting.EnsureCertificatePossible(false)));
+        Assert.All(CourtOrders.ClosingOutcomes, outcome => Assert.Equal("court-order.status", Code(() => Closed(outcome).EnsureCertificatePossible(false))));
 
-        CarriedOut(CourtOrderKinds.TexasExpunction, CourtOrders.Remove).EnsureCertificatePossible();
+        CarriedOut(CourtOrderKinds.TexasExpunction, CourtOrders.Remove).EnsureCertificatePossible(false);
         // One that restricts is whole after it is verified, and after it is lifted.
         var marked = CarriedOut(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict);
         Verify(marked);
-        marked.EnsureCertificatePossible();
+        marked.EnsureCertificatePossible(false);
         marked.AskLift("Order of 3 March 2027.", Clerk, Later);
         marked.ConfirmLift(Supervisor, true, Guid.NewGuid(), Later);
-        marked.EnsureCertificatePossible();
+        marked.EnsureCertificatePossible(false);
     }
 
     [Fact]
@@ -254,10 +310,10 @@ public class CourtOrderVerificationTests
         order.Confirm(order.ScopeVersion, Supervisor, true, Now, 0);
         order.AwaitRemovalAgain([line], Later);
 
-        Assert.Equal([CourtOrders.WaitsForRestore], order.VerificationWaitsFor(0));
+        Assert.Equal([CourtOrders.WaitsForRestore], order.VerificationWaitsFor(0, false));
         Assert.Equal("court-order.status", Code(() => Verify(order)));
         Assert.Equal("court-order.status", Code(() => Send(order, CourtOrders.ReturnOfRecordsLetter)));
-        Assert.Equal("court-order.status", Code(order.EnsureCertificatePossible));
+        Assert.Equal("court-order.status", Code(() => order.EnsureCertificatePossible(false)));
         Assert.Equal("court-order.status", Code(() => order.SetAsideFoundSince([Found()], CourtOrders.DifferentPerson, null, Clerk, Later)));
     }
 
@@ -265,7 +321,7 @@ public class CourtOrderVerificationTests
     public void A_sealing_order_and_its_letter_wait_for_the_records_found_since_and_no_other_order_does()
     {
         var sealing = CarriedOut(CourtOrderKinds.TexasJuvenileSealing, CourtOrders.Seal);
-        Assert.Equal([CourtOrders.WaitsForCandidates, CourtOrders.WaitsForLetters], sealing.VerificationWaitsFor(2));
+        Assert.Equal([CourtOrders.WaitsForCandidates, CourtOrders.WaitsForLetters], sealing.VerificationWaitsFor(2, false));
         Assert.Equal("court-order.candidates-undecided", Code(() => Send(sealing, CourtOrders.SealingVerifiedLetter, undecided: 1)));
         // The certificate shows them, so it does not wait for them.
         Send(sealing, CourtOrders.CertificateLetter, undecided: 1);
@@ -275,7 +331,7 @@ public class CourtOrderVerificationTests
         Assert.Equal(CourtOrders.Verified, sealing.Status);
 
         var removal = CarriedOut(CourtOrderKinds.GenericRemove, CourtOrders.Remove);
-        Assert.Empty(removal.VerificationWaitsFor(5));
+        Assert.Empty(removal.VerificationWaitsFor(5, false));
         Verify(removal, undecided: 5);
         Assert.Equal(CourtOrders.Verified, removal.Status);
     }
@@ -497,7 +553,7 @@ public class CourtOrderVerificationTests
         order.SetAside([new(CourtOrders.CaseRecord, left, null), new(CourtOrders.CaseRecord, elsewhere, null)], CourtOrders.OtherSetAside, Typed, Clerk, Now);
         CarryOut(order);
         Send(order, CourtOrders.ObliterationLetter);
-        order.Verify(0, CourtOrderReduction.Of(false) with { CasesLeft = new HashSet<Guid> { left } }, Supervisor, Later);
+        order.Verify(0, false, CourtOrderReduction.Of(false) with { CasesLeft = new HashSet<Guid> { left } }, Supervisor, Later);
 
         var kept = Assert.Single(order.SetAsides);
         Assert.Equal((CourtOrders.CaseRecord, left, null, CourtOrders.NotCoveredByOrder, null), (kept.RecordType, kept.RecordId, kept.RecordNumber, kept.Reason, kept.Note));
@@ -507,7 +563,7 @@ public class CourtOrderVerificationTests
     public void An_order_that_found_no_records_is_reduced_once_its_letter_went()
     {
         var owed = Closed(CourtOrders.NoRecords);
-        Assert.Equal([CourtOrders.WaitsForLetters], owed.VerificationWaitsFor(0));
+        Assert.Equal([CourtOrders.WaitsForLetters], owed.VerificationWaitsFor(0, false));
         Assert.Equal(CourtOrders.LetterCode, Code(() => Verify(owed)));
         Assert.False(owed.IsReduced);
         Send(owed, CourtOrders.NoRecordsLetter);
@@ -560,7 +616,7 @@ public class CourtOrderVerificationTests
         CarryOut(order);
         Send(order, CourtOrders.ReturnOfRecordsLetter);
         var (person, removed) = (Guid.NewGuid(), order.ScopeLines.Single(l => l.Disposition == CourtOrders.Remove).Id);
-        order.Verify(0, new CourtOrderReduction(false, new Dictionary<Guid, Guid> { [closed] = person, [inUse] = person, [removed] = person }), Supervisor, Later);
+        order.Verify(0, false, new CourtOrderReduction(false, new Dictionary<Guid, Guid> { [closed] = person, [inUse] = person, [removed] = person }), Supervisor, Later);
 
         Assert.Equal(string.Empty, order.SubjectName);
         var line = order.ScopeLines.Single(l => l.Id == closed);
@@ -575,11 +631,12 @@ public class CourtOrderVerificationTests
     [Fact]
     public void The_steps_of_a_retained_record_go_on_after_the_order_is_reduced_and_its_end_forgets_the_person()
     {
-        var order = Log();
+        var order = Log(CourtOrderKinds.GenericRemove);
         var closed = Add(order, CourtOrders.Retain, closed: true);
         CarryOut(order);
-        order.Verify(0, new CourtOrderReduction(false, new Dictionary<Guid, Guid> { [closed] = Guid.NewGuid() }), Supervisor, Later);
+        order.Verify(0, false, new CourtOrderReduction(false, new Dictionary<Guid, Guid> { [closed] = Guid.NewGuid() }), Supervisor, Later);
         Assert.True(order.IsReduced);
+        AssertLaw("Sec. 9 of the example code");
 
         order.EnsureRetainedLineVersion(order.ContentVersion);
         Assert.Throws<RecordVersionConflictException>(() => order.EnsureRetainedLineVersion(Guid.NewGuid()));
@@ -592,6 +649,10 @@ public class CourtOrderVerificationTests
         var line = Assert.Single(order.ScopeLines);
         Assert.Equal((CourtOrders.EndedAsLifted, null), (line.EndedAs, line.PersonNameId));
         Assert.Equal(("Paragraph 6 of the order.", "Charged again under 27-0312."), (line.Note, line.EndAuthority));
+        AssertLaw(null);
+
+        // The prints of the closed record name the law it is closed by, which only the order has where no state defines its kind.
+        void AssertLaw(string? law) => Assert.Equal(law, order.Authority);
     }
 
     [Fact]
@@ -604,8 +665,8 @@ public class CourtOrderVerificationTests
             ["version"] = () => order.EnsureVersion(order.ContentVersion),
             ["any version"] = () => order.EnsureVersion(null),
             ["letter"] = () => Send(order, CourtOrders.CertificateLetter),
-            ["print"] = () => order.EnsureLetterPossible(CourtOrders.CertificateLetter, 0),
-            ["certificate"] = order.EnsureCertificatePossible,
+            ["print"] = () => order.EnsureLetterPossible(CourtOrders.CertificateLetter, 0, false),
+            ["certificate"] = () => order.EnsureCertificatePossible(false),
             ["verify"] = () => Verify(order),
             ["found since"] = () => order.SetAsideFoundSince([Found()], CourtOrders.DifferentPerson, null, Clerk, Later),
         };

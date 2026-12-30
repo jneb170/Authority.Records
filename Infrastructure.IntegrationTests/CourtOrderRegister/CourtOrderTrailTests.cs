@@ -118,6 +118,23 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
         async Task<Guid> VersionAsync() => Guid.Parse((await GetAsync(orderId)).Version);
     }
 
+    /// <summary>
+    /// What is kept of the person in memory for the second look goes with it, or after a day: files that came back alone have no such look, and a month being
+    /// prepared for the state can put one off for as long.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_of_the_person_is_kept_in_memory_for_longer_than_a_day()
+    {
+        var (recent, old) = (Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTime.UtcNow;
+        AfterCommit.Knows(recent, new Dictionary<(string, long), Guid>(), [], now);
+        AfterCommit.Knows(old, new Dictionary<(string, long), Guid>(), [], now - CourtOrderAfterCommit.SweepAgainWithin - TimeSpan.FromMinutes(1));
+
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        Assert.Equal((true, false), (AfterCommit.StillKnows(recent), AfterCommit.StillKnows(old)));
+    }
+
     /// <summary>An entry as a request writes one, once it ends.</summary>
     private async Task<Guid> AccessedAsync(DateTime at, string message, string payload, params AuditSubject[] subjects)
     {

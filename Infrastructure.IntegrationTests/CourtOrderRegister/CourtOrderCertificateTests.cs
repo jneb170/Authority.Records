@@ -169,6 +169,63 @@ public sealed class CourtOrderCertificateTests : CourtOrderRetainedLineHarness
         Assert.Contains("Copy preserved for a security incident | The snapshot of 12 December 2026", rows);
         Assert.Contains("Other copy the host keeps | The copy made before a deployment, until the next one", rows);
         Assert.DoesNotContain(rows, r => r.Contains("tated by the host", StringComparison.Ordinal) || r.Contains("names no such copy", StringComparison.Ordinal));
+
+        // A file that could not be deleted until three days later is in the backups made in those days.
+        await using (var db = CreateDb())
+            await db.CourtOrders.Where(o => o.Id == orderId).ExecuteUpdateAsync(s => s.SetProperty(o => o.LastClearedAtUtc, carriedOut.AddDays(3)));
+        Assert.Contains(Rows(await CertificateAsync(orderId), "not-cleared"),
+            r => r.Contains($"One made before {Day(last.AddDays(-32))}, or on that day,", StringComparison.Ordinal)
+                 && r.Contains($"deleted by {Day(last.AddDays(3))}, ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The clerk leaves the person on the report as a witness (D14). What the court reads says that they stay, on the certificate and beside the agency's own words
+    /// in the notice of obliteration: once the order has forgotten the person nobody can tell any more.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_person_who_stays_on_a_report_in_another_role_is_said_to_stay(bool stays)
+    {
+        var r = await SharedReportAsync();
+        var orderId = await OrderedAsync(r, stays ? [r.Suspect] : [r.Suspect, r.Witness]);
+        await CarryOutAsync(orderId);
+        await using (var db = CreateDb())
+            Assert.Equal(stays, await db.NameInvolvements.AnyAsync(x => x.OwnerId == r.IncidentId && x.NameId == r.PersonId && x.UnlinkedAtUtc == null));
+
+        var report = await CertificateAsync(orderId);
+        var done = Tables(report, "records")[0].Rows.Single(row => row[1]!.StartsWith("Incident report", StringComparison.Ordinal))[2]!;
+        Assert.StartsWith(stays ? "The person was taken out of it in part: they stay on it in another role" : "The person was taken out of it. ", done, StringComparison.Ordinal);
+        Assert.Equal(stays ? 1 : 0, Rows(report, "not-cleared").Count(row => row.StartsWith("Name involvements: 1 | The person stays on the report in another role", StringComparison.Ordinal)));
+
+        var letter = await Send(new PrintCourtOrderLetterCommand(orderId, CourtOrders.ObliterationLetter));
+        var notes = letter.Sections.SelectMany(s => s.Blocks).OfType<ReportNote>().Select(n => n.Text).ToList();
+        Assert.Equal(CourtOrderLetterTexts.TexasObliteration, notes[0]);
+        Assert.Equal(stays ? 1 : 0, notes.Count(n => n.StartsWith("On 1 of these records the person named above stays in another role", StringComparison.Ordinal)));
+
+        // Whoever cannot open the report is told neither, and the refusal is the same whether or not somebody stays on it.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.IncidentRead])));
+        Assert.Equal("court-order.scope.unreadable", await CodeAsync(() => Send(new PrintCourtOrderLetterCommand(orderId, CourtOrders.ObliterationLetter))));
+        await Send(new PrintCourtOrderLetterCommand(orderId, CourtOrders.ReturnOfRecordsLetter));
+    }
+
+    /// <summary>The journal says neither who logged an order nor who carried it out, so one written again by it has no such person, and no day it was logged.</summary>
+    [Fact]
+    public async Task An_order_that_was_written_again_after_a_restore_says_what_is_not_known_of_it()
+    {
+        var r = await ArrestAsync("AR-26-CH1");
+        BackUp();
+        var orderId = await NondisclosureAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Equal(1, (await CheckAsync()).MarksSet);
+
+        AsCustodian();
+        var steps = Rows(await CertificateAsync(orderId), PrintSections.Front);
+        Assert.Contains(steps, s => s.StartsWith("Logged | Not known: the system wrote the order again after a restored backup", StringComparison.Ordinal));
+        Assert.Contains(steps, s => s.StartsWith("Carried out | ", StringComparison.Ordinal) && s.EndsWith(" | Not known since a backup was restored", StringComparison.Ordinal));
+        Assert.All(steps, s => Assert.DoesNotContain("Unknown user", s, StringComparison.Ordinal));
+        Assert.NotNull((await OrderInDbAsync(orderId)).LastClearedAtUtc);
     }
 
     /// <summary>

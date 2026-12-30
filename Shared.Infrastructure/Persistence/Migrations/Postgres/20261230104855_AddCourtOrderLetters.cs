@@ -18,6 +18,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 nullable: false,
                 defaultValue: false);
 
+            migrationBuilder.AddColumn<DateTime>(
+                name: "LastClearedAtUtc",
+                table: "CourtOrders",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.AddColumn<Guid>(
                 name: "ReductionJournalEntryId",
                 table: "CourtOrders",
@@ -32,7 +38,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     OrderId = table.Column<Guid>(type: "uuid", nullable: false),
                     Kind = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
                     SentOn = table.Column<DateOnly>(type: "date", nullable: false),
-                    Method = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false)
+                    Method = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    IsOfEarlierReceipt = table.Column<bool>(type: "boolean", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -60,6 +67,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropColumn(
                 name: "IsReduced",
+                table: "CourtOrders");
+
+            migrationBuilder.DropColumn(
+                name: "LastClearedAtUtc",
                 table: "CourtOrders");
 
             migrationBuilder.DropColumn(

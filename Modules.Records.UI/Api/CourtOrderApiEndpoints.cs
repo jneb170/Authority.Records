@@ -152,7 +152,7 @@ public static class CourtOrderApiEndpoints
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, "
-                + "Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
+                + "Undecided, or Sealed for a match another order sealed since this order to seal was carried out: it asks for no decision here). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim "
                 + "whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you "
                 + "(someone on it, their vehicle, or their details in a text or on somebody else's copy), and an incident, a case or a field contact linked to such an arrest that you can open, whatever was decided on them, and so, unless you may see every victim's name in the agency, "
                 + "is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with "

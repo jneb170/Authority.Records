@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261230073351_AddCourtOrderLetters")]
+    [Migration("20261230104855_AddCourtOrderLetters")]
     partial class AddCourtOrderLetters
     {
         /// <inheritdoc />
@@ -6842,6 +6842,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("LastClearedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("LoggedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -18790,6 +18793,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         {
                             b1.Property<Guid>("Id")
                                 .HasColumnType("uuid");
+
+                            b1.Property<bool>("IsOfEarlierReceipt")
+                                .HasColumnType("boolean");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()
