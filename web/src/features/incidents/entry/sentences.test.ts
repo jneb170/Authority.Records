@@ -148,6 +148,13 @@ describe('an item in a sentence', () => {
     expect(totalLoss([laptop])).toBeUndefined();
     expect(totalLoss([laptop, { ...bag, value: '' }])).toBeUndefined();
     expect(totalLoss([laptop, { ...bag, value: '1,100' }])).toBe('$2,000');
+    expect(totalLoss([{ ...laptop, value: '900.50' }, bag])).toBe('$950.50');
+    expect(
+      totalLoss([
+        { ...laptop, value: '0.1' },
+        { ...bag, value: '0.2' },
+      ]),
+    ).toBe('$0.30');
   });
 });
 

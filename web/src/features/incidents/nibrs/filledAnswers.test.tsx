@@ -227,6 +227,9 @@ it('puts each answer in plain words, once, in the order the part shows them', ()
     'offender unknown (00)',
     'not a cargo theft',
   ]);
+  // Of a victim only the half that is listed: the officer chose the other.
+  expect(filledWords(filledIn({ answers: rows('v1', '25') }), lists)).toEqual(['victim 001: individual']);
+  expect(filledWords(filledIn({ answers: rows('v1', '24') }), lists)).toEqual(['victim 001: 23F']);
   // An answer the officer chose is off the list, and out of the words.
   expect(filledWords(filledIn({ answers: rows('o1', '9') }), lists)).toEqual(['place Residence/Home']);
 });

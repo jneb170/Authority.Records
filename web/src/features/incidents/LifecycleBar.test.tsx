@@ -61,6 +61,7 @@ it('does not close the report over a section being filled in, says why, and clos
 });
 
 describe('opening a draft whose state answers were filled in (roadmap 4.13, entry by type, E14 and E23)', () => {
+  beforeEach(() => void runLifecycle.mockReset());
   const open: LifecycleAction = {
     ...close,
     id: 'open',
@@ -70,7 +71,7 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     confirmBody: 'It becomes part of the record.',
     confirmLabel: 'Open',
   };
-  function mount(actions: LifecycleAction[], settled?: () => Promise<unknown>) {
+  function mount(actions: LifecycleAction[], settled?: () => Promise<unknown>, save?: () => Promise<boolean>) {
     const client = new QueryClient();
     client.setQueryData(
       ['incidents', 'detail', '1', 'nibrs'],
@@ -84,8 +85,8 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
         <LifecycleBar
           incident={{ id: '1', status: 'Draft' } as Incident}
           actions={actions}
-          pending={false}
-          save={vi.fn()}
+          pending={save !== undefined}
+          save={save ?? vi.fn()}
           settled={settled}
           onEditingEnded={vi.fn()}
           onDone={vi.fn()}
@@ -93,6 +94,7 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
         />
       </QueryClientProvider>,
     );
+    return client;
   }
 
   it('names them in the question, which is the check where the agency reviews no reports', async () => {
@@ -110,6 +112,31 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     await userEvent.click(screen.getByRole('button', { name: 'Close report' }));
     const question = await screen.findByRole('alertdialog', { name: 'Close this report?' });
     expect(within(question).queryByText(/Filled in for you/)).not.toBeInTheDocument();
+  });
+
+  it('records no check of an answer that the save changed after the question listed it', async () => {
+    const client = mount([open], undefined, async () => {
+      // What a follow of that save does: the cargo answer went with the last offense that asks it.
+      client.setQueryData(['incidents', 'detail', '1', 'nibrs'], emptyNibrs());
+      return true;
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Open this report?' });
+    await within(question).findByText(/Filled in for you/);
+    await userEvent.click(within(question).getByRole('button', { name: 'Save and open' }));
+    const said = await screen.findByText(
+      'Saved, but not opened: an answer filled in for the state report changed with your last save. Check it, then open the report.',
+    );
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(runLifecycle).not.toHaveBeenCalled();
+
+    // Asked again, the question lists them as they are now.
+    await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
+    expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save and open' }));
+    await waitFor(() => expect(runLifecycle).toHaveBeenCalledWith('1', 'open', undefined));
+    expect(screen.queryByText(/^Saved, but not opened/)).not.toBeInTheDocument();
   });
 
   it('waits for the answers still following a save', async () => {

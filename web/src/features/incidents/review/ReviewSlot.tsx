@@ -28,7 +28,7 @@ import {
 } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import { incidentNibrsQuery } from '../nibrs/api';
-import { checkedLine, FilledAnswersToCheck } from '../nibrs/filledAnswers';
+import { checkedLine, FilledAnswersToCheck, notCheckedYet, useFilledAnswersSaid } from '../nibrs/filledAnswers';
 import { readinessLabels, type ReadinessTargets } from '../ReadinessPanel';
 import { ReviewChecks } from './ReviewChecks';
 import styles from '../incidents.module.css';
@@ -195,6 +195,8 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
+  const filledAnswersSaid = useFilledAnswersSaid(incident.id);
+  const [unchecked, setUnchecked] = useState<string>();
   const outcomeRef = useRef<HTMLDivElement>(null);
 
   if (incident.isDeleted) return null;
@@ -233,8 +235,18 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);
+    setUnchecked(undefined);
+    const shown = filledAnswersSaid();
     try {
-      if (step === 'submit' || step === 'approveNow') await settled?.();
+      if (step === 'submit' || step === 'approveNow') {
+        await settled?.();
+        // Submitting is the check of what was listed beside the button (E14): not of an answer that changed since the press.
+        if (filledAnswersSaid() !== shown) {
+          setUnchecked(notCheckedYet('Not submitted', 'submit'));
+          focusAfterDialog(() => outcomeRef.current);
+          return false;
+        }
+      }
       const updated = await runReviewStep(incident.id, step, review.pendingReviewId, comments);
       if (updated) queryClient.setQueryData(incidentKeys.review(incident.id), updated);
       await refresh();
@@ -306,6 +318,11 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
         {message && (
           <StatusMessage kind="success" dismissible onDismiss={() => setMessage(undefined)}>
             {message}
+          </StatusMessage>
+        )}
+        {unchecked && (
+          <StatusMessage kind="warning" dismissible onDismiss={() => setUnchecked(undefined)}>
+            {unchecked}
           </StatusMessage>
         )}
         {problem !== undefined && (

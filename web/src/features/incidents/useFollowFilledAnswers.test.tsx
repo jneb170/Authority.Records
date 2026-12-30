@@ -15,6 +15,7 @@ import { useFollowFilledAnswers, type FollowFilledAnswers, type FollowPlace } fr
 const post = vi.hoisted(() => vi.fn());
 const readNibrs = vi.fn();
 const readPlace = vi.fn();
+const readLists = vi.fn();
 let view: IncidentNibrs;
 /** The kind of each place on file. */
 const kinds: Record<string, string | null> = {};
@@ -42,7 +43,7 @@ vi.mock('./nibrs/api', async (original) => ({
       return view;
     },
   }),
-  nibrsCodeListsQuery: () => ({ queryKey: ['nibrs-code-lists'], queryFn: () => lists }),
+  nibrsCodeListsQuery: () => ({ queryKey: ['nibrs-code-lists'], queryFn: () => readLists() }),
 }));
 
 /** An attempt at 1 Elm (a home) with nothing taken and nobody seen, each of those answers filled in. */
@@ -139,7 +140,8 @@ const follow = async (at: FollowPlace, placeBefore?: string | null) => {
 beforeEach(() => {
   view = attempt();
   Object.assign(kinds, { elm: '20', road: '13', field: null });
-  for (const fn of [post, readNibrs, readPlace, moved]) fn.mockReset();
+  for (const fn of [post, readNibrs, readPlace, readLists, moved]) fn.mockReset();
+  readLists.mockImplementation(async () => lists);
   post.mockResolvedValue(nowCompleted);
 });
 
@@ -242,6 +244,30 @@ it('says that the save stands when a follow is refused, and tries again from the
   await waitFor(() => expect(screen.getByTestId('property')).toHaveTextContent('attempted is now completed'));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('shows the report as it is now where the answer of a follow was lost, since it may have gone through', async () => {
+  const { invalidated } = mount();
+  view = attempt({ property: laptopTaken });
+  post.mockImplementationOnce(() => {
+    // The server had changed the report before the connection dropped.
+    view = attempt({ property: laptopTaken }, 'C', null);
+    return Promise.reject(new TypeError('Failed to fetch'));
+  });
+  expect(await follow('property')).toBe(false);
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: incidentKeys.detail('inc-1') });
+  // Nothing is left to send, and the notice goes.
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('sends nothing before it can say what followed: the words are read first', async () => {
+  mount();
+  view = attempt({ property: laptopTaken });
+  readLists.mockRejectedValueOnce(new Error('down'));
+  expect(await follow('property')).toBe(false);
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('tries again with the place the report had before the save', async () => {

@@ -78,13 +78,19 @@ export function useFollowFilledAnswers(
         before: moved ? { premiseType: await kindOf(placeBefore) } : undefined,
       });
       if (answers.length === 0) return true;
-      const result = await followFilledAnswers(id, answers);
+      // Read before the request, so nothing that is needed to say what followed can fail after it went through.
+      const lists = await queryClient.ensureQueryData(nibrsCodeListsQuery());
+      let result;
+      try {
+        result = await followFilledAnswers(id, answers);
+      } catch (error) {
+        // It may have gone through with its answer lost: the screen shows, and goes on from, the report as it is now.
+        await queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
+        throw error;
+      }
       onMoved(result.versionBefore, result.version);
-      const [lists] = await Promise.all([
-        queryClient.ensureQueryData(nibrsCodeListsQuery()),
-        // The report's version, its NIBRS part, what is missing and its review, all under the report's key.
-        queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) }),
-      ]);
+      // The report's version, its NIBRS part, what is missing and its review, all under the report's key.
+      await queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
       const text = followedText(result.answers, nibrs, lists);
       if (text) setFollowed({ at, text, placeBefore });
       return true;

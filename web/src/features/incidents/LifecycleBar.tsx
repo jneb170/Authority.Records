@@ -16,7 +16,7 @@ import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
-import { FilledAnswersToCheck } from './nibrs/filledAnswers';
+import { FilledAnswersToCheck, notCheckedYet, useFilledAnswersSaid } from './nibrs/filledAnswers';
 import styles from './incidents.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
@@ -60,12 +60,16 @@ export function LifecycleBar({
   const problemRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   if (held && !heldBy) setHeld(false);
+  const filledAnswersSaid = useFilledAnswersSaid(incident.id);
+  const [unchecked, setUnchecked] = useState<string>();
 
   if (actions.length === 0) return null;
 
   const run = async (action: LifecycleAction, reason?: string) => {
     setBusy(true);
     setProblem(undefined);
+    setUnchecked(undefined);
+    const shown = filledAnswersSaid();
     try {
       if (pending && action.needsReadiness) {
         if (!(await save())) {
@@ -75,6 +79,13 @@ export function LifecycleBar({
       }
       if (action.needsReadiness) {
         await settled?.();
+        // Opening is the check of what the question listed (E14, E23): not of an answer that this save, or the one before, changed since.
+        if (action.id === 'open' && filledAnswersSaid() !== shown) {
+          setAsking(undefined);
+          setUnchecked(notCheckedYet(pending ? 'Saved, but not opened' : 'Not opened', 'open'));
+          focusAfterDialog(() => problemRef.current);
+          return;
+        }
         const readiness = await queryClient.fetchQuery({ ...incidentReadinessQuery(incident.id), staleTime: 0 });
         if (!readiness.isComplete) {
           setAsking(undefined);
@@ -117,6 +128,7 @@ export function LifecycleBar({
   const press = (action: LifecycleAction) => {
     if (action.id === 'close' && heldBy) {
       setProblem(undefined);
+      setUnchecked(undefined);
       setHeld(true);
       focusAfterDialog(() => problemRef.current);
     } else if (action.skipConfirm) void run(action);
@@ -144,6 +156,13 @@ export function LifecycleBar({
         <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
           <StatusMessage kind="warning">
             Save or cancel {heldBy} first: closing the report ends your edit.
+          </StatusMessage>
+        </div>
+      )}
+      {unchecked && !held && (
+        <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
+          <StatusMessage kind="warning" dismissible onDismiss={() => setUnchecked(undefined)}>
+            {unchecked}
           </StatusMessage>
         </div>
       )}

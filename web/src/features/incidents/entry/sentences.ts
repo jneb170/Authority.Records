@@ -78,11 +78,13 @@ export function itemWords(item: SentenceItem): string {
 
 const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
 
-/** The sum of the items that have a value, as "$1,250", or undefined with fewer than two valued items. */
+/** The sum of the items that have a value, as "$1,250" ("$950.50" with cents), or undefined with fewer than two valued items. */
 export function totalLoss(items: readonly SentenceItem[]): string | undefined {
   const values = items.map((i) => dollars(i.value)).filter((n) => Number.isFinite(n) && n > 0);
   if (values.length < 2) return undefined;
-  return `$${values.reduce((sum, n) => sum + n, 0).toLocaleString('en-US')}`;
+  const total = Math.round(values.reduce((sum, n) => sum + n, 0) * 100) / 100;
+  const cents = Number.isInteger(total) ? 0 : 2;
+  return `$${total.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
 }
 
 /** A time of the form (`yyyy-mm-ddThh:mm`) as a sentence writes it, by the agency's clock. */

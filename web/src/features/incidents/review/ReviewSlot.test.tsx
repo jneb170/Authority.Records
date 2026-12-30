@@ -350,7 +350,9 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
   const showDraft = (props: Parameters<typeof show>[1] = {}) => {
     incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
     readiness = complete;
-    show(undefined, props).setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
+    const client = show(undefined, props);
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
+    return client;
   };
 
   it.each([
@@ -386,6 +388,30 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     );
     expect(within(line).getByRole('link', { name: 'Read them' })).toHaveAttribute('href', '#sec-nibrs');
     expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+  });
+
+  it('are not said to be checked where one changed after the press: the submit waits for another', async () => {
+    review = baseReview({ canSubmit: true });
+    let followed: () => void = () => undefined;
+    const client = showDraft({ settled: () => new Promise<void>((resolve) => (followed = resolve)) });
+    await screen.findByText(/Filled in for you/);
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    const now = filledIn();
+    (now.offenses[0] as { details: object }).details = { attemptedCompleted: 'C', locationType: '20' };
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], now);
+    followed();
+    const said = await screen.findByText(
+      'Not submitted: an answer filled in for the state report changed with your last save. Check it, then submit the report.',
+    );
+    await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(post).not.toHaveBeenCalled();
+
+    // Pressed again, the list says what it is now.
+    expect(screen.getByText(/Filled in for you/)).toHaveTextContent('completed. Submitting');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    followed();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/^Not submitted: an answer/)).not.toBeInTheDocument();
   });
 
   it('are in step before the report freezes: a submit waits for the ones still following a save', async () => {

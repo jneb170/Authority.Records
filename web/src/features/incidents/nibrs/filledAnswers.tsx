@@ -2,7 +2,7 @@
 // and E14), as the report's screen shows them: a mark beside each one, the note above them until somebody has checked them,
 // their list where the report is submitted or opened (which is the check: no tick box), and who checked them. Every row the
 // server lists is one, whether or not it still holds the value filled in: nothing here compares.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { FieldLink } from '../../../components/ReadinessChecklist';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
@@ -55,15 +55,37 @@ export function filledWords(nibrs: IncidentNibrs, lists: NibrsCodeLists): string
       has('9', o.id) && `place ${meaningOf(lists.locationType, o.details.locationType)}`,
       has('8', o.id) && 'no sign of alcohol, drugs or a computer used',
     ]),
-    ...nibrs.victims.flatMap((v) => [
-      (has('24', v.id) || has('25', v.id)) &&
-        `victim ${v.sequenceLabel}: ${lower(meaningOf(lists.victimType, v.details.victimType))}, ${(v.details.offenseCodes ?? []).join(' and ')}`,
-    ]),
+    ...nibrs.victims.flatMap((v) => {
+      // Each half only while it is listed itself: the other is then the officer's own answer.
+      const said = [
+        has('25', v.id) && lower(meaningOf(lists.victimType, v.details.victimType)),
+        has('24', v.id) && (v.details.offenseCodes ?? []).join(' and '),
+      ].filter(Boolean);
+      return said.length > 0 && `victim ${v.sequenceLabel}: ${said.join(', ')}`;
+    }),
     ...nibrs.offenders.flatMap((o) => [has('36', o.id) && 'offender unknown (00)']),
     has('2A', null) && 'not a cargo theft',
   ].filter((said): said is string => Boolean(said));
   return [...new Set(words)];
 }
+
+/**
+ * What the list beside the button that is the check says at this moment, from the same reads. Taken at the press and again
+ * before the request: a save's follow can change an answer between the two, and then nobody has checked what would be
+ * recorded as checked, so the request is not sent and `notCheckedYet` says why.
+ */
+export function useFilledAnswersSaid(incidentId: string): () => string {
+  const queryClient = useQueryClient();
+  return () => {
+    const nibrs = queryClient.getQueryData<IncidentNibrs>(incidentNibrsQuery(incidentId).queryKey);
+    const lists = queryClient.getQueryData<NibrsCodeLists>(nibrsCodeListsQuery().queryKey);
+    return nibrs?.filledAnswers && lists ? filledWords(nibrs, lists).join('; ') : '';
+  };
+}
+
+/** @param notDone "Not submitted". @param again "submit". */
+export const notCheckedYet = (notDone: string, again: string) =>
+  `${notDone}: an answer filled in for the state report changed with your last save. Check it, then ${again} the report.`;
 
 /**
  * Beside the button that is the check (E14): what was filled in and nobody has changed. Nothing where there is none, or
