@@ -2,7 +2,7 @@
 // themselves are savedEntries.test.ts's.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { AgencySettings } from '../../../api/agency';
 import type { CurrentUser } from '../../../auth/session';
@@ -72,8 +72,9 @@ interface Asked {
   permissions?: string[];
   editing?: boolean;
 }
+let client: QueryClient;
 function offered({ incident = draft, permissions = mayRead, editing = true }: Asked = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const user = { userId: 'me', permissions, roles: [] } as unknown as CurrentUser;
   return renderHook(() => useStartFromEntries(incident, user, settings, editing), {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -123,8 +124,9 @@ it.each<[string, typeof types]>([
 ])('is not offered where %s', async (_, now) => {
   types = now;
   const start = offered();
-  await waitFor(() => expect(reads).toHaveBeenCalledWith('types'));
-  await Promise.resolve();
+  // Until the types are read and drawn nothing is offered, whatever they say; after that the other reads would go at once.
+  await waitFor(() => expect(client.getQueryData(['types'])).toBeDefined());
+  await act(() => new Promise((drawn) => setTimeout(drawn)));
   expect(start.current).toBeUndefined();
-  expect(reads).toHaveBeenCalledTimes(1);
+  expect(reads.mock.calls.flat()).toEqual(['types']);
 });

@@ -16,7 +16,7 @@ import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
-import { FilledAnswersToCheck, notCheckedYet, useFilledAnswersSaid } from './nibrs/filledAnswers';
+import { FilledAnswersToCheck, useFilledAnswersCheck } from './nibrs/filledAnswers';
 import styles from './incidents.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
@@ -60,7 +60,7 @@ export function LifecycleBar({
   const problemRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   if (held && !heldBy) setHeld(false);
-  const filledAnswersSaid = useFilledAnswersSaid(incident.id);
+  const filledAnswers = useFilledAnswersCheck(incident.id);
   const [unchecked, setUnchecked] = useState<string>();
 
   if (actions.length === 0) return null;
@@ -69,7 +69,7 @@ export function LifecycleBar({
     setBusy(true);
     setProblem(undefined);
     setUnchecked(undefined);
-    const shown = filledAnswersSaid();
+    const shown = filledAnswers.said();
     try {
       if (pending && action.needsReadiness) {
         if (!(await save())) {
@@ -79,10 +79,14 @@ export function LifecycleBar({
       }
       if (action.needsReadiness) {
         await settled?.();
-        // Opening is the check of what the question listed (E14, E23): not of an answer that this save, or the one before, changed since.
-        if (action.id === 'open' && filledAnswersSaid() !== shown) {
+        // Opening is the check of what the question listed (E14, E23): not of an answer that this save, or the one before,
+        // changed since, nor of a list it did not show yet.
+        const heldBecause =
+          action.id === 'open' &&
+          (await filledAnswers.heldBecause(shown, pending ? 'Saved, but not opened' : 'Not opened', 'open'));
+        if (heldBecause) {
           setAsking(undefined);
-          setUnchecked(notCheckedYet(pending ? 'Saved, but not opened' : 'Not opened', 'open'));
+          setUnchecked(heldBecause);
           focusAfterDialog(() => problemRef.current);
           return;
         }

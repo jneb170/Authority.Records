@@ -70,22 +70,34 @@ export function filledWords(nibrs: IncidentNibrs, lists: NibrsCodeLists): string
 }
 
 /**
- * What the list beside the button that is the check says at this moment, from the same reads. Taken at the press and again
- * before the request: a save's follow can change an answer between the two, and then nobody has checked what would be
- * recorded as checked, so the request is not sent and `notCheckedYet` says why.
+ * Holds the request that is the check (E14) unless whoever sends it saw what it records as checked. `said` is taken at the
+ * press and `heldBecause` asked just before the request: a save's follow can change an answer between the two.
  */
-export function useFilledAnswersSaid(incidentId: string): () => string {
+export function useFilledAnswersCheck(incidentId: string) {
   const queryClient = useQueryClient();
-  return () => {
+  /** What the list beside the button says now, from the same reads: undefined until they have answered, when no list is drawn. */
+  const said = (): string | undefined => {
     const nibrs = queryClient.getQueryData<IncidentNibrs>(incidentNibrsQuery(incidentId).queryKey);
+    if (!nibrs) return undefined;
+    if (!nibrs.filledAnswers) return '';
     const lists = queryClient.getQueryData<NibrsCodeLists>(nibrsCodeListsQuery().queryKey);
-    return nibrs?.filledAnswers && lists ? filledWords(nibrs, lists).join('; ') : '';
+    return lists && filledWords(nibrs, lists).join('; ');
   };
+  /**
+   * Why the request is not sent, or undefined where the list still says what it said at the press. Reads what the page has not
+   * read yet, and throws where it cannot: nobody can then have seen the answers.
+   * @param notDone "Not submitted". @param again "submit".
+   */
+  const heldBecause = async (atPress: string | undefined, notDone: string, again: string) => {
+    const nibrs = await queryClient.ensureQueryData(incidentNibrsQuery(incidentId));
+    if (nibrs.filledAnswers) await queryClient.ensureQueryData(nibrsCodeListsQuery());
+    if ((said() ?? '') === (atPress ?? '')) return undefined;
+    return atPress === undefined
+      ? `${notDone}: the answers filled in for the state report were not on the page yet. Check them, then ${again} the report.`
+      : `${notDone}: an answer filled in for the state report changed with your last save. Check it, then ${again} the report.`;
+  };
+  return { said, heldBecause };
 }
-
-/** @param notDone "Not submitted". @param again "submit". */
-export const notCheckedYet = (notDone: string, again: string) =>
-  `${notDone}: an answer filled in for the state report changed with your last save. Check it, then ${again} the report.`;
 
 /**
  * Beside the button that is the check (E14): what was filled in and nobody has changed. Nothing where there is none, or

@@ -351,8 +351,13 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
     readiness = complete;
     const client = show(undefined, props);
-    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
+    everythingRead(client);
     return client;
+  };
+  /** Both reads the list is made from, so it is drawn at once where it is due: a test that it is absent then says so. */
+  const everythingRead = (client: QueryClient) => {
+    client.setQueryData(['nibrs-code-lists'], lists);
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
   };
 
   it.each([
@@ -392,7 +397,7 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     review = pending({ canApprove: true, canReturn: true });
     readiness = complete;
     nibrs = filledIn(checked);
-    show(undefined, { zone: 'America/Chicago', clock: '24h' });
+    show(undefined, { zone: 'America/Chicago', clock: '24h' }).setQueryData(['nibrs-code-lists'], lists);
     const line = await screen.findByText(/Some answers of the state report were/);
     expect(line).toHaveTextContent(
       'Some answers of the state report were filled in from the type, submitted by Ana Rivera, Dec 29, 2026, 14:05 CST. Read them',
@@ -423,6 +428,64 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     followed();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/^Not submitted: an answer/)).not.toBeInTheDocument();
+  });
+
+  it('are not said to be checked by a submit pressed before the page could list them', async () => {
+    review = baseReview({ canSubmit: true });
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    readiness = complete;
+    let answered: (view: IncidentNibrs) => void = () => undefined;
+    nibrs = new Promise<IncidentNibrs>((resolve) => (answered = resolve));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+    answered(filledIn());
+    const said = await screen.findByText(
+      'Not submitted: the answers filled in for the state report were not on the page yet. Check them, then submit the report.',
+    );
+    await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(post).not.toHaveBeenCalled();
+
+    // Now they are listed, and the next press is the check.
+    expect(await screen.findByText(/Filled in for you/)).toHaveTextContent('attempted. Submitting');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it('hold no submit of a report that has none, whether or not the page had read that yet', async () => {
+    review = baseReview({ canSubmit: true });
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    readiness = complete;
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/^Not submitted:/)).not.toBeInTheDocument();
+  });
+
+  it('hold a submit while they cannot be read, and the page says it did not go through', async () => {
+    review = baseReview({ canSubmit: true });
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    readiness = complete;
+    nibrs = 'fails';
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not complete the review step');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('are those listed at the press of "Approve my report", not at the answer to its question', async () => {
+    review = baseReview({ canSubmit: true, canApproveNow: true });
+    const client = showDraft();
+    await screen.findByText(/Filled in for you/);
+    await userEvent.click(screen.getByRole('button', { name: 'Approve my report' }));
+    const question = await screen.findByRole('alertdialog');
+    // The follow of the last save answers while the question covers the list.
+    const now = filledIn();
+    (now.offenses[0] as { details: object }).details = { attemptedCompleted: 'C', locationType: '20' };
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], now);
+    await userEvent.click(within(question).getByRole('button', { name: 'Confirm approval' }));
+    expect(await screen.findByText(/^Not submitted: an answer filled in for the state report changed/)).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('are in step before the report freezes: a submit waits for the ones still following a save', async () => {

@@ -1593,6 +1593,20 @@ describe('an open editor', () => {
     expect(calls.updateVictim).not.toHaveBeenCalled();
   });
 
+  it('sends, with an offense too, the incident version of the read it checked the entry against', async () => {
+    // A filled-in answer that follows between that read and the save (4.13, entry by type, E13) moves the version, so the
+    // server refuses the save rather than take the old answer back as the officer's own.
+    view = emptyNibrs({ offenses: [{ ...assault(), incidentVersion: 'ver-1' }] });
+    const { reread } = show({ editing: true });
+    const editor = await editAssault();
+    view = emptyNibrs({ offenses: [{ ...assault(), incidentVersion: 'ver-2' }] });
+    await reread();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+    expect(calls.updateOffense.mock.calls[0]?.[1]).toBe(assault().id);
+    expect(calls.updateOffense.mock.calls[0]?.[4]).toBe('ver-2');
+  });
+
   it('sends the incident version of a read whose victim or offender is the one the editor opened on', async () => {
     // Roadmap 1.27 follow-up: an editor opened while a victim's pseudonym was in force shows the entry screened (no name
     // id). The save sends the incident's version from the read it checks the entry against: the report's own save

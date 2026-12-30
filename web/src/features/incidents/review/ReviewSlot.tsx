@@ -28,7 +28,7 @@ import {
 } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import { incidentNibrsQuery } from '../nibrs/api';
-import { checkedLine, FilledAnswersToCheck, notCheckedYet, useFilledAnswersSaid } from '../nibrs/filledAnswers';
+import { checkedLine, FilledAnswersToCheck, useFilledAnswersCheck } from '../nibrs/filledAnswers';
 import { readinessLabels, type ReadinessTargets } from '../ReadinessPanel';
 import { ReviewChecks } from './ReviewChecks';
 import styles from '../incidents.module.css';
@@ -195,7 +195,9 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
-  const filledAnswersSaid = useFilledAnswersSaid(incident.id);
+  const filledAnswers = useFilledAnswersCheck(incident.id);
+  // What the list beside the buttons said when one was pressed: the question before a self-approval covers the list.
+  const listedAtPress = useRef<string>(undefined);
   const [unchecked, setUnchecked] = useState<string>();
   const outcomeRef = useRef<HTMLDivElement>(null);
 
@@ -236,13 +238,14 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
     setProblem(undefined);
     setMessage(undefined);
     setUnchecked(undefined);
-    const shown = filledAnswersSaid();
     try {
       if (step === 'submit' || step === 'approveNow') {
         await settled?.();
-        // Submitting is the check of what was listed beside the button (E14): not of an answer that changed since the press.
-        if (filledAnswersSaid() !== shown) {
-          setUnchecked(notCheckedYet('Not submitted', 'submit'));
+        // Submitting is the check of what was listed beside the button (E14): not of an answer that changed since the press,
+        // nor of a list that was not there yet.
+        const heldBecause = await filledAnswers.heldBecause(listedAtPress.current, 'Not submitted', 'submit');
+        if (heldBecause) {
+          setUnchecked(heldBecause);
           focusAfterDialog(() => outcomeRef.current);
           return false;
         }
@@ -271,6 +274,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
   };
   const press = (step: ReviewStep) => {
     onUse?.();
+    listedAtPress.current = filledAnswers.said();
     if (step === 'submit' || step === 'withdraw') void run(step);
     else setAsking(step);
   };

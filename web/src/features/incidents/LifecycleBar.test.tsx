@@ -12,7 +12,9 @@ vi.mock('../../components/useUnsavedGuard', () => ({ useReportUnsaved: () => und
 vi.mock('./nibrs/api', async (original) => ({
   ...(await original<typeof import('./nibrs/api')>()),
   nibrsCodeListsQuery: () => ({ queryKey: ['nibrs-code-lists'], queryFn: () => lists }),
+  incidentNibrsQuery: (id: string) => ({ queryKey: ['incidents', 'detail', id, 'nibrs'], queryFn: () => readNibrs() }),
 }));
+const readNibrs = vi.fn();
 const runLifecycle = vi.fn();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -71,15 +73,19 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     confirmBody: 'It becomes part of the record.',
     confirmLabel: 'Open',
   };
-  function mount(actions: LifecycleAction[], settled?: () => Promise<unknown>, save?: () => Promise<boolean>) {
+  const filledIn = () =>
+    emptyNibrs({
+      administrative: { ...emptyNibrs().administrative, cargoTheft: false, usesCargoTheft: true },
+      filledAnswers: { answers: [{ answer: '2A', entryId: null, kind: 'Usual' }] },
+    });
+  function mount(
+    actions: LifecycleAction[],
+    settled?: () => Promise<unknown>,
+    save?: () => Promise<boolean>,
+    isRead = true,
+  ) {
     const client = new QueryClient();
-    client.setQueryData(
-      ['incidents', 'detail', '1', 'nibrs'],
-      emptyNibrs({
-        administrative: { ...emptyNibrs().administrative, cargoTheft: false, usesCargoTheft: true },
-        filledAnswers: { answers: [{ answer: '2A', entryId: null, kind: 'Usual' }] },
-      }),
-    );
+    if (isRead) client.setQueryData(['incidents', 'detail', '1', 'nibrs'], filledIn());
     render(
       <QueryClientProvider client={client}>
         <LifecycleBar
@@ -137,6 +143,27 @@ describe('opening a draft whose state answers were filled in (roadmap 4.13, entr
     await userEvent.click(await screen.findByRole('button', { name: 'Save and open' }));
     await waitFor(() => expect(runLifecycle).toHaveBeenCalledWith('1', 'open', undefined));
     expect(screen.queryByText(/^Saved, but not opened/)).not.toBeInTheDocument();
+  });
+
+  it('records no check of answers the question could not list yet', async () => {
+    readNibrs.mockResolvedValue(filledIn());
+    mount([open], undefined, undefined, false);
+    await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Open this report?' });
+    expect(within(question).queryByText(/Filled in for you/)).not.toBeInTheDocument();
+    await userEvent.click(within(question).getByRole('button', { name: 'Open' }));
+    expect(
+      await screen.findByText(
+        'Not opened: the answers filled in for the state report were not on the page yet. Check them, then open the report.',
+      ),
+    ).toBeInTheDocument();
+    expect(runLifecycle).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open report' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Open this report?' });
+    expect(await within(again).findByText(/Filled in for you/)).toHaveTextContent('not a cargo theft');
+    await userEvent.click(within(again).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(runLifecycle).toHaveBeenCalledWith('1', 'open', undefined));
   });
 
   it('waits for the answers still following a save', async () => {
