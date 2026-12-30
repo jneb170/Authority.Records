@@ -509,7 +509,7 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
 
     /// <summary>
     /// The body the vehicle burglary page sends (<c>web/src/features/incidents/entry</c>: <c>toStartRequest</c> with
-    /// <c>vehicleBurglaryState</c>), key for key: an item with no number and a value alone, both offenses when both kinds were
+    /// <c>crimeState</c>), key for key: an item with no number and a value alone, both offenses when both kinds were
     /// taken, a bias answer not given yet, an empty list of offenders beside the unknown one, and every row the page lists.
     /// A row the server refused would lose the officer the whole report at the save.
     /// </summary>

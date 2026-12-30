@@ -305,9 +305,12 @@ type OffenseAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'anythingTaken' | 'item
 export const crimeOffenses = (crime: Crime, a: OffenseAnswers, ctx: Pick<FillContext, 'typeKind'>): string[] =>
   crime === 'Theft' ? theftOffenses(a, ctx) : vehicleBurglaryOffenses(a);
 
-/** Whether the page asks about force or a threat: what tells these thefts from a robbery. */
-export const asksForce = (crime: Crime, offenseCodes: readonly string[]) =>
-  crime === 'Theft' && offenseCodes.some((code) => besideRobbery.includes(code));
+/**
+ * Whether the page asks about force or a threat: what tells these thefts from a robbery. Once answered it stays in view, also
+ * where the kind of theft or the type is corrected afterwards: a Yes makes any of them a robbery, and is never dropped unsaid.
+ */
+export const asksForce = (crime: Crime, offenseCodes: readonly string[], force: CrimeAnswers['force']) =>
+  force !== '' || (crime === 'Theft' && offenseCodes.some((code) => besideRobbery.includes(code)));
 
 /**
  * Why the page fills in no offense, or undefined where it fills one in: a charge of another offense (E3), a theft whose kind
@@ -320,7 +323,7 @@ export function whyNoOffense(
 ): 'charge' | 'kind' | 'force' | undefined {
   const offenseCodes = crimeOffenses(crime, a, ctx);
   if (offenseCodes.length === 0) return 'kind';
-  if (asksForce(crime, offenseCodes) && a.force === 'yes') return 'force';
+  if (a.force === 'yes') return 'force';
   return ctx.noOffense ? 'charge' : undefined;
 }
 
@@ -482,7 +485,7 @@ export function openQuestions(crime: Crime, a: CrimeAnswers, ctx: FillContext): 
   if (why) return [];
   const offenseCodes = crimeOffenses(crime, a, ctx);
   return [
-    ...(asksForce(crime, offenseCodes) && a.force === '' ? [{ ask: 'force' } as const] : []),
+    ...(a.force === '' && asksForce(crime, offenseCodes, a.force) ? [{ ask: 'force' } as const] : []),
     ...ctx.victimRefs
       .filter((ref) => ctx.organizationRefs?.includes(ref) && !a.victimTypes[ref])
       .map((personRef) => ({ ask: 'victimType' as const, personRef })),

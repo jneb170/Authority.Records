@@ -14,6 +14,7 @@ import {
   placesOffered,
   vehicleBurglaryOffenses,
   crimeState,
+  asksForce,
   whyNoOffense,
   type FillContext,
   type StagedItem,
@@ -343,14 +344,34 @@ describe('a theft', () => {
     expect(openQuestions('Theft', page(), ctx)).toEqual([{ ask: 'kind' }]);
   });
 
-  it.each(kindsOfTheft)('asks about force beside a robbery alone: $id', ({ id, offense }) => {
-    const a = page({ kindOfTheft: id, bias: { theft: { answer: 'no', kinds: [] } } });
-    const asks = ['23A', '23B', '23C'].includes(offense);
-    expect(openQuestions('Theft', a, ctx)).toEqual(asks ? [{ ask: 'force' }] : []);
-    const withForce = crimeState('Theft', { ...a, force: 'yes' }, ctx);
-    // With force it is a robbery: the page files no theft, and never the robbery either.
-    expect(withForce.offenses.map((o) => o.offenseCode)).toEqual(asks ? [] : [offense]);
-    expect(whyNoOffense('Theft', { ...a, force: 'yes' }, ctx)).toBe(asks ? 'force' : undefined);
+  it.each(kindsOfTheft)(
+    'asks about force beside a robbery alone, and files no theft with a Yes: $id',
+    ({ id, offense }) => {
+      const a = page({ kindOfTheft: id, bias: { theft: { answer: 'no', kinds: [] } } });
+      const asks = ['23A', '23B', '23C'].includes(offense);
+      expect(openQuestions('Theft', a, ctx)).toEqual(asks ? [{ ask: 'force' }] : []);
+      const withForce = crimeState('Theft', { ...a, force: 'yes' }, ctx);
+      // With force it is a robbery: the page files no theft, and never the robbery either. A Yes given before the kind was
+      // corrected counts all the same, and its question stays in view.
+      expect(withForce.offenses).toEqual([]);
+      expect(whyNoOffense('Theft', { ...a, force: 'yes' }, ctx)).toBe('force');
+      expect(asksForce('Theft', [offense], 'yes')).toBe(true);
+      // Before it is answered, and with a No, the kind alone decides.
+      expect(asksForce('Theft', [offense], '')).toBe(asks);
+      expect(crimeState('Theft', { ...a, force: 'no' }, ctx).offenses.map((o) => o.offenseCode)).toEqual([offense]);
+    },
+  );
+
+  it('files no theft from a car where force was answered with Yes before the type was changed', () => {
+    const a = page({ anythingTaken: 'yes' });
+    expect(crimeState('VehicleBurglary', { ...a, force: 'yes' }, ctx).offenses).toEqual([]);
+    expect(crimeState('VehicleBurglary', { ...a, force: 'no' }, ctx).offenses.map((o) => o.offenseCode)).toEqual([
+      '23F',
+    ]);
+    expect([asksForce('VehicleBurglary', ['23F'], ''), asksForce('VehicleBurglary', ['23F'], 'yes')]).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it.each([

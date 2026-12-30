@@ -18,7 +18,7 @@ import { Button } from '../../../components/Button';
 import { ChoiceField } from '../../../components/ChoiceField';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { SelectField, TextField, type TextFieldProps } from '../../../components/fields';
-import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../../components/focusAfterDialog';
 import {
   ErrorSummary,
   Form,
@@ -69,6 +69,7 @@ import styles from '../incidents.module.css';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
 import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
+  ForceQuestion,
   StateBlock,
   TakenPart,
   TheftPart,
@@ -79,6 +80,7 @@ import {
 } from './CrimeParts';
 import {
   answersAfterChange,
+  asksForce,
   canBeTaken,
   chargeIsOutside,
   crimeOffenses,
@@ -1006,6 +1008,11 @@ function EntryForm({
                 />
               </div>
             )}
+            {crime === 'VehicleBurglary' && asksForce(crime, offenseCodes, crimeAnswers.force) && (
+              <div className={own.whatAsks}>
+                <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
+              </div>
+            )}
             {!crime && crimeAnswers !== noCrimeAnswers && (
               <p className={own.quiet}>
                 What was taken and your answers for the state report are kept on this page, and are not saved with this
@@ -1197,7 +1204,15 @@ function EntryForm({
                 </p>
               )}
               {!type.putsChargeOn && (
-                <TypeCharges type={type} chosen={staged.add} onChoose={(c) => setStaged((s) => stageAdd(s, c, []))} />
+                <TypeCharges
+                  type={type}
+                  chosen={staged.add}
+                  onChoose={(c, last) => {
+                    setStaged((s) => stageAdd(s, c, []));
+                    // The list goes with its last charge, and the focus was on it.
+                    if (last) focusAfterDialog(() => document.getElementById('entry-charges-title'));
+                  }}
+                />
               )}
               <OffensesSection
                 linked={[]}
@@ -1471,7 +1486,8 @@ function TypeCharges({
 }: {
   type: EntryChoice;
   chosen: readonly { id: string }[];
-  onChoose: (charge: StagedCharge) => void;
+  /** `last`: none is left to choose, so the list goes. */
+  onChoose: (charge: StagedCharge, last: boolean) => void;
 }) {
   const left = type.charges.filter((c) => !chosen.some((s) => s.id === c.id));
   if (left.length === 0) return null;
@@ -1484,7 +1500,7 @@ function TypeCharges({
       placeholder="Choose, or search for another below"
       onSelectionChange={(id) => {
         const charge = left.find((c) => c.id === id);
-        if (charge) onChoose(stagedCharge(charge));
+        if (charge) onChoose(stagedCharge(charge), left.length === 1);
       }}
     />
   );

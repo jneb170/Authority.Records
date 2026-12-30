@@ -665,6 +665,18 @@ describe('a crime pattern’s part of the save', () => {
       ).map((i) => i.value);
     expect(valued('', '900')).toEqual(['900']);
     expect(valued('700', '900')).toEqual(['700']);
+    // And so with the date it was recovered: the report would lose that it was.
+    const recovered = (one: string | undefined, two: string | undefined) =>
+      takeItemOnFile(
+        [
+          { ...laptop, propertyItemId: 'prop-9', recoveredOn: one },
+          { ...laptop, ref: 'item-2', recoveredOn: two },
+        ],
+        'item-2',
+        record,
+      ).map((i) => i.recoveredOn);
+    expect(recovered(undefined, '2026-12-20')).toEqual(['2026-12-20']);
+    expect(recovered('2026-12-19', '2026-12-20')).toEqual(['2026-12-19']);
   });
 
   it('drops an answer about an item that was taken off since', () => {

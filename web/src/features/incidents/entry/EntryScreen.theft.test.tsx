@@ -246,6 +246,22 @@ describe('the theft page', () => {
     expect(body.filledAnswers.some((f) => f.answer === 'offense')).toBe(false);
   });
 
+  it('keeps a Yes to force where the kind or the type is corrected afterwards, in view and counted', async () => {
+    mount('t1');
+    await choose('What kind of theft?', /pocket/);
+    await choose(forceQuestion, 'Yes');
+    await choose('What kind of theft?', /yard or a porch/);
+    expect(group(forceQuestion).getByRole('radio', { name: 'Yes' })).toBeChecked();
+    expect(block().getByText(/this is a robbery for the state report/)).toBeInTheDocument();
+    await changeTo('Vehicle burglary');
+    expect(group(forceQuestion).getByRole('radio', { name: 'Yes' })).toBeChecked();
+    expect(block().getByText(/this is a robbery for the state report/)).toBeInTheDocument();
+    // Taken back there, the offense comes, and the question the focus is on does not go.
+    await choose(forceQuestion, 'No');
+    expect(block().getByText('Theft From Motor Vehicle (23F)')).toBeInTheDocument();
+    expect(group(forceQuestion).getByRole('radio', { name: 'No' })).toHaveFocus();
+  });
+
   it('holds "Save and submit" for the kind, then for force and bias, and never a draft', async () => {
     mount('t1');
     await screen.findByRole('radiogroup', { name: 'What kind of theft?' });
@@ -271,6 +287,16 @@ describe('the theft page', () => {
     const body = await saveDraft();
     expect(body.chargeIds).toEqual(['c-small']);
     expect(body.filledAnswers.some((f) => f.answer === 'charge')).toBe(false);
+  });
+
+  it('puts the focus on the charges once the last one the type names is chosen, and its list goes', async () => {
+    mount('t1');
+    for (const name of [/Theft under \$750/, /Theft over \$750/]) {
+      await user.click(await screen.findByRole('button', { name: /Usual charges for Theft/ }));
+      await user.click(await screen.findByRole('option', { name }));
+    }
+    expect(screen.queryByRole('button', { name: /Usual charges for Theft/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Charges' })).toHaveFocus());
   });
 });
 

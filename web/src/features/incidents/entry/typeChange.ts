@@ -147,7 +147,11 @@ export function changedLines(
     ),
     ...(result.addedOffenses.length > 0
       ? [
-          `Check ${listed(result.addedOffenses.map((o) => o.offenseCode))} in the NIBRS part: what was filled in on the old offense is asked again there.`,
+          `Check ${listed(result.addedOffenses.map((o) => o.offenseCode))} in the NIBRS part: ${
+            result.removedOffenseIds.length > 0
+              ? 'what was filled in on the old offense is asked again there'
+              : 'what else it needs is asked there'
+          }.`,
         ]
       : []),
   ];

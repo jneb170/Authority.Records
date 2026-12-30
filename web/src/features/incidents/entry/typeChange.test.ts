@@ -181,4 +181,8 @@ describe('changedLines', () => {
     );
     expect(lines).toEqual(['Kept, since somebody changed it meanwhile: 23F.']);
   });
+  it('speaks of no old offense where none came off', () => {
+    const lines = changedLines(result({ removedOffenseIds: [], removedChargeIds: [] }), report(), theft());
+    expect(lines).toEqual(['Put on: 23C.', 'Check 23C in the NIBRS part: what else it needs is asked there.']);
+  });
 });

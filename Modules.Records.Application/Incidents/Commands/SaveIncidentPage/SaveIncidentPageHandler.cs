@@ -125,13 +125,17 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             if (charges.Count != chargeIdsToAdd.Count)
                 throw new InvalidOperationException("One or more charges were not found.");
 
-            var existingChargeIds = await _dbContext.IncidentChargeLinks
+            var existingLinks = await _dbContext.IncidentChargeLinks
                 .Where(l => l.IncidentId == request.IncidentId && chargeIdsToAdd.Contains(l.ChargeId))
-                .Select(l => l.ChargeId)
+                .Select(l => new { l.Id, l.ChargeId })
                 .ToListAsync(cancellationToken);
+            var existingChargeIds = existingLinks.Select(l => l.ChargeId).ToHashSet();
 
-            // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
-            // to an active charge that follows the agency's state.
+            // Re-sending a charge that is already linked adds nothing, even one since retired; only a new link must be
+            // to an active charge that follows the agency's state. One the report's type had put on is now the officer's
+            // own choice, so the next change of type leaves it (4.13 entry by type, E10, E13).
+            foreach (var link in existingLinks)
+                incident.ForgetFilledAnswers(link.Id);
             var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
             if (newCharges.Any(c => !c.IsActive))
                 throw new InvalidOperationException("Only active charges can be linked.");

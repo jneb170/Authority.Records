@@ -492,9 +492,14 @@ export function takeItemOnFile(
 ): StagedItem[] {
   const taken = items.find((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId);
   if (taken) {
-    // One item entered twice: the entry that stays takes what only the other one says, so neither's value is dropped.
+    // One item entered twice: the entry that stays takes what only the other one says, so neither's value, nor
+    // that it was recovered, is dropped.
     const other = items.find((i) => i.ref === ref);
-    const joined = { value: taken.value || (other?.value ?? ''), color: taken.color || (other?.color ?? '') };
+    const joined = {
+      value: taken.value || (other?.value ?? ''),
+      color: taken.color || (other?.color ?? ''),
+      recoveredOn: taken.recoveredOn || other?.recoveredOn,
+    };
     return takeItemOff(items, ref).map((i) => (i.ref === taken.ref ? { ...i, ...joined } : i));
   }
   return items.map((i) =>

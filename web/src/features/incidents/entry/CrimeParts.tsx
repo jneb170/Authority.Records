@@ -132,18 +132,29 @@ export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary, heldT
           </Button>
         </p>
       )}
-      {asksForce('Theft', offenseCodes) && (
-        <ChoiceField
-          id={forceId}
-          label="Was any force or threat used, or did the victim resist?"
-          options={yesNo}
-          value={answers.force}
-          onChange={(force) => onChange({ ...answers, force: force as CrimeAnswers['force'] })}
-          description={answers.force === 'yes' ? robberyText : undefined}
-          error={isHeld('force') && answers.force === '' ? heldText : undefined}
-        />
+      {asksForce('Theft', offenseCodes, answers.force) && (
+        <ForceQuestion answers={answers} onChange={onChange} error={isHeld('force') ? heldText : undefined} />
       )}
     </>
+  );
+}
+
+/** The line to robbery. A vehicle burglary asks it only where it was answered before the type was changed. */
+export function ForceQuestion({
+  answers,
+  onChange,
+  error,
+}: Pick<TheftPartProps, 'answers' | 'onChange'> & { error?: string | undefined }) {
+  return (
+    <ChoiceField
+      id={forceId}
+      label="Was any force or threat used, or did the victim resist?"
+      options={yesNo}
+      value={answers.force}
+      onChange={(force) => onChange({ ...answers, force: force as CrimeAnswers['force'] })}
+      description={answers.force === 'yes' ? robberyText : undefined}
+      error={answers.force === '' ? error : undefined}
+    />
   );
 }
 

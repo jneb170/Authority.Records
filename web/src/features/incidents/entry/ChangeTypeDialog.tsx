@@ -19,7 +19,7 @@ import { incidentNibrsQuery, nibrsCodeListsQuery, type IncidentNibrs } from '../
 import { entryChoicesQuery, type EntryChoice } from './api';
 import { listTypes } from './chooser';
 import { answerLost } from './startRequest';
-import { TheftPart, openQuestionId, robberyText } from './CrimeParts';
+import { ForceQuestion, TheftPart, openQuestionId, robberyText } from './CrimeParts';
 import { asksForce, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
 import { changedLines, typeChange, type TypeAnswers, type TypeChange, type TypeChangeResult } from './typeChange';
@@ -126,6 +126,8 @@ const changedId = 'incident-type-changed';
 /** "Change type" on a draft that has a type: its button with the dialog, and what the last change did. */
 export function useChangeType(incident: Incident, user: CurrentUser, options: ChangeTypeOptions) {
   const [open, setOpen] = useState(false);
+  // While the change is being sent the dialog stays, however it is closed: it is where the outcome is said.
+  const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState<{ name: string; lines: string[] }>();
   const type = incident.entryType;
   const offered =
@@ -148,11 +150,13 @@ export function useChangeType(incident: Incident, user: CurrentUser, options: Ch
           >
             Change type
           </Button>
-          <FormDialog isOpen={open} title="Change type" onCancel={() => setOpen(false)} holdsInput={false}>
+          <FormDialog isOpen={open} title="Change type" onCancel={() => !busy && setOpen(false)} holdsInput={false}>
             {open && (
               <ChangeTypeForm
                 incident={incident}
                 options={options}
+                busy={busy}
+                onBusy={setBusy}
                 onCancel={() => setOpen(false)}
                 onChanged={(name, lines) => {
                   setOpen(false);
@@ -190,11 +194,15 @@ const typeFieldId = 'change-type-to';
 function ChangeTypeForm({
   incident,
   options,
+  busy,
+  onBusy,
   onCancel,
   onChanged,
 }: {
   incident: Incident;
   options: ChangeTypeOptions;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
   onCancel: () => void;
   onChanged: (name: string, lines: string[]) => void;
 }) {
@@ -208,7 +216,6 @@ function ChangeTypeForm({
   const [asked, setAsked] = useState<TypeAnswers>({ kindOfTheft: '', force: '' });
   const [held, setHeld] = useState<readonly OpenQuestion[]>([]);
   const [typeError, setTypeError] = useState<string>();
-  const [busy, setBusy] = useState(false);
   const sending = useRef(false);
 
   /** The version first: a change that comes between the two reads is then refused, and never made from an older list. */
@@ -246,7 +253,7 @@ function ChangeTypeForm({
     if (crime !== 'Theft' || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });
     if (codes.length === 0) return [{ ask: 'kind' }];
-    return asksForce(crime, codes) && asked.force === '' ? [{ ask: 'force' }] : [];
+    return asked.force === '' && asksForce(crime, codes, asked.force) ? [{ ask: 'force' }] : [];
   };
 
   const submit = async (event: FormEvent) => {
@@ -267,7 +274,7 @@ function ChangeTypeForm({
       return;
     }
     sending.current = true;
-    setBusy(true);
+    onBusy(true);
     setProblem(undefined);
     let result: TypeChangeResult;
     try {
@@ -287,7 +294,7 @@ function ChangeTypeForm({
       return;
     } finally {
       sending.current = false;
-      setBusy(false);
+      onBusy(false);
     }
     if (draft.incident.version) options.onMoved(draft.incident.version, result.version);
     onChanged(to.name, changedLines(result, draft.nibrs, to));
@@ -358,12 +365,21 @@ function ChangeTypeForm({
                 heldText="Answer this before the type is changed."
               />
             )}
-            {change && change.why !== 'kind' && (
-              <WhatChanges
-                change={change}
-                offenseName={(code) => lists.data?.offenses.find((o) => o.code === code)?.name}
+            {crime === 'VehicleBurglary' && asksForce(crime, [], asked.force) && (
+              <ForceQuestion
+                answers={{ ...noCrimeAnswers, ...asked }}
+                onChange={({ kindOfTheft, force }) => setAsked({ kindOfTheft, force })}
               />
             )}
+            {/* Here before its first content, so that is read out as well. */}
+            <div aria-live="polite">
+              {change && change.why !== 'kind' && (
+                <WhatChanges
+                  change={change}
+                  offenseName={(code) => lists.data?.offenses.find((o) => o.code === code)?.name}
+                />
+              )}
+            </div>
           </>
         )}
       </div>
@@ -392,7 +408,7 @@ function WhatChanges({
   ];
   const stays = [...change.keptOffenses.map((o) => offense(o.code, o.name)), ...change.keptCharges.map(charge)];
   return (
-    <dl className={own.changes} aria-live="polite">
+    <dl className={own.changes}>
       <dt>Comes off</dt>
       <Dd standIn>
         <Listed items={comesOff} none="Nothing" />

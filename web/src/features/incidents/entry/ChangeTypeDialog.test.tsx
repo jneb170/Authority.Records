@@ -32,6 +32,7 @@ const types = [
   type('t2', 'Shoplifting', 'Theft', { kind: 'Shoplifting' }),
   type('t3', 'Vehicle burglary', 'VehicleBurglary'),
   type('t5', 'Vandalism', 'Vandalism'),
+  type('t6', 'Parts taken', 'VehicleBurglary'),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -180,7 +181,11 @@ it('lists the types that have a page, without the one the report has', async () 
   mount();
   await user.click(screen.getByRole('button', { name: 'Change type' }));
   await user.click(await screen.findByRole('button', { name: /Type of report/ }));
-  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Theft', 'Shoplifting']);
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+    'Theft',
+    'Shoplifting',
+    'Parts taken',
+  ]);
 });
 
 it('reads the report again after a refusal, and says why with the dialog open', async () => {
@@ -211,6 +216,38 @@ it('brings the filled-in answers in step after the change, once what it read aga
   expect(await screen.findByText('This report is now: Shoplifting')).toBeInTheDocument();
   expect(follow).toHaveBeenCalledTimes(1);
   expect(follow.mock.calls[0]?.[0]).toBeInstanceOf(Promise);
+});
+
+it('stays open while the change is being sent, and says there what came of it', async () => {
+  let fail: (error: unknown) => void = () => undefined;
+  put.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  mount();
+  await chooseType('Shoplifting');
+  await user.click(dialog().getByRole('radio', { name: 'No' }));
+  await send();
+  expect(await dialog().findByRole('button', { name: 'Changing…' })).toBeDisabled();
+  // A press outside it, and Escape, close a dialog that has nothing on its way.
+  await user.click(document.body);
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog', { name: 'Change type' })).toBeInTheDocument();
+  fail(new TypeError('Failed to fetch'));
+  expect(await dialog().findByRole('alert')).toHaveTextContent('It is not known whether the type was changed');
+  await user.click(document.body);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('keeps a Yes to force, and its question, where another type is chosen in the dialog', async () => {
+  mount();
+  await chooseType('Shoplifting');
+  await user.click(dialog().getByRole('radio', { name: 'Yes' }));
+  await user.click(dialog().getByRole('button', { name: /Type of report/ }));
+  await user.click(await screen.findByRole('option', { name: 'Parts taken' }));
+  expect(says('Goes on')).toHaveTextContent(/Nothing.*this is a robbery for the state report/);
+  await user.click(dialog().getByRole('radio', { name: 'No' }));
+  // Between two types of a theft from a car the offense stays.
+  expect(says('Goes on')).toHaveTextContent('Nothing');
+  expect(says('Stays')).toHaveTextContent('23F Theft From Motor Vehicle');
+  expect(dialog().getByRole('radio', { name: 'No' })).toHaveFocus();
 });
 
 describe('with no answer to the request', () => {
