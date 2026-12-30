@@ -201,6 +201,16 @@ export function refusedSection(problem: ApiProblem, sent: ViolencePart): ReturnT
   );
 }
 
+/** Whether a refusal of the save names a field of this part, and the refusal without those. */
+const ofSection = /^familyViolence\./i;
+export const namesSection = (problem: ApiProblem) =>
+  Object.keys(problem.problem.errors ?? {}).some((key) => ofSection.test(key));
+export const withoutSectionErrors = (problem: ApiProblem) =>
+  new ApiProblem(problem.status, {
+    ...problem.problem,
+    errors: Object.fromEntries(Object.entries(problem.problem.errors ?? {}).filter(([key]) => !ofSection.test(key))),
+  });
+
 /** Whether anything is typed that a page left, or a type changed, would lose. */
 export const holdsSection = (held: HeldSection) =>
   held.answer !== '' || held.listed.length > 0 || Object.keys(held.victims).length > 0;

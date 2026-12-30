@@ -141,8 +141,10 @@ public sealed partial class AddedFieldRequestTests
         "What was taken", "Kind of item", "Make", "Model", "Value, in dollars", "Was it attached to the car?", "How you know it is another item",
         "Which kind of place?", "Do we know who did it?", "What kind of bias?", "Was it cargo: goods being moved in commerce?",
         "Property", "Offender", "Alcohol, drugs or a computer", "It has been recovered", "Date recovered",
+        // The assault page's.
+        "What did they do?", "Was a weapon or force used?", "Something else, from the state’s full list",
         // The theft page's, and a business typed in under Who.
-        "What did they do?", "What kind of theft?", "Was any force or threat used, or did the victim resist?", "Name of the business",
+        "What kind of theft?", "Was any force or threat used, or did the victim resist?", "Name of the business",
         // "Change type" on a draft: the type to change to, and what the change does.
         "Type of report", "Comes off", "Goes on", "Stays", "Your answers",
         // What the submission check says is missing.

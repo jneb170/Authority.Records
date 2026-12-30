@@ -35,7 +35,9 @@ import {
   type StagedItem,
   type StateAnswers,
 } from './fills';
+import { asksCircumstances, asksWeaponAndInjury } from './assault';
 import { whatTheyDidId } from './AssaultParts';
+import { familyViolenceQuestionId } from './ViolencePart';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
@@ -519,8 +521,6 @@ export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: Cr
         : biasQuestionId(question.offenseCode);
   }
 };
-/** The family violence question of the page, before the report has a section to ask it. */
-export const familyViolenceQuestionId = 'entry-family-violence';
 const victimTypeId = (personRef: string) => `entry-victim-type-${personRef}`;
 
 export interface StateBlockProps {
@@ -767,9 +767,23 @@ export function StateBlock({
                     );
                   })
                 )}
+                {crime === 'Assault' && ctx.victimRefs.length > 0 && (
+                  <span className={`${own.quiet} ${own.stateLine}`}>
+                    An officer assaulted on duty is a kind of victim of its own: choose it in the report’s NIBRS part
+                    once it is saved.
+                  </span>
+                )}
               </Dd>
             </div>
           </>
+        )}
+        {crime === 'Assault' && first && (
+          <AssaultLines
+            state={state}
+            lists={lists}
+            victimLabels={victimLabels}
+            isFilled={(answer, ref) => state.filled.some((f) => f.answer === answer && f.ref === ref)}
+          />
         )}
         <div>
           <dt>Offender</dt>
@@ -900,5 +914,127 @@ export function StateBlock({
         );
       })}
     </div>
+  );
+}
+
+type Victim = StateAnswers['victims'][number];
+
+/** What an assault's own answers are for the state report: the weapon or force, and each victim's injury and relationships. */
+function AssaultLines({
+  state,
+  lists,
+  victimLabels,
+  isFilled,
+}: Pick<StateBlockProps, 'state' | 'lists' | 'victimLabels'> & {
+  isFilled: (answer: string, ref: string | null | undefined) => boolean;
+}) {
+  const offenseCodes = state.offenses.map((o) => o.offenseCode);
+  const mark = (answer: string, ref: string | null | undefined) =>
+    isFilled(answer, ref) ? (
+      <span className={own.filled}>filled in, check it</span>
+    ) : (
+      <span className={own.quiet}>your answer</span>
+    );
+  const said = (list: NibrsCodeList | undefined, codes: readonly string[]) =>
+    codes.map((code) => words(list, code)).join(', ');
+  /** The suspects in the order of the page, which is the number the save gives each. */
+  const numberOf = (ref: string | null | undefined) => state.offenders.findIndex((o) => o.ref === ref) + 1;
+  const others = (v: Victim) => state.offenders.filter((o) => o.personRef !== v.personRef);
+  /** One line for each victim, by name where there are several. */
+  const each = (
+    what: string,
+    answer: string,
+    codesOf: (v: Victim) => string,
+    asks: (v: Victim) => string,
+    left: (v: Victim) => string = () => '',
+  ) => (
+    <div>
+      <dt>{what}</dt>
+      <Dd>
+        {state.victims.map((v) => {
+          const text = codesOf(v);
+          const name = victimLabels.get(v.personRef ?? '') ?? 'A person';
+          return (
+            <span key={v.ref} className={own.stateLine}>
+              {state.victims.length > 1 && <span className={own.quiet}>{name}: </span>}
+              {text ? (
+                <>
+                  <strong>{text}</strong> {mark(answer, v.ref)}
+                  {left(v) && <span className={own.quiet}> {left(v)}</span>}
+                </>
+              ) : (
+                <span className={own.quiet}>{asks(v)}</span>
+              )}
+            </span>
+          );
+        })}
+      </Dd>
+    </div>
+  );
+  return (
+    <>
+      {asksWeaponAndInjury(offenseCodes) && (
+        <>
+          {state.offenses.map((o) => (
+            <div key={o.ref}>
+              <dt>Weapon or force</dt>
+              <Dd>
+                {(o.details.weapons ?? []).length > 0 ? (
+                  <>
+                    <strong>
+                      {said(
+                        lists?.weaponForce,
+                        (o.details.weapons ?? []).map((w) => w.code),
+                      )}
+                    </strong>{' '}
+                    {mark('13', o.ref)}
+                  </>
+                ) : (
+                  <span className={own.quiet}>Answer “Was a weapon or force used?” above.</span>
+                )}
+              </Dd>
+            </div>
+          ))}
+          {state.victims.length > 0 &&
+            each(
+              'Injury',
+              '33',
+              (v) => said(lists?.injury, v.details?.injuries ?? []),
+              () => 'Answer whether they were hurt, above.',
+            )}
+        </>
+      )}
+      {asksCircumstances(offenseCodes) &&
+        state.victims.length > 0 &&
+        each(
+          'Circumstances',
+          '31',
+          (v) => said(lists?.circumstances, v.details?.circumstances ?? []),
+          () => 'Answer “What led to it?” above.',
+        )}
+      {state.victims.length > 0 &&
+        state.offenders.length > 0 &&
+        each(
+          'Relationship',
+          '35',
+          (v) =>
+            (v.relationships ?? [])
+              .map((r) => {
+                const which = state.offenders.length > 1 ? `, to suspect ${numberOf(r.offenderRef)}` : '';
+                return `${words(lists?.relationship, r.code)}${which}`;
+              })
+              .join('; '),
+          (v) =>
+            others(v).length === 0
+              ? 'They are both victim and suspect: say so in the report’s NIBRS part once it is saved.'
+              : 'Answer how the victim knows them, under Who.',
+          (v) => {
+            const open = others(v).filter((o) => !(v.relationships ?? []).some((r) => r.offenderRef === o.ref));
+            return open.length === 0
+              ? ''
+              : `Not answered yet for ${open.map((o) => `suspect ${numberOf(o.ref)}`).join(' and ')}.`;
+          },
+        )}
+    </>
   );
 }

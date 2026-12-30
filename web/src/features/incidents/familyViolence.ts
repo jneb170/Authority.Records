@@ -361,6 +361,18 @@ export function shownFields(typed: TypedSection): ReadonlySet<string> {
   return shown;
 }
 
+/** The errors left once a question is answered: one goes when its field is answered anew, or with the answer that asked for it. */
+export function errorsLeft(
+  errors: Readonly<Record<string, string>>,
+  before: TypedSection,
+  after: TypedSection,
+  answered: readonly string[],
+): Record<string, string> {
+  const [was, is] = [shownFields(before), shownFields(after)];
+  const gone = (key: string) => answered.includes(key) || (was.has(key) && !is.has(key));
+  return Object.fromEntries(Object.entries(errors).filter(([key]) => !gone(key)));
+}
+
 /** What can be said before anything is sent, by the field's key. */
 export function checkSection(
   record: FamilyViolence,

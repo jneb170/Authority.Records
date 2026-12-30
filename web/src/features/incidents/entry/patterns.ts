@@ -22,7 +22,7 @@ const pages: Record<string, EntryPattern> = {
     crime: 'Theft',
     crimeName: 'a theft',
     whenLabels: { occurredOn: 'When it happened, or last seen', occurredTo: 'Found missing' },
-    addedAfter: 'A suspect’s vehicle, family violence, files and evidence are added after the first save.',
+    addedAfter: 'A suspect’s vehicle, files and evidence are added after the first save.',
   },
   // An assault of any kind, family violence or not: the family violence question first, then who, what was done, when and where.
   Assault: {
@@ -40,8 +40,7 @@ const pages: Record<string, EntryPattern> = {
     crime: 'VehicleBurglary',
     crimeName: 'a vehicle burglary',
     whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
-    addedAfter:
-      'The car it was taken from, a suspect’s vehicle, family violence, files and evidence are added after the first save.',
+    addedAfter: 'The car it was taken from, a suspect’s vehicle, files and evidence are added after the first save.',
   },
 };
 

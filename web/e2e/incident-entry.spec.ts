@@ -387,6 +387,101 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
   noErrors();
 });
 
+test('an assault with family violence entered by keyboard alone goes in one save, and family violence is never answered for the officer', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('assault');
+  await page
+    .getByRole('link', { name: /^Assault or family violence/ })
+    .first()
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Assault/ })).toBeVisible();
+  const press = async (question: string | RegExp, option: string | RegExp) => {
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
+    await page.keyboard.press('Space');
+  };
+  const pick = async (question: string | RegExp, typed: string) => {
+    await page.getByRole('button', { name: question }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.keyboard.type(typed);
+    await page.keyboard.press('Enter');
+  };
+  const tick = async (question: string | RegExp, option: RegExp) => {
+    await page.getByRole('group', { name: question }).getByRole('checkbox', { name: option }).focus();
+    await page.keyboard.press('Space');
+  };
+  // Asked first, with nothing chosen ahead: a submit waits on it before anything else.
+  const asked = page.getByRole('radiogroup', { name: 'Is this family violence?' });
+  await expect(asked.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Save and (submit|open)/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(asked).toContainText('Answer this before the report is submitted.');
+  expect(saves).toEqual([]);
+  await press('Is this family violence?', /^Yes/);
+
+  const last = `Assaulttest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+  for (const [first, role] of [
+    ['Ana', /^Victim, and reported it/],
+    ['Luis', /^Suspect/],
+  ] as const) {
+    await page.getByRole('button', { name: 'Add a person who is not on file' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('textbox', { name: /^Last name/ }).focus();
+    await page.keyboard.type(last);
+    await page.getByRole('textbox', { name: 'First name' }).focus();
+    await page.keyboard.type(first);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: role }).first().focus();
+    await page.keyboard.press('Enter');
+  }
+  await press('Do we know who did it?', 'We know who');
+  await pick(/How does the victim know them/, 'Husband');
+  await press('What did they do?', 'Hit, pushed or grabbed');
+  await tick(/hurt\?$/, /^Minor injury/);
+  await tick('Was a weapon or force used?', /^Hands, fists/);
+  await fillDateTime(page, 'Occurred on', aMinute());
+
+  // The rest of the section, the notice with its time among it; and what it says of a simple assault beside the choice.
+  const section = page.getByRole('region', { name: 'Family violence' });
+  await press(/^Written notice given to the victim/, 'No');
+  await pick(/Why the notice was not given/, 'The victim is a child');
+  await press(/^Breathing or circulation impeded/, 'Yes');
+  await expect(page.getByText(/you answered that breathing or circulation was impeded/)).toBeVisible();
+  await expect(stateReport(page)).toContainText('(13B)');
+  await expect(section.getByRole('radiogroup', { name: /Children present/ })).toBeVisible();
+  await press(/chosen out of bias/, 'No');
+  await keepsLayoutRules(page, 'the assault page');
+
+  await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' I saw a red mark on the arm.');
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  expect(saves).toEqual([201]);
+  const state = await nibrsOf(page);
+  expect(state.offenses).toMatchObject([
+    { offenseCode: '13B', details: { attemptedCompleted: 'C', biasMotivations: ['88'], weapons: [{ code: '40' }] } },
+  ]);
+  expect(state.victims).toMatchObject([{ details: { injuries: ['M'], relationships: [{ code: 'SE' }] } }]);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const saved = await page.request.get(`/api/v1/incidents/${id}/family-violence`);
+  expect(await saved.json()).toMatchObject({
+    answer: 'Yes',
+    victims: [{ roleLabel: 'Victim', noticeNotGiven: 'Child', breathingImpeded: true }],
+  });
+  noErrors();
+});
+
 test('an item whose serial number is on file is asked about, and the record on file is used', async ({ page }) => {
   const noErrors = watchForErrors(page, [409]);
   const saves = watchSaves(page);
@@ -616,6 +711,41 @@ test.describe('on a phone', () => {
     await expect(state).not.toContainText('check it');
     const { offenses } = await nibrsOf(page);
     expect(offenses).toMatchObject([{ offenseCode: '23F', details: { attemptedCompleted: 'C' } }]);
+    noErrors();
+  });
+
+  test('an assault fits a phone, and family violence stays answered when the type is changed to a theft', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string | RegExp) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: typeof option === 'string' ? new RegExp(`^${option}$`) : option })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /Assault or family violence/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Assault/ })).toBeVisible();
+    await chooseIn('Is this family violence?', /^It may be/);
+    await chooseIn('What did they do?', /^A weapon/);
+    await expect(page.getByRole('region', { name: 'Family violence' })).toBeVisible();
+    await expect(stateReport(page)).toContainText('(13A)');
+    expect(await fits()).toBe(true);
+    await keepsLayoutRules(page, 'the assault page on a phone');
+
+    await page.getByRole('button', { name: 'Change type' }).tap();
+    await page
+      .getByRole('dialog', { name: 'Change type' })
+      .getByRole('button', { name: /^Theft/ })
+      .tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Theft/ })).toBeVisible();
+    const section = page.getByRole('region', { name: 'Family violence' });
+    await expect(section.getByRole('radio', { name: /^It may be/ })).toBeChecked();
+    await expect(page.getByText(/What you answered about an assault is kept on this page/)).toBeVisible();
+    expect(await fits()).toBe(true);
     noErrors();
   });
 

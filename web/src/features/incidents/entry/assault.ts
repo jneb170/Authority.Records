@@ -75,7 +75,8 @@ export const weaponsAsked: readonly CodedChoice[] = [
 ];
 
 /** The codes that say there was none: chosen, any other goes. */
-const saysNone: readonly string[] = ['99', 'N'];
+const noneCodes: readonly string[] = ['99', 'N'];
+export const saysNone = (code: string) => noneCodes.includes(code);
 /** As many of each as the state report takes. */
 export const mostWeapons = 3;
 export const mostInjuries = 5;
@@ -85,8 +86,8 @@ export const mostCircumstances = 2;
 export function withCode(now: readonly string[], code: string, on: boolean, most: number): string[] {
   const others = now.filter((c) => c !== code);
   if (!on) return others;
-  if (saysNone.includes(code)) return [code];
-  const kept = others.filter((c) => !saysNone.includes(c));
+  if (saysNone(code)) return [code];
+  const kept = others.filter((c) => !saysNone(c));
   return kept.length < most ? [...kept, code] : kept;
 }
 
@@ -117,6 +118,14 @@ export const noAssaultAnswers: AssaultAnswers = {
   otherWeapon: '',
   circumstances: {},
 };
+
+/** Whether any of them is answered: another type of report keeps them on the page and saves none. */
+export const holdsAssault = (a: AssaultAnswers) =>
+  a.whatTheyDid !== '' ||
+  a.otherWeapon !== '' ||
+  a.weapons.length > 0 ||
+  Object.values(a.known).some(Boolean) ||
+  [...Object.values(a.injuries), ...Object.values(a.circumstances)].some((codes) => codes.length > 0);
 
 export const pairKey = (victimRef: string, suspectRef: string) => `${victimRef} ${suspectRef}`;
 
