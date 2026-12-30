@@ -3412,6 +3412,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("EndProposedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EndProposedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -9753,6 +9759,64 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("CallRemarks", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConfirmedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("CorrectionsShown")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LetThrough")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTime?>("LetThroughUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MadeByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("MadeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<int?>("ReportsShown")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RuleSetByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConnectionId", "MadeUtc");
+
+                    b.ToTable("InterfaceAcceptanceBatches", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9852,6 +9916,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("AcceptsFilesOfAnySize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
@@ -9898,11 +9967,30 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("FileRuleProposedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FileRuleProposedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FileRuleRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("FileRuleSetByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("LargestFileUnasked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30);
 
                     b.Property<Guid?>("LastEditedByUserId")
                         .HasColumnType("uuid");
@@ -9924,7 +10012,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool?>("ProposedAnySize")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("ProposedHourlyLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ProposedLargestFile")
                         .HasColumnType("integer");
 
                     b.Property<int?>("ProposedOverruledLimit")
@@ -10522,6 +10616,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AcceptanceBatchId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
@@ -10642,6 +10739,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AcceptanceBatchId")
+                        .HasFilter("\"AcceptanceBatchId\" IS NOT NULL");
 
                     b.HasIndex("BatchId")
                         .HasDatabaseName("IX_InterfaceMessages_Batch")
@@ -11254,6 +11354,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AcceptanceBatchId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
@@ -11265,6 +11368,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<bool?>("AskedLive")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("BatchConfirmedUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("CallId")
                         .HasColumnType("uuid");
@@ -11370,6 +11476,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<DateTime?>("TryFailedUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("UndoneByUserId")
                         .HasColumnType("uuid");
 
@@ -11380,6 +11489,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AcceptanceBatchId")
+                        .HasFilter("\"AcceptanceBatchId\" IS NOT NULL");
 
                     b.HasIndex("CallId");
 
@@ -20446,6 +20558,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .WithOne()
                         .HasForeignKey("Modules.Records.Domain.Entities.Interfaces.CallRemarks", "CallId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceBatch", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

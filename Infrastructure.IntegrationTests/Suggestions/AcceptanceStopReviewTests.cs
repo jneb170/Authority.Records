@@ -216,10 +216,13 @@ public sealed class AcceptanceStopReviewTests : AcceptanceStopHarness
         await DraftsOnAsync(connection);
         AsAdmin();
         await AnswerAsync(connection.Id, CallForServiceMessage.OfficerListKey, "731", InterfaceAgencyCodes.CodeOf(Supervisor));
-        await ImportAsync(connection, [.. Enumerable.Range(1, 5).Select(Call)]);
+        await ImportAsync(connection, [.. Enumerable.Range(1, 4).Select(Call)]);
         ChangeAccount(Officer, u => u with { Roles = null! });
-        // Five calls and a minute later one that is clean: it is accepted beside their first tries, and they go on failing.
+        await MakeDraftsAsync();
+        // Four tries failed, which is one fewer than stops acceptance: a clean call is accepted beside them. They go on failing, and a fifth with them.
         await ImportAsync(connection, Call(6) with { Badge = "731" });
+        await MakeDraftsAsync();
+        await ImportAsync(connection, Call(5));
         await FailEveryTryAsync();
         Assert.Equal(1, await AcceptedAsync());
         Assert.Equal(5, (await DecisionsAsync()).Count(d => d.Outcome == InterfaceAcceptanceOutcomes.Left));

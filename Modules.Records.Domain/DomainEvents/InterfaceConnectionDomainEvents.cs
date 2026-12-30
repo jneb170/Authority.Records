@@ -34,6 +34,15 @@ public sealed record InterfaceMessagesSentBackDomainEvent(
     int Messages) : DomainEvent;
 
 /// <summary>
+/// A batch past the connection's number was let through to automatic acceptance (PR 23, A28): by a person who confirmed its count, or with nobody asked
+/// because the connection takes files of any size. How many records, and what was confirmed, never which.
+/// </summary>
+/// <param name="FileRuleRevision">The version of the connection's choice for files that let it through: who set it is in the connection's history.</param>
+public sealed record InterfaceBatchLetThroughDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, Guid BatchId, string Origin, string LetThrough, int Size, int? Reports, int? Corrections,
+    int FileRuleRevision) : DomainEvent;
+
+/// <summary>
 /// A person had many of a connection's records sent again (PR 12b): which, in words without a record (<paramref name="What"/>), and how many; null for a period,
 /// where the number beside what then left would tell the audit log's readers of one that a court order holds back.
 /// </summary>

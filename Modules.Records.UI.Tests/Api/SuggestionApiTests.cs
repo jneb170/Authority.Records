@@ -16,7 +16,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// The review queue over HTTP (roadmap 1G.0 PR 5b) against the real host: a dispatch file's calls suggest reports, a supervisor reads,
 /// accepts, rejects and undoes them, the refusals and their codes, an existing report linked to its call, and the drafts started by themselves (D17).
 /// </summary>
-public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+public sealed partial class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     private const string Connections = "/api/v1/interfaces/connections", Suggestions = "/api/v1/suggestions", Incidents = "/api/v1/incidents";
     private const string Caller = "Quillfeather Marisol", Remark = "Zanzibarred query result";
@@ -396,7 +396,10 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         // Started again by one person, with a reason of the list and no other.
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{path}/resume", new { reason = "BecauseISaySo" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{path}/resume", new { })).StatusCode);
-        var started = await JsonAsync(await admin.PostAsync($"{path}/resume", new { reason = "MappingChecked" }));
+        var again = await JsonAsync(await admin.PostAsync($"{path}/resume", new { reason = "MappingChecked" }));
+        var started = again.GetProperty("acceptance");
+        // Nothing came while it was stopped, so there is nothing to confirm.
+        Assert.Equal(JsonValueKind.Null, again.GetProperty("batch").ValueKind);
         Assert.Equal((false, JsonValueKind.Null), (started.GetProperty("stopped").GetBoolean(), started.GetProperty("stop").ValueKind));
         var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"))).EnumerateArray().Take(2).Select(h => h.GetProperty("summary").GetString()).ToList();
         Assert.Equal("Automatic acceptance started again: the new matching was checked against real messages.", history[0]);

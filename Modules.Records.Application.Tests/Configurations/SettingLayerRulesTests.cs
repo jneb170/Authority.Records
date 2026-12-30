@@ -258,6 +258,18 @@ public sealed class SettingLayerRulesTests
         }
     }
 
+    /// <summary>
+    /// The requirement of a second person for an agency's interfaces ends with a second person of that agency (roadmap 1G.0 PR 23, second part, automatic
+    /// acceptance A13): a region's value or lock would end it with one.
+    /// </summary>
+    [Fact]
+    public void A_region_holds_no_requirement_of_a_second_person_for_interfaces()
+    {
+        var definition = SettingsCatalog.Find(ConfigurationKeys.InterfaceSecondPersonActivates)!;
+        Assert.False(SettingLayerRules.HeldByRegion(definition));
+        Assert.Equal(SettingScope.Agency, definition.Scope);
+    }
+
     [Fact]
     public void A_region_layer_is_refused_on_a_setting_that_belongs_to_one_agency()
     {

@@ -6,7 +6,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import type { AcceptanceBatch } from './batches';
 import type { FileBatch, FileConnection } from './fileImportQueries';
+import { aBatch as anAcceptanceBatch } from './testConnection';
 
 let setBatch: (id: string | undefined) => void = () => undefined;
 const navigate = vi.fn(({ search }: { search: { batch?: string } }) => {
@@ -36,6 +38,8 @@ const answer = (data: unknown) => Promise.resolve({ data });
 /** Holds the upload's answer back, for what happens meanwhile. */
 let uploadWaits = Promise.resolve();
 let readFails = false;
+/** The upload as it stands once its count is confirmed. */
+let confirmed: FileBatch | undefined;
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   unwrap: async (send: () => Promise<{ data: unknown }>) => (await send()).data,
@@ -45,6 +49,11 @@ vi.mock('../../api/client', async (original) => ({
         ? Promise.reject(new TypeError('Failed to fetch'))
         : answer(path.endsWith('file-connections') ? connections : batches.length > 1 ? batches.shift() : batches[0]),
     POST: (path: string, init: { params: { path: { id: string } }; body: File; headers: object }) => {
+      if (path.endsWith('/confirm')) {
+        sent(path, init.params.path, init.body);
+        batches = [confirmed ?? aBatch()];
+        return answer(undefined);
+      }
       sent(path, init.params.path.id, init.body.name, init.headers);
       return uploadWaits.then(() => answer({ batchId: 'b1', items: 3 }));
     },
@@ -97,6 +106,7 @@ beforeEach(() => {
   batches = [aBatch()];
   uploadWaits = Promise.resolve();
   readFails = false;
+  confirmed = undefined;
   vi.clearAllMocks();
 });
 
@@ -154,6 +164,57 @@ it('stops following when the work is done, or has gone on too long', () => {
   expect(after(1000, aBatch({ finished: false }))).toBe(false);
   expect(after(0)).toBe(false);
   expect(after(1, aBatch({ finished: false }), 'error')).toBe(false);
+  // Every call read, the engine may still be accepting what they brought: that is followed as well, more slowly.
+  const accepting = (change: Partial<AcceptanceBatch>) => aBatch({ acceptance: anAcceptanceBatch(change) });
+  expect(after(1, accepting({ state: 'Accepting' }))).toBeGreaterThan(after(1, aBatch({ finished: false })) as number);
+  expect(after(1, accepting({ state: 'Accepting', connectionLive: false }))).toBe(false);
+  expect(after(1, accepting({ state: 'WaitsForConfirmation' }))).toBe(false);
+  // One who confirms a count late starts another look.
+  expect(after(1000, accepting({ state: 'Accepting' }))).toBe(false);
+  const later = fileBatchQuery('live', 'b1', 1000).refetchInterval as (q: unknown) => number | false;
+  expect(later({ state: { data: accepting({ state: 'Accepting' }), dataUpdateCount: 1001, status: 'success' } })).toBe(
+    5_000,
+  );
+});
+
+it('shows the count of a large file where it was uploaded, and goes on once it is confirmed', async () => {
+  const large = { messages: 45, counts: [{ outcome: 'Suggested' as const, heldCause: null, messages: 45 }] };
+  batches = [aBatch({ ...large, acceptance: anAcceptanceBatch() })];
+  confirmed = aBatch({
+    ...large,
+    acceptance: anAcceptanceBatch({ state: 'Done', reportsMade: 40, correctionsMade: 1 }),
+  });
+  const { container } = mount('b1');
+  const waiting = await screen.findByRole('list', { name: 'Accepted automatically' });
+  expect(waiting).toHaveTextContent('40 draft reports and 1 correction can be accepted automatically.');
+  expect((await axe(container)).violations).toEqual([]);
+  await userEvent.click(screen.getByRole('button', { name: 'Accept 40 draft reports and 1 correction' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept them' }));
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    '/api/v1/interfaces/batches/{batchId}/confirm',
+    { batchId: anAcceptanceBatch().id },
+    { reports: 40, corrections: 1 },
+  );
+  expect(await screen.findByText('Worked through')).toBeInTheDocument();
+  expect(waiting).toHaveTextContent('40 draft reports and 1 correction accepted automatically.');
+});
+
+it('says nothing of acceptance while the calls are still being read, or where a person answers each one', async () => {
+  batches = [
+    aBatch({
+      finished: false,
+      counts: [{ outcome: 'Waiting', heldCause: null, messages: 3 }],
+      acceptance: anAcceptanceBatch({ state: 'Counting' }),
+    }),
+  ];
+  const { unmount } = mount('b1');
+  await screen.findByText('0 of 3 worked through');
+  expect(screen.queryByRole('list', { name: 'Accepted automatically' })).toBeNull();
+  unmount();
+  batches = [aBatch({ acceptance: null })];
+  mount('b1');
+  await screen.findByText('Every call in the file has been worked through.');
+  expect(screen.queryByRole('list', { name: 'Accepted automatically' })).toBeNull();
 });
 
 it('offers to check again once it stopped following an upload whose counts never move', async () => {

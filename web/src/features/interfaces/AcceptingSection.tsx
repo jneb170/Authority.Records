@@ -3,7 +3,8 @@
 // turn connections on sets it. Turning a kind on asks first, since nobody then looks before a report changes; turning it off
 // does not. Where the agency requires a second person, a change that accepts more waits until someone else confirms it.
 // Since PR 23 a kind can also be on trial (the engine decides, keeps its decision and changes nothing), and the section shows
-// what stopped the connection's acceptance, "Start again" and the limits it stops itself at (AcceptanceStop.tsx).
+// what stopped the connection's acceptance, "Start again" and the limits it stops itself at (AcceptanceStop.tsx), what came
+// together and waits for its count to be confirmed (AcceptanceBatches.tsx), and how large that may be unasked (FileRule.tsx).
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -15,21 +16,26 @@ import { TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { AcceptanceBatches } from './AcceptanceBatches';
 import { LimitsPart, StoppedNotice } from './AcceptanceStop';
 import {
   acceptanceQuery,
   confirmAcceptance,
   confirmAcceptanceLimits,
+  confirmFileRule,
   putAwayAcceptanceNote,
   resumeAcceptance,
   setAcceptance,
   setAcceptanceLimits,
+  setFileRule,
   takeBackAcceptanceLimits,
   takeBackAcceptanceProposal,
+  takeBackFileRule,
   type Acceptance,
   type AcceptanceRule,
   type Connection,
 } from './api';
+import { FileRulePart } from './FileRule';
 import styles from './interfaces.module.css';
 
 /** A change of a rule on its way: what the server answered, and the words that tell it. */
@@ -139,13 +145,15 @@ export function AcceptingSection({
           isBusy={isBusy}
           when={when}
           onResume={(reason) =>
-            onChange(
-              async () => ({
-                acceptance: await resumeAcceptance(id, reason),
-                notice: 'Automatic acceptance is started again. What waited stays in Incoming review for a person.',
-              }),
-              'Could not start automatic acceptance again',
-            )
+            onChange(async () => {
+              const { acceptance: started, batch } = await resumeAcceptance(id, reason);
+              return {
+                acceptance: started,
+                notice: batch
+                  ? 'Automatic acceptance is started again. What waited is listed under Incoming data: confirm its count, or leave it to a person.'
+                  : 'Automatic acceptance is started again.',
+              };
+            }, 'Could not start automatic acceptance again')
           }
         />
       )}
@@ -199,6 +207,14 @@ export function AcceptingSection({
             </p>
           )}
         </StatusMessage>
+      )}
+      <AcceptanceBatches connectionId={id} stopped={data.stopped} when={when} />
+      {(data.week.accepted > 0 || data.week.leftToPerson > 0 || data.week.undone > 0) && (
+        <p>
+          In the last 7 days: <strong>{data.week.accepted.toLocaleString('en-US')}</strong> accepted automatically,{' '}
+          <strong>{data.week.leftToPerson.toLocaleString('en-US')}</strong> left to a person,{' '}
+          <strong>{data.week.undone.toLocaleString('en-US')}</strong> undone.
+        </p>
       )}
       {!anyOn && !data.stopped && data.kinds.length > 0 && (
         <p>Nothing is accepted automatically: a person accepts or rejects each one in Incoming review.</p>
@@ -281,6 +297,46 @@ export function AcceptingSection({
                 notice: 'The limits that were proposed are taken back.',
               }),
               'Could not take back the limits that were proposed',
+            )
+          }
+        />
+      )}
+      {(anyAsked || data.stopped || data.files.proposal) && (
+        <FileRulePart
+          key={[data.files.revision, data.files.anySize, data.files.largestUnasked].join(':')}
+          rule={data.files}
+          secondPersonRequired={data.secondPersonRequired}
+          canChange={canChange}
+          isBusy={isBusy}
+          when={when}
+          onSave={(anySize, largest) =>
+            onChange(async () => {
+              const answer = await setFileRule(id, anySize, largest, data.files.revision);
+              return {
+                acceptance: answer.acceptance,
+                notice:
+                  answer.outcome === 'Proposed'
+                    ? 'The size is proposed. It takes effect when a second person confirms it.'
+                    : 'The size is saved. It holds for what comes from now.',
+              };
+            }, 'Could not save the size')
+          }
+          onConfirm={() =>
+            onChange(
+              async () => ({
+                acceptance: await confirmFileRule(id, data.files.revision),
+                notice: 'The size is confirmed. It holds for what comes from now.',
+              }),
+              'Could not confirm the size',
+            )
+          }
+          onTakeBack={() =>
+            onChange(
+              async () => ({
+                acceptance: await takeBackFileRule(id, data.files.revision),
+                notice: 'The size that was proposed is taken back.',
+              }),
+              'Could not take back the size that was proposed',
             )
           }
         />

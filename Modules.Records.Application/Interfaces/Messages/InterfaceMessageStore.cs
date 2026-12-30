@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -132,9 +133,14 @@ public static class InterfaceMessageStore
         var firstReceivedUtc = await FileFirstReceivedAsync(db, connection, digests, cancellationToken);
 
         var batchId = Guid.NewGuid();
+        // Accepted together too, by its count (PR 23, A28), where the engine considers what the connection brings.
+        var acceptance = connection.Status == InterfaceConnectionStatus.Live && handedInBy.UserId is { } uploader
+            ? await AcceptanceBatches.MakeAsync(
+                db, connection, InterfaceAcceptanceBatchOrigins.File, contents.Count, uploader, receivedUtc, cancellationToken, id: batchId)
+            : null;
         for (var i = 0; i < contents.Count; i++)
             await MakeAsync(db, protector, connection, messageType, contents[i], digests[i], sourceId: null, handedInBy, receivedUtc,
-                new InterfaceBatchPlace(batchId, i + 1, firstReceivedUtc), cancellationToken);
+                new InterfaceBatchPlace(batchId, i + 1, firstReceivedUtc, acceptance?.Id), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return new InterfaceBatchReceipt(batchId, contents.Count);
     }

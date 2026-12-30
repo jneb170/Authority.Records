@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Abstractions;
@@ -28,9 +29,10 @@ public sealed record InterfaceFileReceiptDto(Guid BatchId, int Items);
 public sealed record InterfaceBatchCountDto(InterfaceMessageOutcome Outcome, InterfaceHeldCause? HeldCause, int Messages);
 
 /// <summary>What has become of an uploaded file so far. <paramref name="Finished"/> once none of its messages is waiting.</summary>
+/// <param name="Acceptance">What of it is accepted automatically, and the count that waits to be confirmed (PR 23, A28); null where the engine considers nothing of it.</param>
 public sealed record InterfaceBatchDto(
     Guid BatchId, Guid ConnectionId, string ConnectionName, bool TestMode, DateTime ReceivedUtc, string UploadedBy, int Messages, bool Finished,
-    IReadOnlyList<InterfaceBatchCountDto> Counts);
+    IReadOnlyList<InterfaceBatchCountDto> Counts, InterfaceAcceptanceBatchDto? Acceptance = null);
 
 /// <summary>The agency's live connections a file can be uploaded to, for the daily import.</summary>
 [RequiresPermission(Permissions.InterfaceReview)]
@@ -197,7 +199,7 @@ public sealed class GetInterfaceFileConnectionsHandler(IApplicationDbContext db,
     }
 }
 
-public sealed class GetInterfaceBatchHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users)
+public sealed class GetInterfaceBatchHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users, ICurrentUserContext currentUser)
     : IRequestHandler<GetInterfaceBatchQuery, InterfaceBatchDto?>, IRequestHandler<GetInterfaceTestBatchQuery, InterfaceBatchDto?>
 {
     public Task<InterfaceBatchDto?> Handle(GetInterfaceBatchQuery request, CancellationToken cancellationToken) =>
@@ -219,13 +221,17 @@ public sealed class GetInterfaceBatchHandler(IApplicationDbContext db, ITenantPr
             .Select(g => new { g.Key.Outcome, g.Key.HeldCause, Messages = g.Count() })
             .ToListAsync(cancellationToken);
         var connection = await db.InterfaceConnections.AsNoTracking()
-            .Where(c => c.Id == first.ConnectionId && c.AgencyId == agencyId).Select(c => c.Name).FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(c => c.Id == first.ConnectionId && c.AgencyId == agencyId, cancellationToken);
+        var acceptance = first.TestMode || connection is null
+            ? null
+            : await db.InterfaceAcceptanceBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId && b.AgencyId == agencyId, cancellationToken);
         return new InterfaceBatchDto(
-            batchId, first.ConnectionId, connection ?? string.Empty, first.TestMode, first.ReceivedUtc,
+            batchId, first.ConnectionId, connection?.Name ?? string.Empty, first.TestMode, first.ReceivedUtc,
             first.ReceivedByUserId is { } by ? await users.GetDisplayNameAsync(by, cancellationToken) ?? "A former user" : "A connected system",
             counts.Sum(c => c.Messages),
             counts.All(c => c.Outcome != InterfaceMessageOutcome.Waiting),
             counts.OrderBy(c => c.Outcome).ThenBy(c => c.HeldCause)
-                .Select(c => new InterfaceBatchCountDto(c.Outcome, c.HeldCause == InterfaceHeldCause.None ? null : c.HeldCause, c.Messages)).ToList());
+                .Select(c => new InterfaceBatchCountDto(c.Outcome, c.HeldCause == InterfaceHeldCause.None ? null : c.HeldCause, c.Messages)).ToList(),
+            acceptance is null ? null : (await AcceptanceBatches.ReadAsync(db, connection!, [acceptance], users, currentUser, cancellationToken))[0]);
     }
 }

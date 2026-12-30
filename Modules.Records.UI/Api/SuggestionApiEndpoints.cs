@@ -29,13 +29,13 @@ public static class SuggestionApiEndpoints
         var suggestions = api.MapGroup("/suggestions").WithTags("Suggestions");
 
         suggestions.MapGet("/", (SuggestionQueueView? view, InterfaceSuggestionKind? kind, Guid? connectionId, Guid? callId, int? page, int? pageSize,
-                    ISender sender, CancellationToken ct) =>
+                    SuggestionAnsweredBy? answered, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetSuggestionsPageQuery(
-                    view ?? SuggestionQueueView.Open, kind, connectionId, callId, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct))
+                    view ?? SuggestionQueueView.Open, kind, connectionId, callId, page ?? 1, pageSize ?? ListPaging.DefaultPageSize, answered), ct))
             .Produces<SuggestionPageDto>()
             .WithSummary("One page of the review queue: what outside systems' messages propose for the agency's records")
             .WithDescription("Needs interface.review. view is Open (the default: those that wait, the longest waiting first), Accepted, Rejected, "
-                + "Undone or Settled (nobody has to answer any more). kind, connectionId and callId narrow it. withheld is how many of the "
+                + "Undone or Settled (nobody has to answer any more). kind, connectionId and callId narrow it, and answered: Automatically (the engine accepted it) or APerson. withheld is how many of the "
                 + "agency's suggestions wait that you may not see, whatever the filters. overdue marks one that has waited longer than the "
                 + $"agency's setting. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         suggestions.MapGet("/counts", (ISender sender, CancellationToken ct) => sender.Send(new GetSuggestionCountsQuery(), ct))
@@ -142,6 +142,7 @@ public static class SuggestionApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSuggestionRefusal>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceReportField>());
         options.Converters.Add(new JsonStringEnumConverter<SuggestionQueueView>());
+        options.Converters.Add(new JsonStringEnumConverter<SuggestionAnsweredBy>());
     }
 
     /// <summary>The body of <c>POST /suggestions/{id}/accept</c>.</summary>

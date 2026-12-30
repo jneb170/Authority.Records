@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -89,7 +90,17 @@ public static class InterfaceMessageApiEndpoints
             .WithSummary("Process every message of one cause again")
             .WithDescription("Needs interface.replay. The group is one of GET /interfaces/messages/groups, by its connectionId, outcome, heldCause and "
                 + "reasonKey. Those never sent back go first, then the oldest, 5,000 at most: left says how many are still to send. Those whose content is no longer kept stay "
-                + "as they are. Refused for a connection that is not receiving (interface.message.connection).");
+                + "as they are. acceptanceBatchId is the batch they are accepted with, whose count is confirmed when it is large; null where the "
+                + "connection accepts nothing. Refused for a connection that is not receiving (interface.message.connection).");
+
+        messages.MapPost("/batches/{batchId:guid}/confirm", async (Guid batchId, ConfirmBatchCountRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ConfirmInterfaceReplayCountCommand(batchId, body.Reports, body.Corrections), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Confirm the count of messages that were processed again")
+            .WithDescription("Needs interface.replay. " + InterfaceAcceptanceApiEndpoints.ConfirmRules);
     }
 
     public static void AddJsonConverters(JsonSerializerOptions options)

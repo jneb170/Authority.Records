@@ -70,7 +70,7 @@ public sealed class InboundMessageWorkerOptions
 /// </para>
 /// <para>
 /// This worker never saves an incident, arrest, citation or case (D24): the pass runs inside <see cref="InterfaceEngineWork"/>,
-/// and the context refuses such a save. The draft of a call it reads is <see cref="CallDraftWorker"/>'s to make (D17).
+/// and the context refuses such a save. The draft of a call it reads is <see cref="AcceptanceWorker"/>'s to make (D17).
 /// </para>
 /// </remarks>
 public sealed class InboundMessageWorker(

@@ -12,7 +12,7 @@ import type { MessagesSearch, TrafficSearch } from './listSearch';
 import { needsAttention, type Deliveries, type Delivery } from './deliveries';
 import type { StateReport, StateReports } from './stateReports';
 import type { Message, MessageGroup, MessageItem } from './messages';
-import { aCadConnection } from './testConnection';
+import { aBatch, aCadConnection } from './testConnection';
 
 type Search = Record<string, unknown>;
 let setSearch: (change: (prev: Search) => Search) => void = () => undefined;
@@ -154,6 +154,7 @@ vi.mock('../../api/client', async (original) => ({
       if (path.endsWith('/messages/{id}')) return answer(opened);
       if (path.endsWith('/interfaces/messages'))
         return answer({ items, totalCount: items.length, pageNumber: 1, pageSize: 50, days: 90, recordCallsLeftOut });
+      if (path.endsWith('/acceptance/batches/{batchId}')) return answer(aBatch({ origin: 'ProcessedAgain', size: 23 }));
       if (path.endsWith('/traffic')) return answer(traffic(init.params?.query));
       if (path.endsWith('/numbering-breaks')) return answer(breaks(init.params?.query));
       if (path.endsWith('/connections/{id}')) return answer(connection);
@@ -265,7 +266,7 @@ it('processes a cause again once it is confirmed, and says how many ended the sa
   // Others came in meanwhile and still wait: what was sent back is through all the same.
   const others = { ...waiting, messages: 9, sentBack: 0 };
   groups = [[group()], [waiting], [waiting], [others, group({ messages: 2, canProcessAgain: 2 })]];
-  post.mockResolvedValue({ messages: 23, left: 4 });
+  post.mockResolvedValue({ messages: 23, left: 4, acceptanceBatchId: aBatch().id });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const press = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   monitor();
@@ -283,6 +284,9 @@ it('processes a cause again once it is confirmed, and says how many ended the sa
   await act(() => vi.advanceTimersByTimeAsync(4_500));
   expect(await screen.findByText('They have been worked through.')).toBeInTheDocument();
   expect(screen.getByText('2 messages with this cause are left.')).toBeInTheDocument();
+  // What they would change is one batch, whose count is confirmed where they were sent back.
+  expect(await screen.findByRole('heading', { name: '23 messages processed again' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Accept 40 draft reports and 1 correction' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '9 messages waiting' })).toBeInTheDocument();
   // Nothing is asked again after that.
   const before = reads('/groups');

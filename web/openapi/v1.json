@@ -10198,6 +10198,23 @@
         ],
         "type": "object"
       },
+      "ConfirmBatchCountRequest": {
+        "properties": {
+          "corrections": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reports": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reports",
+          "corrections"
+        ],
+        "type": "object"
+      },
       "ConfirmCourtOrderCloseBody": {
         "properties": {
           "outcome": {
@@ -10309,6 +10326,18 @@
         "required": [
           "requestEventId",
           "confirm"
+        ],
+        "type": "object"
+      },
+      "ConfirmSecondPersonEndRequest": {
+        "properties": {
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposedAtUtc"
         ],
         "type": "object"
       },
@@ -25786,17 +25815,194 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceBatchDto": {
+        "properties": {
+          "acceptanceStopped": {
+            "type": "boolean"
+          },
+          "confirmedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectionLive": {
+            "type": "boolean"
+          },
+          "corrections": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "correctionsMade": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "forAPerson": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "letThrough": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "letThroughUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "madeBy": {
+            "type": "string"
+          },
+          "madeUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mayConfirm": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reports": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "reportsMade": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceBatchState"
+          },
+          "toDo": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "madeBy",
+          "madeUtc",
+          "size",
+          "state",
+          "reports",
+          "corrections",
+          "reportsMade",
+          "correctionsMade",
+          "toDo",
+          "forAPerson",
+          "letThrough",
+          "letThroughUtc",
+          "confirmedBy",
+          "mayConfirm",
+          "connectionLive",
+          "acceptanceStopped"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceBatchState": {
+        "enum": [
+          "Counting",
+          "WaitsForConfirmation",
+          "NothingToAccept",
+          "Accepting",
+          "Done"
+        ]
+      },
       "InterfaceAcceptanceChange": {
         "enum": [
           "Set",
           "Proposed"
         ]
       },
+      "InterfaceAcceptanceDisagreementDto": {
+        "properties": {
+          "answeredUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "callNumber": {
+            "type": "string"
+          },
+          "callReceivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personDid": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "suggestionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggestionId",
+          "callId",
+          "callNumber",
+          "callReceivedUtc",
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "personDid",
+          "answeredUtc"
+        ],
+        "type": "object"
+      },
       "InterfaceAcceptanceDto": {
         "properties": {
           "connectionId": {
             "format": "uuid",
             "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/InterfaceFileRuleDto"
           },
           "kinds": {
             "items": {
@@ -25832,6 +26038,9 @@
               "null",
               "string"
             ]
+          },
+          "week": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceWeekDto"
           }
         },
         "required": [
@@ -25842,7 +26051,9 @@
           "stoppedUtc",
           "retired",
           "limits",
-          "stop"
+          "stop",
+          "files",
+          "week"
         ],
         "type": "object"
       },
@@ -26040,6 +26251,22 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceReasonCountDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/InterfaceNoDraftReason"
+          }
+        },
+        "required": [
+          "reason",
+          "count"
+        ],
+        "type": "object"
+      },
       "InterfaceAcceptanceResumeReasonDto": {
         "properties": {
           "key": {
@@ -26138,6 +26365,28 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceStartedAgainDto": {
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+          },
+          "batch": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceBatchDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "acceptance",
+          "batch"
+        ],
+        "type": "object"
+      },
       "InterfaceAcceptanceStopDto": {
         "properties": {
           "agreementDue": {
@@ -26149,6 +26398,12 @@
               "null",
               "string"
             ]
+          },
+          "latest": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceLatestAcceptanceDto"
+            },
+            "type": "array"
           },
           "leftWaiting": {
             "format": "int32",
@@ -26184,7 +26439,127 @@
           "agreementReviewDue",
           "leftWaiting",
           "matchingChangedSince",
-          "resumeReasons"
+          "resumeReasons",
+          "latest"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceTriedDto": {
+        "properties": {
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "considered": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "disagreements": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceDisagreementDto"
+            },
+            "type": "array"
+          },
+          "disagreementsTotal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fromUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "leftToPerson": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceReasonCountDto"
+            },
+            "type": "array"
+          },
+          "notAsked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notReached": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "same": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "toUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "unanswered": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "wouldAccept": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "fromUtc",
+          "toUtc",
+          "considered",
+          "notReached",
+          "wouldAccept",
+          "same",
+          "changed",
+          "rejected",
+          "unanswered",
+          "leftToPerson",
+          "disagreements",
+          "disagreementsTotal",
+          "pageNumber",
+          "pageSize",
+          "notAsked"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceWeekDto": {
+        "properties": {
+          "accepted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fromUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "leftToPerson": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "undone": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fromUtc",
+          "accepted",
+          "leftToPerson",
+          "undone"
         ],
         "type": "object"
       },
@@ -26304,6 +26679,16 @@
       },
       "InterfaceBatchDto": {
         "properties": {
+          "acceptance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceBatchDto"
+              }
+            ]
+          },
           "batchId": {
             "format": "uuid",
             "type": "string"
@@ -27203,6 +27588,87 @@
         ],
         "type": "object"
       },
+      "InterfaceFileRuleDto": {
+        "properties": {
+          "anySize": {
+            "type": "boolean"
+          },
+          "default": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "largestUnasked": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proposal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceFileRuleProposalDto"
+              }
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anySize",
+          "largestUnasked",
+          "minimum",
+          "maximum",
+          "default",
+          "revision",
+          "proposal"
+        ],
+        "type": "object"
+      },
+      "InterfaceFileRuleProposalDto": {
+        "properties": {
+          "anySize": {
+            "type": "boolean"
+          },
+          "lapsesUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "largestUnasked": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedByMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "anySize",
+          "largestUnasked",
+          "proposedBy",
+          "proposedByMe",
+          "proposedAtUtc",
+          "lapsesUtc"
+        ],
+        "type": "object"
+      },
       "InterfaceHeldCause": {
         "enum": [
           "None",
@@ -27356,6 +27822,31 @@
           "takesKeys",
           "canMake",
           "keys"
+        ],
+        "type": "object"
+      },
+      "InterfaceLatestAcceptanceDto": {
+        "properties": {
+          "acceptedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InterfaceSuggestionKind"
+          },
+          "suggestionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "undone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "suggestionId",
+          "kind",
+          "acceptedUtc",
+          "undone"
         ],
         "type": "object"
       },
@@ -28682,8 +29173,7 @@
           "LargeChange",
           "NumberInUse",
           "CorrectedOften",
-          "CallMayRepeat",
-          null
+          "CallMayRepeat"
         ]
       },
       "InterfacePreviewItemDto": {
@@ -28856,6 +29346,13 @@
       },
       "InterfaceProcessAgainDto": {
         "properties": {
+          "acceptanceBatchId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "left": {
             "format": "int32",
             "type": "integer"
@@ -29173,6 +29670,53 @@
         "required": [
           "name",
           "examples"
+        ],
+        "type": "object"
+      },
+      "InterfaceSecondPersonDto": {
+        "properties": {
+          "endProposal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceSecondPersonProposalDto"
+              }
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required",
+          "endProposal"
+        ],
+        "type": "object"
+      },
+      "InterfaceSecondPersonProposalDto": {
+        "properties": {
+          "byMe": {
+            "type": "boolean"
+          },
+          "lapsesUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposedBy",
+          "byMe",
+          "proposedAtUtc",
+          "lapsesUtc"
         ],
         "type": "object"
       },
@@ -32431,6 +32975,24 @@
           "id",
           "number",
           "dueOn"
+        ],
+        "type": "object"
+      },
+      "LookBackRequest": {
+        "properties": {
+          "options": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "options"
         ],
         "type": "object"
       },
@@ -56699,6 +57261,30 @@
         ],
         "type": "object"
       },
+      "SetFileRuleRequest": {
+        "properties": {
+          "anySize": {
+            "type": "boolean"
+          },
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "largestUnasked": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "anySize",
+          "largestUnasked",
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
       "SetHiddenForRequest": {
         "properties": {
           "hidden": {
@@ -59325,6 +59911,13 @@
           "earlier"
         ],
         "type": "object"
+      },
+      "SuggestionAnsweredBy": {
+        "enum": [
+          "Automatically",
+          "APerson",
+          null
+        ]
       },
       "SuggestionCountsDto": {
         "properties": {
@@ -85924,7 +86517,7 @@
     },
     "/api/v1/interfaces/batches/{batchId}": {
       "get": {
-        "description": "Needs interface.review. How many of its items ended each way: Stored (a call added or brought up to date), Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still Waiting. finished is true once none is waiting. Counts only: nothing an item holds.",
+        "description": "Needs interface.review. How many of its items ended each way: Stored (a call added or brought up to date), Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still Waiting. finished is true once none is waiting. acceptance says what of it is accepted automatically and the count that waits to be confirmed; null where the connection accepts nothing. Counts only: nothing an item holds.",
         "parameters": [
           {
             "in": "path",
@@ -85949,6 +86542,48 @@
           }
         },
         "summary": "What has become of an uploaded file",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/batches/{batchId}/confirm": {
+      "post": {
+        "description": "Needs interface.review. reports and corrections are the count as read: another by now is a 409 (concurrency), to read again. The engine then takes exactly those, each decided afresh, and no more. Refused (422) while the batch is still being processed (interface.acceptance.batch-counting), when it was let through already (interface.acceptance.batch-let-through) or holds nothing to accept (interface.acceptance.batch-empty), while the connection is not live (interface.acceptance.not-live) or its acceptance is stopped (interface.acceptance.stopped), and for a demo visitor (interface.acceptance.demo).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBatchCountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceBatchDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm the count of an uploaded file",
         "tags": [
           "Interfaces"
         ]
@@ -86080,6 +86715,133 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/acceptance/batches": {
+      "get": {
+        "description": "Needs interface.read. A batch is a file (origin File), messages processed again (ProcessedAgain), what the connection held while it was paused (PutLive) or what a stop left (StartedAgain). Those that wait for a person to confirm their count, those being accepted, then the latest of the others. state is Counting (still being processed), WaitsForConfirmation (reports and corrections are the count), NothingToAccept, Accepting or Done. letThrough is Small, NoPersonNeeded (the connection takes files of any size), Confirmed, or null while it waits. Counts only: which records is in the review queue.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceAcceptanceBatchDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What came to a connection together and is accepted together",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/batches/{batchId}": {
+      "get": {
+        "description": "Needs interface.read. As one of GET /acceptance/batches.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceBatchDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One batch of a connection, with its count and how far it has come",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/batches/{batchId}/confirm": {
+      "post": {
+        "description": "Needs interface.activate. For a batch of origin PutLive or StartedAgain; another is not found here: a file's is confirmed at POST /interfaces/batches/{batchId}/confirm and a replayed group's at POST /interfaces/messages/batches/{batchId}/confirm. reports and corrections are the count as read: another by now is a 409 (concurrency), to read again. The engine then takes exactly those, each decided afresh, and no more. Refused (422) while the batch is still being processed (interface.acceptance.batch-counting), when it was let through already (interface.acceptance.batch-let-through) or holds nothing to accept (interface.acceptance.batch-empty), while the connection is not live (interface.acceptance.not-live) or its acceptance is stopped (interface.acceptance.stopped), and for a demo visitor (interface.acceptance.demo).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBatchCountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceBatchDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm the count of what a pause or a stop held",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/acceptance/carried-over-note/put-away": {
       "post": {
         "description": "Needs interface.activate. Clears carriedOverFrom on the connection's rules; the rules themselves stand as they are.",
@@ -86107,6 +86869,131 @@
           }
         },
         "summary": "Put away the note on rules the upgrade carried over",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/files": {
+      "put": {
+        "description": "Needs interface.activate. anySize: files of any size are accepted automatically with nobody asked. largestUnasked (1 to 1,000): otherwise, and for messages processed again or held while the connection was paused, more records than this wait until a person confirms the count. outcome is Set when it stands as asked, and Proposed when it lets larger files through and the agency requires a second person: it then waits for someone else to confirm it, for 7 days, and only what accepts less of it holds at once. The stops for undone acceptances and for errors hold for files of any size. Refused (400) for a number out of its bounds, (422) for a retired connection (interface.connection.retired); 409 concurrency when it changed since expectedRevision (files.revision of GET).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFileRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceSetDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set how large a file may be before a person confirms its count",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/files/confirm": {
+      "post": {
+        "description": "Needs interface.activate. Refused (422) to the person who proposed it (interface.second-person), and when nothing waits or the proposal is older than 7 days (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, as the second person, what was proposed for files",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/files/proposal": {
+      "delete": {
+        "description": "Needs interface.activate. What holds stands. expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take back what was proposed for files",
         "tags": [
           "Interfaces"
         ]
@@ -86239,7 +87126,7 @@
     },
     "/api/v1/interfaces/connections/{id}/acceptance/resume": {
       "post": {
-        "description": "Needs interface.activate. reason is one of stop.resumeReasons. The stop is cleared and the limits count from now; what waited meanwhile stays in the review queue for a person. It takes no second person. Refused (422) when acceptance is not stopped (interface.acceptance.not-stopped), while the review date of the connection's agreement is past (interface.acceptance.agreement-due: record the review first), and for a retired connection.",
+        "description": "Needs interface.activate. reason is one of stop.resumeReasons. The stop is cleared and the limits count from now. batch is what the stop left, with its count: confirm it to have the engine take it, or leave it in the review queue for people; null when it left nothing. It takes no second person. Refused (422) when acceptance is not stopped (interface.acceptance.not-stopped), while the review date of the connection's agreement is past (interface.acceptance.agreement-due: record the review first), and for a retired connection.",
         "parameters": [
           {
             "in": "path",
@@ -86266,7 +87153,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                  "$ref": "#/components/schemas/InterfaceAcceptanceStartedAgainDto"
                 }
               }
             },
@@ -86379,6 +87266,72 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/look-back": {
+      "post": {
+        "description": "Needs interface.read and either interface.configure or interface.activate. Changes nothing. Each suggestion of the kind that a person answered is judged as of its answer: wouldAccept, and of those how many the person did the same with, changed or rejected (disagreements lists these, the latest 100), and how many the rule would have left to a person, by reason. The latest 500 answered are asked; notReached is how many more there were. options tries other values of the kind's options. Of the suggestions you may see. notAsked says what could not be known any more. Refused (422) for a kind this version does not have (interface.acceptance.kind) or an option out of its bounds (interface.acceptance.options). It counts as a search: a user who has two running is refused (429, search-busy).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LookBackRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceTriedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Try a kind's rule on what people answered in the last 90 days",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/acceptance/{kind}/proposal": {
       "delete": {
         "description": "Needs interface.activate. The proposer or anyone else who may set the rules; the rule stands as it was. expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).",
@@ -86423,6 +87376,72 @@
           }
         },
         "summary": "Take back what was proposed for a kind",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/trial": {
+      "get": {
+        "description": "Needs interface.read and either interface.configure or interface.activate. The counts of the look back, for what arrived while the kind was on trial: unanswered is how many nobody has answered yet. disagreements is paged. Of the suggestions you may see.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceTriedDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "summary": "What a kind on trial decided in the last 90 days, and what people did",
         "tags": [
           "Interfaces"
         ]
@@ -88924,6 +89943,41 @@
         ]
       }
     },
+    "/api/v1/interfaces/messages/batches/{batchId}/confirm": {
+      "post": {
+        "description": "Needs interface.replay. reports and corrections are the count as read: another by now is a 409 (concurrency), to read again. The engine then takes exactly those, each decided afresh, and no more. Refused (422) while the batch is still being processed (interface.acceptance.batch-counting), when it was let through already (interface.acceptance.batch-let-through) or holds nothing to accept (interface.acceptance.batch-empty), while the connection is not live (interface.acceptance.not-live) or its acceptance is stopped (interface.acceptance.stopped), and for a demo visitor (interface.acceptance.demo).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBatchCountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Confirm the count of messages that were processed again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/messages/groups": {
       "get": {
         "description": "Needs interface.read. One entry per cause on a connection, however many messages it holds up: failed ones first, then held ones, then those that wait. reasonKey names the reason in the other message routes; canProcessAgain says how many can go back now, and whyNot why none can. A retired connection's only when it is asked for by connectionId.",
@@ -88960,7 +90014,7 @@
     },
     "/api/v1/interfaces/messages/process-again": {
       "post": {
-        "description": "Needs interface.replay. The group is one of GET /interfaces/messages/groups, by its connectionId, outcome, heldCause and reasonKey. Those never sent back go first, then the oldest, 5,000 at most: left says how many are still to send. Those whose content is no longer kept stay as they are. Refused for a connection that is not receiving (interface.message.connection).",
+        "description": "Needs interface.replay. The group is one of GET /interfaces/messages/groups, by its connectionId, outcome, heldCause and reasonKey. Those never sent back go first, then the oldest, 5,000 at most: left says how many are still to send. Those whose content is no longer kept stay as they are. acceptanceBatchId is the batch they are accepted with, whose count is confirmed when it is large; null where the connection accepts nothing. Refused for a connection that is not receiving (interface.message.connection).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -89083,6 +90137,98 @@
           }
         },
         "summary": "Process one held or failed message again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/second-person": {
+      "get": {
+        "description": "Needs interface.read. It is switched on as the setting InterfaceSecondPersonActivates. Switching it off is proposed and confirmed here: the setting's own routes, a reset and an imported configuration refuse it (configuration.second-person).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSecondPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Whether a second person must put interface changes live, and a proposal to end that",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/second-person/end": {
+      "delete": {
+        "description": "Needs interface.activate. The requirement stands. Refused (422) when nothing waits (configuration.no-proposal).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSecondPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take that proposal back",
+        "tags": [
+          "Interfaces"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.config and interface.activate. The requirement stands until someone else confirms, for 7 days at most. Refused (422) when nothing is required (configuration.no-proposal).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSecondPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Propose that one person may put interface changes live again",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/second-person/end/confirm": {
+      "post": {
+        "description": "Needs interface.activate. proposedAtUtc is the proposal's, as read: another since is a 409 (concurrency). Refused (422) to who proposed it (configuration.second-person), and when nothing waits or the proposal is older than 7 days (configuration.no-proposal).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmSecondPersonEndRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceSecondPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, as the second person, that one person may do it again",
         "tags": [
           "Interfaces"
         ]
@@ -101954,7 +103100,7 @@
     },
     "/api/v1/suggestions": {
       "get": {
-        "description": "Needs interface.review. view is Open (the default: those that wait, the longest waiting first), Accepted, Rejected, Undone or Settled (nobody has to answer any more). kind, connectionId and callId narrow it. withheld is how many of the agency's suggestions wait that you may not see, whatever the filters. overdue marks one that has waited longer than the agency's setting. pageSize defaults to 50; over 200 is a 400.",
+        "description": "Needs interface.review. view is Open (the default: those that wait, the longest waiting first), Accepted, Rejected, Undone or Settled (nobody has to answer any more). kind, connectionId and callId narrow it, and answered: Automatically (the engine accepted it) or APerson. withheld is how many of the agency's suggestions wait that you may not see, whatever the filters. overdue marks one that has waited longer than the agency's setting. pageSize defaults to 50; over 200 is a 400.",
         "parameters": [
           {
             "in": "query",
@@ -102000,6 +103146,13 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "answered",
+            "schema": {
+              "$ref": "#/components/schemas/SuggestionAnsweredBy"
             }
           }
         ],

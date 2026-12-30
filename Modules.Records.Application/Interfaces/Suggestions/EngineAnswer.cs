@@ -56,7 +56,8 @@ internal static class EngineAnswer
     /// Leaves it in the review queue, with <paramref name="reason"/> when there is something to say. Under a <paramref name="rule"/> the
     /// decision is kept as a row in the same save (PR 23, A9), unless nothing is said: a report under a court order and a call that has its
     /// report get no row, so no count tells of either. Where the rule writes nothing (a trial, or acceptance is stopped) the queue is
-    /// told nothing either (A10): a reviewer who read the engine's answer would no longer be a check on it.
+    /// told nothing either (A10): a reviewer who read the engine's answer would no longer be a check on it. In a batch that waits for its count
+    /// the reason is said, since no confirmation will have this one accepted (A28).
     /// </summary>
     public static async Task<EngineAnswerResult> LeaveAsync(
         IApplicationDbContext db, InterfaceSuggestion suggestion, RuleInForce? rule, InterfaceNoDraftReason? reason, DateTime nowUtc,
@@ -64,14 +65,14 @@ internal static class EngineAnswer
     {
         if (rule is not null && reason is not null)
             db.InterfaceAcceptanceDecisions.Add(rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Left, reason, nowUtc));
-        suggestion.LeaveToPerson(rule is { WritesNothing: true } ? null : reason);
+        suggestion.LeaveToPerson(rule is { WritesNothing: true, WaitsForCount: false } ? null : reason);
         await db.SaveChangesAsync(cancellationToken);
         return EngineAnswerResult.LeftToPerson;
     }
 
     /// <summary>
-    /// It was clean, and the rule writes nothing (a trial, or acceptance is stopped): the decision is kept and the suggestion waits for a
-    /// person as it would with the kind off, with nothing said to the queue (A10, A16).
+    /// It was clean, and the rule writes nothing (a trial, acceptance is stopped, or its batch waits for its count): the decision is kept and the
+    /// suggestion waits for a person as it would with the kind off, with nothing said to the queue (A10, A16, A28).
     /// </summary>
     public static async Task<EngineAnswerResult> WouldAcceptAsync(
         IApplicationDbContext db, InterfaceSuggestion suggestion, RuleInForce rule, DateTime nowUtc, CancellationToken cancellationToken)
@@ -85,10 +86,30 @@ internal static class EngineAnswer
     /// <summary>
     /// The rule of <paramref name="kind"/> in force on the suggestion's connection now, or null when the engine does not consider that kind
     /// there (roadmap 1G.0 PR 22, automatic acceptance, A2): see <see cref="RuleAsync(IApplicationDbContext, Guid, Guid, InterfaceAcceptanceKind, CancellationToken)"/>.
+    /// For a suggestion of a batch that is not let through the rule writes nothing (PR 23, A28): the engine decides, and what is clean waits for
+    /// a person to confirm the batch's count (<see cref="RuleInForce.WaitsForCount"/>).
     /// </summary>
-    public static Task<RuleInForce?> RuleAsync(
+    public static async Task<RuleInForce?> RuleAsync(
         IApplicationDbContext db, InterfaceSuggestion suggestion, InterfaceAcceptanceKind kind, CancellationToken cancellationToken) =>
-        RuleAsync(db, suggestion.ConnectionId, suggestion.AgencyId, kind, cancellationToken);
+        await RuleAsync(db, suggestion.ConnectionId, suggestion.AgencyId, kind, cancellationToken) switch
+        {
+            { WritesNothing: false } rule when !await IsLetThroughAsync(db, suggestion, cancellationToken) => rule with { WritesNothing = true, WaitsForCount = true },
+            var rule => rule,
+        };
+
+    /// <summary>
+    /// Whether the engine may act on the suggestion as far as its batch goes (A28): it is live traffic; or nobody had to be asked about its batch; or a
+    /// person confirmed it with the batch's count. What a file brought with no batch, or one this release cannot read, waits: the release before this one
+    /// stored such files, and asks nobody about them.
+    /// </summary>
+    private static async Task<bool> IsLetThroughAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken)
+    {
+        if (suggestion.AcceptanceBatchId is not { } batchId)
+            return await IsLiveAsync(db, suggestion, cancellationToken);
+        var batch = await db.InterfaceAcceptanceBatches.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .SingleOrDefaultAsync(b => b.Id == batchId && b.ConnectionId == suggestion.ConnectionId && b.AgencyId == suggestion.AgencyId, cancellationToken);
+        return batch?.LetsThrough(suggestion) == true;
+    }
 
     /// <summary>
     /// The same of the connection <paramref name="connectionId"/> of <paramref name="agencyId"/>. The engine works in no agency, so each read
@@ -119,7 +140,7 @@ internal static class EngineAnswer
             && InterfaceAcceptanceKinds.OfTheCheckbox.All(key => rules.Exists(r => r.Kind == key && r.IsOn)))
             return null;
         return rules.SingleOrDefault(r => r.Kind == kind.Key) is { IsAsked: true } rule
-            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision, rule.PositionNow, stopped || !rule.IsOn)
+            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision, rule.PositionNow, rule.ChangedAtUtc, stopped || !rule.IsOn)
             : null;
     }
 
@@ -168,7 +189,7 @@ internal static class EngineAnswer
 
     /// <summary>
     /// Whether what asked for the suggestion's answer is live traffic: a connected system sent it with its key. What a person uploaded in a
-    /// file is not, and does not count toward the limit on acceptances in an hour (A16; the owner, 28 December 2026). By the message that
+    /// file is not, nor is any other batch (A28), and neither counts toward the limit on acceptances in an hour (A16; the owner, 28 December 2026). By the message that
     /// asked last (<see cref="InterfaceSuggestion.AskedLive"/>), whichever proposed it first.
     /// </summary>
     public static async Task<bool> IsLiveAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken) =>
@@ -189,9 +210,14 @@ internal sealed record WouldHaveAccepted
 /// <summary>
 /// A rule the engine considers a suggestion under: the kind, its options as this release reads them, the rule's revision and position.
 /// </summary>
-/// <param name="WritesNothing">True on trial, and while the connection's acceptance is stopped: the decision is kept and nothing else is written.</param>
+/// <param name="SetUtc">When it came to be as it is: what was received before that waits for a person (A14; <see cref="InterfaceSuggestion.AskEngine"/>).</param>
+/// <param name="WritesNothing">
+/// True on trial, while the connection's acceptance is stopped, and for one of a batch that waits for its count: the decision is kept and nothing else is written.
+/// </param>
+/// <param name="WaitsForCount">True when only that is why: the kind is on, acceptance is not stopped, and the batch is not let through (A28).</param>
 internal sealed record RuleInForce(
-    InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision, InterfaceAcceptancePosition Position, bool WritesNothing)
+    InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision, InterfaceAcceptancePosition Position, DateTime SetUtc, bool WritesNothing,
+    bool WaitsForCount = false)
 {
     /// <summary>The row that keeps what was decided about <paramref name="suggestion"/> under this rule (A9).</summary>
     public InterfaceAcceptanceDecision Decides(InterfaceSuggestion suggestion, string outcome, InterfaceNoDraftReason? reason, DateTime atUtc) =>

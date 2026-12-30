@@ -30,6 +30,9 @@ export const interfaceKeys = {
   history: (id: string) => ['interfaces', 'connection', id, 'history'] as const,
   mappings: (id: string) => ['interfaces', 'connection', id, 'mappings'] as const,
   acceptance: (id: string) => ['interfaces', 'connection', id, 'acceptance'] as const,
+  /** What came together and is accepted together (batches.ts). */
+  batches: (id: string) => ['interfaces', 'connection', id, 'acceptance-batches'] as const,
+  secondPerson: ['interfaces', 'second-person'] as const,
 };
 
 export const connectorsQuery = queryOptions({
@@ -154,7 +157,37 @@ export const takeBackAcceptanceLimits = (id: string, expectedRevision: number) =
     }),
   );
 
-/** Starts a connection's acceptance again after a stop, with one of the stop's reasons. */
+/**
+ * Sets how large a file, or anything else that comes at one time, may be before a person confirms its count. Any size or a larger
+ * number is answered `Proposed` where a second person is required.
+ */
+export const setFileRule = (id: string, anySize: boolean, largestUnasked: number, expectedRevision: number) =>
+  unwrap(() =>
+    api.PUT('/api/v1/interfaces/connections/{id}/acceptance/files', {
+      params: { path: { id } },
+      body: { anySize, largestUnasked, expectedRevision },
+    }),
+  );
+
+export const confirmFileRule = (id: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/interfaces/connections/{id}/acceptance/files/confirm', {
+      params: { path: { id } },
+      body: { expectedRevision },
+    }),
+  );
+
+export const takeBackFileRule = (id: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/interfaces/connections/{id}/acceptance/files/proposal', {
+      params: { path: { id }, query: { expectedRevision } },
+    }),
+  );
+
+/**
+ * Starts a connection's acceptance again after a stop, with one of the stop's reasons. What the stop left is answered as one batch,
+ * for a person to confirm its count or leave, or as null where it left nothing.
+ */
 export const resumeAcceptance = (id: string, reason: string) =>
   unwrap(() =>
     api.POST('/api/v1/interfaces/connections/{id}/acceptance/resume', {
@@ -178,6 +211,7 @@ export async function acceptanceChanged(queryClient: QueryClient, acceptance: Ac
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(acceptance.connectionId), exact: true }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.history(acceptance.connectionId) }),
+    queryClient.invalidateQueries({ queryKey: interfaceKeys.batches(acceptance.connectionId) }),
   ]);
 }
 
@@ -211,5 +245,23 @@ export async function connectionChanged(queryClient: QueryClient, connection: Co
     queryClient.invalidateQueries({ queryKey: interfaceKeys.lists }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.activity }),
     queryClient.invalidateQueries({ queryKey: interfaceKeys.history(connection.id) }),
+    // Turned on again, what waited in the pause is a batch.
+    queryClient.invalidateQueries({ queryKey: interfaceKeys.batches(connection.id) }),
   ]);
 }
+
+// The agency's requirement of a second person for its interfaces (the setting InterfaceSecondPersonActivates): read with
+// interface.read. Whoever may change the setting proposes to end it, and another holder of interface.activate confirms.
+export type SecondPerson = components['schemas']['InterfaceSecondPersonDto'];
+
+export const secondPersonQuery = queryOptions({
+  queryKey: interfaceKeys.secondPerson,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/interfaces/second-person', { signal })),
+});
+
+export const proposeSecondPersonEnd = () => unwrap(() => api.POST('/api/v1/interfaces/second-person/end'));
+
+export const confirmSecondPersonEnd = (proposedAtUtc: string) =>
+  unwrap(() => api.POST('/api/v1/interfaces/second-person/end/confirm', { body: { proposedAtUtc } }));
+
+export const takeBackSecondPersonEnd = () => unwrap(() => api.DELETE('/api/v1/interfaces/second-person/end'));

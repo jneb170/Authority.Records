@@ -21,7 +21,18 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 // The review queue (roadmap 1G.0 PR 5b, D13 to D15). Every read goes through WhereVisibleTo, so a suggestion about a call its reader
 // may not see is not listed and not found; the queue says only how many of those wait.
 
+/// <summary>Who answered a suggestion (roadmap 1G.0 PR 23, automatic acceptance).</summary>
+public enum SuggestionAnsweredBy
+{
+    /// <summary>The engine accepted it: nobody did, whoever undid it since.</summary>
+    Automatically = 1,
+
+    /// <summary>A person accepted or rejected it.</summary>
+    APerson,
+}
+
 /// <summary>One page of the review queue. The open ones the longest waiting first; the others the latest answered first.</summary>
+/// <param name="Answered">Only those the engine answered, or only those a person did; null for either. Of those that wait there are none.</param>
 [RequiresPermission(Permissions.InterfaceReview)]
 [Audited(AuditKind.List)]
 public sealed record GetSuggestionsPageQuery(
@@ -30,7 +41,8 @@ public sealed record GetSuggestionsPageQuery(
     Guid? ConnectionId = null,
     Guid? CallId = null,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<SuggestionPageDto>;
+    int PageSize = ListPaging.DefaultPageSize,
+    SuggestionAnsweredBy? Answered = null) : IRequest<SuggestionPageDto>;
 
 /// <summary>How many suggestions wait, for the menu.</summary>
 [RequiresPermission(Permissions.InterfaceReview)]
@@ -53,6 +65,7 @@ public sealed class GetSuggestionsPageValidator : AbstractValidator<GetSuggestio
     {
         this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
         RuleFor(x => x.View).IsInEnum();
+        RuleFor(x => x.Answered).IsInEnum().When(x => x.Answered is not null);
         // "Unknown" is what a later release's name reads as, never one to ask for.
         RuleFor(x => x.Kind).IsInEnum().NotEqual(InterfaceSuggestionKind.Unknown).When(x => x.Kind is not null);
     }
@@ -82,6 +95,8 @@ public sealed class GetSuggestionsPageHandler(IApplicationDbContext db, ITenantP
             query = query.Where(s => s.ConnectionId == connectionId);
         if (request.CallId is { } callId)
             query = query.Where(s => s.CallId == callId);
+        if (request.Answered is { } answered)
+            query = query.Where(s => s.AnsweredUtc != null && (s.AnsweredByUserId == null) == (answered == SuggestionAnsweredBy.Automatically));
 
         var ordered = request.View == SuggestionQueueView.Open
             ? query.OrderBy(s => s.MadeUtc).ThenBy(s => s.Id)

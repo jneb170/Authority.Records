@@ -55,6 +55,8 @@ public sealed class InterfaceMessageConfiguration : IEntityTypeConfiguration<Int
         // What needs a person, for the monitor's groups and the alert every page's menu reads (PR 9): few of the agency's messages.
         builder.HasIndex(x => new { x.AgencyId, x.ReceivedUtc }, "IX_InterfaceMessages_NeedsPerson")
                .HasFilter("\"Outcome\" IN ('Held', 'Failed')");
+        // The messages of an acceptance batch, asked whether any still waits (1G.0 PR 23, A28).
+        builder.HasIndex(x => x.AcceptanceBatchId).HasFilter("\"AcceptanceBatchId\" IS NOT NULL");
         builder.HasIndex(x => x.BatchId)
                .HasFilter("\"BatchId\" IS NOT NULL")
                .HasDatabaseName("IX_InterfaceMessages_Batch");

@@ -8,12 +8,15 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { unsavedChanges } from '../../components/useUnsavedGuard';
 import type { Acceptance, Connection, ConnectionActivity, MappingVersion } from './api';
+import type { AcceptanceBatch } from './batches';
 import type { ConnectionKeys } from './connectionKeys';
 import {
+  aBatch,
   aCadConnection,
   aConnection,
   anAcceptance,
   aStop,
+  theFileRule,
   theLimits,
   cadFile,
   correctionRule,
@@ -67,6 +70,17 @@ const setAcceptanceLimits = vi.fn();
 const confirmAcceptanceLimits = vi.fn();
 const takeBackAcceptanceLimits = vi.fn();
 const resumeAcceptance = vi.fn();
+const setFileRule = vi.fn();
+const confirmFileRule = vi.fn();
+const takeBackFileRule = vi.fn();
+let batches: AcceptanceBatch[] = [];
+vi.mock('./batches', async (original) => ({
+  ...(await original<typeof import('./batches')>()),
+  acceptanceBatchesQuery: (id: string) => ({
+    queryKey: ['interfaces', 'connection', id, 'acceptance-batches'],
+    queryFn: () => Promise.resolve(batches),
+  }),
+}));
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   const answers = (queryKey: readonly unknown[], answer: () => unknown) => ({
@@ -113,6 +127,10 @@ vi.mock('./api', async (original) => {
     confirmAcceptanceLimits: (...args: unknown[]) => confirmAcceptanceLimits(...args) as unknown,
     takeBackAcceptanceLimits: (...args: unknown[]) => takeBackAcceptanceLimits(...args) as unknown,
     resumeAcceptance: (...args: unknown[]) => resumeAcceptance(...args) as unknown,
+    setFileRule: (...args: unknown[]) => setFileRule(...args) as unknown,
+    confirmFileRule: (...args: unknown[]) => confirmFileRule(...args) as unknown,
+    takeBackFileRule: (...args: unknown[]) => takeBackFileRule(...args) as unknown,
+    secondPersonQuery: answers(real.interfaceKeys.secondPerson, () => ({ required: false, endProposal: null })),
   };
 });
 
@@ -147,6 +165,7 @@ beforeEach(() => {
   acceptance = anAcceptance();
   acceptanceProblem = undefined;
   activity = [traffic()];
+  batches = [];
   mappings = [];
   mappingsFail = false;
   connectionFails = undefined;
@@ -503,7 +522,13 @@ describe('a connection', () => {
     acceptance = anAcceptance({
       stopped: true,
       stoppedUtc: '2026-12-20T15:00:00Z',
-      stop: aStop({ leftWaiting: 4 }),
+      stop: aStop({
+        leftWaiting: 4,
+        latest: [
+          { suggestionId: 's1', kind: 'NewReport', acceptedUtc: '2026-12-20T14:58:00Z', undone: true },
+          { suggestionId: 's2', kind: 'ReportChange', acceptedUtc: '2026-12-20T14:55:00Z', undone: false },
+        ],
+      }),
       kinds: [draftRule({ position: 'On', revision: 1 })],
     });
     const { container } = await open(aCadConnection({ status: 'Live' }));
@@ -512,14 +537,21 @@ describe('a connection', () => {
       'More changes arrived within an hour than this connection may accept automatically.',
     );
     expect(section).toHaveTextContent('4 that would have been accepted wait there now.');
+    // The latest decisions stand beside the stop (A17), for one who may open them.
     expect(
-      within(section).getByRole('link', { name: 'Read the latest accepted changes in Incoming review' }),
+      within(section)
+        .getByRole('link', { name: /^Draft report, .*08:58/ })
+        .closest('li'),
+    ).toHaveTextContent('undone since');
+    expect(within(section).getByRole('link', { name: /^Correction of a report, .*08:55/ })).toBeInTheDocument();
+    expect(
+      within(section).getByRole('link', { name: 'Read all that was accepted in Incoming review' }),
     ).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(within(section).getByRole('button', { name: 'Start again' }));
     const question = await screen.findByRole('alertdialog', { name: 'Start automatic acceptance again?' });
-    expect(question).toHaveTextContent('Starting again accepts none of it.');
+    expect(question).toHaveTextContent('What waited while it was stopped is not accepted by this.');
     // The reason is the person's own statement: none is chosen for them, and without one nothing starts.
     await userEvent.click(within(question).getByRole('button', { name: 'Start again' }));
     expect(question).toHaveTextContent('Choose why it is started again.');
@@ -529,10 +561,19 @@ describe('a connection', () => {
       await screen.findByRole('option', { name: 'That much data was expected, and what was accepted is right' }),
     );
     expect(question).not.toHaveTextContent('Choose why it is started again.');
-    resumeAcceptance.mockResolvedValue(anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] }));
+    const left = aBatch({ origin: 'StartedAgain', size: 4, reports: 4, corrections: 0, forAPerson: 0 });
+    batches = [left];
+    resumeAcceptance.mockResolvedValue({
+      acceptance: anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] }),
+      batch: left,
+    });
     await userEvent.click(within(question).getByRole('button', { name: 'Start again' }));
     expect(resumeAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'VolumeWasRight');
-    expect(await screen.findByText(/Automatic acceptance is started again/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Automatic acceptance is started again\. What waited is listed/),
+    ).toBeInTheDocument();
+    // What the stop left is one batch, whose count they confirm or leave.
+    expect(await within(section).findByRole('button', { name: 'Accept 4 draft reports' })).toBeInTheDocument();
     expect(within(section).queryByText('Automatic acceptance is stopped')).toBeNull();
   });
 
@@ -656,6 +697,49 @@ describe('a connection', () => {
     expect(confirmAcceptanceLimits).toHaveBeenCalledExactlyOnceWith(connection.id, 1);
     expect(await screen.findByText(/The limits are confirmed/)).toBeInTheDocument();
     expect(within(section).getByRole('textbox', { name: /Most automatic changes in an hour/ })).toHaveValue('200');
+  });
+
+  it('sets how large a file may be unasked, and says the last week in three numbers', async () => {
+    acceptance = anAcceptance({
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+      files: theFileRule({ revision: 2 }),
+      week: { fromUtc: '2026-12-22T15:00:00Z', accepted: 1204, leftToPerson: 31, undone: 2 },
+    });
+    const { container } = await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent(
+      'In the last 7 days: 1,204 accepted automatically, 31 left to a person, 2 undone.',
+    );
+    await userEvent.click(within(section).getByRole('checkbox', { name: 'Accept files of any size without asking' }));
+    setFileRule.mockResolvedValue({
+      outcome: 'Proposed',
+      acceptance: anAcceptance({
+        ...acceptance,
+        files: theFileRule({
+          revision: 3,
+          proposal: {
+            anySize: true,
+            largestUnasked: 30,
+            proposedBy: 'Ada Admin',
+            proposedByMe: false,
+            proposedAtUtc: '2026-12-29T15:00:00Z',
+            lapsesUtc: '2027-01-05T15:00:00Z',
+          },
+        }),
+      }),
+    });
+    await userEvent.click(within(section).getByRole('button', { name: 'Save the size' }));
+    expect(setFileRule).toHaveBeenCalledExactlyOnceWith(connection.id, true, 30, 2);
+    expect(await screen.findByText(/^The size is proposed\./)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    confirmFileRule.mockResolvedValue(
+      anAcceptance({ ...acceptance, files: theFileRule({ anySize: true, revision: 4 }) }),
+    );
+    await userEvent.click(within(section).getByRole('button', { name: 'Confirm the size' }));
+    expect(confirmFileRule).toHaveBeenCalledExactlyOnceWith(connection.id, 3);
+    expect(await screen.findByText(/^The size is confirmed\./)).toBeInTheDocument();
+    expect(within(section).getByRole('checkbox', { name: 'Accept files of any size without asking' })).toBeChecked();
   });
 
   it('shows what is set to one who may not change it, and nothing where nothing comes in', async () => {

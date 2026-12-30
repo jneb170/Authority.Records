@@ -41,6 +41,39 @@ public static class InterfaceApiEndpoints
                 + "its codes have no answer. Of test messages while the connection is in set-up or test (testMode), otherwise of live ones, "
                 + "over the days the agency keeps a message's content, or the 7 days a test message is kept (days). Counts only: no message is named.");
 
+        // The agency's second-person requirement, and its end, which takes a second person too (PR 23).
+        interfaces.MapGet("/second-person", (ISender sender, CancellationToken ct) => sender.Send(new GetInterfaceSecondPersonQuery(), ct))
+            .Produces<InterfaceSecondPersonDto>()
+            .WithSummary("Whether a second person must put interface changes live, and a proposal to end that")
+            .WithDescription("Needs interface.read. It is switched on as the setting InterfaceSecondPersonActivates. Switching it off is proposed and confirmed "
+                + "here: the setting's own routes, a reset and an imported configuration refuse it (configuration.second-person).");
+        interfaces.MapPost("/second-person/end", async (ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ProposeInterfaceSecondPersonEndCommand(), ct);
+                return await sender.Send(new GetInterfaceSecondPersonQuery(), ct);
+            })
+            .Produces<InterfaceSecondPersonDto>()
+            .WithSummary("Propose that one person may put interface changes live again")
+            .WithDescription("Needs admin.config and interface.activate. The requirement stands until someone else confirms, for 7 days at most. Refused (422) when "
+                + "nothing is required (configuration.no-proposal).");
+        interfaces.MapPost("/second-person/end/confirm", async (ConfirmSecondPersonEndRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ConfirmInterfaceSecondPersonEndCommand(body.ProposedAtUtc), ct);
+                return await sender.Send(new GetInterfaceSecondPersonQuery(), ct);
+            })
+            .Produces<InterfaceSecondPersonDto>()
+            .WithSummary("Confirm, as the second person, that one person may do it again")
+            .WithDescription("Needs interface.activate. proposedAtUtc is the proposal's, as read: another since is a 409 (concurrency). Refused (422) to who proposed "
+                + "it (configuration.second-person), and when nothing waits or the proposal is older than 7 days (configuration.no-proposal).");
+        interfaces.MapDelete("/second-person/end", async (ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new TakeBackInterfaceSecondPersonEndCommand(), ct);
+                return await sender.Send(new GetInterfaceSecondPersonQuery(), ct);
+            })
+            .Produces<InterfaceSecondPersonDto>()
+            .WithSummary("Take that proposal back")
+            .WithDescription("Needs interface.activate. The requirement stands. Refused (422) when nothing waits (configuration.no-proposal).");
+
         var connections = interfaces.MapGroup("/connections");
 
         connections.MapGet("/", (bool? includeRetired, ISender sender, CancellationToken ct) =>
@@ -171,6 +204,9 @@ public static class InterfaceApiEndpoints
         await sender.Send(change, ct);
         return await sender.Send(new GetInterfaceConnectionQuery(id), ct);
     }
+
+    /// <summary>The body of <c>POST /interfaces/second-person/end/confirm</c>.</summary>
+    public sealed record ConfirmSecondPersonEndRequest([property: JsonRequired] DateTime ProposedAtUtc);
 
     /// <summary>The body of <c>POST /interfaces/connections</c>.</summary>
     public sealed record CreateInterfaceConnectionRequest(string? ConnectorKey, string? Name);

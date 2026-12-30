@@ -181,6 +181,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"DueSinceUtc\" IS NOT NULL)", predicates["IX_InterfaceSendStates_Due"]);
         // The draft worker reads only the suggestions it is to make a draft of, the one asked for first leading (roadmap 1G.0, D17).
         Assert.Equal("(\"DraftDueUtc\" IS NOT NULL)", predicates["IX_InterfaceSuggestions_DraftDueUtc"]);
+        // The messages and the changes of what is accepted together by its count; live traffic is in none (roadmap 1G.0 PR 23, A28).
+        Assert.Equal("(\"AcceptanceBatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_AcceptanceBatchId"]);
+        Assert.Equal("(\"AcceptanceBatchId\" IS NOT NULL)", predicates["IX_InterfaceSuggestions_AcceptanceBatchId"]);
         // A record that could not be sent and changed since waits again: it is no longer one that needs a person.
         Assert.Equal("(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))", predicates["IX_InterfaceSendStates_Failed"]);
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
@@ -228,6 +231,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             OpenInterfaceRule,
             "(\"DueSinceUtc\" IS NOT NULL)",
             "(\"DraftDueUtc\" IS NOT NULL)",
+            "(\"AcceptanceBatchId\" IS NOT NULL)",
             "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
             "(\"CompletedAtUtc\" IS NULL)",

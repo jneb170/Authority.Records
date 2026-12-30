@@ -12,10 +12,10 @@ using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Interfaces;
 
-/// <summary>Settings for <see cref="CallDraftWorker"/>, section <c>Interfaces:CallDraftWorker</c>.</summary>
-public sealed class CallDraftWorkerOptions
+/// <summary>Settings for <see cref="AcceptanceWorker"/>, section <c>Interfaces:AcceptanceWorker</c>.</summary>
+public sealed class AcceptanceWorkerOptions
 {
-    public const string SectionName = "Interfaces:CallDraftWorker";
+    public const string SectionName = "Interfaces:AcceptanceWorker";
 
     public bool Enabled { get; init; } = true;
 
@@ -29,7 +29,7 @@ public sealed class CallDraftWorkerOptions
 /// <summary>
 /// Answers the suggestions the engine is to answer itself (roadmap 1G.0, D17; PR 22, automatic acceptance): starts the draft reports of
 /// calls dispatch marks "report needed", and writes dispatch's corrections on reports, each on the connections whose rule for that kind
-/// of data is on. It takes each suggestion the inbound worker asked it for, oldest first, and has <see cref="CallDraftMaker"/> or
+/// of data is on. It takes each suggestion the inbound worker asked it for, live traffic before what came in a batch and then the oldest first, and has <see cref="CallDraftMaker"/> or
 /// <see cref="CallChangeApplier"/> decide and make it, in system mode pinned to the call's agency, one scope a suggestion. Apart from the inbound worker, so an error here never holds up a message. Register it
 /// in one host only (the UI host).
 /// </summary>
@@ -41,14 +41,14 @@ public sealed class CallDraftWorkerOptions
 /// pass runs inside <see cref="InterfaceEngineWork"/>, where the context lets a save add the one draft, or make the one correction, and refuses
 /// any other change to a record.
 /// </remarks>
-public sealed class CallDraftWorker(
+public sealed class AcceptanceWorker(
     IServiceProvider services,
     IHostApplicationLifetime lifetime,
-    IOptions<CallDraftWorkerOptions> options,
+    IOptions<AcceptanceWorkerOptions> options,
     TimeProvider time,
-    ILogger<CallDraftWorker> logger) : BackgroundService
+    ILogger<AcceptanceWorker> logger) : BackgroundService
 {
-    private readonly CallDraftWorkerOptions _options = options.Value;
+    private readonly AcceptanceWorkerOptions _options = options.Value;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -92,14 +92,16 @@ public sealed class CallDraftWorker(
             var agencies = await ServedAsync(
                 scope.ServiceProvider, await waiting.Select(s => s.AgencyId).Distinct().ToListAsync(cancellationToken), cancellationToken);
             due = await waiting.Where(s => agencies.Contains(s.AgencyId))
-                .OrderBy(s => s.DraftDueUtc).ThenBy(s => s.Id)
+                // What a system sends now goes before a batch: a file of thousands does not hold up tonight's calls (PR 23, A28). A confirmed batch is
+                // due at one moment: its reports are started, and so numbered, in the order its records were processed.
+                .OrderBy(s => s.AcceptanceBatchId != null).ThenBy(s => s.DraftDueUtc).ThenBy(s => s.MadeUtc).ThenBy(s => s.Id)
                 .Take(Math.Max(1, _options.BatchSize))
                 .Select(s => new Due(s.Id, s.Kind, s.JurisdictionId, s.AgencyId))
                 .ToListAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "The call draft worker could not list the suggestions to answer. It will try again at the next interval.");
+            logger.LogError(ex, "The acceptance worker could not list the suggestions to answer. It will try again at the next interval.");
             return 0;
         }
 
@@ -162,7 +164,32 @@ public sealed class CallDraftWorker(
             // The try is counted already, and made again after its wait. By its type only: a database's message can quote a call's number.
             logger.LogError("Suggestion {SuggestionId} could not be answered automatically ({ErrorType}). It is tried again, then left to a person.",
                 due.SuggestionId, ex.GetType().FullName);
+            await NoteTryFailedAsync(due, cancellationToken);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Says on the suggestion that its try failed, in a scope and a save of its own: the one that failed holds what could not be saved. So the connection's next
+    /// acceptance counts it at once, and the fifth in a row stops a large file there (<see cref="InterfaceSuggestion.NoteTryFailed"/>). Where even this
+    /// cannot be saved, the try is counted once its wait is over, as it was before.
+    /// </summary>
+    private async Task NoteTryFailedAsync(Due due, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(due.JurisdictionId);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
+                    .FirstOrDefaultAsync(s => s.Id == due.SuggestionId && s.AgencyId == due.AgencyId, cancellationToken) is not { } suggestion)
+                return;
+            suggestion.NoteTryFailed(time.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("That the try at suggestion {SuggestionId} failed could not be noted ({ErrorType}).", due.SuggestionId, ex.GetType().FullName);
         }
     }
 

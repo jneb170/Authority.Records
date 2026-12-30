@@ -65,7 +65,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         return (report, connection);
     }
 
-    /// <summary>The call as the connected system hands it in with its key: as an import, received from nobody.</summary>
+    /// <summary>The call as the connected system hands it in with its key: as an import, received from nobody and in no file's batch.</summary>
     private async Task SystemSendsAsync(InterfaceConnection connection, Row row)
     {
         AsAdmin();
@@ -73,7 +73,8 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         var receipt = await Send(new ImportInterfaceFileCommand(connection.Id, File(row)));
         await using (var db = CreateDb())
             Assert.Equal(1, await db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.BatchId == receipt.BatchId)
-                .ExecuteUpdateAsync(m => m.SetProperty(x => x.ReceivedByUserId, (Guid?)null).SetProperty(x => x.ReceivedByKeyId, Guid.NewGuid())));
+                .ExecuteUpdateAsync(m => m.SetProperty(x => x.ReceivedByUserId, (Guid?)null).SetProperty(x => x.ReceivedByKeyId, Guid.NewGuid())
+                    .SetProperty(x => x.AcceptanceBatchId, (Guid?)null)));
         await RunWorkerAsync();
     }
 

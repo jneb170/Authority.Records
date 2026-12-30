@@ -33,6 +33,8 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Setup/AgencyDefaults.cs"] = "Writes: a new agency's missing rows.",
         ["Modules.Records.Application/Configurations/Settings/SettingWaits.cs"] = "Writes: a setting whose loosening waits, and the change that waits.",
         ["Modules.Records.Application/Evidence/EvidenceStateChange.cs"] = "Writes: the states whose evidence rules outlast the agency's leaving them.",
+        ["Modules.Records.Application/Interfaces/Connections/InterfaceSecondPersonRequests.cs"] =
+            "Writes: a second person ends the agency's requirement of one for its interfaces; the proposal is on the row.",
 
         ["Modules.Records.Application/Configurations/Queries/GetAgencyConfiguration/GetAgencyConfigurationHandler.cs"] =
             "Returns one row as stored; what the pages' clock reads through it is held by a test here.",

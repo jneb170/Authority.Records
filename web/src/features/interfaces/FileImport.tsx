@@ -13,10 +13,12 @@ import { focusIfLost, focusWhenPresent } from '../../components/focusAfterDialog
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { BatchCard } from './AcceptanceBatches';
 import {
   batchPolls,
   dayFileProblem,
   fileBatchQuery,
+  isBeingWorkedOn,
   outcomeLines,
   uploadFile,
   type FileBatch,
@@ -98,6 +100,7 @@ export function BatchResult({
   actions?: (batch: FileBatch) => ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const [from, setFrom] = useState(0);
   const {
     data: batch,
     error,
@@ -105,7 +108,7 @@ export function BatchResult({
     refetch,
     // Read so that every read that lands renders this again, also one whose counts have not moved.
     dataUpdatedAt,
-  } = useQuery(fileBatchQuery(kind, batchId));
+  } = useQuery(fileBatchQuery(kind, batchId, from));
   const { data: settings } = useAgencySettings();
   const section = useRef<HTMLElement>(null);
   const problem = useRef<HTMLDivElement>(null);
@@ -117,7 +120,7 @@ export function BatchResult({
   const reads = dataUpdatedAt
     ? (queryClient.getQueryState(fileBatchQuery(kind, batchId).queryKey)?.dataUpdateCount ?? 0)
     : 0;
-  const stopped = reads >= batchPolls;
+  const stopped = reads >= from + batchPolls;
 
   if (isProblem(error, ProblemCodes.notFound))
     return (
@@ -145,14 +148,18 @@ export function BatchResult({
   const lines = batch ? outcomeLines(batch.counts) : [];
   const waiting = batch?.counts.find((c) => c.outcome === 'Waiting')?.messages ?? 0;
   const done = batch ? batch.messages - waiting : 0;
+  const when = (utc: string) =>
+    settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
+  // What of it is accepted automatically, once there is a count: nothing while the items are still being read, nor of a file
+  // whose connection leaves everything to a person.
+  const accepted = batch?.finished ? batch.acceptance : null;
   return (
     <section ref={section} tabIndex={-1} aria-labelledby="batch-title" className={styles.section}>
       <h2 id="batch-title">What became of the file</h2>
       {batch && settings && (
         <p className={styles.note}>
           {batch.messages.toLocaleString('en-US')} {batch.messages === 1 ? 'call' : 'calls'} to {batch.connectionName},
-          uploaded by {batch.uploadedBy} on{' '}
-          {formatInstant(utcInstant(batch.receivedUtc), settings.timeZoneId, settings.timeDisplayFormat)}
+          uploaded by {batch.uploadedBy} on {when(batch.receivedUtc)}
         </p>
       )}
       {/* Announced when it changes state, not at each count. */}
@@ -189,6 +196,21 @@ export function BatchResult({
               </li>
             );
           })}
+        </ul>
+      )}
+      {batch && accepted && (
+        <ul className={styles.rules} aria-label="Accepted automatically">
+          <BatchCard
+            connectionId={batch.connectionId}
+            batch={accepted}
+            when={when}
+            onConfirmed={async () => {
+              setFrom(reads);
+              await refetch();
+            }}
+          >
+            {isBeingWorkedOn(batch) && (stopped || error) && checkAgain}
+          </BatchCard>
         </ul>
       )}
       {batch?.finished && actions && <div className={styles.actions}>{actions(batch)}</div>}

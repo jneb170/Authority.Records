@@ -4,7 +4,7 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
-public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAudited
+public sealed partial class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAudited
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -35,8 +35,10 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
     /// <param name="confirmed">The access the request confirmed (roadmap 1.3R, R10), for the audit row; null or empty when none needed it.</param>
     public void Update(string newValue, bool? locked = null, IReadOnlyCollection<string>? confirmed = null)
     {
+        EnsureOnePersonMayChangeTo(newValue);
         var (previous, wasLocked) = (Value, Locked);
         Value = newValue;
+        ClearEndProposal();
         Locked = locked ?? Locked;
         AddDomainEvent(new AgencyConfigurationSetDomainEvent(
             Id, JurisdictionId, AgencyId, Key, Value, previous, LockChangedTo: LockChange(wasLocked), Confirmed: Named(confirmed)));
@@ -95,6 +97,7 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
             return;
         }
 
+        EnsureOnePersonMayChangeTo(value);
         var (previous, restored) = (Value, IsDeleted);
         var wasLocked = Locked && !restored;
         if (restored)
@@ -127,6 +130,8 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
         if (IsDeleted)
             return;
 
+        EnsureOnePersonMayChangeTo(null);
+        ClearEndProposal();
         var wasLocked = Locked;
         base.SoftDelete(userId);
         Locked = false;
