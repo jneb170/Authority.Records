@@ -412,7 +412,7 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         Assert.Null(await NamedByAsync(entry, By.Driver));
     }
 
-    /// <summary>What they drove says nothing of which of their entries go: whoever has some says which.</summary>
+    /// <summary>What is theirs does not make a line of one whom the crime data has as a victim: carrying it out would refuse it at the very end.</summary>
     [Fact]
     public async Task A_victim_of_the_crime_data_whose_vehicle_or_item_is_on_the_report_is_refused_when_the_line_is_added()
     {
@@ -438,6 +438,7 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         await CarryOutAsync(orderId);
     }
 
+    /// <summary>What they drove says nothing of which of their entries go: whoever has some says which.</summary>
     [Fact]
     public async Task A_witness_who_drove_as_well_is_not_taken_out_before_their_entry_is_named()
     {
@@ -484,8 +485,7 @@ public sealed class CourtOrderDriversAndOwnersTests : CourtOrderSealHarness
         {
             var refused = (await RefusedAsync(orderId)).Message;
             // Word for word what is said of somebody an arrest makes an offender: whoever may not read vehicles can read this.
-            Assert.Contains("lists somebody and does not say who it is: this person, or somebody else. Link that entry to their name record, or list this person there as an "
-                            + "entry of their own. If they were no offender in it, put them on the report in the role they had instead", refused, StringComparison.Ordinal);
+            Assert.Contains(OffenderWithoutAName, refused, StringComparison.Ordinal);
             Assert.DoesNotContain("vehicle", refused, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("drove", refused, StringComparison.OrdinalIgnoreCase);
             var witness = await PutOnReportAsync(report, own.NameId, "Witness");

@@ -493,7 +493,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await LinkRowsAsync("IncidentOffenders", null);
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
 
-        Assert.Contains("lists somebody and does not say who it is", await RefusedForAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains(OffenderWithoutAName, await RefusedForAsync(orderId), StringComparison.Ordinal);
 
         await LinkRowsAsync("IncidentOffenders", r.PersonId);
         await PlantAsync("IncidentOffenders", ("IncidentId", r.IncidentId), ("SequenceNumber", 3), ("NameId", null), ("Age", "61"), ("Sex", "M"), ("Race", "W"));
@@ -527,7 +527,12 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             ("VictimAge", "36"), ("OffenderAge", "47"), ("OffenderSex", "M"), ("OffenderRace", "W"), ("Relationship", "ST"));
         var orderId = asVictimToo ? await OrderedAsync(r, r.Suspect, r.Witness, entry) : await OrderedAsync(r, r.Suspect);
         if (asVictimToo)
-            Assert.Contains("lists somebody and does not say who it is", await RefusedForAsync(orderId), StringComparison.Ordinal);
+        {
+            // Another role on the report is no way out here: they are on it as its victim already.
+            var refused = await RefusedForAsync(orderId);
+            Assert.Contains("lists somebody and does not say who it is", refused, StringComparison.Ordinal);
+            Assert.DoesNotContain("as an offender", refused, StringComparison.Ordinal);
+        }
         await using (var linking = CreateDb())
             await linking.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"NameId\" = {r.PersonId} WHERE \"Id\" = {row}");
 

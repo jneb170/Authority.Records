@@ -60,7 +60,11 @@ internal sealed partial class CourtOrderRemoval
         public int OfNobodyListed { get; set; }
 
         /// <summary>Offenders and victims the report lists without a name record, while it lists the person as none: any of them can be the person.</summary>
-        public int OfNobodyNamed { get; set; }
+        public int OfNobodyNamed => OffendersOfNobody + VictimsOfNobody;
+
+        /// <summary>The offenders of those. Whoever was none can be put on the report as what they were instead; a victim's row says nothing of the kind.</summary>
+        public int OffendersOfNobody { get; set; }
+        public int VictimsOfNobody { get; set; }
     }
 
     /// <returns>Who each line is about, with those that only the journal's rows say.</returns>
@@ -119,10 +123,12 @@ internal sealed partial class CourtOrderRemoval
                     Refuse(report.Line, "The report's crime data for the state describes an offender it does not list, who may be this person or somebody else. "
                                         + "List that offender on the report, or clear the description.");
                 if (found.OfNobodyNamed > 0)
-                    // The same for whoever only drove: whoever may not read vehicles reads this too.
+                    // The last way out is for whoever only drove, and is told of every offender: whoever may not read vehicles reads this too.
                     Refuse(report.Line, "The report's crime data for the state lists somebody and does not say who it is: this person, or somebody else. "
-                                        + "Link that entry to their name record, or list this person there as an entry of their own. If they were no offender in it, "
-                                        + "put them on the report in the role they had instead, and say on the line that they are taken off it.");
+                                        + "Link that entry to their name record, or list this person there as an entry of their own."
+                                        + (found.OffendersOfNobody == 0 ? string.Empty
+                                            : " If they were never on the report as an offender, and no arrest or citation of theirs is on it, you can put them on it in the "
+                                              + "role they had instead, and say on the line that they are taken off it."));
             }
             if (!_incidents.TryGetValue(report.Incident, out var lines))
                 _incidents[report.Incident] = lines = [];
@@ -492,13 +498,13 @@ internal sealed partial class CourtOrderRemoval
         var numbers = gone.Select(o => o.Number).Except(moved).ToHashSet();
         // One that names nobody is the person's when none that does is, or somebody else's. The report's unknown offender is nobody's.
         if (report.CanBeAnyOffender && gone.Count == 0)
-            found.OfNobodyNamed += offenders.Count(o => o.Name is null && o.Number != IncidentOffender.UnknownSequenceNumber);
+            found.OffendersOfNobody += offenders.Count(o => o.Name is null && o.Number != IncidentOffender.UnknownSequenceNumber);
 
         var victims = await RowsAsync("IncidentVictims", "Relationships", "VictimType");
         var victimsGone = victims.Where(v => (report.VictimGoes && v.Name is { } name && report.People.Contains(name)) || _taken.Has("IncidentVictims", v.Id)).ToList();
         found.Rows.AddRange(victimsGone.Select(v => ("IncidentVictims", v.Id)));
         if (report.VictimGoes && victimsGone.Count == 0)
-            found.OfNobodyNamed += victims.Count(v => v.Name is null && NibrsCodes.PersonVictimTypes.Contains(v.Type ?? string.Empty));
+            found.VictimsOfNobody += victims.Count(v => v.Name is null && NibrsCodes.PersonVictimTypes.Contains(v.Type ?? string.Empty));
         victimsGone.RemoveAll(v => _moves.ContainsKey(("IncidentVictims", v.Id)));
         foreach (var victim in victims.Except(victimsGone))
         {
