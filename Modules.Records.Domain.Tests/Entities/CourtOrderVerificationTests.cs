@@ -180,6 +180,7 @@ public class CourtOrderVerificationTests
             new CourtOrderInspectionDetails(CourtOrderKinds.TexasProsecutor, "Example County", "Punishment", Today.AddDays(9)));
         Assert.Equal(CourtOrders.InspectionCode, Code(() => Send(inspection, CourtOrders.CertificateLetter)));
         Assert.Equal(CourtOrders.InspectionCode, Code(() => Verify(inspection)));
+        Assert.Equal(CourtOrders.InspectionCode, Code(inspection.EnsureCertificatePossible));
         Assert.Empty(inspection.LettersOwed);
         Assert.Empty(inspection.VerificationWaitsFor(3));
     }
@@ -225,6 +226,26 @@ public class CourtOrderVerificationTests
     }
 
     [Fact]
+    public void A_certificate_is_of_an_order_that_is_carried_out_to_the_last_file_and_not_forgotten()
+    {
+        var waiting = Log();
+        Assert.Equal("court-order.status", Code(waiting.EnsureCertificatePossible));
+        Add(waiting, CourtOrders.Remove);
+        CarryOut(waiting, filesToDelete: true);
+        Assert.Equal("court-order.status", Code(waiting.EnsureCertificatePossible));
+        Assert.All(CourtOrders.ClosingOutcomes, outcome => Assert.Equal("court-order.status", Code(Closed(outcome).EnsureCertificatePossible)));
+
+        CarriedOut(CourtOrderKinds.TexasExpunction, CourtOrders.Remove).EnsureCertificatePossible();
+        // One that restricts is whole after it is verified, and after it is lifted.
+        var marked = CarriedOut(CourtOrderKinds.TexasNondisclosure, CourtOrders.Restrict);
+        Verify(marked);
+        marked.EnsureCertificatePossible();
+        marked.AskLift("Order of 3 March 2027.", Clerk, Later);
+        marked.ConfirmLift(Supervisor, true, Guid.NewGuid(), Later);
+        marked.EnsureCertificatePossible();
+    }
+
+    [Fact]
     public void An_order_the_system_carries_out_again_after_a_restore_takes_no_letter_and_is_not_verified()
     {
         var order = Log();
@@ -236,6 +257,7 @@ public class CourtOrderVerificationTests
         Assert.Equal([CourtOrders.WaitsForRestore], order.VerificationWaitsFor(0));
         Assert.Equal("court-order.status", Code(() => Verify(order)));
         Assert.Equal("court-order.status", Code(() => Send(order, CourtOrders.ReturnOfRecordsLetter)));
+        Assert.Equal("court-order.status", Code(order.EnsureCertificatePossible));
         Assert.Equal("court-order.status", Code(() => order.SetAsideFoundSince([Found()], CourtOrders.DifferentPerson, null, Clerk, Later)));
     }
 
@@ -561,6 +583,7 @@ public class CourtOrderVerificationTests
             ["any version"] = () => order.EnsureVersion(null),
             ["letter"] = () => Send(order, CourtOrders.CertificateLetter),
             ["print"] = () => order.EnsureLetterPossible(CourtOrders.CertificateLetter, 0),
+            ["certificate"] = order.EnsureCertificatePossible,
             ["verify"] = () => Verify(order),
             ["found since"] = () => order.SetAsideFoundSince([Found()], CourtOrders.DifferentPerson, null, Clerk, Later),
         };

@@ -33,6 +33,7 @@ public sealed class CourtOrderHostFactsTests
     [InlineData(null)]
     [InlineData("0")]
     [InlineData("-5")]
+    [InlineData("2000000000")]
     public void Without_a_usable_number_of_days_the_host_has_not_stated_it(string? days)
     {
         var facts = days is null ? Facts() : Facts(("BackupRetentionDays", days));

@@ -166,6 +166,21 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
+    /// Refuses the certificate of an order that has none (D27): one that is not carried out to the last file, or whose person the register has forgotten. One that
+    /// restricts or seals has it after it is verified and after it is lifted as well.
+    /// </summary>
+    public void EnsureCertificatePossible()
+    {
+        EnsureNotReduced();
+        EnsureNotInspection("no certificate is made of it");
+        EnsureNotFinishedBySystem();
+        if (Status is not (CourtOrders.CarriedOut or CourtOrders.Verified))
+            throw new DomainException("court-order.status", CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed
+                ? "Files of the removed records are still being deleted. The certificate can be printed once they are gone."
+                : "Only an order that was carried out has a certificate.");
+    }
+
+    /// <summary>
     /// Records that a letter went (D10); recorded again, the day and the method are replaced. The letter of an order that found no records ends it, and the
     /// register forgets the person (D28).
     /// </summary>

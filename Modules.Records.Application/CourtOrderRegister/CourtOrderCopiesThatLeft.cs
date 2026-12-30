@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -79,14 +80,21 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
     public async Task<CourtOrderCopiesThatLeftDto?> Handle(GetCourtOrderCopiesThatLeftQuery request, CancellationToken cancellationToken)
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
-        var access = db.Access;
-        var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access)
+        var order = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
             .FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken);
         if (order is null)
             return null;
         // The list went with the person (D28): an empty one would say that nothing left.
         order.EnsureNotReduced();
+        return await ReadAsync(db, zones, users, currentUser, agencyId, order, cancellationToken);
+    }
 
+    /// <summary>The list as the caller may see it, for the order's page and for its certificate (<see cref="PrintCourtOrderCertificateCommand"/>).</summary>
+    internal static async Task<CourtOrderCopiesThatLeftDto> ReadAsync(
+        IApplicationDbContext db, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser, Guid agencyId, CourtOrder order,
+        CancellationToken cancellationToken)
+    {
+        var access = db.Access;
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         // Once the order is carried out the list is the one stored then: the rows it was read from are gone, or, of an order of nondisclosure, hold
         // what was given out since under its mark as well. Of one whose records are
@@ -99,7 +107,7 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
             ? []
             : await CourtOrderCopies.ReadAsync(
                 db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
-        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable, await ReportsOfHiddenAsync(order, readable, access, cancellationToken))).ToList();
+        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable, await ReportsOfHiddenAsync(db, order, readable, access, cancellationToken))).ToList();
         // One that the order removed can't be opened any more, by anybody.
         var incidents = (await CourtOrderRules.ReadableIdsAsync(
                 db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken))
@@ -136,8 +144,8 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
     /// order is carried out the list is read for the lines the caller sees, and a copy listed for an arrest says its report itself: were it gone afterwards, the
     /// difference would say that the report is on the order.
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, Guid>> ReportsOfHiddenAsync(
-        CourtOrder order, IReadOnlySet<Guid> readable, RecordAccess access, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyDictionary<Guid, Guid>> ReportsOfHiddenAsync(
+        IApplicationDbContext db, CourtOrder order, IReadOnlySet<Guid> readable, RecordAccess access, CancellationToken cancellationToken)
     {
         var hidden = order.ScopeLines.Where(l => !readable.Contains(l.Id)).ToList();
         var cases = await CourtOrderInvolvements.IncidentsOfAsync(
@@ -168,7 +176,7 @@ internal sealed record CourtOrderCopy(
 /// another defendant's filing packet that names the person arrested. A draft of such a packet, taken out before anything was
 /// filed, is listed too: nothing kept says whom it named, and it named the people on the report.
 /// </remarks>
-internal static class CourtOrderCopies
+internal static partial class CourtOrderCopies
 {
     /// <summary>Who a state report goes to, in any state.</summary>
     public const string StateProgram = "The state's crime reporting program";
@@ -176,8 +184,18 @@ internal static class CourtOrderCopies
     /// <summary>Who an issued blotter goes to.</summary>
     public const string Public = "The public";
 
-    /// <summary>What no store can say, told to the clerk with the list so that it is not read as complete.</summary>
-    public static readonly IReadOnlyList<string> NotListed =
+    /// <summary>
+    /// A submission to the state as a copy's reference starts with it: the month it reports and which of the month's it is. The certificate reads the month back
+    /// (<see cref="Submission"/>), because nothing else says it once the order is carried out.
+    /// </summary>
+    public static string SubmissionReference(int month, int year, int sequence) => Text($"{month:00}/{year}, submission {sequence}");
+
+    /// <summary>What <see cref="SubmissionReference"/> wrote: the month and the year.</summary>
+    [GeneratedRegex(@"^(\d{2})/(\d{4}), submission \d+")]
+    public static partial Regex Submission();
+
+    /// <summary>What no store can say, whoever reads the list: on the certificate too (<see cref="PrintCourtOrderCertificateCommand"/>).</summary>
+    public static readonly IReadOnlyList<string> NeverKnown =
     [
         "Exported lists, and printed lists of what was sent to other systems, are found through the audit trail, so one older than the trail is kept for is not listed. "
         + "Nor is a printed list that names a record only as held back for a court order or under an order of nondisclosure.",
@@ -186,6 +204,12 @@ internal static class CourtOrderCopies
         "A print or file of another record that mentions the person, but is not on this order, is not listed. Nor is a copy of a "
         + "report that an arrest or citation on this order was taken off before the list was read.",
         "A return package printed for a court, under this order or another, is not listed.",
+    ];
+
+    /// <summary>What no store can say, told to the clerk with the list so that it is not read as complete.</summary>
+    public static readonly IReadOnlyList<string> NotListed =
+    [
+        .. NeverKnown,
         "Labels and hand-off receipts for evidence taken on a report are not listed. Whoever signed for an item is in its custody history, which goes with "
         + "the report when an order removes it: read that history before the order is carried out.",
     ];
@@ -662,7 +686,7 @@ internal static class CourtOrderCopies
         foreach (var i in items)
         {
             var records = NibrsContributingRecord.Split(i.ContributingRecords).Select(r => (Guid?)r.Id).Append(i.SourceId);
-            var number = Text($"{i.ReportingMonth:00}/{i.ReportingYear}, submission {i.Sequence}");
+            var number = SubmissionReference(i.ReportingMonth, i.ReportingYear, i.Sequence);
             // One submission is one copy, however many of its reports hold the order's records: it says nothing of the incident
             // but the month it was reported in.
             found.Add(CourtOrders.StateReportCopy, i.Id, 0, records.SelectMany(reach.LinesOf),
