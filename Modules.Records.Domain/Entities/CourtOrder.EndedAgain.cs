@@ -23,13 +23,14 @@ public sealed partial class CourtOrder
     /// <summary>
     /// A restored backup has this order from before it was carried out, and the journal says that it was, and ended since. Its scope is what the journal says was
     /// carried out, whatever the backup had: a scope that was open again, a line more or a line less. A record the order let the agency keep in ordinary use has
-    /// no entry in the journal, and stays as the backup has it. So does a line of an order that let somebody see records, where its record is gone.
+    /// no entry in the journal, and stays as the backup has it. A line of an order that let somebody see records has none either: it stays where its record is
+    /// gone, and has ended with that (B11 (4)).
     /// </summary>
     /// <param name="lines">Every line the journal has of the order. Their records are gone, or as the order left them.</param>
     /// <param name="goneRecords">Of the records on the order's own lines, those that are not there.</param>
     /// <param name="today">On the agency's calendar: a record kept closed of which nobody said when to look again is looked at now.</param>
     public void CarryOutAsJournaled(
-        IReadOnlyCollection<CourtOrderMarkedLine> lines, IReadOnlySet<Guid> goneRecords, DateTime carriedOutAtUtc, DateOnly today)
+        IReadOnlyCollection<CourtOrderMarkedLine> lines, IReadOnlySet<Guid> goneRecords, DateTime carriedOutAtUtc, DateOnly today, DateTime nowUtc)
     {
         if (CarriedOutAtUtc is not null || IsFinishedBySystem || CourtOrders.FinalOutcomes.Contains(Status) || MarksRecords)
             throw new InvalidOperationException("The order is not one that can have been carried out and have ended since.");
@@ -37,7 +38,12 @@ public sealed partial class CourtOrder
                                    && !(IsInspection ? goneRecords.Contains(l.RecordId)
                                        : l is { Disposition: CourtOrders.Retain, RetainClosed: not true } && lines.All(j => j.RecordId != l.RecordId)));
         foreach (var kept in _scopeLines.Where(l => lines.All(j => j.LineId != l.Id)))
+        {
             kept.LeftAgain(carriedOutAtUtc);
+            // Every record it listed was sealed (D19), and whether everyone could open one that is gone can no longer be asked.
+            if (IsInspection)
+                kept.EndAsRemoved(wasRestricted: true, wasSealed: true, nowUtc);
+        }
         foreach (var line in lines)
         {
             if (_scopeLines.Find(l => l.Id == line.LineId) is not { } there)

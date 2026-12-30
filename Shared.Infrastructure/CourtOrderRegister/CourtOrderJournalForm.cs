@@ -39,14 +39,15 @@ internal static class CourtOrderJournalForm
         content is
         {
             RecordType: AuditSubjects.CourtOrder, Mark: null, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0,
-            Reduction: { Year: > 0, Number: > 0, KindCode: { } kind, Status: { } status, Letters: { } letters } said,
+            Reduction: { Year: > 0, Number: > 0, KindCode: { } kind, Status: { } status, Letters: { } letters, Lines: { } lines } said,
         }
         && content.RecordId != Guid.Empty
         && said.EndedAtUtc != default
         && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
         && (status == CourtOrders.Verified || CourtOrders.ForgetsPerson(effect, status))
         && letters.All(l => l is { Kind: { } letter, Method: { } method } && CourtOrders.LetterKinds.Contains(letter) && CourtOrders.Methods.Contains(method))
-        && letters.DistinctBy(l => l.Kind).Count() == letters.Count;
+        && letters.DistinctBy(l => l.Kind).Count() == letters.Count
+        && (status == CourtOrders.Verified || lines.Count == 0);
 
     /// <summary>
     /// The entry is of an order that seals, by its kind: a line that sealed, or the order's lift. The check after a restore seals again by the one and

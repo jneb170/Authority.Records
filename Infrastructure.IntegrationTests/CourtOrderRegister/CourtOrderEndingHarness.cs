@@ -61,7 +61,9 @@ public abstract class CourtOrderEndingHarness : CourtOrderRetainedLineHarness
     }
 
     /// <summary>An order that lets a prosecutor see sealed records, open for that.</summary>
-    protected async Task<Guid> InspectionAsync(params Guid[] arrests)
+    protected Task<Guid> InspectionAsync(params Guid[] arrests) => InspectionAsync(open: true, arrests);
+
+    protected async Task<Guid> InspectionAsync(bool open, params Guid[] arrests)
     {
         var orderId = (await Send(new LogCourtOrderCommand(
             CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, new DateOnly(1990, 4, 12),
@@ -69,9 +71,13 @@ public abstract class CourtOrderEndingHarness : CourtOrderRetainedLineHarness
             Inspection: new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Idris Vantongeren", "Review before the hearing", Today.AddDays(30), null)))).Id;
         foreach (var arrest in arrests)
             await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Inspect));
-        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+        if (open)
+            await OpenInspectionAsync(orderId);
         return orderId;
     }
+
+    protected async Task OpenInspectionAsync(Guid orderId) =>
+        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
 
     /// <summary>The journal's entries that say that an order ended and was reduced (PR 10b).</summary>
     protected async Task<List<CourtOrderJournalEntry>> NotesAsync() =>

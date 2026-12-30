@@ -110,10 +110,10 @@ internal static class CourtOrderEnding
     /// that the search matches to the person, as the one that stands after merges; the first by id where there are several. And which cases were set aside on a
     /// report the order takes a person out of. Read by the system: who verifies the order need not be able to open the record.
     /// </summary>
+    /// <param name="access">The caller's; for the check after a restore, to which nobody is signed in, that to every record of the order's agency.</param>
     public static async Task<CourtOrderReduction> ReductionAsync(
-        IApplicationDbContext db, Guid jurisdictionId, CourtOrder order, bool keepsCourtReference, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, bool keepsCourtReference, CancellationToken cancellationToken)
     {
-        var access = db.Access;
         var left = await CasesLeftAsync(db, access, order, cancellationToken);
         var closed = order.ScopeLines.Where(l => l.KeepsClosed).ToList();
         if (closed.Count == 0)
@@ -282,7 +282,7 @@ public sealed class VerifyCourtOrderHandler(
         order.Verify(
             await CourtOrderEnding.UndecidedAsync(db, tenant, zones, agencyId, order, cancellationToken),
             await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken),
-            await CourtOrderEnding.ReductionAsync(db, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
+            await CourtOrderEnding.ReductionAsync(db, db.Access, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
             tenant.GetUserId(), now);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
         await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);

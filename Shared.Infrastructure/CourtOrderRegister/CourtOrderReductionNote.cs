@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -21,7 +22,9 @@ internal sealed class CourtOrderReductionNote
         return new CourtOrderReductionNote(order, CourtOrderJournalContent.OfReduction(order.Id, new CourtOrderJournalReduction(
             order.Year, order.Number, order.KindCode, order.Status, endedAtUtc, byUserId,
             KeptCourtReference: order.Court is not null || order.CauseNumber is not null, order.ReceivedOn,
-            [.. order.Letters.OrderBy(l => l.Kind, StringComparer.Ordinal).Select(l => new CourtOrderJournalLetter(l.Kind, l.SentOn, l.Method, l.IsOfEarlierReceipt))])));
+            [.. order.Letters.OrderBy(l => l.Kind, StringComparer.Ordinal).Select(l => new CourtOrderJournalLetter(l.Kind, l.SentOn, l.Method, l.IsOfEarlierReceipt))],
+            // One of a record kept closed that the check wrote again may not name its entry yet.
+            [.. order.ScopeLines.Where(l => l.JournalEntryId is not null || l is { Disposition: CourtOrders.Retain, RetainClosed: true }).Select(l => l.Id).Order()])));
     }
 
     public Guid OrderId => _order.Id;

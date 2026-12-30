@@ -213,19 +213,21 @@ internal static class CourtOrderInspections
             .Where(o => o.AgencyId == lifted.AgencyId && o.Effect == CourtOrders.Inspect && CourtOrders.OpenStatuses.Contains(o.Status)
                         && o.ScopeLines.Any(l => touched.Contains(l.RecordId)))
             .ToListAsync(cancellationToken);
-        await CloseWhereNothingIsSealedAsync(db, inspections, unsealed, byUserId, nowUtc, cancellationToken);
+        await CloseWhereNothingIsSealedAsync(db, db.Access, inspections, unsealed, byUserId, nowUtc, cancellationToken);
     }
 
     /// <summary>Closes those of <paramref name="inspections"/>, open inspection orders, that list nothing sealed any more (B12). The caller saves.</summary>
+    /// <param name="access">To the agency whose orders they are: nobody is signed in to the check after a restore, and asking who is fails there.</param>
     /// <param name="unsealed">The records whose seal comes off in the save that follows: the database still says that they are sealed.</param>
     /// <param name="byUserId">Null for the check after a restore.</param>
     public static async Task CloseWhereNothingIsSealedAsync(
-        IApplicationDbContext db, IReadOnlyCollection<CourtOrder> inspections, IReadOnlySet<Guid> unsealed, Guid? byUserId, DateTime nowUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrder> inspections, IReadOnlySet<Guid> unsealed, Guid? byUserId, DateTime nowUtc,
+        CancellationToken cancellationToken)
     {
         if (inspections.Count == 0)
             return;
         var listed = inspections.SelectMany(o => o.ScopeLines).Select(l => l.RecordId).Distinct().ToList();
-        var reportOf = await db.Cases.AsNoTracking().ReadToDecide(db.Access).Where(c => listed.Contains(c.Id))
+        var reportOf = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => listed.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         Guid MarkOf(Guid recordId) => reportOf.GetValueOrDefault(recordId, recordId);
         var marks = listed.Select(MarkOf).Distinct().ToList();

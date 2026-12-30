@@ -48,7 +48,8 @@ public static class CourtOrderRecordsRemoved
             await ForgetBesideAsync(db, order, cancellationToken);
         // B12: as when a seal ends, an order that lets somebody see sealed records closes once it lists none.
         await CourtOrderInspections.CloseWhereNothingIsSealedAsync(
-            db, changed.Where(o => o is { IsInspection: true, Status: CourtOrders.CarriedOut }).ToList(), new HashSet<Guid>(), byUserId, nowUtc, cancellationToken);
+            db, RecordAccess.AllOf(agencyId), changed.Where(o => o is { IsInspection: true, Status: CourtOrders.CarriedOut }).ToList(), new HashSet<Guid>(), byUserId, nowUtc,
+            cancellationToken);
         return changed;
     }
 

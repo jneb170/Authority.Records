@@ -199,9 +199,13 @@ public sealed record CourtOrderJournalMark(int Year, long Number, string KindCod
 /// <param name="KeptCourtReference">The agency kept the court and the cause number, so that they stay where a backup has them. They are not here.</param>
 /// <param name="ReceivedOn">The day the agency got the order.</param>
 /// <param name="Letters">The letters that were recorded as sent.</param>
+/// <param name="Lines">
+/// The order's lines that the journal has an entry of, by their internal ids: an entry that was lost since is missed by them. Without it an order that a backup
+/// has as confirmed would be ended by the rest, and with it would go all that says that the lost entry's record was to be destroyed.
+/// </param>
 public sealed record CourtOrderJournalReduction(
     int Year, long Number, string KindCode, string Status, DateTime EndedAtUtc, Guid? EndedByUserId, bool KeptCourtReference, DateOnly? ReceivedOn,
-    IReadOnlyList<CourtOrderJournalLetter> Letters);
+    IReadOnlyList<CourtOrderJournalLetter> Letters, IReadOnlyList<Guid> Lines);
 
 /// <param name="Kind">One of <see cref="CourtOrders.LetterKinds"/>.</param>
 /// <param name="Method">One of <see cref="CourtOrders.Methods"/>.</param>

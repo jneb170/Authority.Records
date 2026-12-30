@@ -152,7 +152,8 @@ public sealed class CourtOrderRepeat
     public static async Task EndAgainAsync(
         IApplicationDbContext db, CourtOrder order, CourtOrderEnded ended, bool keepsCourtReference, CancellationToken cancellationToken)
     {
-        order.EndAgain(ended, await CourtOrderEnding.ReductionAsync(db, order.JurisdictionId, order, keepsCourtReference, cancellationToken));
+        order.EndAgain(ended, await CourtOrderEnding.ReductionAsync(
+            db, RecordAccess.AllOf(order.AgencyId), order.JurisdictionId, order, keepsCourtReference, cancellationToken));
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
     }
 

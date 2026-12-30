@@ -19,10 +19,12 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 public sealed partial class CourtOrderRestoreCheck
 {
     /// <summary>What the journal says of one order that ended and was reduced.</summary>
-    /// <param name="Of">Whose it is, by any copy of the entry that says so.</param>
+    /// <param name="Of">Whose it is, by the sound copy of the entry that says so; by any copy where none is.</param>
     /// <param name="Note">The latest such entry that can be relied on; null when none can.</param>
     /// <param name="Lines">The latest entry of each line, and of each record, of what the order did: what it takes to write the order again.</param>
-    /// <param name="IsWhole">Every entry of the order can be relied on. Otherwise nothing is written on it by a part of what was done.</param>
+    /// <param name="IsWhole">
+    /// Every entry of the order can be relied on, and none of those that the note goes with is missing. Otherwise nothing is written on it by a part of what was done.
+    /// </param>
     private sealed record EndedOrder(CourtOrderJournalEntry Of, CourtOrderJournaled? Note, IReadOnlyList<CourtOrderJournaled> Lines, bool IsWhole)
     {
         public CourtOrderJournalReduction? Said => Note?.Content!.Reduction;
@@ -53,7 +55,8 @@ public sealed partial class CourtOrderRestoreCheck
         Func<Guid, bool> isWhole)
     {
         var ofOrder = entries.ToLookup(e => e.Entry!.OrderId);
-        return notes.Where(n => n.Copies.Count > 0).GroupBy(n => n.Copies[0].OrderId).ToDictionary(g => g.Key, g =>
+        static CourtOrderJournalEntry By(CourtOrderJournaled note) => note.Entry ?? note.Copies[0];
+        return notes.Where(n => n.Copies.Count > 0).GroupBy(n => By(n).OrderId).ToDictionary(g => g.Key, g =>
         {
             var note = g.Where(n => understood.Contains(n.Id) && !doubted.Contains(n.Id)).MaxBy(n => n.Entry!.WrittenAtUtc);
             // One order can have been carried out twice, with a restore between: its line was taken off since and the record put on again, as another.
@@ -61,7 +64,10 @@ public sealed partial class CourtOrderRestoreCheck
                 .GroupBy(e => e.Entry!.LineId).Select(l => l.MaxBy(e => e.Entry!.WrittenAtUtc)!)
                 .GroupBy(e => (e.Content!.RecordType, e.Content.RecordId)).Select(l => l.MaxBy(e => e.Entry!.WrittenAtUtc)!)
                 .OrderBy(e => e.Entry!.WrittenAtUtc).ThenBy(e => e.Id).ToList();
-            return new EndedOrder((note ?? g.First()).Copies[0], note, lines, isWhole(g.Key) && !ofOrder[g.Key].Any(e => doubted.Contains(e.Id)));
+            // An entry that was lost, or that nothing says was carried out, is among none of these: the note says which lines had one.
+            var said = ofOrder[g.Key].Select(e => e.Entry!.LineId).ToHashSet();
+            return new EndedOrder(By(note ?? g.First()), note, lines, isWhole(g.Key) && !ofOrder[g.Key].Any(e => doubted.Contains(e.Id))
+                && note?.Content!.Reduction!.Lines.All(said.Contains) != false);
         });
     }
 
@@ -203,18 +209,22 @@ public sealed partial class CourtOrderRestoreCheck
         var (code, left) = ended.Note is null
                 ? ("ending-in-doubt", " The entry that says so cannot be relied on: somebody has to look whether it ended.")
             : (fromJournal || order is null) && !ended.IsWhole
-                ? ("ending-not-repeated", " It could not be ended again: another entry of the journal cannot be relied on.")
+                ? ("ending-not-repeated", " It could not be ended again: another entry of the journal cannot be relied on, or is missing.")
             : (string.Empty, string.Empty);
         if (left.Length > 0)
             return (false, await SayLeftAsync());
 
         var files = await db.CourtOrderPendingFiles.IgnoreQueryFilters().AnyAsync(f => f.OrderId == of.OrderId, cancellationToken);
         var tables = new CourtOrderTables(db);
-        var records = order?.ScopeLines.Select(l => (l.RecordType, l.RecordId)).ToList() ?? [];
+        // Where the register does not have the order, its records are those the journal names.
+        var records = order?.ScopeLines.Select(l => (l.RecordType, l.RecordId)).ToList() ?? ended.Lines.Select(e => (e.Content!.RecordType, e.Content.RecordId)).ToList();
         var there = await CourtOrderMarking.HoldAsync(db, tables, records, cancellationToken, onlyLook: true);
         // An order that marked its records, or let somebody see them, ended because each of them was removed.
         var isMarked = order is { Effect: CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Inspect };
+        // One of those that the register does not have, with a record that is back, is first written again as it was in force: written as ended it would hold the
+        // record's mark or seal no more, and nothing would put that on again.
         var waits = files || order is { IsFinishedBySystem: true }
+            || (order is null && !ended.Removes && there.Count > 0)
             || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? order.Effect != CourtOrders.Inspect : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
         if (waits)
         {
@@ -246,7 +256,7 @@ public sealed partial class CourtOrderRestoreCheck
         else
         {
             if (fromJournal)
-                order.CarryOutAsJournaled(lines, records.Select(r => r.RecordId).Where(id => !there.ContainsKey(id)).ToHashSet(), ended.CarriedOutAtUtc!.Value, today);
+                order.CarryOutAsJournaled(lines, records.Select(r => r.RecordId).Where(id => !there.ContainsKey(id)).ToHashSet(), ended.CarriedOutAtUtc!.Value, today, DateTime.UtcNow);
             await CourtOrderRepeat.EndAgainAsync(db, order, end, said.KeptCourtReference, cancellationToken);
         }
 

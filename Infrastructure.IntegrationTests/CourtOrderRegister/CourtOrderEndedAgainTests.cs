@@ -308,6 +308,61 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
         await EndAsync(sealing);
     }
 
+    /// <summary>One that nobody had opened when the backup was made as well: there it lists its records, and was never carried out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_inspection_order_ends_again_with_its_last_record_and_stays_open_for_another(bool wasOpen)
+    {
+        var gone = await QuietArrestAsync("AR-26-EAE");
+        var stays = await QuietArrestAsync("AR-26-EAF", "Harrowgate", "Linus");
+        await SealedAsync((CourtOrders.ArrestRecord, gone.ArrestId), (CourtOrders.ArrestRecord, stays.ArrestId));
+        var ofOne = await InspectionAsync(open: wasOpen, gone.ArrestId);
+        var ofBoth = await InspectionAsync(open: true, gone.ArrestId, stays.ArrestId);
+        BackUp();
+        if (!wasOpen)
+            await OpenInspectionAsync(ofOne);
+        await DestroyedAsync(gone.ArrestId);
+        var ended = (await EndingAsync(ofOne), await EndingAsync(ofBoth));
+        Assert.Equal((true, false, CourtOrders.CarriedOut), (ended.Item1.IsReduced, ended.Item2.IsReduced, ended.Item2.Status));
+
+        await RestoreAsync();
+        var report = await CheckTwiceAsync(endedAgain: wasOpen ? 0 : 1);
+
+        Assert.Equal(1, report.RemovedAgain);
+        Assert.Equal(ended, (await EndingAsync(ofOne), await EndingAsync(ofBoth)));
+        Assert.Null((await OrderInDbAsync(ofOne)).InspectorName);
+        Assert.Equal(Sealed, await MarksOfAsync(stays.ArrestId));
+    }
+
+    [Fact]
+    public async Task An_order_that_sealed_is_not_written_as_ended_while_its_record_is_back()
+    {
+        var r = await QuietArrestAsync("AR-26-EAG");
+        BackUp();
+        var sealing = await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await EndAsync(sealing);
+        await DestroyedAsync(r.ArrestId);
+        await RestoreAsync();
+
+        // Something stands in the way of the removal, and the seal cannot be put on at that moment either.
+        await TakeEvidenceAsync(r.ArrestId);
+        using (CourtOrderRepeat.TryHoldRebuilds(JurisdictionId))
+            Assert.True((await CheckAsync()).Unresolved > 0);
+        Assert.False(await HasOrderAsync(sealing));
+
+        await CheckAsync();
+        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(Sealed));
+        var order = await OrderInDbAsync(sealing);
+        Assert.True(order.HoldsSeal(Assert.Single(order.ScopeLines)));
+
+        await ClearTheWayAsync();
+        await CheckAsync();
+        Assert.False(await HasArrestAsync(r.ArrestId));
+        Assert.True((await OrderInDbAsync(sealing)).IsReduced);
+        Assert.False((await CheckAsync()).NeedsAttention);
+    }
+
     [Fact]
     public async Task An_order_written_again_says_nothing_of_the_record_that_another_removed()
     {
@@ -440,6 +495,54 @@ public sealed class CourtOrderEndedAgainTests : CourtOrderEndingHarness
 
         Assert.False(await HasOrderAsync(orderId));
         Assert.True(await HasArrestAsync(second.ArrestId));
+    }
+
+    /// <summary>
+    /// The journal lost what it said of one record, or that its removal was completed: the record is back, and the order the backup has is all that says it was to go.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_of_which_the_journal_lost_a_part_is_not_ended_by_the_rest(bool whole)
+    {
+        var gone = await QuietArrestAsync("AR-26-EAH");
+        var lost = await QuietArrestAsync("AR-26-EAI", "Harrowgate", "Linus");
+        var orderId = await EndedAsync(Confirmed, Removing(gone, lost));
+        await RestoreAsync();
+        var entry = (await JournalAsync()).Single(e => e.Content.Contains(lost.ArrestId.ToString(), StringComparison.OrdinalIgnoreCase));
+        File.Delete(CompletionPath(entry.Id));
+        if (whole)
+            File.Delete(IntentPath(entry.Id));
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.Where(e => e.Id == entry.Id).ExecuteDeleteAsync();
+
+        for (var i = 0; i < 2; i++)
+        {
+            var report = await CheckAsync();
+            Assert.Equal((0, true), (report.EndedAgain, report.Unresolved > 0));
+        }
+
+        Assert.Equal((false, true), (await HasArrestAsync(gone.ArrestId), await HasArrestAsync(lost.ArrestId)));
+        var order = await OrderInDbAsync(orderId);
+        Assert.Equal((false, SubjectName), (order.IsReduced, order.SubjectName));
+        Assert.Contains(order.ScopeLines, l => l.RecordId == lost.ArrestId && l.Disposition == CourtOrders.Remove);
+        Assert.Contains("\"leftToDo\":\"ending-not-repeated\"", Assert.Single(await SaidAsync(orderId)).Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_one_copy_is_damaged_ends_the_order_the_sound_one_names()
+    {
+        var orderId = await EndedAsync(Done, Removing(await QuietArrestAsync("AR-26-EAJ")));
+        await RestoreAsync();
+        var note = await NoteOfAsync(orderId);
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.Where(e => e.Id == note.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.OrderId, Guid.NewGuid()).SetProperty(e => e.AgencyId, AgencyB).SetProperty(e => e.Content, "{}"));
+
+        var report = await CheckAsync();
+
+        Assert.Equal((1, 0, 1), (report.EndedAgain, report.Unresolved, report.Damaged));
+        Assert.True((await OrderInDbAsync(orderId)).IsReduced);
     }
 
     [Fact]

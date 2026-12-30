@@ -808,7 +808,7 @@ public abstract class MasterIndexHarness : IDisposable
     /// The host's user context in a background service's scope (<c>BlazorCurrentUserContext</c>): it does not answer "no", it throws.
     /// Work done for the system must not ask who is reading, not even beside a check for system mode.
     /// </summary>
-    private sealed class NobodySignedIn : ICurrentUserContext
+    protected sealed class NobodySignedIn : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => throw Asked();
         public bool HasPermission(string permission) => throw Asked();
