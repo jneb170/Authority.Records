@@ -18,10 +18,14 @@ public static class CourtOrderRecordsRemoved
     /// what is read here is what they left. The caller saves, with the removal.
     /// </summary>
     /// <param name="byUserId">Who carried the other order out; null for the check after a restore.</param>
+    /// <param name="keptCourtReference">
+    /// For the check after a restore, by order: whether the court and the cause number stayed when it was reduced, as the journal says. Of any other order the
+    /// agency's setting says so, which after a restore is as old as the backup.
+    /// </param>
     /// <returns>The orders that changed.</returns>
     public static async Task<IReadOnlyList<CourtOrder>> EndAsync(
         IApplicationDbContext db, Guid agencyId, Guid removedBy, IReadOnlyCollection<CourtOrderGoneRecord> gone, Guid? byUserId, DateTime nowUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyDictionary<Guid, bool>? keptCourtReference = null)
     {
         var ids = gone.Select(r => r.RecordId).Distinct().ToList();
         if (ids.Count == 0)
@@ -43,7 +47,8 @@ public static class CourtOrderRecordsRemoved
             }
 
         var keepsCourtReference = (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).KeepsCourtReference;
-        var changed = orders.Where(o => o.RecordsRemovedElsewhere(gone, keepsCourtReference, byUserId, nowUtc)).ToList();
+        var changed = orders.Where(o => o.RecordsRemovedElsewhere(
+            gone, keptCourtReference?.TryGetValue(o.Id, out var kept) == true ? kept : keepsCourtReference, byUserId, nowUtc)).ToList();
         foreach (var order in changed)
             await ForgetBesideAsync(db, order, cancellationToken);
         // B12: as when a seal ends, an order that lets somebody see sealed records closes once it lists none.

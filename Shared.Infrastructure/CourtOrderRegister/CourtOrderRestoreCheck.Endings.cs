@@ -35,7 +35,7 @@ public sealed partial class CourtOrderRestoreCheck
         /// <summary>Null for an order that found no records: it was never carried out.</summary>
         public DateTime? CarriedOutAtUtc =>
             Said!.Status == CourtOrders.NoRecords ? null
-            : Lines.Count == 0 ? Said.EndedAtUtc // all it reached was handled by hand, or it let somebody look at records
+            : Lines.Count == 0 ? Said.EndedAtUtc // all it reached was handled by hand, or exempt, or it let somebody look at records
             : Lines.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
     }
 
@@ -64,8 +64,9 @@ public sealed partial class CourtOrderRestoreCheck
                 .GroupBy(e => e.Entry!.LineId).Select(l => l.MaxBy(e => e.Entry!.WrittenAtUtc)!)
                 .GroupBy(e => (e.Content!.RecordType, e.Content.RecordId)).Select(l => l.MaxBy(e => e.Entry!.WrittenAtUtc)!)
                 .OrderBy(e => e.Entry!.WrittenAtUtc).ThenBy(e => e.Id).ToList();
-            // An entry that was lost, or that nothing says was carried out, is among none of these: the note says which lines had one.
-            var said = ofOrder[g.Key].Select(e => e.Entry!.LineId).ToHashSet();
+            // An entry that was lost, or that nothing says was carried out, is among none of these: the note says which lines had one. That the line of a record
+            // kept closed ended is an entry of its own under the line's id, and does not say that the record was closed.
+            var said = ofOrder[g.Key].Where(e => !CourtOrderJournalEntry.OfWholeOrder.Contains(e.Entry!.Disposition)).Select(e => e.Entry!.LineId).ToHashSet();
             return new EndedOrder(By(note ?? g.First()), note, lines, isWhole(g.Key) && !ofOrder[g.Key].Any(e => doubted.Contains(e.Id))
                 && note?.Content!.Reduction!.Lines.All(said.Contains) != false);
         });
@@ -79,7 +80,8 @@ public sealed partial class CourtOrderRestoreCheck
         AppDbContext db, CourtOrderSubject removedBy, IReadOnlyCollection<CourtOrderGoneRecord> gone, IReadOnlyDictionary<Guid, EndedOrder> endings,
         CancellationToken cancellationToken)
     {
-        var changed = await CourtOrderRecordsRemoved.EndAsync(db, removedBy.AgencyId, removedBy.OrderId, gone, byUserId: null, DateTime.UtcNow, cancellationToken);
+        var changed = await CourtOrderRecordsRemoved.EndAsync(db, removedBy.AgencyId, removedBy.OrderId, gone, byUserId: null, DateTime.UtcNow, cancellationToken,
+            endings.Where(e => e.Value.Said is not null).ToDictionary(e => e.Key, e => e.Value.Said!.KeptCourtReference));
         foreach (var order in changed.Where(o => o is { IsReduced: true, ReductionJournalEntryId: null }))
             if (endings.GetValueOrDefault(order.Id) is { Note: { } note, Said.Status: { } status } && status == order.Status)
                 order.EndedAsJournaled(EndOf(note));
@@ -221,11 +223,13 @@ public sealed partial class CourtOrderRestoreCheck
         var there = await CourtOrderMarking.HoldAsync(db, tables, records, cancellationToken, onlyLook: true);
         // An order that marked its records, or let somebody see them, ended because each of them was removed.
         var isMarked = order is { Effect: CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Inspect };
+        // One that let somebody see records, or that exempted every record it had, has no entry of its lines: nothing before this carries it out again.
+        var hasNoEntries = ended.Lines.Count == 0;
         // One of those that the register does not have, with a record that is back, is first written again as it was in force: written as ended it would hold the
         // record's mark or seal no more, and nothing would put that on again.
         var waits = files || order is { IsFinishedBySystem: true }
             || (order is null && !ended.Removes && there.Count > 0)
-            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? order.Effect != CourtOrders.Inspect : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
+            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? !hasNoEntries : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
         if (waits)
         {
             if (apply)
@@ -256,7 +260,9 @@ public sealed partial class CourtOrderRestoreCheck
         else
         {
             if (fromJournal)
-                order.CarryOutAsJournaled(lines, records.Select(r => r.RecordId).Where(id => !there.ContainsKey(id)).ToHashSet(), ended.CarriedOutAtUtc!.Value, today, DateTime.UtcNow);
+                order.CarryOutAsJournaled(lines, records.Where(r => !there.ContainsKey(r.RecordId))
+                    .Select(r => new CourtOrderGoneRecord(r.RecordType, r.RecordId, WasRestricted: true, sealedRecords.Contains(r.RecordId))).ToList(),
+                    ended.CarriedOutAtUtc!.Value, today, DateTime.UtcNow);
             await CourtOrderRepeat.EndAgainAsync(db, order, end, said.KeptCourtReference, cancellationToken);
         }
 

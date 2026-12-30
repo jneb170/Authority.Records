@@ -23,26 +23,29 @@ public sealed partial class CourtOrder
     /// <summary>
     /// A restored backup has this order from before it was carried out, and the journal says that it was, and ended since. Its scope is what the journal says was
     /// carried out, whatever the backup had: a scope that was open again, a line more or a line less. A record the order let the agency keep in ordinary use has
-    /// no entry in the journal, and stays as the backup has it. A line of an order that let somebody see records has none either: it stays where its record is
-    /// gone, and has ended with that (B11 (4)).
+    /// no entry in the journal, and stays as the backup has it. A line of an order that let somebody see records has none either, and neither has one of an order
+    /// to seal that exempted every record it had: it stays where its record is gone, and has ended with that (B11 (4)).
     /// </summary>
     /// <param name="lines">Every line the journal has of the order. Their records are gone, or as the order left them.</param>
-    /// <param name="goneRecords">Of the records on the order's own lines, those that are not there.</param>
+    /// <param name="goneRecords">Of the records on the order's own lines, those that are not there, and what can still be known of each.</param>
     /// <param name="today">On the agency's calendar: a record kept closed of which nobody said when to look again is looked at now.</param>
     public void CarryOutAsJournaled(
-        IReadOnlyCollection<CourtOrderMarkedLine> lines, IReadOnlySet<Guid> goneRecords, DateTime carriedOutAtUtc, DateOnly today, DateTime nowUtc)
+        IReadOnlyCollection<CourtOrderMarkedLine> lines, IReadOnlyCollection<CourtOrderGoneRecord> goneRecords, DateTime carriedOutAtUtc, DateOnly today, DateTime nowUtc)
     {
-        if (CarriedOutAtUtc is not null || IsFinishedBySystem || CourtOrders.FinalOutcomes.Contains(Status) || MarksRecords)
+        if (CarriedOutAtUtc is not null || IsFinishedBySystem || CourtOrders.FinalOutcomes.Contains(Status) || (MarksRecords && lines.Count > 0))
             throw new InvalidOperationException("The order is not one that can have been carried out and have ended since.");
+        // Such an order ended because another removed every one of its records: a line of one that is there was taken off before.
+        var endedWithItsRecords = IsInspection || MarksRecords;
+        CourtOrderGoneRecord? Gone(CourtOrderScopeLine line) => goneRecords.FirstOrDefault(r => r.RecordType == line.RecordType && r.RecordId == line.RecordId);
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId)
-                                   && !(IsInspection ? goneRecords.Contains(l.RecordId)
+                                   && !(endedWithItsRecords ? Gone(l) is not null
                                        : l is { Disposition: CourtOrders.Retain, RetainClosed: not true } && lines.All(j => j.RecordId != l.RecordId)));
         foreach (var kept in _scopeLines.Where(l => lines.All(j => j.LineId != l.Id)))
         {
             kept.LeftAgain(carriedOutAtUtc);
-            // Every record it listed was sealed (D19), and whether everyone could open one that is gone can no longer be asked.
-            if (IsInspection)
-                kept.EndAsRemoved(wasRestricted: true, wasSealed: true, nowUtc);
+            // Every record that an inspection order listed was sealed (D19).
+            if (endedWithItsRecords && Gone(kept) is { } gone)
+                kept.EndAsRemoved(gone.WasRestricted, IsInspection || gone.WasSealed, nowUtc);
         }
         foreach (var line in lines)
         {
@@ -96,6 +99,8 @@ public sealed partial class CourtOrder
     {
         if (Status != ended.Status)
             throw new InvalidOperationException("The order did not end as the journal says.");
+        // One can have been recorded after the backup was made: of an order that marked its records the certificate can go once it is verified.
+        SetLettersAsJournaled(ended);
         ReductionSaidBy(ended.JournalEntryId);
         (ClosedAtUtc, ClosedByUserId) = (ended.AtUtc, ended.ByUserId);
     }
