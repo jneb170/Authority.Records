@@ -3,6 +3,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Attachments;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
@@ -2358,6 +2359,32 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.NondisclosureReleaseCitation, NondisclosureReleaseCitations.All),
             ResolveWith = (stored, _state) => NondisclosureReleaseCitations.FromConfigValue(stored),
         },
+        new()
+        {
+            Key = ConfigurationKeys.CourtOrderKeepsCourtReference,
+            Area = SettingAreas.CourtOrders,
+            Title = "Keep the court and cause number of an order that ended",
+            Description = "Once an order to destroy records, or to take a wrongly named person out of them, is verified, the register forgets " +
+                          "whom it was about. Off: the court and the cause number go as well. On: those two stay, so the order can still be " +
+                          "found by them; a cause number can lead back to the person, so ask your legal adviser first. An order that has " +
+                          "already ended is not changed.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: the court and the cause number stay"),
+                                    (AttachmentSettingValues.Off, "Off: they go with the rest")),
+            DefaultFor = _ => ConfigurationKeys.DefaultCourtOrderKeepsCourtReference,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.CourtOrderKeepsCourtReference, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+        CourtOrderLetterSetting(CourtOrders.SealingVerifiedLetter, "Letter: the records are sealed",
+            "What the letter to the court says once an order to seal records is carried out."),
+        CourtOrderLetterSetting(CourtOrders.NoRecordsLetter, "Letter: no records found",
+            "What the letter to the court says when the agency holds no record that an order covers."),
+        CourtOrderLetterSetting(CourtOrders.CannotIdentifyLetter, "Letter: the records cannot be identified",
+            "What the letter to the court says when an order does not say enough to find the records it covers."),
+        CourtOrderLetterSetting(CourtOrders.ObliterationLetter, "Letter: the person was taken out of a record",
+            "What the letter to the court says when a record could not be returned and the person was taken out of it instead."),
+        CourtOrderLetterSetting(CourtOrders.ReturnOfRecordsLetter, "Letter: records returned",
+            "What the letter that goes with the returned records says."),
 
         // ---- NIBRS submission (roadmap 1.15, Documents/specs/1.15-nibrs-submission.md, "Settings") ----
         new()
@@ -3339,6 +3366,28 @@ public static class SettingsCatalog
         ResolveWith = (stored, _state) =>
             JoinOrNone(allowed.Except(PrintSections.PrintedByDefault(stored, allowed), StringComparer.Ordinal), PrintSections.None),
     };
+
+    /// <summary>The wording of a letter to a court about an order (roadmap 1.20, D10).</summary>
+    private static SettingDefinition CourtOrderLetterSetting(string kind, string title, string description)
+    {
+        var key = CourtOrderSettings.LetterTextKey(kind);
+        return new()
+        {
+            Key = key,
+            Area = SettingAreas.CourtOrders,
+            Title = title,
+            Description = $"{description} The order's details, and the law it rests on where that is on file, are printed above it. Have your legal " +
+                          $"adviser read the wording. At most {ConfigurationKeys.MaxCourtOrderLetterLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxCourtOrderLetterLength,
+            UnsetMeans = "No wording: the letter cannot be printed until there is one",
+            DefaultFor = s => s.DefaultCourtOrderLetterText(kind),
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCourtOrderLetterLength ? null
+                : $"{key} is the wording of a letter to a court about an order, from 1 to {ConfigurationKeys.MaxCourtOrderLetterLength} characters. Reset the setting to use the default.",
+            LegalBasisFor = s => s.CourtOrderLetterAuthority(kind) is { } law ? $"An agency in {s.Name} must send this letter where it applies ({law})." : null,
+        };
+    }
 
     /// <summary>
     /// One of the agency's compliment and complaint contacts, which the state's citation prints (Texas: Code of Criminal

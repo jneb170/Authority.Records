@@ -92,6 +92,7 @@ public static class DependencyInjection
         // Roadmap 1.20 PR 4b (D29, D31): the only code that deletes a record for good, its journal outside the records database,
         // and what is left to do once the transaction is committed (the files, the journal's completion).
         services.Configure<CourtOrderRegister.CourtOrderOptions>(configuration.GetSection(CourtOrderRegister.CourtOrderOptions.SectionName));
+        services.AddSingleton<ICourtOrderHostFacts, CourtOrderRegister.CourtOrderHostFacts>();
         services.AddSingleton<CourtOrderRegister.ICourtOrderJournalStore, CourtOrderRegister.CourtOrderJournalFileStore>();
         services.AddSingleton<CourtOrderRegister.CourtOrderAfterCommit>();
         services.AddSingleton<ICourtOrderExecutor, CourtOrderRegister.CourtOrderExecutor>();

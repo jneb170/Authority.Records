@@ -268,6 +268,15 @@ public sealed record StateProfile(string Code)
     public CourtOrderKind? FindCourtOrderKind(string? code) => Common.CourtOrderKinds.Find(this, code);
 
     /// <summary>
+    /// What a letter to a court about an order says until the agency words its own (roadmap 1.20, D10), by <see cref="CourtOrders.LetterKinds"/>. Null where no
+    /// law on file asks for the letter: such an agency words it before the first one is printed.
+    /// </summary>
+    public string? DefaultCourtOrderLetterText(string kind) => CourtOrderLetterTexts.Default(this, kind);
+
+    /// <summary>The law that asks for the letter, where it is on file.</summary>
+    public string? CourtOrderLetterAuthority(string kind) => CourtOrderLetterTexts.Authority(this, kind);
+
+    /// <summary>
     /// Default age at which a person is prosecuted as an adult. Texas: 17 (Family Code 51.02(2) and
     /// Penal Code 8.07). Other states default to 18; an agency whose state uses another age sets
     /// <see cref="ConfigurationKeys.AdultCriminalAge"/>.

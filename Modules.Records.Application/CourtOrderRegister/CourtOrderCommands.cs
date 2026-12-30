@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
@@ -258,8 +259,23 @@ public sealed record ConfirmCourtOrderCloseCommand(Guid Id, string Outcome, Guid
 
 /// <summary>The agency's court order settings, read through the settings catalog.</summary>
 /// <param name="AdultCriminalAge">The agency's adult criminal age, never under the state's (D12's juvenile warning).</param>
-public sealed record CourtOrderSettings(StateProfile State, string Confirmation, int TargetDays, int AdultCriminalAge)
+/// <param name="KeepsCourtReference">True when an order that ended keeps its court and cause number (D28).</param>
+/// <param name="LetterTexts">What each letter to a court says (D10), by <see cref="CourtOrders.LetterKinds"/>; one with no wording is left out.</param>
+public sealed record CourtOrderSettings(
+    StateProfile State, string Confirmation, int TargetDays, int AdultCriminalAge, bool KeepsCourtReference, IReadOnlyDictionary<string, string> LetterTexts)
 {
+    private static readonly IReadOnlyDictionary<string, string> LetterTextKeys = new Dictionary<string, string>
+    {
+        [CourtOrders.SealingVerifiedLetter] = ConfigurationKeys.CourtOrderLetterSealingVerified,
+        [CourtOrders.NoRecordsLetter] = ConfigurationKeys.CourtOrderLetterNoRecords,
+        [CourtOrders.CannotIdentifyLetter] = ConfigurationKeys.CourtOrderLetterCannotIdentify,
+        [CourtOrders.ObliterationLetter] = ConfigurationKeys.CourtOrderLetterObliteration,
+        [CourtOrders.ReturnOfRecordsLetter] = ConfigurationKeys.CourtOrderLetterReturnOfRecords,
+    };
+
+    /// <summary>The setting that holds the wording of a letter of <paramref name="kind"/>. The certificate has none: it says what the order stores.</summary>
+    public static string LetterTextKey(string kind) => LetterTextKeys[kind];
+
     /// <summary>True when the user who confirms a scope may not be the user who declared it complete (D32).</summary>
     public bool RequiresAnotherUser => Confirmation != CourtOrders.SameUserMayConfirm;
 
@@ -270,7 +286,10 @@ public sealed record CourtOrderSettings(StateProfile State, string Confirmation,
             settings.State,
             settings.Effective(ConfigurationKeys.CourtOrderConfirmation) ?? CourtOrders.AnotherUser,
             settings.EffectiveInt(ConfigurationKeys.CourtOrderTargetDays),
-            settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge));
+            settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge),
+            settings.Effective(ConfigurationKeys.CourtOrderKeepsCourtReference) == AttachmentSettingValues.On,
+            LetterTextKeys.Select(k => (k.Key, Text: settings.Effective(k.Value))).Where(t => !string.IsNullOrWhiteSpace(t.Text))
+                .ToDictionary(t => t.Key, t => t.Text!));
     }
 }
 
