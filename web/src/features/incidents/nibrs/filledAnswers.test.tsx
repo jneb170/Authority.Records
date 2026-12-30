@@ -105,7 +105,7 @@ function show({
   status = 'Draft',
   canChange = true,
   editing = false,
-  onChanged = vi.fn(async (_read: Promise<unknown>) => {}),
+  onChanged = vi.fn<(read: Promise<unknown>) => Promise<void>>(async () => {}),
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
