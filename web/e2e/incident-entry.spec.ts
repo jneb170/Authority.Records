@@ -425,7 +425,7 @@ test('an assault with family violence entered by keyboard alone goes in one save
   await expect(asked.getByRole('radio', { checked: true })).toHaveCount(0);
   await page.getByRole('button', { name: /^Save and (submit|open)/ }).focus();
   await page.keyboard.press('Enter');
-  await expect(asked).toContainText('Answer this before the report is submitted.');
+  await expect(asked).toHaveAccessibleDescription(/Answer this before the report is submitted\./);
   expect(saves).toEqual([]);
   await press('Is this family violence?', /^Yes/);
 
@@ -449,7 +449,7 @@ test('an assault with family violence entered by keyboard alone goes in one save
   await press('What did they do?', 'Hit, pushed or grabbed');
   await tick(/hurt\?$/, /^Minor injury/);
   await tick('Was a weapon or force used?', /^Hands, fists/);
-  await fillDateTime(page, 'Occurred on', aMinute());
+  await fillDateTime(page, 'Occurred from', aMinute());
 
   // The rest of the section, the notice with its time among it; and what it says of a simple assault beside the choice.
   const section = page.getByRole('region', { name: 'Family violence' });
