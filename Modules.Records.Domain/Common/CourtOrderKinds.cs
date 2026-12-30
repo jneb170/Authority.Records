@@ -40,9 +40,13 @@ public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Ba
 /// </param>
 /// <param name="ExemptHelp">For a Seal kind: which records the state's law leaves out of sealing, as help text beside <c>Exempt</c> (D16); null where nothing is on file.</param>
 /// <param name="Inspectors">For an Inspect kind: whom such an order can let see sealed records (B12); null for every other kind.</param>
+/// <param name="OwesLetters">
+/// Which of <see cref="CourtOrders.LetterKinds"/> the kind's law asks for (D10), each where it fits how the order ended; null where no law is on file.
+/// </param>
 public sealed record CourtOrderKind(
     string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null,
-    string? JuvenileNote = null, string? ReachesPersonNote = null, string? ExemptHelp = null, IReadOnlyList<CourtOrderInspectorKind>? Inspectors = null)
+    string? JuvenileNote = null, string? ReachesPersonNote = null, string? ExemptHelp = null, IReadOnlyList<CourtOrderInspectorKind>? Inspectors = null,
+    IReadOnlyList<string>? OwesLetters = null)
 {
     /// <summary>True when the clerk must type the authority the order cites.</summary>
     public bool NeedsAuthority => Authority is null;
@@ -147,14 +151,18 @@ public static class CourtOrderKinds
         new(TexasExpunction, "Expunction order", CourtOrders.Remove, "Code of Criminal Procedure ch. 55A",
             CourtOrderDateRule.AgencyTarget,
             "Orders entered under art. 55A.202 (pardon for actual innocence) or art. 55A.203 (veterans and mental health court programs): art. 55A.353(1)(B) does not allow obliteration for them.",
-            JuvenileNote: TexasExpunctionJuvenileNote),
+            JuvenileNote: TexasExpunctionJuvenileNote,
+            // Art. 55A.353(1): return the records, or where that is impracticable obliterate and notify the court.
+            OwesLetters: [CourtOrders.ObliterationLetter, CourtOrders.ReturnOfRecordsLetter]),
         new(TexasExpunctionIdentity, "Expunction of identifying information (mistaken identity)", CourtOrders.ReIdentify,
             "Code of Criminal Procedure arts. 55A.006 and 55A.354", CourtOrderDateRule.AgencyTarget),
         new(TexasNondisclosure, "Order of nondisclosure", CourtOrders.Restrict, "Government Code ch. 411, subch. E-1",
             new CourtOrderDateRule(TexasNondisclosureBusinessDays, true, "Government Code sec. 411.075(d)")),
         new(TexasJuvenileSealing, "Juvenile sealing order", CourtOrders.Seal, "Family Code ch. 58, subch. C-1",
             new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays),
-            ReachesPersonNote: TexasJuvenileSealingReachNote, ExemptHelp: TexasJuvenileSealingExemptHelp),
+            ReachesPersonNote: TexasJuvenileSealingReachNote, ExemptHelp: TexasJuvenileSealingExemptHelp,
+            // Family Code 58.259(a)(3)(B), (d) and (e).
+            OwesLetters: [CourtOrders.SealingVerifiedLetter, CourtOrders.NoRecordsLetter, CourtOrders.CannotIdentifyLetter]),
         new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
             "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
         // Family Code 58.260, as the specification's table of law has it (read from the statute text on 2026-12-24; no legal adviser has read it): the

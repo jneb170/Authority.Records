@@ -1,0 +1,281 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// A letter about an order that went out: which one, when and how (roadmap 1.20, D10). The paper itself is printed from the order and never kept here, and
+/// who recorded it is in the audit trail. Kept when the order is reduced (D28): a kind, a day and a method say nothing of the person.
+/// </summary>
+public sealed class CourtOrderLetter
+{
+    public Guid Id { get; private set; }
+    public Guid OrderId { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.LetterKinds"/>. An order has one row of each kind at most.</summary>
+    public string Kind { get; private set; } = string.Empty;
+
+    /// <summary>The day it went, on the agency's calendar.</summary>
+    public DateOnly SentOn { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.Methods"/>.</summary>
+    public string Method { get; private set; } = string.Empty;
+
+    private CourtOrderLetter() { }
+
+    internal CourtOrderLetter(Guid orderId, string kind, DateOnly sentOn, string method) =>
+        (Id, OrderId, Kind, SentOn, Method) = (Guid.NewGuid(), orderId, kind, sentOn, method);
+
+    internal void Replace(DateOnly sentOn, string method) => (SentOn, Method) = (sentOn, method);
+}
+
+/// <summary>What the caller has to know to reduce an order (<see cref="CourtOrder.IsReduced"/>).</summary>
+/// <param name="KeepsCourtReference">The agency's <c>CourtOrderKeepsCourtReference</c>: the court and the cause number stay.</param>
+/// <param name="RetainedPeople">
+/// By line, whose record is retained and closed: the name record the order's person was matched to on it. The order forgets the person, and somebody still
+/// has to be told when the person is arrested again (D16).
+/// </param>
+public sealed record CourtOrderReduction(bool KeepsCourtReference, IReadOnlyDictionary<Guid, Guid> RetainedPeople)
+{
+    private static readonly IReadOnlyDictionary<Guid, Guid> Nobody = new Dictionary<Guid, Guid>();
+
+    /// <summary>For an order that keeps no record closed.</summary>
+    public static CourtOrderReduction Of(bool keepsCourtReference) => new(keepsCourtReference, Nobody);
+}
+
+/// <summary>
+/// How an order ends once it is carried out, or once nothing was found (roadmap 1.20 PR 10a; specification 3.3, D10, D27, D28 and amendment B15 (f)): the
+/// letters it owes are recorded as sent, somebody verifies it, and the register forgets the person of an order that took records away.
+/// </summary>
+public sealed partial class CourtOrder
+{
+    private readonly List<CourtOrderLetter> _letters = [];
+
+    /// <summary>The letters that were recorded as sent.</summary>
+    public IReadOnlyList<CourtOrderLetter> Letters => _letters.AsReadOnly();
+
+    /// <summary>
+    /// The order has ended and the register no longer knows whom it was about (D28): the name, the date of birth, the court and its cause number, the
+    /// matters, the records set aside and everything that was typed are gone. Its number, kind, dates, steps, counts and letters stay, and so does each
+    /// line's record type and internal id, which the carried-out journal is compared with. It takes no change any more, but for the steps of a record
+    /// retained and closed.
+    /// </summary>
+    public bool IsReduced { get; private set; }
+
+    /// <summary>
+    /// The letters that can be recorded on the order as it stands, whether the law asks for them or not: those that say what became of it, and the
+    /// certificate of one that was carried out.
+    /// </summary>
+    public IReadOnlyList<string> PossibleLetters
+    {
+        get
+        {
+            if (IsInspection || IsReduced)
+                return [];
+            switch (Status)
+            {
+                case CourtOrders.NoRecords:
+                    return [CourtOrders.NoRecordsLetter];
+                case CourtOrders.CannotIdentify:
+                    return [CourtOrders.CannotIdentifyLetter];
+                case CourtOrders.CarriedOut:
+                    var letters = new List<string>();
+                    if (Effect == CourtOrders.Seal && !IsLifted)
+                        letters.Add(CourtOrders.SealingVerifiedLetter);
+                    if (_scopeLines.Any(l => l.Disposition == CourtOrders.Remove))
+                        letters.Add(CourtOrders.ReturnOfRecordsLetter);
+                    if (_scopeLines.Any(l => l.Disposition == CourtOrders.Obliterate))
+                        letters.Add(CourtOrders.ObliterationLetter);
+                    letters.Add(CourtOrders.CertificateLetter);
+                    return letters;
+                default:
+                    return [];
+            }
+        }
+    }
+
+    /// <summary>
+    /// The letters the law of the order's kind asks for and nobody recorded as sent since the order arrived (D10). None for a kind with no law on file, and
+    /// none for a sealing order that was lifted before its letter went: there is no seal left to verify.
+    /// </summary>
+    public IReadOnlyList<string> LettersOwed
+    {
+        get
+        {
+            var owes = CourtOrderKinds.FindAny(KindCode)?.OwesLetters;
+            // A letter from before a corrected order arrived (D6) answered the first one.
+            return owes is null ? [] : [.. PossibleLetters.Where(k => owes.Contains(k) && !_letters.Any(l => l.Kind == k && !(l.SentOn < ReceivedOn)))];
+        }
+    }
+
+    /// <summary>Whether the search is asked again before the order ends (B15 (f)): the letter of a sealing order says that every record is sealed.</summary>
+    public bool EndWaitsForCandidates => Effect == CourtOrders.Seal && !IsLifted && Status == CourtOrders.CarriedOut;
+
+    /// <summary>
+    /// What still has to happen before the order can be verified (D27): each one of <see cref="CourtOrders.VerificationWaits"/>, and empty for one that can
+    /// be, or has ended.
+    /// </summary>
+    /// <param name="undecidedCandidates">What the search finds now that nobody decided; it holds up a sealing order alone.</param>
+    public IReadOnlyList<string> VerificationWaitsFor(int undecidedCandidates)
+    {
+        if (IsReduced || IsInspection || (CarriedOutAtUtc is null && !IsFinishedBySystem && Status != CourtOrders.NoRecords))
+            return [];
+        var waits = new List<string>();
+        if (IsFinishedBySystem)
+            waits.Add(CourtOrders.WaitsForRestore);
+        else if (CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed)
+            waits.Add(CourtOrders.WaitsForFiles);
+        if (!IsFinishedBySystem && _scopeLines.Any(l => l.DoneAtUtc is null))
+            waits.Add(CourtOrders.WaitsForLines);
+        if (EndWaitsForCandidates && undecidedCandidates > 0)
+            waits.Add(CourtOrders.WaitsForCandidates);
+        if (LettersOwed.Count > 0)
+            waits.Add(CourtOrders.WaitsForLetters);
+        return waits;
+    }
+
+    /// <summary>Refuses a letter the order cannot send as it stands, before it is printed or recorded.</summary>
+    public void EnsureLetterPossible(string kind)
+    {
+        if (!CourtOrders.LetterKinds.Contains(kind))
+            throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.LetterKinds)}.");
+        EnsureNotReduced();
+        EnsureNotInspection("no letter is owed for it");
+        EnsureNotFinishedBySystem();
+        if (PossibleLetters.Contains(kind))
+            return;
+        throw Status is CourtOrders.CarriedOut or CourtOrders.NoRecords or CourtOrders.CannotIdentify
+            ? new DomainException(CourtOrders.LetterCode, $"\"{CourtOrders.LetterLabel(kind)}\" does not fit how this order ended.")
+            : new DomainException("court-order.status", CarriedOutAtUtc is not null && Status == CourtOrders.Confirmed
+                ? "Files of the removed records are still being deleted. The letter can go once they are gone."
+                : "A letter goes once the order is carried out, or once its close as no records or cannot identify is confirmed.");
+    }
+
+    /// <summary>
+    /// Records that a letter went (D10); recorded again, the day and the method are replaced. The letter of an order that found no records ends it, and the
+    /// register forgets the person (D28).
+    /// </summary>
+    /// <param name="today">Today on the agency's calendar.</param>
+    /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>: the letter that says every record is sealed waits for them (B15 (f)).</param>
+    public void RecordLetter(string kind, DateOnly sentOn, string method, DateOnly today, int undecidedCandidates, bool keepsCourtReference)
+    {
+        EnsureLetterPossible(kind);
+        if (!CourtOrders.Methods.Contains(method))
+            throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.Methods)}.");
+        if (sentOn > today)
+            throw new DomainException("court-order.date", "The day the letter was sent cannot be in the future.");
+        if (sentOn < ReceivedOn)
+            throw new DomainException("court-order.date", "The letter cannot have been sent before the order was received.");
+        if (kind == CourtOrders.SealingVerifiedLetter)
+            EnsureFoundSinceDecided(undecidedCandidates);
+
+        if (_letters.Find(l => l.Kind == kind) is { } earlier)
+        {
+            if ((earlier.SentOn, earlier.Method) == (sentOn, method))
+                return;
+            earlier.Replace(sentOn, method);
+        }
+        else
+        {
+            _letters.Add(new CourtOrderLetter(Id, kind, sentOn, method));
+        }
+        MarkContentChanged();
+        AddDomainEvent(Changed("letter recorded as sent"));
+        if (Status == CourtOrders.NoRecords && LettersOwed.Count == 0 && CourtOrders.ForgetsPerson(Effect, Status))
+            Reduce(CourtOrderReduction.Of(keepsCourtReference));
+    }
+
+    /// <summary>
+    /// Somebody verifies that the order is done (D27): every line carried out, every file gone, the owed letters sent. One person does it; what is beyond the
+    /// system's reach is on the certificate and does not hold the order open. An order that took records away, or took a person out of them, is reduced. An
+    /// order that found no records and owes no letter ends the same way, and keeps its status.
+    /// </summary>
+    /// <param name="undecidedCandidates">As for <see cref="VerificationWaitsFor"/>.</param>
+    public void Verify(int undecidedCandidates, CourtOrderReduction reduction, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotReduced();
+        EnsureNotInspection("there is nothing to verify");
+        EnsureNotFinishedBySystem();
+        var waits = VerificationWaitsFor(undecidedCandidates);
+        if (waits.Contains(CourtOrders.WaitsForFiles))
+            throw new DomainException("court-order.status", "Files of the removed records are still being deleted. The order can be verified once they are gone.");
+        if (Status != CourtOrders.CarriedOut && !(Status == CourtOrders.NoRecords && CourtOrders.ForgetsPerson(Effect, Status)))
+            throw new DomainException("court-order.status", IsOpen ? "Only an order that was carried out can be verified." : "The order has already ended.");
+        if (waits.Contains(CourtOrders.WaitsForLines))
+            throw new DomainException("court-order.scope", "A record on this order has not been dealt with yet.");
+        if (EndWaitsForCandidates)
+            EnsureFoundSinceDecided(undecidedCandidates);
+        if (LettersOwed is [var owed, ..])
+            throw new DomainException(CourtOrders.LetterCode, $"The law asks for a letter that is not recorded as sent yet: {CourtOrders.LetterLabel(owed)}.");
+
+        if (Status == CourtOrders.CarriedOut)
+            CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
+        if (CourtOrders.ForgetsPerson(Effect, Status))
+            Reduce(reduction);
+    }
+
+    /// <summary>
+    /// Decides records the search finds since the order was carried out, which the order does not cover (B15 (f)): the records are left as they are, and the
+    /// scope is not opened again. One the order does cover needs a further order, logged from the same paper. What was decided before the order was carried
+    /// out stays as it was; what was set aside since can be decided again.
+    /// </summary>
+    /// <param name="records">Records its search finds now that the caller may open.</param>
+    public void SetAsideFoundSince(IReadOnlyCollection<CourtOrderRecordRef> records, string reason, string? note, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotReduced();
+        EnsureNotInspection("no record is set aside from it");
+        EnsureNotFinishedBySystem();
+        if (Status != CourtOrders.CarriedOut || CarriedOutAtUtc is not { } carriedOut)
+            throw new DomainException("court-order.status", "Only an order that is carried out and not yet verified has records found since.");
+        if (records.Any(r => SetAsideFor(r) is { } earlier && !(earlier.SetAsideAtUtc > carriedOut)))
+            throw new DomainException("court-order.set-aside", "A record that was set aside before the order was carried out stays as it was decided.");
+        Leave(records, reason, note, byUserId, nowUtc);
+        MarkContentChanged();
+        AddDomainEvent(Changed("records found since the order was carried out set aside"));
+    }
+
+    /// <summary>
+    /// The register forgets the person (D28). What stays of a line is what the carried-out journal is compared with after a restore; a line whose record the
+    /// order lets the agency keep stays as it is, because it says why that record is closed and until when (D16).
+    /// </summary>
+    private void Reduce(CourtOrderReduction reduction)
+    {
+        (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
+        if (!reduction.KeepsCourtReference)
+            (Court, CauseNumber) = (null, null);
+        (County, SignedOn, FinalOn, HearingOn, Authority, ReturnOnly) = (null, null, null, null, null, false);
+        (DueNote, ClosedNote) = (null, null);
+        ClearHold();
+        ClearProposedClose();
+        _matters.Clear();
+        _setAsides.Clear();
+        foreach (var line in _scopeLines)
+        {
+            if (line.Disposition != CourtOrders.Retain)
+                line.Reduce();
+            else if (line.KeepsClosed && reduction.RetainedPeople.TryGetValue(line.Id, out var person))
+                line.KeepPerson(person);
+        }
+        IsReduced = true;
+        MarkContentChanged();
+        AddDomainEvent(Changed("reduced to what the register keeps of an order that has ended"));
+    }
+
+    private void EnsureNotReduced()
+    {
+        if (IsReduced)
+            throw new DomainException(CourtOrders.ReducedCode,
+                "This order has ended, and the register no longer keeps whom it was about. Nothing on it can be changed.");
+    }
+
+    /// <summary>As for <see cref="EnsureCandidatesDecided"/>, on an order whose scope is done: the refusal gives the count and nothing else.</summary>
+    private static void EnsureFoundSinceDecided(int undecidedCandidates)
+    {
+        if (undecidedCandidates > 0)
+            throw new DomainException("court-order.candidates-undecided",
+                (undecidedCandidates == 1
+                    ? "The search finds one record that nobody has decided since the order was carried out. "
+                    : $"The search finds {undecidedCandidates} records that nobody has decided since the order was carried out. ")
+                + "Set aside what the order does not cover, and log the same paper as a further order for what it does.");
+    }
+}

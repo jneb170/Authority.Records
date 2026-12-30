@@ -516,8 +516,26 @@ public sealed class CourtOrderScopeLine
         (EndedAs, EndedAtUtc, EndedByUserId, EndJournalEntryId) = (EndAskedAs, nowUtc, byUserId, journalEntryId);
         EndAskedAs = null;
         (ReviewOn, NoReviewDate) = (null, false);
+        // Only a line of a reduced order names the person (KeepPerson), and nobody has to be told of a new arrest any more.
+        PersonNameId = null;
         GiveBack();
     }
+
+    /// <summary>
+    /// The order is reduced (D28): the line keeps its record's type and internal id, what was done and the journal's entry, and nothing that was typed or
+    /// that says who the person is.
+    /// </summary>
+    internal void Reduce()
+    {
+        (RecordNumber, PersonNameId, Note, Instruction) = (null, null, null, null);
+        (IdentityBasis, SubstituteNameId, ProtectionOrderNamedWrongPerson) = (null, null, null);
+        _involvements.Clear();
+        ForgetRows();
+        GiveBack();
+    }
+
+    /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
+    internal void KeepPerson(Guid nameId) => PersonNameId = nameId;
 
     /// <summary>The journal says that the line ended, and nobody has ended it again (<see cref="CourtOrder.NoteRetainedLineEndToRepeat"/>).</summary>
     internal void EndSaidBy(Guid journalEntryId) => EndJournalEntryId = journalEntryId;
@@ -1010,6 +1028,16 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     public void SetAside(IReadOnlyCollection<CourtOrderRecordRef> records, string reason, string? note, Guid byUserId, DateTime nowUtc)
     {
         EnsureBeforeCarryOut();
+        Leave(records, reason, note, byUserId, nowUtc);
+        ScopeChanged("candidates set aside");
+    }
+
+    private CourtOrderSetAside? SetAsideFor(CourtOrderRecordRef record) =>
+        _setAsides.Find(a => a.RecordType == record.RecordType && a.RecordId == record.RecordId);
+
+    /// <summary>Checks and keeps the decision that the order leaves these records alone, before the order is carried out or after.</summary>
+    private void Leave(IReadOnlyCollection<CourtOrderRecordRef> records, string reason, string? note, Guid byUserId, DateTime nowUtc)
+    {
         if (records.Count == 0)
             throw new DomainException("court-order.record", "Name the records to set aside.");
         if (!CourtOrders.SetAsideReasons.Contains(reason))
@@ -1043,12 +1071,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
 
         foreach (var record in distinct)
         {
-            if (_setAsides.FirstOrDefault(a => a.RecordType == record.RecordType && a.RecordId == record.RecordId) is { } earlier)
+            if (SetAsideFor(record) is { } earlier)
                 earlier.Replace(record.RecordNumber, reason, text, byUserId, nowUtc);
             else
                 _setAsides.Add(new CourtOrderSetAside(Id, record.RecordType, record.RecordId, record.RecordNumber, reason, text, byUserId, nowUtc));
         }
-        ScopeChanged("candidates set aside");
     }
 
     /// <summary>Takes a set-aside back: its record is a candidate to decide again.</summary>
@@ -1422,8 +1449,17 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         AddDomainEvent(Changed("proposed close cancelled"));
     }
 
-    /// <summary>Refuses a change made against an older version (#278).</summary>
+    /// <summary>Refuses a change made against an older version (#278), and every change of an order the register has reduced (D28).</summary>
     public void EnsureVersion(Guid? expected)
+    {
+        EnsureNotReduced();
+        EnsureRetainedLineVersion(expected);
+    }
+
+    /// <summary>
+    /// The same for a step of a record retained and closed: its line goes on until somebody ends it, also on an order that is reduced (D16).
+    /// </summary>
+    public void EnsureRetainedLineVersion(Guid? expected)
     {
         if (expected is { } version && version != ContentVersion)
             throw new RecordVersionConflictException("court order");
