@@ -153,10 +153,13 @@ test('a report sent on without what the agency requires is saved, and its draft 
   await page.getByRole('textbox', { name: 'What you saw and did' }).fill('I wrote down what the caller told me.');
   await page.getByRole('button', { name: 'Save and submit' }).dblclick();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
-  const lacks = page.getByRole('region', { name: /^Before you submit this report for review, add:/ });
-  await expect(lacks.getByRole('link', { name: 'a location' })).toBeVisible();
-  // Opened for editing, as a draft is after Create.
+  // Opened for editing, as a draft is after Create. The list names the step from there, so it is looked for only then: until
+  // the lock arrives it says "Before you submit this report for review, add:".
   await expect(page.getByText('You are editing')).toBeVisible();
+  const lacks = page.getByRole('region', {
+    name: 'Before you save and release this report, then submit it for review, add:',
+  });
+  await expect(lacks.getByRole('link', { name: 'a location' })).toBeVisible();
   expect(saves).toEqual([201]);
   noErrors();
 });
