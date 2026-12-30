@@ -4,7 +4,7 @@
 // answer or the family violence answers; an item is written by its kind, make, model and colour, never from a field
 // that holds a number (E18, rule 5).
 import type { Location } from '../../../api/lookups';
-import type { WhoDidIt } from './fills';
+import type { Crime, WhoDidIt } from './fills';
 
 export interface SentencePerson {
   /**
@@ -104,23 +104,38 @@ export function writtenTime(local: string, clock: string | undefined): string {
  * was not answered (E18, rule 4).
  */
 export function vehicleBurglarySentences(e: SentenceEntries): string[] {
-  const sentences: string[] = [];
+  const where =
+    e.from && e.to && ((place: string) => `from a vehicle parked at ${place} between ${e.from} and ${e.to}.`);
+  return [...takenSentence(e, where, 'nothing was found taken'), ...lossAndSuspect(e)];
+}
+
+/** What was taken and from where, by whoever reported it, or with no speaker; nothing while a part of it was not entered. */
+function takenSentence(
+  e: SentenceEntries,
+  where: '' | ((place: string) => string),
+  nothing = 'nothing was taken',
+): string[] {
   const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
-  const speaker = e.reportedBy ? (e.reportedBy.withheld ? 'The reporting person' : e.reportedBy.label) : undefined;
   const items = e.anythingTaken === 'yes' ? e.items : [];
-  const what = e.anythingTaken === 'no' ? 'nothing' : items.length > 0 ? listed(items.map(itemWords)) : undefined;
-  if (what && place && e.from && e.to) {
-    const where = `from a vehicle parked at ${place} between ${e.from} and ${e.to}.`;
-    const plural = e.anythingTaken === 'yes' && items.length > 1;
-    if (speaker)
-      sentences.push(
-        e.anythingTaken === 'no'
-          ? `${speaker} reported that nothing was found taken ${where}`
-          : `${speaker} reported that ${what} ${plural ? 'were' : 'was'} taken ${where}`,
-      );
-    else sentences.push(`${upperFirst(what)} ${plural ? 'were' : 'was'} reported taken ${where}`);
-  }
-  const total = totalLoss(items);
+  if (!where || !place || (e.anythingTaken !== 'no' && items.length === 0)) return [];
+  const speaker = e.reportedBy ? (e.reportedBy.withheld ? 'The reporting person' : e.reportedBy.label) : undefined;
+  if (e.anythingTaken === 'no')
+    return [
+      speaker ? `${speaker} reported that ${nothing} ${where(place)}` : `Nothing was reported taken ${where(place)}`,
+    ];
+  const what = listed(items.map(itemWords));
+  const verb = items.length > 1 ? 'were' : 'was';
+  return [
+    speaker
+      ? `${speaker} reported that ${what} ${verb} taken ${where(place)}`
+      : `${upperFirst(what)} ${verb} reported taken ${where(place)}`,
+  ];
+}
+
+/** The loss, with two or more valued items, and what was answered to "Do we know who did it?". */
+function lossAndSuspect(e: SentenceEntries): string[] {
+  const sentences: string[] = [];
+  const total = totalLoss(e.anythingTaken === 'yes' ? e.items : []);
   if (total) sentences.push(`The loss was estimated at ${total}.`);
   if (e.whoDidIt === 'nobody') sentences.push('No suspect was seen.');
   else if (e.whoDidIt === 'seen') sentences.push('A person who was not identified was seen.');
@@ -132,6 +147,21 @@ export function vehicleBurglarySentences(e: SentenceEntries): string[] {
   }
   return sentences;
 }
+
+/**
+ * A theft's sentences, in order. "Between" with both times and "on" with the first alone. With nothing got away with, the first
+ * says only that nothing was taken: how far they got, and any force, is the officer's to say.
+ */
+export function theftSentences(e: SentenceEntries): string[] {
+  const when = e.from && e.to ? `between ${e.from} and ${e.to}` : e.from ? `on ${e.from}` : '';
+  return [...takenSentence(e, when && ((place) => `from ${place} ${when}.`)), ...lossAndSuspect(e)];
+}
+
+/** Each pattern's sentences. */
+export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
+  VehicleBurglary: vehicleBurglarySentences,
+  Theft: theftSentences,
+};
 
 /** The sentences as the narrative box holds them: one paragraph. */
 export const sentencesText = (sentences: readonly string[]) => sentences.join(' ');

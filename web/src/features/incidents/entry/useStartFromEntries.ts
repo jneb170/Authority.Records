@@ -10,7 +10,7 @@ import { incidentPropertyQuery } from '../../property/api';
 import type { Incident } from '../api';
 import { entryChoicesQuery } from './api';
 import { entryPattern } from './patterns';
-import { savedVehicleBurglarySentences } from './savedEntries';
+import { savedSentences } from './savedEntries';
 import { incidentNibrsQuery } from '../nibrs/api';
 import { incidentPersonsQuery } from '../people';
 
@@ -22,12 +22,13 @@ export function useStartFromEntries(
   editing: boolean,
 ): NarrativeStart | undefined {
   const type = incident.entryType;
+  const crime = type ? entryPattern(type.pattern)?.crime : undefined;
   const asks =
     editing &&
     incident.status === 'Draft' &&
     !incident.isDeleted &&
     type != null &&
-    entryPattern(type.pattern)?.crime === 'VehicleBurglary' &&
+    crime !== undefined &&
     // What a sentence would leave out unread is not offered: it would read as if the report did not hold it.
     hasPermission(user, Permissions.recordsRead) &&
     hasPermission(user, Permissions.propertyRead) &&
@@ -42,9 +43,10 @@ export function useStartFromEntries(
     ...locationQuery(incident.locationId ?? ''),
     enabled: starts && Boolean(incident.locationId),
   });
-  if (!starts || !persons.data || !property.data || !nibrs.data || (incident.locationId && !place.data))
+  if (!starts || !crime || !persons.data || !property.data || !nibrs.data || (incident.locationId && !place.data))
     return undefined;
-  const text = savedVehicleBurglarySentences(
+  const text = savedSentences(
+    crime,
     {
       incident,
       persons: persons.data.people,

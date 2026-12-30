@@ -8,6 +8,7 @@ using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
@@ -508,7 +509,7 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
 
     /// <summary>
     /// The body the vehicle burglary page sends (<c>web/src/features/incidents/entry</c>: <c>toStartRequest</c> with
-    /// <c>vehicleBurglaryState</c>), key for key: an item with no number and a value alone, both offenses when both kinds were
+    /// <c>crimeState</c>), key for key: an item with no number and a value alone, both offenses when both kinds were
     /// taken, a bias answer not given yet, an empty list of offenders beside the unknown one, and every row the page lists.
     /// A row the server refused would lose the officer the whole report at the save.
     /// </summary>
@@ -882,6 +883,106 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         await host.ClearUserNamesAsync(author.UserId);
 
         Assert.Equal("Unknown user", await CheckedByAsync());
+    }
+
+    /// <summary>
+    /// A shoplifting as the Theft page sends it (4.13 PR 10b): a shop not on file is the victim, of the type the officer chose, and
+    /// the offense is the one of the kind of theft.
+    /// </summary>
+    [Fact]
+    public async Task A_shoplifting_from_a_new_business_is_saved_with_the_shop_as_its_victim()
+    {
+        var scene = await SceneAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var shop = new
+        {
+            nameType = "Business", lastOrBusinessName = Unique("Corner Market"), primaryPhone = "972-555-0143", isCitizen = false, isUnidentified = false,
+            identifiers = Array.Empty<object>(), reviewedMatchNameIds = Array.Empty<Guid>(), notDuplicateReason = (string?)null,
+        };
+        var request = new
+        {
+            startKey = Guid.NewGuid(), description = "Shoplifting", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            people = new object[] { new { @ref = "p1", @new = shop, roles = new object[] { new { roleId = scene.Victim } }, differentFromRefs = Array.Empty<string>() } },
+            offenses = new object[]
+            {
+                new
+                {
+                    @ref = "offense-23C", offenseCode = "23C", propertyLoss = "1",
+                    details = new { attemptedCompleted = "A", locationType = "12", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" } },
+                },
+            },
+            victims = new object[] { new { @ref = "victim-p1", personRef = "p1", details = new { victimType = "B", offenseCodes = new[] { "23C" } } } },
+            offenders = Array.Empty<object>(), unknownOffender = true, cargoTheft = (bool?)null,
+            filledAnswers = new object[]
+            {
+                new { answer = "offense", @ref = "offense-23C", value = "23C", kind = "FromEntries" },
+                new { answer = "7", @ref = "offense-23C", value = "A", kind = "FromEntries" },
+                new { answer = "9", @ref = "offense-23C", value = "12", kind = "FromEntries" },
+                new { answer = "14", @ref = "offense-23C", value = "1", kind = "FromEntries" },
+                new { answer = "8", @ref = "offense-23C", value = "N", kind = "Usual" },
+                new { answer = "24", @ref = "victim-p1", value = "23C", kind = "FromEntries" },
+                new { answer = "36", @ref = (string?)null, value = "00", kind = "FromEntries" },
+            },
+        };
+
+        var started = await ReadAsync(await client.PostAsync(Route, request), HttpStatusCode.Created);
+
+        var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
+        Assert.Equal(("23C", "A", "12", "1"), Assert.Single(incident.Offenses.Select(o => (o.OffenseCode, o.AttemptedCompleted, o.LocationType, o.PropertyLoss))));
+        var victim = Assert.Single(incident.Victims);
+        Assert.Equal("B", victim.VictimType);
+        Assert.NotNull(victim.NameId);
+        // The kind of victim is the officer's answer: only its connection to the offense is on the list.
+        Assert.Equal(["24"], incident.FilledAnswers.Where(a => a.EntryId == victim.Id).Select(a => a.Answer));
+        Assert.Equal(7, incident.FilledAnswers.Count);
+        // The state report's own check has nothing against the victim.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{incident.Id}/nibrs"), HttpStatusCode.OK);
+        Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Victim");
+        Assert.Empty(nibrs.GetProperty("filledChargeIds").EnumerateArray());
+    }
+
+    /// <summary>
+    /// An item somebody had back already, as the entry page sends it (4.13 PR 10b): stolen, and recovered with its date, which the state
+    /// report counts apart (loss 7 and 5, data element 17). Without the date the whole report is refused.
+    /// </summary>
+    [Fact]
+    public async Task An_item_got_back_already_is_on_the_report_as_stolen_and_as_recovered()
+    {
+        var scene = await SceneAsync();
+        var recovered = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossRecovered, "Recovered");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var facts = new { value = 45, isValueUnknown = false };
+        object Request(string? recoveredOn) => new
+        {
+            startKey = Guid.NewGuid(), description = "Shoplifting", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            property = new object[]
+            {
+                new
+                {
+                    @ref = "i1", @new = Item(Serial()),
+                    roles = new object[] { new { roleId = scene.Stolen, facts }, new { roleId = recovered, involvedOn = recoveredOn, facts } },
+                },
+            },
+            offenses = new object[]
+            {
+                new
+                {
+                    @ref = "offense-23C", offenseCode = "23C",
+                    details = new { attemptedCompleted = "C", locationType = "12", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" } },
+                },
+            },
+        };
+
+        Assert.False((await client.PostAsync(Route, Request(null))).IsSuccessStatusCode);
+
+        var date = OccurredOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var started = await ReadAsync(await client.PostAsync(Route, Request(date)), HttpStatusCode.Created);
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{started.GetProperty("incidentId").GetGuid()}/nibrs"), HttpStatusCode.OK);
+        var segments = nibrs.GetProperty("property").GetProperty("segments").EnumerateArray().ToDictionary(s => s.GetProperty("lossType").GetString()!);
+        Assert.Equal([NibrsCodes.LossRecovered, NibrsCodes.LossStolen], segments.Keys.Order());
+        var back = Assert.Single(segments[NibrsCodes.LossRecovered].GetProperty("descriptions").EnumerateArray());
+        Assert.StartsWith(date, back.GetProperty("dateRecovered").GetString());
+        Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Property");
     }
 
     [Fact]

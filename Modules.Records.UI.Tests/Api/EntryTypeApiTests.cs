@@ -211,6 +211,17 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal((tagging, "Tagging", "Vandalism"), TypeOf(read));
         Assert.Equal([graffiti], (await JsonAsync(await officer.GetAsync($"{url}/charges"))).EnumerateArray().Select(c => c.GetProperty("chargeId").GetGuid()));
 
+        // What the next change may take off, by the report's NIBRS view: the charge the type put on, apart from the state answers.
+        var nibrs = await JsonAsync(await officer.GetAsync($"{url}/nibrs"));
+        Assert.Equal([graffiti], FilledCharges(nibrs));
+        Assert.Equal(["offense"], nibrs.GetProperty("filledAnswers").GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("answer").GetString()));
+        // Taken off and put back it is the officer's own, and no longer among them.
+        var incidentNum = read.GetProperty("details").GetProperty("incidentNum").GetString();
+        await JsonAsync(await officer.SaveAsync(url, new { incidentNum, chargeIdsToRemove = new[] { graffiti } }));
+        await JsonAsync(await officer.SaveAsync(url, new { incidentNum, chargeIdsToAdd = new[] { graffiti } }));
+        Assert.Empty(FilledCharges(await JsonAsync(await officer.GetAsync($"{url}/nibrs"))));
+        read = await JsonAsync(await officer.GetAsync(url));
+
         // A type switched off: no draft is changed to it, and no report begins from it.
         var theftRow = Keyed(await JsonAsync(await admin.GetAsync(Route)), "theft");
         await JsonAsync(await admin.PutAsync($"{Route}/{theft}/active", new { isActive = false, edition = theftRow.GetProperty("edition").GetInt64() }));
@@ -225,6 +236,8 @@ public sealed class EntryTypeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             await officer.SaveAsync($"{url}/entry-type", new { entryTypeId = tagging }), (HttpStatusCode)422)));
         Assert.False((await JsonAsync(await officer.GetAsync(url))).TryGetProperty("entryType", out var gone) && gone.ValueKind != JsonValueKind.Null);
     }
+
+    private static IEnumerable<Guid> FilledCharges(JsonElement nibrs) => nibrs.GetProperty("filledChargeIds").EnumerateArray().Select(c => c.GetGuid());
 
     private static (Guid Id, string? Name, string? Pattern) TypeOf(JsonElement answer)
     {

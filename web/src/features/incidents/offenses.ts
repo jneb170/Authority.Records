@@ -16,8 +16,24 @@ export interface OffenseRow {
   state: 'linked' | 'adding' | 'removing';
 }
 
+/** A charge about to be added, as far as a screen shows it: of the catalogue's search, or of a type's own list. */
+export type StagedCharge = Pick<
+  Charge,
+  | 'id'
+  | 'offenseName'
+  | 'levelLabel'
+  | 'statuteLabel'
+  | 'statuteCitation'
+  | 'dpsOffenseCode'
+  | 'nibrsLabel'
+  | 'isActive'
+  | 'readableName'
+  | 'nibrsCandidateCodes'
+  | 'ucrCode'
+>;
+
 export interface StagedCharges {
-  add: Charge[];
+  add: StagedCharge[];
   remove: string[];
 }
 
@@ -57,7 +73,7 @@ export const isOnReport = (chargeId: string, linked: readonly RecordCharge[], st
   (linked.some((c) => c.chargeId === chargeId) && !staged.remove.includes(chargeId));
 
 /** Adds a charge; one staged for removal is simply kept instead. */
-export function stageAdd(staged: StagedCharges, charge: Charge, linked: readonly RecordCharge[]): StagedCharges {
+export function stageAdd(staged: StagedCharges, charge: StagedCharge, linked: readonly RecordCharge[]): StagedCharges {
   if (staged.remove.includes(charge.id)) return { ...staged, remove: staged.remove.filter((id) => id !== charge.id) };
   if (isOnReport(charge.id, linked, staged)) return staged;
   return { ...staged, add: [...staged.add, charge] };

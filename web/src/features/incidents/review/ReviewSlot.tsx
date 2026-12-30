@@ -243,7 +243,10 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
         await settled?.();
         // Submitting is the check of what was listed beside the button (E14): not of an answer that changed since the press,
         // nor of a list that was not there yet.
-        const heldBecause = await filledAnswers.heldBecause(listedAtPress.current, 'Not submitted', 'submit');
+        // Said by the name of what was pressed: both buttons can stand here, and the other one does something else.
+        const [notDone, again] =
+          step === 'submit' ? (['Not submitted', 'submit'] as const) : (['Not approved', 'approve'] as const);
+        const heldBecause = await filledAnswers.heldBecause(listedAtPress.current, notDone, again);
         if (heldBecause) {
           setUnchecked(heldBecause);
           focusAfterDialog(() => outcomeRef.current);

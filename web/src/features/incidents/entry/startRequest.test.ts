@@ -13,6 +13,7 @@ import {
   narrativeToSave,
   personErrors,
   refusedPart,
+  joinedVictimTypes,
   startQuestions,
   takeItemOff,
   takeItemOnFile,
@@ -24,13 +25,7 @@ import {
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
-import {
-  noVehicleBurglaryAnswers,
-  vehicleBurglaryState,
-  type FillContext,
-  type StagedItem,
-  type VehicleBurglaryAnswers,
-} from './fills';
+import { noCrimeAnswers, crimeState, type FillContext, type StagedItem, type CrimeAnswers } from './fills';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Reject', nonexistentLocalTime: 'Reject' };
@@ -79,7 +74,14 @@ const page = (with_: Partial<EntryPage> = {}): EntryPage => ({
   ...with_,
 });
 
-const charge = (id: string) => ({ id, name: 'Theft', statute: 'PC 31.03', level: null, outsidePattern: false });
+const charge = (id: string) => ({
+  id,
+  name: 'Theft',
+  statute: 'PC 31.03',
+  level: null,
+  outsidePattern: false,
+  nibrsCodes: ['23H'],
+});
 
 describe('toStartRequest', () => {
   it('sends the page with its start key, its type and its place by id', () => {
@@ -301,8 +303,16 @@ describe('a person as a sentence names them', () => {
 describe('takeRecordOnFile', () => {
   it('makes one entry of two when the record is on the page already, with the roles of both', () => {
     expect(takeRecordOnFile([onFile, typed], 'b', { id: 'name-1', label: 'Doe, Jane' })).toEqual([
-      { ...onFile, roleIds: ['role-w', 'role-r'] },
+      { ...onFile, roleIds: ['role-w', 'role-r'], joined: ['b'] },
     ]);
+  });
+
+  it('leaves the kind of victim that was answered for the entry that went with the one that stays', () => {
+    const joined = takeRecordOnFile([onFile, typed], 'b', { id: 'name-1', label: 'Harlan Outfitters' });
+    expect(joinedVictimTypes({ b: 'B' }, joined)[onFile.ref]).toBe('B');
+    // Its own answer stands, and one that joined nothing gets none.
+    expect(joinedVictimTypes({ b: 'B', [onFile.ref]: 'G' }, joined)[onFile.ref]).toBe('G');
+    expect(joinedVictimTypes({ b: 'B' }, [onFile])[onFile.ref]).toBeUndefined();
   });
 
   it('changes nothing for a key the page does not hold', () => {
@@ -525,12 +535,12 @@ describe('a crime pattern’s part of the save', () => {
     attached: false,
   };
   const answers = {
-    ...noVehicleBurglaryAnswers,
+    ...noCrimeAnswers,
     anythingTaken: 'yes' as const,
     items: [laptop],
     whoDidIt: 'nobody' as const,
   };
-  const state = vehicleBurglaryState(answers, {
+  const state = crimeState('VehicleBurglary', answers, {
     placePremiseType: '18',
     reportsCargoTheft: true,
     victimRefs: ['a'],
@@ -560,6 +570,22 @@ describe('a crime pattern’s part of the save', () => {
       ownerAppliedNumber: null,
     });
     expect(item?.roles).toEqual([{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }]);
+  });
+
+  it('sends an item already got back as stolen and as recovered, with the date and the same value', () => {
+    const back = { ...laptop, recoveredOn: '2026-12-29' };
+    const facts = { value: 1200, isValueUnknown: false };
+    const rolesOf = (item: StagedItem) =>
+      toStartRequest(page({ crime: { ...crime, recoveredRoleId: 'role-back', items: [item] } }), zone, modes)
+        .property?.[0]?.roles;
+    const both = [
+      { roleId: 'role-stolen', facts },
+      { roleId: 'role-back', involvedOn: '2026-12-29', facts },
+    ];
+    expect(rolesOf(back)).toEqual(both);
+    // The record on file chosen in place of what was typed is on the report in the same two.
+    expect(rolesOf({ ...back, propertyItemId: 'prop-9' })).toEqual(both);
+    expect(rolesOf({ ...back, recoveredOn: '' })).toEqual([both[0]]);
   });
 
   it('sends an item with a serial number as one that can be told apart, with the number as marked', () => {
@@ -648,6 +674,18 @@ describe('a crime pattern’s part of the save', () => {
       ).map((i) => i.value);
     expect(valued('', '900')).toEqual(['900']);
     expect(valued('700', '900')).toEqual(['700']);
+    // And so with the date it was recovered: the report would lose that it was.
+    const recovered = (one: string | undefined, two: string | undefined) =>
+      takeItemOnFile(
+        [
+          { ...laptop, propertyItemId: 'prop-9', recoveredOn: one },
+          { ...laptop, ref: 'item-2', recoveredOn: two },
+        ],
+        'item-2',
+        record,
+      ).map((i) => i.recoveredOn);
+    expect(recovered(undefined, '2026-12-20')).toEqual(['2026-12-20']);
+    expect(recovered('2026-12-19', '2026-12-20')).toEqual(['2026-12-19']);
   });
 
   it('drops an answer about an item that was taken off since', () => {
@@ -699,15 +737,15 @@ describe('a crime pattern’s part of the save', () => {
 
   describe('after a save whose answer was lost', () => {
     const context = { placePremiseType: '18', reportsCargoTheft: true, victimRefs: ['a'], suspectRefs: [] };
-    const crimeOf = (with_: Partial<VehicleBurglaryAnswers>, ctx: Partial<FillContext> = {}) => {
+    const crimeOf = (with_: Partial<CrimeAnswers>, ctx: Partial<FillContext> = {}) => {
       const all = { ...answers, ...with_ };
       return {
         items: all.anythingTaken === 'yes' ? all.items : [],
         stolenRoleId: 'role-stolen',
-        state: vehicleBurglaryState(all, { ...context, ...ctx }),
+        state: crimeState('VehicleBurglary', all, { ...context, ...ctx }),
       };
     };
-    const changes = (with_: Partial<VehicleBurglaryAnswers>, ctx?: Partial<FillContext>) =>
+    const changes = (with_: Partial<CrimeAnswers>, ctx?: Partial<FillContext>) =>
       changedSince([page({ crime })], page({ crime: crimeOf(with_, ctx) }));
     const says = (...now: Parameters<typeof changes>) => changes(...now).map((c) => c.says);
     const asListed = 'Black Dell Latitude (Computer Hardware/Software, $1,200)';
@@ -729,6 +767,10 @@ describe('a crime pattern’s part of the save', () => {
         'Computer Hardware/Software (value not known): add it',
         `${asListed}: take it off`,
       ]);
+    });
+
+    it('names an item that was said to be recovered since', () => {
+      expect(says({ items: [{ ...laptop, recoveredOn: '2026-12-29' }] })).toEqual([`${asListed}: change its details`]);
     });
 
     it('names each of two items that read alike', () => {

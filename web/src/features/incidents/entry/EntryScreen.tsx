@@ -18,7 +18,7 @@ import { Button } from '../../../components/Button';
 import { ChoiceField } from '../../../components/ChoiceField';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { SelectField, TextField, type TextFieldProps } from '../../../components/fields';
-import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../../components/focusAfterDialog';
 import {
   ErrorSummary,
   Form,
@@ -52,43 +52,59 @@ import {
 } from '../incidentForm';
 import { whenCell } from '../incidentSummary';
 import { LossTypes, PropertyPicklists } from '../../property/api';
+import { todayIn } from '../../property/reportFacts';
 import { nibrsCodeListsQuery } from '../nibrs/api';
 import { OffensesSection } from '../OffensesSection';
-import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from '../offenses';
+import {
+  noStagedCharges,
+  occurredOnDate,
+  stageAdd,
+  stageRemove,
+  type StagedCharge,
+  type StagedCharges,
+} from '../offenses';
 import { personRolePicklist } from '../people';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
+import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
+  ForceQuestion,
   StateBlock,
   TakenPart,
-  biasKindId,
-  biasQuestionId,
+  TheftPart,
   holdsTypedItem,
   itemHoldId,
+  openQuestionId,
   type TypedItem,
 } from './CrimeParts';
 import {
-  biasUnanswered,
-  canBeTakenFromACar,
+  answersAfterChange,
+  asksForce,
+  canBeTaken,
   chargeIsOutside,
-  kindsOfPlace,
-  noVehicleBurglaryAnswers,
-  vehicleBurglaryState,
+  crimeOffenses,
+  crimeState,
+  noCrimeAnswers,
+  openQuestions,
+  placesOffered,
   whoDidItChoices,
+  type CrimeAnswers,
   type FillContext,
   type KindOfPlace,
+  type OpenQuestion,
   type StagedItem,
-  type VehicleBurglaryAnswers,
   type WhoDidIt,
 } from './fills';
 import { entryPattern, type EntryPattern } from './patterns';
-import { sentencesText, vehicleBurglarySentences, writtenPlace, writtenTime } from './sentences';
+import { crimeSentences, sentencesText, writtenPlace, writtenTime } from './sentences';
 import { Questions } from './Questions';
 import {
+  answerLost,
   answeredReports,
   changedSince,
   holdsTyped,
+  joinedVictimTypes,
   personErrors,
   refusedPart,
   startCodes,
@@ -104,7 +120,7 @@ import {
   type StartQuestions,
   type TypedPerson,
 } from './startRequest';
-import { WhoPart, personEntryId, typingHoldId } from './WhoPart';
+import { WhoPart, personEntryId, searchLabel, typingHoldId } from './WhoPart';
 import { useUnpickedText } from '../unpickedText';
 import own from './entry.module.css';
 
@@ -194,7 +210,17 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
   const pattern = entryPattern(type.pattern);
   // A pattern whose page is not built opens the blank report, as its link on the list does.
   if (!pattern) return <Navigate to="/incidents/new" search={search} replace />;
-  return <EntryForm type={type} pattern={pattern} settings={settings} call={callId ? call.data : undefined} />;
+  return (
+    <EntryForm
+      type={type}
+      pattern={pattern}
+      types={(choices.data?.types ?? []).filter((t) => entryPattern(t.pattern))}
+      // The address keeps the type the page was opened with: another one there would open the page anew, with nothing on it.
+      onChangeType={setOpened}
+      settings={settings}
+      call={callId ? call.data : undefined}
+    />
+  );
 }
 
 /** Somebody typed in who turned out to be on file: their record was used, and what it lacked waits on it. */
@@ -240,8 +266,6 @@ const stolenRoleHoldId = `${formId}-stolen-role`;
 /** Submit and open refuse a report that lacks what the agency requires; its draft lists that itself. */
 const incompleteCode = 'incident.incomplete';
 const typeOffCode = 'incident.entry-type.off';
-/** No answer that says what became of a request: the server may have done what it asked. */
-const answerLost = (error: unknown) => !(error instanceof ApiProblem) || error.status >= 500;
 /**
  * Puts the focus on something of the page once its fields are open again after a save, and the question about leaving is
  * closed: neither a closed field nor the page behind a dialog would take it.
@@ -264,11 +288,16 @@ interface Answered {
 function EntryForm({
   type,
   pattern,
+  types,
+  onChangeType,
   settings,
   call,
 }: {
   type: EntryChoice;
   pattern: EntryPattern;
+  /** The types the page can be changed to: those of a pattern that has a page, this one among them. */
+  types: readonly EntryChoice[];
+  onChangeType: (type: EntryChoice) => void;
   settings: AgencySettings;
   call: Call | undefined;
 }) {
@@ -302,7 +331,8 @@ function EntryForm({
   const [typing, setTyping] = useState<TypedPerson>();
   const [typingHeld, setTypingHeld] = useState(false);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
-  const [keepsTypeCharge, setKeepsTypeCharge] = useState(true);
+  // The charges a type put on that the officer took off: one stays off when the type is changed and changed back.
+  const [takenOff, setTakenOff] = useState<readonly string[]>([]);
   const [narrative, setNarrative] = useState('');
   const narrativeBox = useRef<HTMLTextAreaElement>(null);
   // The kind a template that was inserted names (post-MVP item 12), kept by its value until the agency's list is here.
@@ -312,13 +342,14 @@ function EntryForm({
   const [notTheSameReportAs, setNotTheSameReportAs] = useState<string[]>([]);
 
   // A crime pattern's own entries (fills.ts): asked on this page, and sent with the one save.
-  const isCrime = pattern.crime !== undefined;
-  const [crimeAnswers, setCrimeAnswers] = useState<VehicleBurglaryAnswers>(noVehicleBurglaryAnswers);
+  const { crime } = pattern;
+  const isCrime = crime !== undefined;
+  const [crimeAnswers, setCrimeAnswers] = useState<CrimeAnswers>(noCrimeAnswers);
   const [typingItem, setTypingItem] = useState<TypedItem>();
   const [itemHeld, setItemHeld] = useState(false);
   // The items hold the save: the agency's list gives this page no role to put them on the report in.
   const [stolenRoleHeld, setStolenRoleHeld] = useState(false);
-  const [biasHeld, setBiasHeld] = useState<string[]>([]);
+  const [heldQuestions, setHeldQuestions] = useState<readonly OpenQuestion[]>([]);
   const [narrativeError, setNarrativeError] = useState<string>();
   const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
   const itemKinds = useQuery({ ...picklistQuery(PropertyPicklists.description), enabled: isCrime && writesItems });
@@ -329,11 +360,17 @@ function EntryForm({
     const id = roleId(value);
     return id ? of.filter((p) => p.roleIds.includes(id)) : [];
   };
-  const stolenRoleId = itemRoles.data?.find((r) => r.isActive && r.value === LossTypes.stolen)?.id;
-  const typeCharge = keepsTypeCharge ? typeChargeOf(type) : undefined;
+  const itemRoleId = (value: string) => itemRoles.data?.find((r) => r.isActive && r.value === value)?.id;
+  const stolenRoleId = itemRoleId(LossTypes.stolen);
+  const recoveredRoleId = itemRoleId(LossTypes.recovered);
+  // The type's own charge. One the officer added is theirs, also where the type would put it on: it is never listed as filled in.
+  const putOn = typeChargeOf(type);
+  const keepsTypeCharge =
+    putOn === undefined || (!takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
+  const typeCharge = keepsTypeCharge ? putOn : undefined;
   // Parts the type leaves closed, each one press away under "Not on this report" (E9).
   const [numbersOpen, setNumbersOpen] = useState(false);
-  const [chargesOpen, setChargesOpen] = useState(typeChargeOf(type) !== undefined);
+  const [chargesOpen, setChargesOpen] = useState(type.charges.length > 0);
 
   // While a save runs the page's fields are closed (`inert`), so the report holds all that is on the page.
   const [busy, setBusy] = useState<'draft' | 'finish'>();
@@ -362,7 +399,7 @@ function EntryForm({
     setPeople(next);
   };
   // And so with a question about an item taken off, or of a page where nothing was taken after all.
-  const changeCrime = (next: VehicleBurglaryAnswers) => {
+  const changeCrime = (next: CrimeAnswers) => {
     const held = (ref: string) => next.anythingTaken === 'yes' && next.items.some((i) => i.ref === ref);
     if (questions?.items.some((q) => [q.ref, ...q.sameAs.map((s) => s.ref)].some((ref) => !held(ref))))
       setQuestions(undefined);
@@ -389,11 +426,11 @@ function EntryForm({
 
   const place = useQuery({ ...locationQuery(location.value ?? ''), enabled: Boolean(location.value) });
   // The charges on the page that are of another offense for the state report (E3). With no other charge, none is filled in.
-  const outsideCharges = !isCrime
+  const outsideCharges = !crime
     ? []
     : [
         ...(typeCharge?.outsidePattern ? [typeCharge.name] : []),
-        ...staged.add.filter(chargeIsOutside).map((c) => c.readableName ?? c.offenseName),
+        ...staged.add.filter((c) => chargeIsOutside(c, crime)).map((c) => c.readableName ?? c.offenseName),
       ];
   const noOffense =
     outsideCharges.length > 0 && outsideCharges.length === staged.add.length + (typeCharge === undefined ? 0 : 1);
@@ -404,24 +441,35 @@ function EntryForm({
     placePremiseType: premiseType || undefined,
     noOffense,
     reportsCargoTheft: settings.nibrsReportsCargoTheft === true,
+    typeKind: type.kind,
     victimRefs: inRole(roleValues.victim, all).map((p) => p.ref),
-    suspectRefs: inRole(roleValues.suspect, all).map((p) => p.ref),
+    organizationRefs: inRole(roleValues.victim, all)
+      .filter((p) => p.organization)
+      .map((p) => p.ref),
+    // An offender is a person (data elements 36 to 39): an organization is none, whatever role it was given.
+    suspectRefs: inRole(roleValues.suspect, all)
+      .filter((p) => !p.organization)
+      .map((p) => p.ref),
   });
   const fillContext = contextOf(people);
-  const crimeState = isCrime ? vehicleBurglaryState(crimeAnswers, fillContext) : undefined;
+  const state = crime ? crimeState(crime, crimeAnswers, fillContext) : undefined;
+  const offenseCodes = crime ? crimeOffenses(crime, crimeAnswers, fillContext) : noOffenseCodes;
   const takenItems = crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
+  /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered. */
+  const lacksRole = (items: readonly StagedItem[]) =>
+    (items.length > 0 && !stolenRoleId) || (items.some((i) => i.recoveredOn) && !recoveredRoleId);
 
   // The sentences that start the narrative (E17): made again from the entries while the box holds only what was made, and
   // never after the officer's first keystroke (E18, rule 6).
   const sentences = useMemo(() => {
     // Somebody who may not write the narrative is not shown it, so nothing is made for them either.
-    if (!isCrime || !type.sentencesStartNarrative || !writesParts) return '';
+    if (!crime || !type.sentencesStartNarrative || !writesParts) return '';
     const of = (value: string) => {
       const id = personRoles.data?.find((r) => r.isActive && r.value === value)?.id;
       return id ? people.filter((p) => p.roleIds.includes(id)) : [];
     };
     return sentencesText(
-      vehicleBurglarySentences({
+      crimeSentences[crime]({
         reportedBy: of(roleValues.reportedBy).map((p) => ({ label: writtenName(p) }))[0],
         suspects: of(roleValues.suspect).map((p) => ({
           label: writtenName(p),
@@ -443,7 +491,7 @@ function EntryForm({
       }),
     );
   }, [
-    isCrime,
+    crime,
     type.sentencesStartNarrative,
     writesParts,
     personRoles.data,
@@ -479,10 +527,10 @@ function EntryForm({
     people.length > 0 ||
     holdsTyped(typing) ||
     holdsTypedItem(typingItem) ||
-    crimeAnswers !== noVehicleBurglaryAnswers ||
+    crimeAnswers !== noCrimeAnswers ||
     staged.add.length > 0 ||
     (narrative !== '' && !onlySentences) ||
-    !keepsTypeCharge;
+    takenOff.length > 0;
   const blocker = useUnsavedGuard(entered && !leaving);
   // Asked about leaving while a save ran, the officer stays to see how it ended: that takes the place of the question.
   const wasBusy = useRef(false);
@@ -527,12 +575,18 @@ function EntryForm({
     sentences: madeInBox ?? sentences,
     // Of the people and the items as a duplicate question's answers left them: one taken as a record already on the page
     // is gone, and the state report's answers follow those that remain.
-    crime: isCrime
+    crime: crime
       ? {
           items: with_.items ?? takenItems,
           stolenRoleId,
-          state: vehicleBurglaryState(
-            { ...crimeAnswers, items: with_.items ?? crimeAnswers.items },
+          recoveredRoleId,
+          state: crimeState(
+            crime,
+            {
+              ...crimeAnswers,
+              items: with_.items ?? crimeAnswers.items,
+              victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
+            },
             contextOf(with_.people ?? people, premiseType),
           ),
         }
@@ -689,7 +743,7 @@ function EntryForm({
 
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
-    if (!isCrime) return false;
+    if (!crime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
     const held = crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
     setItemHeld(held);
@@ -698,7 +752,7 @@ function EntryForm({
       return true;
     }
     // Not a refusal of the server: nothing was sent, so it is said where the items are, beside what to do.
-    const noRole = items.length > 0 && !stolenRoleId;
+    const noRole = lacksRole(items);
     setStolenRoleHeld(noRole);
     if (noRole) {
       focusWhenPresent(() => document.getElementById(stolenRoleHoldId));
@@ -706,13 +760,11 @@ function EntryForm({
     }
     if (then === 'draft') return false;
     // Asked and never filled in (E15): the submit waits for the answer, a draft does not.
-    const unanswered = biasUnanswered(crimeAnswers, fillContext);
-    setBiasHeld(unanswered);
-    const [code] = unanswered;
-    if (code !== undefined) {
-      // To the field with the reason: after "Yes" that is the kind of bias, not the question already answered.
-      const id = crimeAnswers.bias[code]?.answer === 'yes' ? biasKindId(code) : biasQuestionId(code);
-      focusWhenPresent(() => document.getElementById(id));
+    const unanswered = openQuestions(crime, crimeAnswers, fillContext);
+    setHeldQuestions(unanswered);
+    const [first] = unanswered;
+    if (first) {
+      focusWhenPresent(() => document.getElementById(openQuestionId(first, crime, crimeAnswers)));
       return true;
     }
     // Sentences alone are not a narrative (ruled, E18 rule 7).
@@ -732,7 +784,8 @@ function EntryForm({
         if (heldByCrime(then, answered.items ?? takenItems)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
-          setPeopleErrors(new Map(noRole.map((p) => [p.ref, ['Choose a role, or take this person off.']])));
+          const what = (p: StagedPerson) => (p.organization ? 'business' : 'person');
+          setPeopleErrors(new Map(noRole.map((p) => [p.ref, [`Choose a role, or take this ${what(p)} off.`]])));
           setFailedSaves((n) => n + 1);
           focusWhenPresent(() => document.getElementById(`${searchId}-role-${noRole[0]?.ref}`));
           return;
@@ -740,10 +793,14 @@ function EntryForm({
         // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
-          { id: searchId, label: people.length === 0 ? 'Find a person on file' : 'Find another person on file' },
+          { id: searchId, label: searchLabel(people.length, isCrime) },
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
-        if (answered.people) setPeople(answered.people);
+        const joined = answered.people;
+        if (joined) {
+          setPeople(joined);
+          setCrimeAnswers((a) => ({ ...a, victimTypes: joinedVictimTypes(a.victimTypes, joined) }));
+        }
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
         if (items) setCrimeAnswers((a) => ({ ...a, items }));
@@ -753,16 +810,45 @@ function EntryForm({
       () => setFailedSaves((n) => n + 1),
     )();
 
+  /**
+   * Nothing is saved yet, so only the type changes (E10): what the page filled in is worked out from the new one, and
+   * everything the officer entered or answered stays, also what the new type does not ask.
+   */
+  const changeType = (next: EntryChoice) => {
+    setCrimeAnswers((a) => answersAfterChange(a, entryPattern(next.pattern)?.crime));
+    if (next.charges.length > 0) setChargesOpen(true);
+    setQuestions(undefined);
+    setProblem(undefined);
+    setWithoutType(false);
+    setHeldQuestions([]);
+    // It speaks of the sentences of the type before.
+    setNarrativeError(undefined);
+    setTypeSaid(`This report is now: ${next.name}. What you entered is kept.`);
+    onChangeType(next);
+  };
+  const [changingType, setChangingType] = useState(false);
+  // Read out: nothing else on the page says it in words, and the headline that does is not where the focus is.
+  const [typeSaid, setTypeSaid] = useState('');
+  const vehicleBurglary = types.find((t) => t.pattern === 'VehicleBurglary');
+  const toVehicleBurglary = vehicleBurglary && {
+    name: vehicleBurglary.name,
+    onChoose: () => {
+      changeType(vehicleBurglary);
+      // The question the button stood under is not asked on that page: the part it was in takes the focus.
+      focusWhenPresent(() => document.getElementById('entry-what-title'));
+    },
+  };
+
   const bindings = useShortcuts({ save: !busy && !done && !questions ? () => void save('draft') : undefined });
   const phone = useMediaQuery('(max-width: 40rem)');
   const finishLabel = settings.incidentReviewOn === false ? 'Save and open' : 'Save and submit';
   const quickRoles = [
-    { label: 'Victim, and reported it', values: [roleValues.victim, roleValues.reportedBy] },
-    { label: 'Victim', values: [roleValues.victim] },
-    { label: 'Reported it', values: [roleValues.reportedBy] },
-    { label: 'Suspect', values: [roleValues.suspect] },
+    { label: 'Victim, and reported it', values: [roleValues.victim, roleValues.reportedBy], personOnly: true },
+    { label: 'Victim', values: [roleValues.victim], personOnly: false },
+    { label: 'Reported it', values: [roleValues.reportedBy], personOnly: true },
+    { label: 'Suspect', values: [roleValues.suspect], personOnly: true },
   ]
-    .map((q) => ({ label: q.label, roleIds: q.values.map(roleId).filter((id): id is string => id !== undefined) }))
+    .map((q) => ({ ...q, roleIds: q.values.map(roleId).filter((id): id is string => id !== undefined) }))
     .filter((q, at) => q.roleIds.length === [2, 1, 1, 1][at]);
   const cells: SummaryCell[] = [
     values.description.trim()
@@ -853,9 +939,9 @@ function EntryForm({
             {!done && (
               <>
                 Nothing is saved until you press Save.{' '}
-                <Link to="/incidents/start" search={listSearch}>
+                <Button variant="quiet" isDisabled={busy !== undefined} onPress={() => setChangingType(true)}>
                   Change type
-                </Link>
+                </Button>
               </>
             )}
           </span>
@@ -883,6 +969,9 @@ function EntryForm({
       <p role="status" className="sr-only">
         {busy && 'Saving…'}
       </p>
+      <p role="status" className="sr-only">
+        {typeSaid}
+      </p>
       <div
         className={call && !over ? styles.besideCall : undefined}
         inert={busy !== undefined || leaving}
@@ -907,7 +996,7 @@ function EntryForm({
           className={styles.column}
         >
           <section className={styles.card} aria-labelledby="entry-what-title">
-            <h2 id="entry-what-title" className={styles.cardTitle}>
+            <h2 id="entry-what-title" className={styles.cardTitle} tabIndex={-1}>
               What happened
             </h2>
             {partProblem('report')}
@@ -920,6 +1009,28 @@ function EntryForm({
               rows={2}
               maxLength={incidentLimits.createDescription}
             />
+            {crime === 'Theft' && (
+              <div className={own.whatAsks}>
+                <TheftPart
+                  answers={crimeAnswers}
+                  onChange={changeCrime}
+                  ctx={fillContext}
+                  held={heldQuestions}
+                  vehicleBurglary={toVehicleBurglary}
+                />
+              </div>
+            )}
+            {crime === 'VehicleBurglary' && asksForce(crime, offenseCodes, crimeAnswers.force) && (
+              <div className={own.whatAsks}>
+                <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
+              </div>
+            )}
+            {!crime && crimeAnswers !== noCrimeAnswers && (
+              <p className={own.quiet}>
+                What was taken and your answers for the state report are kept on this page, and are not saved with this
+                type of report.
+              </p>
+            )}
           </section>
 
           <section className={styles.card} aria-labelledby="entry-when-title">
@@ -971,7 +1082,7 @@ function EntryForm({
                   <ChoiceField
                     id="entry-kind-of-place"
                     label="Kind of place"
-                    options={kindsOfPlace}
+                    options={placesOffered(offenseCodes, crimeAnswers.kindOfPlace)}
                     value={crimeAnswers.kindOfPlace}
                     onChange={(kind) => setCrimeAnswers((a) => ({ ...a, kindOfPlace: kind as KindOfPlace }))}
                   />
@@ -1016,6 +1127,7 @@ function EntryForm({
                 }}
                 typingHeld={typingHeld}
                 quickRoles={isCrime ? quickRoles : undefined}
+                takesBusinesses={isCrime}
               />
             )}
             {isCrime && (
@@ -1040,16 +1152,17 @@ function EntryForm({
             )}
           </section>
 
-          {isCrime && (
+          {crime && (
             <section className={styles.card} aria-labelledby="entry-taken-title">
               <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
                 What was taken
               </h2>
               {partProblem('property')}
-              {stolenRoleHeld && takenItems.length > 0 && !stolenRoleId && (
+              {stolenRoleHeld && lacksRole(takenItems) && (
                 <p id={stolenRoleHoldId} tabIndex={-1} className={own.entryError}>
-                  Nothing is saved yet: the agency’s list of property roles has none for a stolen item, or it could not
-                  be read. Take the items off, save, and add them on the report.
+                  Nothing is saved yet: the agency’s list of property roles has none for{' '}
+                  {stolenRoleId ? 'a recovered' : 'a stolen'} item, or it could not be read. Take the items off, save,
+                  and add them on the report.
                 </p>
               )}
               {(itemKinds.error ?? itemRoles.error) && (
@@ -1059,10 +1172,15 @@ function EntryForm({
                 />
               )}
               <TakenPart
+                crime={crime}
                 canAdd={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
-                descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTakenFromACar(d.value))}
+                descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTaken(d.value, offenseCodes))}
+                offenseCodes={offenseCodes}
+                recovery={
+                  recoveredRoleId ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) } : undefined
+                }
                 typing={typingItem}
                 onTyping={(next) => {
                   setTypingItem(next);
@@ -1089,7 +1207,7 @@ function EntryForm({
                   <Button
                     variant="quiet"
                     onPress={() => {
-                      setKeepsTypeCharge(false);
+                      setTakenOff((ids) => [...ids, typeCharge.id]);
                       focusWhenPresent(() => document.getElementById('entry-charges-title'));
                     }}
                   >
@@ -1097,12 +1215,27 @@ function EntryForm({
                   </Button>
                 </p>
               )}
+              {!type.putsChargeOn && (
+                <TypeCharges
+                  type={type}
+                  chosen={staged.add}
+                  onChoose={(c, last) => {
+                    setStaged((s) => stageAdd(s, c, []));
+                    // The list goes with its last charge, and the focus was on it.
+                    if (last) focusAfterDialog(() => document.getElementById('entry-charges-title'));
+                  }}
+                />
+              )}
               <OffensesSection
                 linked={[]}
                 staged={staged}
                 othersShown={typeCharge !== undefined}
                 onAdd={(c: Charge) => setStaged((s) => stageAdd(s, c, []))}
-                onRemove={(id) => setStaged((s) => stageRemove(s, id))}
+                onRemove={(id) => {
+                  // Taken off by the officer, the type does not put it on again.
+                  if (id === putOn?.id) setTakenOff((ids) => [...ids, id]);
+                  setStaged((s) => stageRemove(s, id));
+                }}
                 onUndoRemove={() => undefined}
                 isEditing
                 canSearch={hasPermission(user, Permissions.chargeRead)}
@@ -1128,7 +1261,7 @@ function EntryForm({
             {/* The templates of the offenses this page files, and those for every report. */}
             <NarrativeTemplatePicker
               user={user}
-              offenseCodes={crimeState ? crimeState.offenses.map((o) => o.offenseCode) : noOffenseCodes}
+              offenseCodes={state ? state.offenses.map((o) => o.offenseCode) : noOffenseCodes}
               contentRef={narrativeBox}
               content={narrative}
               onInsert={(content, caret, kind) => {
@@ -1230,14 +1363,12 @@ function EntryForm({
                 </Button>
               )}
               <span className={own.quiet}>
-                {isCrime
-                  ? 'The car it was taken from, a suspect’s vehicle, family violence, files and evidence are added after the first save.'
-                  : 'Vehicles, property, files and evidence are added after the first save.'}
+                {pattern.addedAfter ?? 'Vehicles, property, files and evidence are added after the first save.'}
               </span>
             </p>
           )}
 
-          {crimeState && (
+          {crime && state && (
             <section className={styles.card} aria-labelledby="entry-state-title">
               <h2 id="entry-state-title" className={styles.cardTitle} tabIndex={-1}>
                 For the state report
@@ -1247,15 +1378,17 @@ function EntryForm({
                 <ProblemMessage error={codeLists.error} action="Could not load the state report’s lists" />
               )}
               <StateBlock
+                crime={crime}
                 addsPeople={writesParts}
                 answers={crimeAnswers}
                 onChange={changeCrime}
-                state={crimeState}
+                state={state}
                 ctx={fillContext}
                 lists={codeLists.data}
                 patternName={pattern.crimeName}
                 victimLabels={new Map(people.map((p) => [p.ref, p.label]))}
-                biasHeld={biasHeld}
+                suspectsNoPerson={inRole(roleValues.suspect, people).some((p) => p.organization)}
+                held={heldQuestions}
                 checkedBy={finishLabel}
               />
             </section>
@@ -1306,6 +1439,22 @@ function EntryForm({
 
       {!phone && bar && <StickyActions>{bar}</StickyActions>}
 
+      <ChangeTypeOnPage
+        isOpen={changingType}
+        types={types}
+        current={type}
+        onCancel={() => setChangingType(false)}
+        onChoose={(next) => {
+          setChangingType(false);
+          if (next.id !== type.id) changeType(next);
+        }}
+        list={
+          <Link to="/incidents/start" search={listSearch}>
+            See the whole list
+          </Link>
+        }
+      />
+
       {unpicked.dialog(({ then, answered }) => void save(then, answered))}
 
       <ConfirmDialog
@@ -1324,6 +1473,49 @@ function EntryForm({
               : 'What you entered here is not saved anywhere.'}
       </ConfirmDialog>
     </>
+  );
+}
+
+/** A charge of the type's own list, as the page holds one the officer chose. */
+const stagedCharge = (c: EntryChoice['charges'][number]): StagedCharge => ({
+  id: c.id,
+  offenseName: c.name,
+  levelLabel: c.level ?? '',
+  statuteLabel: c.statute ?? '',
+  statuteCitation: null,
+  dpsOffenseCode: null,
+  nibrsLabel: c.nibrsCodes.join(', ') || null,
+  isActive: true,
+  readableName: null,
+  nibrsCandidateCodes: c.nibrsCodes.join(','),
+  ucrCode: '',
+});
+
+/** The charges a type names where it puts none on by itself (E3): the officer chooses, or none. */
+function TypeCharges({
+  type,
+  chosen,
+  onChoose,
+}: {
+  type: EntryChoice;
+  chosen: readonly { id: string }[];
+  /** `last`: none is left to choose, so the list goes. */
+  onChoose: (charge: StagedCharge, last: boolean) => void;
+}) {
+  const left = type.charges.filter((c) => !chosen.some((s) => s.id === c.id));
+  if (left.length === 0) return null;
+  return (
+    <SelectField
+      id="entry-type-charge"
+      label={`Usual charges for ${type.name}`}
+      options={left.map((c) => ({ id: c.id, label: [c.name, c.level, c.statute].filter(Boolean).join(' · ') }))}
+      selectedKey={null}
+      placeholder="Choose, or search for another below"
+      onSelectionChange={(id) => {
+        const charge = left.find((c) => c.id === id);
+        if (charge) onChoose(stagedCharge(charge), left.length === 1);
+      }}
+    />
   );
 }
 

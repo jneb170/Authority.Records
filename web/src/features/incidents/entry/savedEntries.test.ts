@@ -1,7 +1,7 @@
 import type { Location } from '../../../api/lookups';
 import type { ReportProperty } from '../../property/api';
 import type { ReportPerson } from '../people';
-import { savedPerson, savedVehicleBurglarySentences, type SavedDraft } from './savedEntries';
+import { savedPerson, savedSentences, type SavedDraft } from './savedEntries';
 
 const person = (roleValue: string, over: Partial<ReportPerson> = {}, first: string | null = 'Ana', last = 'Rivera') =>
   ({
@@ -35,7 +35,7 @@ const draft = (over: object = {}) =>
     place: { kind: 'Address', streetLine: '100 Main St', streets: '100 Main St' } as Location,
     ...over,
   }) as unknown as SavedDraft;
-const sentences = (over: object = {}) => savedVehicleBurglarySentences(draft(over), 'America/Chicago', '24h');
+const sentences = (over: object = {}) => savedSentences('VehicleBurglary', draft(over), 'America/Chicago', '24h');
 
 describe('the sentences of a saved draft', () => {
   it('are those the entry page made, by the agency’s clock, with no serial number', () => {

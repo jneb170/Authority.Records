@@ -357,7 +357,8 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
   /** Both reads the list is made from, so it is drawn at once where it is due: a test that it is absent then says so. */
   const everythingRead = (client: QueryClient) => {
     client.setQueryData(['nibrs-code-lists'], lists);
-    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
+    nibrs = filledIn();
+    client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], nibrs);
   };
 
   it.each([
@@ -414,10 +415,11 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
     const now = filledIn();
     (now.offenses[0] as { details: object }).details = { attemptedCompleted: 'C', locationType: '20' };
+    nibrs = now;
     client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], now);
     followed();
     const said = await screen.findByText(
-      'Not submitted: an answer filled in for the state report changed with your last save. Check it, then submit the report.',
+      'Not submitted: an answer filled in for the state report has changed since it was listed here. Check it, then submit the report.',
     );
     await waitFor(() => expect(said.closest('[tabindex="-1"]')).toHaveFocus());
     expect(post).not.toHaveBeenCalled();
@@ -482,9 +484,41 @@ describe('answers filled in for the state report (4.13, entry by type, E14)', ()
     // The follow of the last save answers while the question covers the list.
     const now = filledIn();
     (now.offenses[0] as { details: object }).details = { attemptedCompleted: 'C', locationType: '20' };
+    nibrs = now;
     client.setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], now);
     await userEvent.click(within(question).getByRole('button', { name: 'Confirm approval' }));
-    expect(await screen.findByText(/^Not submitted: an answer filled in for the state report changed/)).toBeVisible();
+    // By the name of what was pressed: "Submit for review" stands beside it, and does something else.
+    expect(
+      await screen.findByText(
+        'Not approved: an answer filled in for the state report has changed since it was listed here. Check it, then approve the report.',
+      ),
+    ).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('are read again at the press: one changed elsewhere, which this page has not heard of, holds the submit', async () => {
+    review = baseReview({ canSubmit: true });
+    showDraft();
+    expect(await screen.findByText(/Filled in for you/)).toHaveTextContent('attempted. Submitting');
+    // Another tab, or somebody else: nothing tells this page.
+    const now = filledIn();
+    (now.offenses[0] as { details: object }).details = { attemptedCompleted: 'C', locationType: '20' };
+    nibrs = now;
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByText(/^Not submitted: an answer filled in/)).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText(/Filled in for you/)).toHaveTextContent('completed. Submitting');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it('hold a submit where reading them again fails, though the page still lists what it read before', async () => {
+    review = baseReview({ canSubmit: true });
+    showDraft();
+    await screen.findByText(/Filled in for you/);
+    nibrs = 'fails';
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not complete the review step');
     expect(post).not.toHaveBeenCalled();
   });
 
