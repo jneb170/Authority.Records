@@ -52,4 +52,10 @@ public sealed class PostgresCourtOrderReachTests : CourtOrderReachHarness
 
     [PostgresFact]
     public Task Taken_out_of_a_report() => A_person_taken_out_of_a_report_that_stays_is_nowhere_once_the_order_has_ended();
+
+    [PostgresFact]
+    public Task Whole_matter_after_a_restore() => A_whole_matter_and_the_person_are_gone_again_after_a_restore(Unknown);
+
+    [PostgresFact]
+    public Task Taken_out_of_a_report_after_a_restore() => A_person_taken_out_of_a_report_that_stays_is_nowhere_once_the_order_has_ended(Unknown);
 }

@@ -254,18 +254,47 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         await RunNibrsRecheckQueueAsync();
 
         // A window a process: one the host opens as it starts, and one that a request opens.
-        var alerts = await AlertsAsync();
-        var window = ActivatorUtilities.CreateInstance<ApplicationMaintenanceCoordinator>(Provider);
-        await RunAsync(null, () => window.RunStartupMaintenanceAsync(Provider));
+        var (alerts, rows) = ((await AlertsAsync()).Count, (await RowsOfTheCheckAsync()).Count);
+        var window = await TheHostStartsAsync();
         await RunAsync(new SignedIn(UserA, AgencyA), async () =>
         {
             using var request = Provider.CreateScope();
             await window.RunRequestMaintenanceAsync(request.ServiceProvider, JurisdictionId);
         });
         Assert.DoesNotContain(_maintenance.Lines.Concat(Executor.Said.Lines), l => l.Level >= LogLevel.Error);
-        Assert.Equal(alerts.Select(a => a.Id), (await AlertsAsync()).Select(a => a.Id));
-        Assert.Empty(await RowsOfTheCheckAsync());
+        Assert.Equal((alerts, rows), ((await AlertsAsync()).Count, (await RowsOfTheCheckAsync()).Count));
     }
+
+    /// <summary>The maintenance of a process that starts, with nobody signed in.</summary>
+    private async Task<ApplicationMaintenanceCoordinator> TheHostStartsAsync()
+    {
+        var window = ActivatorUtilities.CreateInstance<ApplicationMaintenanceCoordinator>(Provider);
+        await RunAsync(null, () => window.RunStartupMaintenanceAsync(Provider));
+        return window;
+    }
+
+    /// <summary>
+    /// Puts the backup in the place of the records database and of the files, and starts the host on it (D29): what the orders took is there again, and gone
+    /// once the host has started, with nothing left for a person to do but to read the alert.
+    /// </summary>
+    private async Task TheHostStartsOnTheBackupAsync(IEnumerable<object> gone, params Guid[] orders)
+    {
+        var ended = new List<string>();
+        foreach (var order in orders)
+            ended.Add(EndOf(await OrderInDbAsync(order)));
+        await RestoreAsync();
+        Assert.NotEmpty((await LookAsync()).Of(gone).Except(KeepsTheId));
+
+        await TheHostStartsAsync();
+
+        Assert.False(Status.Last!.NeedsAttention);
+        Assert.DoesNotContain(_maintenance.Lines.Concat(Executor.Said.Lines), l => l.Level >= LogLevel.Error);
+        Assert.NotEmpty(await AlertsAsync());
+        for (var i = 0; i < orders.Length; i++)
+            Assert.Equal(ended[i], EndOf(await OrderInDbAsync(orders[i])));
+    }
+
+    private static string EndOf(CourtOrder order) => $"{order.Year}-{order.Number} {order.KindCode} {order.Status} {order.IsReduced} {order.ClosedAtUtc:O}";
 
     /// <summary>The worker's pass that compares the report facts with the records, as the host runs it, with nobody signed in.</summary>
     private async Task BuildReportFactsAsync()
@@ -310,6 +339,36 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
     /// <summary>The only thing that may name a removed record by its id once an order has ended (D28, D29): the order's own line, and the journal.</summary>
     protected static readonly string[] KeepsTheId = ["CourtOrderScopeLines.RecordId", "accounts: CourtOrderJournalEntries.Content", "journal file"];
 
+    /// <summary>When the backup was made that a test puts back: before anybody logged the order, with its scope confirmed, or once it was carried out.</summary>
+    protected const string Unknown = "unknown", Confirmed = "confirmed", Done = "carried out";
+
+    /// <summary>Makes the backup if this is the moment for it.</summary>
+    private void At(string moment, string? backUpAt)
+    {
+        if (moment == backUpAt)
+            BackUp();
+    }
+
+    protected async Task A_whole_matter_and_the_person_are_gone_again_after_a_restore(string backUpAt)
+    {
+        var m = await MatterAsync();
+        At(Unknown, backUpAt);
+        var orderId = await ConfirmedAsync(m.Records);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        At(Confirmed, backUpAt);
+        await CarryOutAsync(orderId);
+        At(Done, backUpAt);
+        await EndAsync(orderId);
+        await NobodyNamesThemAsync(m, "the order ended");
+
+        // From after the carry-out, the backup brings back the order alone, with whom and what it was about.
+        await TheHostStartsOnTheBackupAsync(backUpAt == Done ? OfTheCourt : m.Ids, orderId);
+
+        await NobodyNamesThemAsync(m, "the host started on the backup");
+        await EverythingRunsAgainAsync();
+        await NobodyNamesThemAsync(m, "everything ran again");
+    }
+
     protected async Task A_whole_matter_and_the_person_leave_nothing_behind_once_the_order_has_ended()
     {
         var m = await MatterAsync();
@@ -341,12 +400,15 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
     /// A sealed arrest, and then an order to destroy it (B11 (4)): an order that seals is never reduced by itself, so it would name the person and the court for
     /// good. It ends with the last of its records, and once the second order has ended nothing says what either was about.
     /// </summary>
-    protected async Task A_sealed_arrest_that_a_later_order_destroys_is_forgotten_by_both_orders()
+    /// <param name="backUpAt">A backup to start the host on at the end, from before the first order (<see cref="Unknown"/>) or from between the two (<see cref="Done"/>).</param>
+    protected async Task A_sealed_arrest_that_a_later_order_destroys_is_forgotten_by_both_orders(string? backUpAt = null)
     {
         var r = await ArrestWithEverythingAsync();
         var ids = await IdsOfAsync(r.ArrestId);
+        At(Unknown, backUpAt);
         var sealing = await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await EndAsync(sealing);
+        At(Done, backUpAt);
         await EachIsThereAsync([.. OfTheCourt, .. ids, .. OfTheArrest]);
         var destroying = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         var before = await EventsAsync();
@@ -358,12 +420,24 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         await WhatWasOnItsWayArrivesAsync(before, destroying, ids);
         await EndAsync(destroying);
         await EverythingRunsAgainAsync();
+        await NeitherOrderSaysAsync("both orders ended");
+        if (backUpAt is null)
+            return;
 
-        var look = await LookAsync();
-        Same([], look.Of([.. OfTheCourt, .. OfTheArrest]), "both orders ended");
-        Same(KeepsTheId, look.Of(ids), "both orders ended");
-        // The person's own record is not the order's to take, and only what is theirs says who they are.
-        Assert.DoesNotContain(look.Of(Person), p => p.StartsWith("CourtOrder", StringComparison.Ordinal) || p.StartsWith("accounts", StringComparison.Ordinal));
+        await TheHostStartsOnTheBackupAsync(ids, sealing, destroying);
+
+        await NeitherOrderSaysAsync("the host started on the backup");
+        await EverythingRunsAgainAsync();
+        await NeitherOrderSaysAsync("everything ran again");
+
+        async Task NeitherOrderSaysAsync(string when)
+        {
+            var look = await LookAsync();
+            Same([], look.Of([.. OfTheCourt, .. OfTheArrest]), when);
+            Same(KeepsTheId, look.Of(ids), when);
+            // The person's own record is not the order's to take, and only what is theirs says who they are.
+            Assert.DoesNotContain(look.Of(Person), p => p.StartsWith("CourtOrder", StringComparison.Ordinal) || p.StartsWith("accounts", StringComparison.Ordinal));
+        }
     }
 
     private static readonly string[] OfTheArrest = ["AR-26-ALL", "behind the shed", "Wexcombe", "Harbour", "Feather, left wrist", "Quillfeather ward", "123456789X"];
@@ -372,7 +446,8 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
     /// A report that is somebody else's too: the person's arrest and name record go and they are taken out of the report (D14). A text that names them keeps
     /// the order open, one that is written while the order waits too; what is left says nothing of them.
     /// </summary>
-    protected async Task A_person_taken_out_of_a_report_that_stays_is_nowhere_once_the_order_has_ended()
+    /// <param name="backUpAt">A backup to start the host on at the end, with the report's texts as they were.</param>
+    protected async Task A_person_taken_out_of_a_report_that_stays_is_nowhere_once_the_order_has_ended(string? backUpAt = null)
     {
         var r = await SharedReportAsync();
         await TellAsync(r.IncidentId, "Report", "Quillfeather hid behind the shed. Vexley ran.");
@@ -385,6 +460,7 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         object[] ids = [r.ArrestId, r.PersonId, r.Suspect, r.Witness, file];
         object[] person = ["Quillfeather", "Marlowe", "1990-04-12", "Wexcombe", "AR-26-CO1"];
         await EachIsThereAsync([.. person, .. ids]);
+        At(Unknown, backUpAt);
 
         var orderId = await LogAsync(Today.AddDays(-5));
         foreach (var (type, id) in ((string, Guid)[])[(CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.NameRecord, r.PersonId)])
@@ -397,6 +473,7 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         await TellAsync(r.IncidentId, "Follow-up", "Quillfeather came back.");
         Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
         await ReadTextsAsync(orderId, "Quillfeather");
+        At(Confirmed, backUpAt);
         var before = await EventsAsync();
 
         await CarryOutAsync(orderId);
@@ -417,10 +494,18 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         await EndAsync(orderId);
         await EverythingRunsAgainAsync();
         await OnlyTheOrderAsync("the order ended", ended: true);
+        if (backUpAt is not null)
+        {
+            await TheHostStartsOnTheBackupAsync(ids, orderId);
+            await OnlyTheOrderAsync("the host started on the backup", ended: true);
+            await EverythingRunsAgainAsync();
+            await OnlyTheOrderAsync("everything ran again after the restore", ended: true);
+        }
         Same([], (await LookAsync()).Of(OfTheCourt), "the order ended");
-        // The report is still the others'.
+        // The report is still the others', with what was written on it since but for what is later than the backup.
         await using var db = CreateDb();
-        Assert.Equal(["[redacted] came back.", "[redacted] hid behind the shed. Vexley ran."], await db.Narratives.Select(n => n.Content).Order().ToListAsync());
+        string[] first = ["[redacted] hid behind the shed. Vexley ran."];
+        Assert.Equal(backUpAt == Unknown ? first : ["[redacted] came back.", .. first], await db.Narratives.Select(n => n.Content).Order().ToListAsync());
         Assert.Equal(2, await db.NameInvolvements.CountAsync(i => i.OwnerId == r.IncidentId && (i.NameId == r.OtherId || i.NameId == r.VictimId)));
     }
 
@@ -450,6 +535,8 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
         var look = await LookAsync();
         Same([], look.Of([.. Person, .. OfTheCourt, .. m.Said]), when);
         Same(KeepsTheId, look.Of(m.Ids), when);
+        Assert.Empty(RecordFiles.Files);
+        Assert.Empty(StoredFiles.Files);
     }
 
     /// <param name="when">What had just happened, for whoever reads the failure.</param>
