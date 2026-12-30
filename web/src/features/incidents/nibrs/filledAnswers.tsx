@@ -34,7 +34,7 @@ export function marksOf(filled: FilledAnswers | null | undefined, toCheck: boole
   };
 }
 
-/** "Filled in from the type, checked by Ana Rivera, 12/29/2026 14:05.": only whoever started the report is said to have checked it. */
+/** "Filled in from the type, checked by Ana Rivera, Dec 29, 2026, 14:05 CST.": only whoever started the report is said to have checked it. */
 export function checkedLine(filled: FilledAnswers, zone: string, clock: string): string | undefined {
   if (!filled.checkedOnUtc) return undefined;
   const did = { Checked: 'checked by', Submitted: 'submitted by', Opened: 'opened by' }[filled.checkedAs ?? ''];

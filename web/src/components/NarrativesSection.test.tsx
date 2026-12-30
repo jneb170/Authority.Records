@@ -37,6 +37,7 @@ vi.mock('../api/narratives', async (original) => ({
 
 const { NarrativesSection } = await import('./NarrativesSection');
 type NarrativeOwner = import('./NarrativesSection').NarrativeOwner;
+type NarrativeStart = import('./NarrativesSection').NarrativeStart;
 
 /** Opens the editor of the one narrative and waits until it holds the lock; its fields, scoped to it. */
 async function openEditor() {
@@ -77,7 +78,7 @@ const settings = (lockSeconds = 600) =>
 function show(
   lockSeconds?: number,
   ownerOptions: Partial<NarrativeOwner> = {},
-  sectionOptions: { foldAddLabel?: string; startAdding?: boolean } = {},
+  sectionOptions: { foldAddLabel?: string; startAdding?: boolean; start?: NarrativeStart | undefined } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (options: typeof sectionOptions) => (
@@ -861,5 +862,84 @@ describe('NarrativesSection read like a report (roadmap 4.13, D4)', () => {
     show();
     expect(await screen.findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a first narrative started from what the report says (roadmap 4.13, entry by type, E18)', () => {
+  const start = {
+    label: 'Start from the entries',
+    title: 'Narrative',
+    text: 'Ana Rivera reported that a laptop was taken.',
+    alone: 'Add what you saw and did.',
+  };
+  const title = () => screen.getByRole('textbox', { name: /^Title/ });
+  const text = () => screen.getByRole('textbox', { name: /^Narrative/ });
+  const begin = async () => userEvent.click(await screen.findByRole('button', { name: start.label }));
+  const add = () => userEvent.click(screen.getByRole('button', { name: 'Add narrative' }));
+
+  it('puts the text and a title in the box, with the cursor after it and what is left to do', async () => {
+    mock.list.mockResolvedValue([]);
+    show(undefined, {}, { start });
+    await begin();
+    expect(text()).toHaveValue(start.text);
+    expect(title()).toHaveValue('Narrative');
+    await waitFor(() => expect(text()).toHaveFocus());
+    expect((text() as HTMLTextAreaElement).selectionStart).toBe(start.text.length);
+    expect(screen.getByText('Started from what is on the report. Add what you saw and did.')).toBeInTheDocument();
+    // Over text the writer has, nothing is offered to replace it.
+    expect(screen.queryByRole('button', { name: start.label })).not.toBeInTheDocument();
+  });
+
+  it('is no narrative alone, spaces or not, and is one with what the writer adds', async () => {
+    mock.list.mockResolvedValue([]);
+    show(undefined, {}, { start });
+    await begin();
+    await waitFor(() => expect(text()).toHaveFocus());
+    await userEvent.type(text(), '  ');
+    await add();
+    expect(mock.add).not.toHaveBeenCalled();
+    expect(text()).toHaveAccessibleDescription(/Add what you saw and did\./);
+    expect(text()).toHaveValue(`${start.text}  `);
+
+    await userEvent.type(text(), 'I saw glass by the door.');
+    expect(screen.queryByText(/^Started from what is on the report/)).not.toBeInTheDocument();
+    await add();
+    await waitFor(() => expect(mock.add).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(mock.add.mock.calls[0])).toContain(`${start.text}  I saw glass by the door.`);
+  });
+
+  it('is still no narrative when the report has changed since it was put in the box', async () => {
+    mock.list.mockResolvedValue([]);
+    const { withOptions } = show(undefined, {}, { start });
+    await begin();
+    withOptions({ start: { ...start, text: 'Ana Rivera reported that two laptops were taken.' } });
+    await add();
+    expect(mock.add).not.toHaveBeenCalled();
+    expect(text()).toHaveValue(start.text);
+  });
+
+  it('keeps a title already typed', async () => {
+    mock.list.mockResolvedValue([]);
+    show(undefined, {}, { start });
+    await screen.findByRole('button', { name: start.label });
+    await userEvent.type(title(), 'Vehicle burglary');
+    await begin();
+    expect(title()).toHaveValue('Vehicle burglary');
+  });
+
+  it('is offered while the box is empty, and on the first narrative only', async () => {
+    mock.list.mockResolvedValue([]);
+    show(undefined, {}, { start });
+    await screen.findByRole('button', { name: start.label });
+    await userEvent.type(text(), 'I');
+    expect(screen.queryByRole('button', { name: start.label })).not.toBeInTheDocument();
+    await userEvent.clear(text());
+    expect(screen.getByRole('button', { name: start.label })).toBeInTheDocument();
+    cleanup();
+
+    mock.list.mockResolvedValue([narrative()]);
+    show(undefined, {}, { start });
+    await screen.findByRole('article', { name: 'Initial report' });
+    expect(screen.queryByRole('button', { name: start.label })).not.toBeInTheDocument();
   });
 });

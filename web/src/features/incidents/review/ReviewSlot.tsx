@@ -53,6 +53,8 @@ export interface ReviewSlotProps {
    * opened. Moving the slot would close it, so the screen leaves it where it is.
    */
   onUse?: () => void;
+  /** Resolves once what a save set going has answered, so a submit freezes the report with it (useFollowFilledAnswers). */
+  settled?: (() => Promise<unknown>) | undefined;
 }
 
 type ReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
@@ -158,7 +160,7 @@ export function decidesReview(review: IncidentReview | undefined): boolean {
   return review?.reviewStatus === 'Pending' && (review.actions.canApprove || review.actions.canReturn);
 }
 
-export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUse }: ReviewSlotProps) {
+export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUse, settled }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
@@ -232,6 +234,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets, onUs
     setProblem(undefined);
     setMessage(undefined);
     try {
+      if (step === 'submit' || step === 'approveNow') await settled?.();
       const updated = await runReviewStep(incident.id, step, review.pendingReviewId, comments);
       if (updated) queryClient.setQueryData(incidentKeys.review(incident.id), updated);
       await refresh();

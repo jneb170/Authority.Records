@@ -1,12 +1,13 @@
 // The review slot as the page shows it: Submit waits, with its reason beside it, while the readiness read lists what
 // is missing; the approval's confirm button has a name of its own (not a second "Approve"). The reads are replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../../auth/session';
 import type { Incident, IncidentReadiness, IncidentReview } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
+import { lists } from '../nibrs/testLists';
 import { ReviewSlot } from './ReviewSlot';
 import { findingCounts } from './ReviewChecks';
 
@@ -34,6 +35,7 @@ vi.mock('../api', async (original) => ({
 }));
 vi.mock('../nibrs/api', async (original) => ({
   ...(await original<typeof import('../nibrs/api')>()),
+  nibrsCodeListsQuery: () => ({ queryKey: ['nibrs-code-lists'], queryFn: () => lists }),
   incidentNibrsQuery: (id: string) => ({
     queryKey: ['incidents', 'detail', id, 'nibrs'],
     queryFn: () => {
@@ -75,11 +77,11 @@ const baseReview = (actions: Record<string, boolean>, over: Partial<IncidentRevi
     ...over,
   }) as unknown as IncidentReview;
 
-function show(onUse?: () => void) {
+function show(onUse?: () => void, props: Partial<Parameters<typeof ReviewSlot>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ReviewSlot incident={incident} {...(onUse ? { onUse } : {})} />
+      <ReviewSlot incident={incident} {...(onUse ? { onUse } : {})} {...props} />
     </QueryClientProvider>,
   );
   return client;
@@ -331,5 +333,69 @@ describe('findingCounts', () => {
     expect(findingCounts(0, 1)).toBe('1 warning');
     expect(findingCounts(2, 3)).toBe('2 errors and 3 warnings');
     expect(findingCounts(0, 0)).toBe('');
+  });
+});
+
+describe('answers filled in for the state report (4.13, entry by type, E14)', () => {
+  const filledIn = (over: object = {}) =>
+    ({
+      ...nibrsView(0, 0),
+      offenses: [{ id: 'o1', offenseCode: '13A', details: { attemptedCompleted: 'A', locationType: '20' } }],
+      victims: [],
+      offenders: [],
+      filledAnswers: { answers: [{ answer: '7', entryId: 'o1', kind: 'FromEntries' }], ...over },
+    }) as unknown as IncidentNibrs;
+  const checked = { checkedOnUtc: '2026-12-29T20:05:00Z', checkedBy: 'Ana Rivera', checkedAs: 'Submitted' };
+  /** The NIBRS part is on the page and reads the view; this slot takes it from there. */
+  const showDraft = (props: Parameters<typeof show>[1] = {}) => {
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    readiness = complete;
+    show(undefined, props).setQueryData(['incidents', 'detail', 'inc-1', 'nibrs'], filledIn());
+  };
+
+  it.each([
+    ['submit', { canSubmit: true }],
+    ['approve their own report', { canSubmit: true, canApproveNow: true }],
+  ])('are listed beside the button for whoever may %s, since pressing it is the check', async (_, actions) => {
+    review = baseReview(actions);
+    showDraft();
+    const list = await screen.findByText(/Filled in for you for the state report/);
+    expect(list).toHaveTextContent('attempted. Submitting the report records that you checked them.');
+  });
+
+  it('are not listed while the report is being edited, nor to somebody who may not submit it', async () => {
+    review = baseReview({ canSubmit: true });
+    showDraft({ hold: 'editing' });
+    await screen.findByText(/Not submitted/);
+    expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+    cleanup();
+    review = baseReview({});
+    showDraft();
+    await screen.findByText(/Not submitted/);
+    expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+  });
+
+  it('are named to the reviewer before they decide, with who sent the report in', async () => {
+    review = pending({ canApprove: true, canReturn: true });
+    readiness = complete;
+    nibrs = filledIn(checked);
+    show(undefined, { zone: 'America/Chicago', clock: '24h' });
+    const line = await screen.findByText(/Some answers of the state report were/);
+    expect(line).toHaveTextContent(
+      'Some answers of the state report were filled in from the type, submitted by Ana Rivera, Dec 29, 2026, 14:05 CST. Read them',
+    );
+    expect(within(line).getByRole('link', { name: 'Read them' })).toHaveAttribute('href', '#sec-nibrs');
+    expect(screen.queryByText(/Filled in for you/)).not.toBeInTheDocument();
+  });
+
+  it('are in step before the report freezes: a submit waits for the ones still following a save', async () => {
+    review = baseReview({ canSubmit: true });
+    let followed: () => void = () => undefined;
+    showDraft({ settled: () => new Promise<void>((resolve) => (followed = resolve)) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    await Promise.resolve();
+    expect(post).not.toHaveBeenCalled();
+    followed();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   });
 });

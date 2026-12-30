@@ -31,6 +31,8 @@ export interface LifecycleBarProps {
   isSaving?: boolean;
   /** Saves the form; resolves true when saved. Its own errors are shown by the form. */
   save: () => Promise<boolean>;
+  /** Resolves once what an earlier save set going has answered, so the report opens with it (useFollowFilledAnswers). */
+  settled?: (() => Promise<unknown>) | undefined;
   /** After an action that ends editing on the server (close, void, delete). */
   onEditingEnded: (action: LifecycleAction) => Promise<void> | void;
   /** After any action that succeeded. */
@@ -46,6 +48,7 @@ export function LifecycleBar({
   heldBy,
   isSaving = false,
   save,
+  settled,
   onEditingEnded,
   onDone,
   showReadiness,
@@ -71,6 +74,7 @@ export function LifecycleBar({
         }
       }
       if (action.needsReadiness) {
+        await settled?.();
         const readiness = await queryClient.fetchQuery({ ...incidentReadinessQuery(incident.id), staleTime: 0 });
         if (!readiness.isComplete) {
           setAsking(undefined);

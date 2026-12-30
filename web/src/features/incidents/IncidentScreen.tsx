@@ -780,6 +780,7 @@ function IncidentEditor({
       zone={zone}
       clock={clock}
       onUse={() => !reviewBelow && setReviewUsedAbove(true)}
+      settled={settled}
     />
   );
 
@@ -1319,6 +1320,7 @@ function IncidentEditor({
         heldBy={heldBy ?? (officerDraft ? 'the officer of another agency' : undefined)}
         isSaving={sending}
         save={saveForTransition}
+        settled={settled}
         onEditingEnded={async (a) => {
           // Close leaves edit mode and lets the lock go; void and delete release it on the server.
           // Void is offered in read mode only: there is no edit mode to leave, so nothing to announce.
