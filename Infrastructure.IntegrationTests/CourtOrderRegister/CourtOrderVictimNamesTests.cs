@@ -353,6 +353,51 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         Assert.Equal(2, await db.VictimPseudonyms.CountAsync());
     }
 
+    [Fact]
+    public async Task A_victim_who_stays_protected_on_the_cleared_report_holds_nothing()
+    {
+        var p = await ProtectingAsync();
+        await ProtectAsync(p.IncidentId, p.PersonId);
+        await ListAsync(InvolvementOwnerTypes.Arrest, p.OtherArrestId, p.VictimId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, p.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, p.IncidentId, p.PersonId, await EntriesAsync(p));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+    }
+
+    /// <summary>Somebody listed twice can have a pseudonym on each entry: taking one entry off leaves them protected, whichever came first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Taking_one_of_two_protected_entries_off_a_report_holds_nothing(bool witnessFirst)
+    {
+        var p = await ProtectingAsync();
+        var witness = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, p.IncidentId, p.PersonId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        Task ProtectWitnessAsync() => Send(new RecordVictimPseudonymCommand(witness, "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        if (witnessFirst)
+        {
+            await ProtectWitnessAsync();
+            await ProtectAsync(p.IncidentId, p.PersonId);
+        }
+        else
+        {
+            await ProtectAsync(p.IncidentId, p.PersonId);
+            await ProtectWitnessAsync();
+        }
+        await ListAsync(InvolvementOwnerTypes.Arrest, p.OtherArrestId, p.PersonId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, p.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, p.IncidentId, p.PersonId, witness);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+    }
+
     private async Task<Guid[]> EntriesAsync(Protecting p)
     {
         await using var db = CreateDb();
