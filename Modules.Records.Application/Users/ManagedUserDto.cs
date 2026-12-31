@@ -28,10 +28,12 @@ public sealed record ManagedUserDto(
 /// hold is refused at save, D37), and the jurisdiction's agencies, those the administrator may grant marked
 /// <see cref="UserAgencyOptionDto.CanGrant"/> (their own agencies, #118). The others are listed so a user's home agency
 /// outside them can be named. <paramref name="CustodianNotice"/> is what stops while nobody in the active agency holds the Custodian
-/// of records role and it holds a sealed record (3.3, B2); null otherwise.
+/// of records role and it holds a sealed record (3.3, B2); null otherwise. <paramref name="AgencyRoles"/> are the active roles of the active
+/// agency, its own included and under its own names, which are given there for dates (roadmap 1.3R, R11).
 /// </summary>
 public sealed record UserAdministrationOptionsDto(
-    IReadOnlyList<UserRoleOptionDto> Roles, IReadOnlyList<UserAgencyOptionDto> Agencies, string? CustodianNotice);
+    IReadOnlyList<UserRoleOptionDto> Roles, IReadOnlyList<UserAgencyOptionDto> Agencies, string? CustodianNotice,
+    IReadOnlyList<UserRoleOptionDto> AgencyRoles);
 
 /// <summary>A role's name, as a user's <c>roles</c> carry it, and its name for people.</summary>
 public sealed record UserRoleOptionDto(string Name, string DisplayName);

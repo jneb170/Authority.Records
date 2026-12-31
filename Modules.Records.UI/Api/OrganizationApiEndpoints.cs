@@ -95,7 +95,12 @@ public static class OrganizationApiEndpoints
         personnel.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetPersonnelQuery(), ct))
             .WithSummary("The agency's users with their primary unit today, unassigned users included")
             .WithDescription("unitEndsOn is the nearest last day, today or later, of a unit assignment of theirs, and roleEndsOn that of a role "
-                + "given to them for dates; null when none ends. roles, roleEndsOn and email are given only to a reader who holds admin.users too.");
+                + "given to them for dates; null when none ends. affiliation says whether they are agency personnel (Agency or NonAgency), null while "
+                + "nobody has. hasHomeAgency is false for a jurisdiction administrator, whom only Super users manage. roles, roleEndsOn, affiliation, "
+                + "hasHomeAgency and email are given only to a reader who holds admin.users too.");
+        personnel.MapGet("/{userId:guid}", (Guid userId, ISender sender, CancellationToken ct) => sender.Send(new GetPersonQuery(userId), ct))
+            .WithSummary("One of the agency's users with their primary unit today")
+            .WithDescription("As GET /personnel lists them. Needs admin.org. 404 for a user the list does not name.");
         personnel.MapGet("/{userId:guid}/assignments", (Guid userId, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetUserAssignmentsQuery(userId), ct))
             .WithSummary("Every assignment of a user, cancelled ones included, newest first")

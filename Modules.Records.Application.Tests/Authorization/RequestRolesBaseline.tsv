@@ -512,6 +512,7 @@ Modules.Records.Application.Organization.Commands.SetRecordOwningUnitCommand	Adm
 Modules.Records.Application.Organization.Commands.UpdateOrgUnitCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.UpdateShiftCommand	Admin	administration
 Modules.Records.Application.Organization.Queries.GetOrgUnitsQuery	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	reference
+Modules.Records.Application.Organization.Queries.GetPersonQuery	Admin	administration
 Modules.Records.Application.Organization.Queries.GetPersonnelQuery	Admin	administration
 Modules.Records.Application.Organization.Queries.GetShiftsQuery	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	reference
 Modules.Records.Application.Organization.Queries.GetUnitMembersQuery	Admin	administration

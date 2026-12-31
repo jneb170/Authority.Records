@@ -37,7 +37,9 @@ public static class RoleAssignmentApiEndpoints
                 + "the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is "
                 + "Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for "
                 + "good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an "
-                + "assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). 404 for a "
+                + "assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). "
+                + "isProtectedDemoAccount: a demo account while the demo is on, whose roles and affiliation nobody changes. The roles that can "
+                + "be given are agencyRoles in GET /users/options. 404 for a "
                 + "person you don't manage or who is not of this agency.");
 
         personnel.MapPost("/{userId:guid}/roles", async (Guid userId, AssignRoleRequest body, ISender sender, CancellationToken ct) =>
@@ -60,8 +62,8 @@ public static class RoleAssignmentApiEndpoints
             })
             .WithSummary("Say whether a person is agency personnel")
             .WithDescription("Agency, NonAgency (a contractor, a vendor's technician, another agency's officer), or null to take back what was "
-                + "said. In this agency alone, and read with GET /personnel/{userId}/roles and a person's access. It gives and takes no "
-                + "access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without "
+                + "said. In this agency alone, and read with GET /personnel/{userId}/roles, a person's access, GET /personnel (with admin.org "
+                + "as well) and GET /access-review/people. It gives and takes no access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without "
                 + "one. 404 for a person you don't manage or who is not of this agency. Of two changes at once the later one stands; 422, refused, "
                 + "when other changes to the agency's people or roles kept it waiting too long.");
 
