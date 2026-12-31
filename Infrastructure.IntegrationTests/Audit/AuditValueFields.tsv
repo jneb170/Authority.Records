@@ -165,7 +165,7 @@ ArrestAffidavit	AffiantName	Text
 ArrestAffidavit	AffiantUserId	Key
 ArrestAffidavit	AgencyId	Left
 ArrestAffidavit	ArrestId	Key
-ArrestAffidavit	ChargeLineIds	Text
+ArrestAffidavit	ChargeLineIds	Text	charge.read
 ArrestAffidavit	CorrectedAtUtc	Kept
 ArrestAffidavit	CorrectedByUserId	Key
 ArrestAffidavit	CorrectionReason	Text

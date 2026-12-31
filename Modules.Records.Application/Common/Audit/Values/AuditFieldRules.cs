@@ -127,6 +127,8 @@ public static partial class AuditFieldRules
         [(nameof(PropertyItem), nameof(PropertyItem.VehicleId))] = [Permissions.VehicleRead],
         [(nameof(Arrest), nameof(Arrest.PrimaryIncidentId))] = [Permissions.IncidentRead],
         [(nameof(ArrestChargeSuffix), Every)] = [Permissions.ChargeRead],
+        // The lines an affidavit states, which its page lists to who may read charges alone.
+        [(nameof(ArrestAffidavit), nameof(ArrestAffidavit.ChargeLineIds))] = [Permissions.ChargeRead],
         [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.FromNameId))] = [Permissions.NameRead],
         [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.ToNameId))] = [Permissions.NameRead],
         // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests (1.3).
