@@ -147,7 +147,8 @@ export function ViolenceRest({
         </StatusMessage>
       )}
       {hasQuestion && <ViolenceQuestion violence={violence} />}
-      {noTakesAway(typed) && (
+      {/* Under a "no" somebody no longer listed keeps their answers here, and they are not saved either. */}
+      {noTakesAway({ ...typed, listed: record?.people.map((p) => p.involvementId) ?? typed.listed }) && (
         <StatusMessage kind="warning">
           Only the written notice is saved with a &ldquo;no&rdquo;. The rest of what you answered here is not.
         </StatusMessage>

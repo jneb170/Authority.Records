@@ -212,7 +212,7 @@ it('asks what they did for an assault, and says that the items taken are left wi
   expect(put).not.toHaveBeenCalled();
   // Chosen before what they did is known, nothing is said of what changes.
   expect(dialog().queryByText('Goes on')).not.toBeInTheDocument();
-  await user.click(dialog().getByRole('radio', { name: 'Hit, pushed or grabbed' }));
+  await user.click(dialog().getByRole('radio', { name: /^Hit, pushed or grabbed/ }));
   expect(says('Goes on')).toHaveTextContent('13B');
   expect(says('Stays')).toHaveTextContent(/The items taken stay too, with no offense that takes them/);
   await send();

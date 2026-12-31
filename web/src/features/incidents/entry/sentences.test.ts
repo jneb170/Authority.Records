@@ -242,6 +242,11 @@ describe('the sentences of an assault', () => {
     const second = (over: Partial<SentenceEntries>) => assaultSentences(entries({ ...known, ...over }))[1];
     expect(second({ victims: withheld })).toBe('A victim was named, and Joe Doe was named as the suspect.');
     expect(second({ suspects: withheld })).toBe('Ana Rivera was named as the victim, and a suspect was named.');
+    // Two are never said as one.
+    const two = [...withheld, { label: 'Other Name' }];
+    expect(second({ victims: two })).toBe('Victims were named, and Joe Doe was named as the suspect.');
+    expect(second({ suspects: two })).toBe('Ana Rivera was named as the victim, and suspects were named.');
+    expect(second({ victims: two, suspects: two })).toBe('Victims and suspects were named.');
     expect(second({ victims: withheld, suspects: withheld })).toBe('A victim and a suspect were named.');
   });
 });

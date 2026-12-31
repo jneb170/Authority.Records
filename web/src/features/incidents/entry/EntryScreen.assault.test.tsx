@@ -213,7 +213,7 @@ describe('the assault page', () => {
     await choose(familyViolence, /^Yes/);
     await addBoth();
     await pick(/How does the victim know them/, 'Husband or wife');
-    await choose('What did they do?', 'Hit, pushed or grabbed');
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
     await tick(/^Was .*Rivera.* hurt\?/, /^Minor injury/);
     await tick('Was a weapon or force used?', /^Hands, fists/);
     const violence = card('Family violence');
@@ -306,7 +306,7 @@ describe('the assault page', () => {
     mount('t1');
     await choose(familyViolence, /^Possible|^It may be/);
     await add('Ana', 'Rivera', /^Victim, and reported it/);
-    await choose('What did they do?', 'Hit, pushed or grabbed');
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
     const note = /you answered that breathing or circulation was impeded/;
     expect(screen.queryByText(note)).not.toBeInTheDocument();
     await choose(/^Breathing or circulation impeded/, 'Yes');
@@ -319,7 +319,7 @@ describe('the assault page', () => {
   it('asks what led to an aggravated assault, and never fills it in', async () => {
     mount('t1');
     await add('Ana', 'Rivera', /^Victim, and reported it/);
-    await choose('What did they do?', /^A weapon/);
+    await choose('What did they do?', /^Used or showed a weapon/);
     const led = await screen.findByRole('group', { name: 'What led to it?' });
     expect(within(led).queryByRole('checkbox', { name: /Private Citizen/ })).not.toBeInTheDocument();
     await tick('What led to it?', 'Argument (01)');
@@ -328,10 +328,30 @@ describe('the assault page', () => {
     expect(body.filledAnswers.map((f) => f.answer)).not.toContain('31');
   });
 
+  it('says that how somebody was hurt is not saved while nobody has said what was done', async () => {
+    mount('t1');
+    await addBoth();
+    const unsaved = () => block().queryByText(/how the victim knows the suspect.*is not saved while it is so/);
+    expect(unsaved()).not.toBeInTheDocument();
+    await pick(/How does the victim know them/, 'Husband or wife');
+    expect(unsaved()).toBeInTheDocument();
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
+    expect(unsaved()).not.toBeInTheDocument();
+  });
+
+  it('warns under a “no” about a victim’s answers, also where no notice lists them any more', async () => {
+    mount('t1');
+    await choose(familyViolence, /^Yes/);
+    await add('Ana', 'Rivera', /^Victim, and reported it/);
+    await choose(/^Breathing or circulation impeded/, 'Yes');
+    await choose(familyViolence, 'No');
+    expect(screen.getByText(/Only the written notice is saved/)).toBeInTheDocument();
+  });
+
   it('takes an answer from the state’s full list as the officer’s own', async () => {
     mount('t1');
     await addBoth();
-    await choose('What did they do?', 'Hit, pushed or grabbed');
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
     await pick(/How does the victim know them/, /full list/);
     await pick(/Which answer/, /Grandparent/);
     await pick(/Something else/, /Poison/);

@@ -87,6 +87,8 @@ export const sectionRecord = (asks: ViolenceForEntry, people: readonly Listable[
  */
 export interface HeldSection extends TypedSection {
   takenOff: readonly string[];
+  /** The entries already folded into another (`joinedSection`): each fold happens once. */
+  folded: readonly string[];
 }
 
 const noTime = { value: '' };
@@ -103,6 +105,7 @@ export const noSection: HeldSection = {
   listed: [],
   victims: {},
   takenOff: [],
+  folded: [],
 };
 
 /**
@@ -130,28 +133,44 @@ export function holdSection(held: HeldSection, people: readonly Listable[], next
   // Another answer may list the victims by itself, and nobody ticked those.
   const ticked = next.answer === held.answer ? next.listed.filter((ref) => !before.includes(ref)) : [];
   const off = before.filter((ref) => !next.listed.includes(ref));
+  // Without a yes or a "may be" only a ticked box or an answered notice lists somebody, so unticking a ticked box takes nobody
+  // off: a yes chosen afterwards still lists every victim.
+  const kept = off.filter((ref) => isConcern(next.answer) || victimOf(next, ref).notice !== '');
   return {
     ...next,
+    folded: held.folded,
     listed: [...held.listed.filter((ref) => !off.includes(ref) && !ticked.includes(ref)), ...ticked],
-    takenOff: [...held.takenOff.filter((ref) => !off.includes(ref) && !ticked.includes(ref)), ...off],
+    takenOff: [...held.takenOff.filter((ref) => !off.includes(ref) && !ticked.includes(ref)), ...kept],
   };
 }
 
-/** The section with an entry that went into another one, as the same record on file: what was said of it is said of that one. */
+/**
+ * The section with an entry that went into another one, as the same record on file: what was said of it is said of that one.
+ * Somebody is off the list only where every entry of theirs was taken off it, so unticking a duplicate takes nobody off.
+ */
 export function joinedSection(
   held: HeldSection,
   people: readonly { ref: string; joined?: readonly string[] | undefined }[],
 ): HeldSection {
-  const into = new Map(people.flatMap((p) => (p.joined ?? []).map((ref) => [ref, p.ref] as const)));
-  if (into.size === 0) return held;
+  const folds = people.flatMap((p) => {
+    const joined = (p.joined ?? []).filter((ref) => !held.folded.includes(ref));
+    return joined.length > 0 ? [{ into: p.ref, joined }] : [];
+  });
+  if (folds.length === 0) return held;
+  const into = new Map(folds.flatMap((f) => f.joined.map((ref) => [ref, f.into] as const)));
   const now = (ref: string) => into.get(ref) ?? ref;
   const victims = { ...held.victims };
   for (const [ref, said] of Object.entries(held.victims)) if (!(now(ref) in held.victims)) victims[now(ref)] = said;
+  const folding = new Set(folds.flatMap((f) => [f.into, ...f.joined]));
   return {
     ...held,
     victims,
     listed: [...new Set(held.listed.map(now))],
-    takenOff: [...new Set(held.takenOff.map(now))],
+    takenOff: [
+      ...held.takenOff.filter((ref) => !folding.has(ref)),
+      ...folds.filter((f) => [f.into, ...f.joined].every((ref) => held.takenOff.includes(ref))).map((f) => f.into),
+    ],
+    folded: [...held.folded, ...into.keys()],
   };
 }
 

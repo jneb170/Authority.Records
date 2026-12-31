@@ -93,9 +93,33 @@ describe('who the section can list', () => {
   it('goes with an entry that went into another one, as the same record on file', () => {
     const held = answered('Yes', { takenOff: ['p3'], listed: ['p2'] });
     const typed = withVictim(held, 'p3', { injury: 'Visible' });
-    const joined = joinedSection({ ...held, ...typed }, [{ ref: 'p1', joined: ['p3'] }, { ref: 'p2' }]);
-    expect([joined.takenOff, joined.victims.p1?.injury]).toEqual([['p1'], 'Visible']);
+    const people = [{ ref: 'p1', joined: ['p3'] }, { ref: 'p2' }];
+    const joined = joinedSection({ ...held, ...typed }, people);
+    expect([joined.listed, joined.victims.p1?.injury]).toEqual([['p2'], 'Visible']);
     expect(joinedSection(held, [{ ref: 'p1' }])).toBe(held);
+  });
+
+  it('takes nobody off the list for a duplicate that was unticked, and keeps off whom every entry took off', () => {
+    const people = [{ ref: 'p1', joined: ['p3'] }];
+    const onList = (takenOff: string[]) =>
+      sectionNow(joinedSection(answered('Yes', { takenOff }), people), [ana]).listed;
+    expect(onList(['p3'])).toEqual(['p1']);
+    expect(onList(['p1'])).toEqual(['p1']);
+    expect(onList(['p1', 'p3'])).toEqual([]);
+    // Once: what the officer unticks afterwards stands when the save works the fold out again.
+    const joined = joinedSection(answered('Yes'), people);
+    const off = change(joined, [ana], (t) => withListed(sectionRecord(asks, [ana]), t, 'p1', false));
+    expect(sectionNow(joinedSection(off, people), [ana]).listed).toEqual([]);
+  });
+
+  it('lists every victim on a yes, also one ticked for a notice and unticked under a no', () => {
+    const record = sectionRecord(asks, [ana]);
+    const no = change(noSection, [ana], (t) => withAnswer(record, t, 'No'));
+    const ticked = change(no, [ana], (t) => withListed(record, t, 'p1', true));
+    const unticked = change(ticked, [ana], (t) => withListed(record, t, 'p1', false));
+    expect(sectionNow(unticked, [ana]).listed).toEqual([]);
+    const yes = change(unticked, [ana], (t) => withAnswer(record, t, 'Yes'));
+    expect(sectionNow(yes, [ana]).listed).toEqual(['p1']);
   });
 });
 

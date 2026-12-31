@@ -35,7 +35,7 @@ import {
   type StagedItem,
   type StateAnswers,
 } from './fills';
-import { asksCircumstances, asksWeaponAndInjury } from './assault';
+import { asksCircumstances, asksWeaponAndInjury, holdsAssault } from './assault';
 import { whatTheyDidId } from './AssaultParts';
 import { familyViolenceQuestionId } from './ViolencePart';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
@@ -645,12 +645,21 @@ export function StateBlock({
                     : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
                 </>
               )}
-              {why !== 'kind' && answersAboutOffense(answers) && (
+              {crime !== 'Assault' && why !== 'kind' && answersAboutOffense(answers) && (
                 <span className={own.stateLine}>
                   What you answered about the offense (the kind of place, bias and the rest) is not saved while it is
                   so. It is back when {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
                 </span>
               )}
+              {/* An assault's answers about a victim go with the offense too, also before anybody has said what was done. */}
+              {crime === 'Assault' &&
+                (answersAboutOffense(answers) || holdsAssault({ ...answers, whatTheyDid: '' })) && (
+                  <span className={own.stateLine}>
+                    What you answered about the offense (how the victim knows the suspect, the injuries, the weapon and
+                    the rest) is not saved while it is so. It is saved once{' '}
+                    {why === 'kind' ? 'that question is answered' : 'the charge is taken off'}.
+                  </span>
+                )}
             </Dd>
           </div>
         )}

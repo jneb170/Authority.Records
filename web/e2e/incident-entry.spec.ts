@@ -446,7 +446,7 @@ test('an assault with family violence entered by keyboard alone goes in one save
   }
   await press('Do we know who did it?', 'We know who');
   await pick(/How does the victim know them/, 'Husband');
-  await press('What did they do?', 'Hit, pushed or grabbed');
+  await press('What did they do?', 'Hit, pushed or grabbed, with no weapon and no serious injury');
   await tick(/hurt\?$/, /^Minor injury/);
   await tick('Was a weapon or force used?', /^Hands, fists/);
   await fillDateTime(page, 'Occurred from', aMinute());

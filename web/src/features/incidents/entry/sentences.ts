@@ -200,9 +200,14 @@ function namedSentence(e: SentenceEntries): string[] | undefined {
   const suspected = suspects.length > 1 ? 'suspects' : 'suspect';
   const victimsAre = `${who} ${victims.length > 1 ? 'were named as the victims' : 'was named as the victim'}`;
   if (who && by) return [`${victimsAre} and ${by} as the ${suspected}.`];
-  if (who) return [`${victimsAre}, and a suspect was named.`];
-  if (by) return [`A victim was named, and ${by} ${suspects.length > 1 ? 'were' : 'was'} named as the ${suspected}.`];
-  return ['A victim and a suspect were named.'];
+  const someSuspect = suspects.length > 1 ? 'suspects were' : 'a suspect was';
+  if (who) return [`${victimsAre}, and ${someSuspect} named.`];
+  if (by) {
+    const someVictim = victims.length > 1 ? 'Victims were' : 'A victim was';
+    return [`${someVictim} named, and ${by} ${suspects.length > 1 ? 'were' : 'was'} named as the ${suspected}.`];
+  }
+  const some = victims.length > 1 ? 'Victims' : 'A victim';
+  return [`${some} and ${suspects.length > 1 ? 'suspects' : 'a suspect'} were named.`];
 }
 
 /** Each pattern's sentences. */
