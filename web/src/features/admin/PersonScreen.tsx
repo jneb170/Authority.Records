@@ -142,11 +142,13 @@ export function PersonScreen({ userId: address }: { userId: string }) {
       <p className={styles.note}>
         {canOrg || canAudit ? (
           // Back to the list as it showed this person: an inactive account is listed only when asked for.
-          <Link to="/admin/personnel" search={isActive ? {} : { inactive: true }}>
+          <Link to="/admin/personnel" search={isActive ? {} : { inactive: true }} className={personStyles.back}>
             All personnel
           </Link>
         ) : (
-          <Link to="/admin/users">All users</Link>
+          <Link to="/admin/users" className={personStyles.back}>
+            All users
+          </Link>
         )}
       </p>
       <div className={personStyles.columns}>

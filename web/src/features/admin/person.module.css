@@ -1,5 +1,13 @@
 /* The person screen's parts of 1.3R PR 7 (PersonRoles.tsx, PersonAccess.tsx, AffiliationSection) and who holds a role
    (RoleHolders.tsx). Tokens only (web/src/theme/tokens.css). */
+
+/* Back to the list, a full target of its own. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
 .note {
   margin: 0;
   font-size: var(--font-size-200);

@@ -356,7 +356,6 @@ function GiveRoleDialog({
           <TextField
             label="Last day"
             type="date"
-            help="The role stops at midnight after it. Leave it empty for a role with no last day."
             value={values.endsOn}
             onChange={set('endsOn')}
             error={fieldError('endsOn')}

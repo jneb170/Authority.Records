@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, recordsCheck?: true, affidavitDraft?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, recordsCheck?: true, affidavitDraft?: true, rolesForDates?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -93,7 +93,9 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
 // too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill.
 // recordsCheck shows Records' check after approval (Documents/specs/records-review.md) as an agency that has it on and somebody who
-// may record it see it, answered from records-check.json: the demo has it off. Record numbers are the fresh-database seed (see run-demo skill).
+// may record it see it, answered from records-check.json: the demo has it off. rolesForDates shows a person as one whose roles may be
+// changed and who has some for dates (roadmap 1.3R PR 7): nobody changes a demo account's roles while the demo is on.
+// Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const ROBBERY_ARREST = '[role="row"][data-href]:has-text("Reyes, Anthony")';
@@ -340,6 +342,10 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
+    // Their roles (1.3R PR 7): with some for dates and each row's buttons, the dialog that gives one, and what they may do opened.
+    { route: '/app/admin/personnel', admin: true, rolesForDates: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'summary:has-text("over")'], waitFor: 'text=Revoked', as: 'person with roles for dates' },
+    { route: '/app/admin/personnel', admin: true, rolesForDates: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Give a role")'], waitFor: '[role="dialog"]', as: 'give a role dialog' },
+    { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("may do today")', 'button:text-is("Open all")'], waitFor: 'button:text-is("Close all")', as: 'what a person may do' },
     // Both maintenance notices above the screen where Super sets the one for every agency (roadmap 1.6 PR 5), and its
     // question before the notice is taken away.
     { route: '/app/installation-notice', notices: true, waitFor: 'button:has-text("Take the notice away")', as: 'installation notice' },
@@ -1004,6 +1010,34 @@ async function showAffidavitDraft(page) {
   });
 }
 
+// A person whose roles may be changed, for `rolesForDates` entries, with one role for dates that ends soon, one that has not started and
+// one revoked. The role a real gift would leave would be there for the next profile, and a demo account takes none.
+const PERSON_ROLES = '**/api/v1/personnel/*/roles';
+async function showRolesForDates(page) {
+  await page.route(PERSON_ROLES, async (route) => {
+    const response = await route.fetch();
+    const read = await response.json();
+    const day = (days) => new Date(Date.parse(read.today) + days * 86400000).toISOString().slice(0, 10);
+    const role = (n, key, displayName, state, from, to, changed) => ({
+      id: `00000000-0000-4000-8000-00000000000${n}`, role: key, displayName, isInactive: false, state, startsOn: day(from), endsOn: day(to),
+      assignedBy: 'Demo Admin', assignedAtUtc: `${day(-20)}T15:00:00`, changedBy: changed ? 'Demo Admin' : null,
+      changedAtUtc: changed ? `${day(-3)}T15:00:00` : null, version: 1,
+    });
+    await route.fulfill({
+      response,
+      json: {
+        ...read,
+        isProtectedDemoAccount: false,
+        assignments: [
+          role(1, 'Supervisor', 'Supervisor', 'Current', -10, 4),
+          role(2, 'Records', 'Records clerk', 'Upcoming', 10, 20),
+          role(3, 'Auditor', 'Auditor', 'Revoked', -20, 30, true),
+        ],
+      },
+    });
+  });
+}
+
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
 // React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
 // so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
@@ -1287,6 +1321,7 @@ async function runAxe(page) {
           if (p.acceptanceStopped) await showAcceptanceStopped(t.page, p.acceptanceStopped);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.affidavitDraft) await showAffidavitDraft(t.page);
+          if (p.rolesForDates) await showRolesForDates(t.page);
           if (p.asksPassword) await askForPassword(t.page);
           // An entry that opens the Recent panel leaves it open for the next pages (roadmap 5.1): each starts with it shut.
           if (react) await t.page.evaluate(() => {
@@ -1330,6 +1365,7 @@ async function runAxe(page) {
           if (p.acceptanceStopped) await stopShowingAcceptanceStopped(t.page);
           if (p.recordsCheck) await stopShowingRecordsCheck(t.page);
           if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS);
+          if (p.rolesForDates) await t.page.unroute(PERSON_ROLES);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -1344,6 +1380,7 @@ async function runAxe(page) {
           if (p.acceptanceStopped) await stopShowingAcceptanceStopped(t.page).catch(() => {});
           if (p.recordsCheck) await stopShowingRecordsCheck(t.page).catch(() => {});
           if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS).catch(() => {});
+          if (p.rolesForDates) await t.page.unroute(PERSON_ROLES).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }
