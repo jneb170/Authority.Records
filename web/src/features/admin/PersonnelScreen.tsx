@@ -159,9 +159,9 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
       width: 12,
       wraps: true,
       cell: (p) => {
-        const held = [
-          ...new Set((p.heldRoles ?? []).filter((r) => (r.startsOn ?? today) <= today).map((r) => r.displayName)),
-        ];
+        // In the personnel list and not in the review: not told, which is not the same as holding none.
+        if (!p.heldRoles) return <StandIn>Not shown to you</StandIn>;
+        const held = [...new Set(p.heldRoles.filter((r) => (r.startsOn ?? today) <= today).map((r) => r.displayName))];
         return held.join(', ') || <StandIn>No role</StandIn>;
       },
     }),

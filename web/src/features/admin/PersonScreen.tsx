@@ -166,6 +166,10 @@ export function PersonScreen({ userId: address }: { userId: string }) {
             />
           )}
           {person && <UnitAssignments person={person} self={self} />}
+          {/* Said, not left out: a section that is missing reads as one the reader may not open. */}
+          {!person && personnel.error && !isNotFound(personnel.error) && (
+            <ProblemMessage error={personnel.error} action="Could not load their unit assignments and badge number" />
+          )}
         </div>
         <div className={personStyles.column}>
           {roles && (
@@ -238,6 +242,13 @@ function RolesSection({
         <ProblemMessage error={settings.error} action="Could not read the agency's time zone" />
       ) : roles && settings.data ? (
         <PersonRoles roles={roles} settings={settings.data} />
+      ) : !roles && isNotFound(error) ? (
+        // The review leaves out somebody of another jurisdiction whom the personnel list has.
+        !why && (
+          <p className={personStyles.note}>
+            The access review does not cover this person, so their roles are not shown.
+          </p>
+        )
       ) : (
         !why && <p role="status">Loading the roles…</p>
       )}

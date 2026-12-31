@@ -245,7 +245,9 @@ describe('the personnel list', () => {
     expect(avery).toHaveTextContent('Patrol');
     expect(avery).toHaveTextContent('Not agency personnel');
     // Somebody only one of the two reads has is not told as "not said yet", and not counted as left to mark.
-    expect(screen.getByRole('row', { name: /Zoe Hart/ })).toHaveTextContent('Not shown to you');
+    const zoe = screen.getByRole('row', { name: /Zoe Hart/ });
+    expect(within(zoe).getAllByText('Not shown to you')).toHaveLength(2);
+    expect(zoe).not.toHaveTextContent('No role');
     expect(screen.getByRole('checkbox', { name: /\(0\)$/ })).toBeInTheDocument();
   });
 

@@ -134,9 +134,11 @@ const accessOf = (over: Partial<EffectiveAccess> = {}): EffectiveAccess => ({
   ...over,
 });
 
-function show(userId = ZOE) {
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function show(userId = ZOE, client = newClient()) {
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <PersonScreen userId={userId} />
     </QueryClientProvider>,
   );
@@ -343,6 +345,29 @@ describe('who reads what', () => {
     expect(mock.roles.mock.calls.map(([, reader]) => reader)).toEqual(['manager', 'reviewer']);
   });
 
+  it('says that the access review leaves somebody out, and does not wait for roles that never come', async () => {
+    mock.permissions = ['admin.org', 'audit.read'];
+    mock.roles.mockRejectedValue(notFound());
+    show();
+    await waitFor(async () =>
+      expect(await section('Roles')).toHaveTextContent(
+        'The access review does not cover this person, so their roles are not shown.',
+      ),
+    );
+    expect(screen.queryByText('Loading the roles…')).toBeNull();
+  });
+
+  it('says that the unit assignments could not be read, instead of leaving them out', async () => {
+    mock.permissions = ['admin.org', 'admin.users'];
+    mock.person.mockRejectedValue(
+      new ApiProblem(503, { status: 503, code: 'audit-unavailable', detail: 'The audit log cannot be written.' }),
+    );
+    show();
+    expect(await section('Roles')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load their unit assignments and badge number')).toBeInTheDocument();
+    expect(screen.getByText('The audit log cannot be written.')).toBeInTheDocument();
+  });
+
   it('shows a failure as the server words it, never as nobody', async () => {
     mock.roles.mockRejectedValue(
       new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need admin.users.' }),
@@ -371,6 +396,20 @@ describe('what a person may do today', () => {
     await u.click(screen.getByRole('button', { name: 'Hide what Zoe Hart may do today' }));
     await open();
     expect(mock.access.mock.calls).toEqual([[ZOE, 'manager']]);
+  });
+
+  it('is asked again on the next visit to the page: a role or a module may have changed on another screen', async () => {
+    mock.permissions = ['admin.users', 'admin.roles'];
+    const client = newClient();
+    const { unmount } = show(ZOE, client);
+    await open();
+    await screen.findByText(/^1 permission in effect/);
+    unmount();
+    // Dropped as soon as nobody shows it, on a timer of no length.
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ['admin', 'person-access'] })).toEqual([]));
+    show(ZOE, client);
+    await open();
+    await waitFor(() => expect(mock.access).toHaveBeenCalledTimes(2));
   });
 
   it('says for each permission how far it reaches, through which roles, what is to come, and what is not in effect and why', async () => {

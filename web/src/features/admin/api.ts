@@ -144,7 +144,8 @@ export const personRolesQuery = (userId: string, reader: Reader) =>
 
 /**
  * What a person may do in the agency today, permission by permission: admin.roles, or audit.read's own read. Asked only once its
- * section is opened, and again only after a change of the person made here: the audit log has a row for each.
+ * section is opened, and again after a change of the person made here or once the page was left (a role or a module changed on
+ * another screen changes it too): the audit log has a row for each.
  */
 export const personAccessQuery = (userId: string, reader: Reader) =>
   queryOptions({
@@ -156,6 +157,7 @@ export const personAccessQuery = (userId: string, reader: Reader) =>
           : api.GET('/api/v1/access-review/people/{userId}/access', { params: { path: { userId } }, signal }),
       ),
     staleTime: Infinity,
+    gcTime: 0,
     refetchOnWindowFocus: false,
   });
 
