@@ -117,9 +117,14 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         // What a report of identity theft says by law, for the page's narrative hint.
         Assert.Equal("Code of Criminal Procedure art. 2A.201", offered.IdentityTheftReportLaw);
         // And the two hours for a missing person's entry, which the page of one shows as a reminder: the article goes by their age.
+        var missing = offered.MissingPersonEntryLaw!;
         Assert.Equal(
-            new MissingPersonEntryLaw("Code of Criminal Procedure art. 63.00905(a)", "Code of Criminal Procedure art. 63.009(a)", AdultAge: 18, WithinHours: 2),
-            offered.MissingPersonEntryLaw);
+            ("Code of Criminal Procedure art. 63.00905(a)", "Code of Criminal Procedure art. 63.009(a)", 18, 2),
+            (missing.ChildArticle, missing.AdultArticle, missing.AdultAge, missing.WithinHours));
+        // What shares the two hours: a child's entries in the state system and the national center, and the notice for one at high risk.
+        Assert.Contains(missing.ChildAlso, line => line.Contains("(TLETS)") && line.Contains("art. 63.00905(a)(3)"));
+        Assert.Contains(missing.ChildAlso, line => line.Contains("within 100 miles") && line.Contains("art. 63.0091(b)"));
+        Assert.Contains(missing.AdultAlso, line => line.Contains("art. 63.009(a)(3)"));
         Assert.All(offered.Types, t => Assert.Equal(TexasChargesByPattern[t.Pattern], t.Charges.Count));
         // Each is a charge whose NIBRS codes hold one of its pattern's: choosing it fills in an offense of the type.
         Assert.All(offered.Types.SelectMany(t => t.Charges), c => Assert.False(c.OutsidePattern, c.Name));

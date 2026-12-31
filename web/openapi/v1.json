@@ -33544,8 +33544,20 @@
             "format": "int32",
             "type": "integer"
           },
+          "adultAlso": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "adultArticle": {
             "type": "string"
+          },
+          "childAlso": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "childArticle": {
             "type": "string"
@@ -33559,7 +33571,9 @@
           "childArticle",
           "adultArticle",
           "adultAge",
-          "withinHours"
+          "withinHours",
+          "childAlso",
+          "adultAlso"
         ],
         "type": "object"
       },

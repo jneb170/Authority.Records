@@ -70,6 +70,21 @@ export function MissingPersonReminder({
             the agency enter the name in the state and national files immediately, and no later than {hours} hours after
             it received the report, where the national file’s criteria are met.
           </p>
+          <p>Also within {hours} hours:</p>
+          <ul className={own.alsoDue}>
+            {article !== 'adult' &&
+              law.childAlso.map((line) => (
+                <li key={line}>
+                  <strong>Under {law.adultAge}:</strong> {line}
+                </li>
+              ))}
+            {article !== 'child' &&
+              law.adultAlso.map((line) => (
+                <li key={line}>
+                  <strong>{law.adultAge} or older:</strong> {line}
+                </li>
+              ))}
+          </ul>
           <p className={own.quiet}>
             A reminder only. The entry is made in the state system, not on this page, and nothing here says whether it
             was made. If the report came in earlier, change “Reported on”.

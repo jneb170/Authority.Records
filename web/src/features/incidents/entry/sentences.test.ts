@@ -178,6 +178,10 @@ describe('an item in a sentence', () => {
     );
     expect(itemWords(bag)).toBe('purses/handbags/wallets');
     expect(itemWords({ ...bag, color: 'brown' })).toBe('brown purses/handbags/wallets');
+    // With its code, as the pages give it: one thing is one thing, so "was found" reads right.
+    expect(itemWords({ ...bag, code: '25' })).toBe('a purse or wallet');
+    expect(itemWords({ ...bag, code: '25', color: 'brown' })).toBe('a brown purse or wallet');
+    expect(itemWords({ ...bag, code: '04' })).toBe('a bicycle');
   });
   it('never holds its serial number, also where the entry given carries one (E18, rule 5)', () => {
     const numbered = { ...laptop, serialNumber: '7HXQ2T3' };

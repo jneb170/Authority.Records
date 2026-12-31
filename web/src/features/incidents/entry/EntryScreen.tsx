@@ -1634,7 +1634,7 @@ function EntryForm({
         <p id={itemRoleHoldId} tabIndex={-1} className={own.entryError}>
           Nothing is saved yet: the agency’s list of property roles has none for{' '}
           {isProperty ? 'a found' : lossRoleId ? 'a recovered' : isVandalism ? 'a damaged' : 'a stolen'} item, or it
-          could not be read. Take the items off, save, and add them on the report.
+          could not be read. Take the items off, {isProperty ? 'save as draft' : 'save'}, and add them on the report.
         </p>
       )}
       {(itemKinds.error ?? itemRoles.error) && (
@@ -1648,7 +1648,9 @@ function EntryForm({
         )}
       {isProperty && subjectHeld && savedItems.length === 0 && (
         <p id={subjectHoldId} tabIndex={-1} className={own.entryError}>
-          Not submitted yet: add what was found.
+          {lossRoleId && !itemKinds.error
+            ? 'Not submitted yet: add what was found.'
+            : 'Not submitted yet: nothing can be listed as found here, since a list it needs is missing or could not be read. Save as draft, and add what was found on the report.'}
         </p>
       )}
       <TakenPart

@@ -3,7 +3,7 @@
 // alone are tested in noCrime.test.ts, sentences.test.ts and startRequest.test.ts.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -93,10 +93,13 @@ const texas = {
   adultArticle: 'Code of Criminal Procedure art. 63.009(a)',
   adultAge: 18,
   withinHours: 2,
+  childAlso: ['Into the state system and the national center (art. 63.00905(a)(3)).'],
+  adultAlso: ['Report the name to the return center, if applicable (art. 63.009(a)(3)).'],
 };
 let law: typeof texas | null = texas;
 interface Body {
   reportedOn: string | null;
+  occurredOn?: string | null;
   people: {
     ref: string;
     new?: Record<string, unknown> | null;
@@ -178,6 +181,7 @@ beforeEach(() => {
   lacking = [];
   law = texas;
   picklists.NameInvolvementRole = allRoles();
+  picklists.PropertyInvolvementRole = [item('FOUND', 'Found'), item('7', 'Stolen')];
 });
 
 describe('the page of a missing person', () => {
@@ -221,6 +225,18 @@ describe('the page of a missing person', () => {
       /\b(was|were|been|has|have) entered (in|into)\b|entered in (NCIC|TCIC)|entry (complete|confirmed|made on)/i,
     );
     expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('lists what else is due in the same hours, for the age it is, and for both while the age is not known', async () => {
+    mount('missing');
+    await waitFor(() => expect(reminder()).toHaveTextContent(/Also within 2 hours/));
+    const also = () =>
+      within(reminder())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+    expect(also()).toEqual([`Under 18: ${texas.childAlso[0]}`, `18 or older: ${texas.adultAlso[0]}`]);
+    await add('Okafor', 'Ada', 'Missing', '2012-03-04');
+    expect(also()).toEqual([`Under 18: ${texas.childAlso[0]}`]);
   });
 
   it('has no reminder in a state with no such article, and leaves "Reported on" to the server there', async () => {
@@ -352,6 +368,18 @@ describe('the page of found property', () => {
     await saveDraft();
   });
 
+  it('says to save a draft where the agency has no role for a found item, which no list of items can get past', async () => {
+    picklists.PropertyInvolvementRole = [item('7', 'Stolen')];
+    mount('found');
+    await user.type(await screen.findByRole('textbox', { name: 'Description' }), 'Wallet on a bench');
+    await user.click(button('Save and submit'));
+    expect(await screen.findByText(/^Not submitted yet: nothing can be listed as found here/)).toHaveTextContent(
+      'Save as draft, and add what was found on the report.',
+    );
+    expect(sent).toHaveLength(0);
+    await saveDraft();
+  });
+
   it('does not hold somebody who may not put property on a report', async () => {
     lacking = ['property.write'];
     mount('found');
@@ -380,11 +408,7 @@ describe('the page of a welfare check', () => {
     const { container } = mount('welfare');
     await add('Marsh', 'Joe', 'Checked on');
     await add('Rivera', 'Ana', 'Asked for the check');
-    expect(headings().slice(0, 3)).toEqual([
-      'What happened',
-      'Who was checked on, and who asked',
-      'When and where you checked',
-    ]);
+    expect(headings().slice(0, 3)).toEqual(['What happened', 'Who was checked on, and who asked', 'When and where']);
     expect(
       screen.queryByText(/For the state report|out of bias|hours from the report|burglary|NIBRS/i),
     ).not.toBeInTheDocument();
@@ -392,6 +416,23 @@ describe('the page of a welfare check', () => {
     const body = await saveDraft();
     expect(body.people.map((p) => p.roles)).toEqual([[{ roleId: 'id-Involved' }], [{ roleId: 'id-ReportingParty' }]]);
     expect([body.offenses ?? [], body.victims ?? [], body.property ?? []]).toEqual([[], [], []]);
+  });
+
+  it('asks for no time that comes after the check was asked for, so a report of one can be saved', async () => {
+    mount('welfare');
+    const day = await screen.findByLabelText('Last heard from, date');
+    expect(screen.getByRole('group', { name: /Became worried/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /you checked/i })).not.toBeInTheDocument();
+    fireEvent.change(day, { target: { value: '2026-12-20' } });
+    const time = screen.getByRole('textbox', { name: 'Last heard from, time' });
+    fireEvent.change(time, { target: { value: '0900' } });
+    fireEvent.blur(time);
+    fireEvent.change(screen.getByLabelText('Reported on, date'), { target: { value: '2026-12-21' } });
+    const reported = screen.getByRole('textbox', { name: 'Reported on, time' });
+    fireEvent.change(reported, { target: { value: '1000' } });
+    fireEvent.blur(reported);
+    const body = await saveDraft();
+    expect([body.occurredOn, body.reportedOn]).toEqual(['2026-12-20T09:00:00-06:00', '2026-12-21T10:00:00-06:00']);
   });
 
   it('has family violence one press away, as the pages of a missing person and found property do not', async () => {

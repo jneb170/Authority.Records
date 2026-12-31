@@ -113,7 +113,8 @@ const pages: Record<string, EntryPattern> = {
     whenTitle: 'When and where it was found',
     whenLabels: { occurredOn: 'When it was found', occurredTo: 'Until' },
     whenHelps: {
-      occurredOn: 'When it was picked up or handed over.',
+      occurredOn:
+        'When whoever found it did so. Where they phoned first, that is before “Reported on”: when you picked it up goes in the narrative.',
       occurredTo: 'Only where it was found over a stretch of time. Leave it blank when it was found at one time.',
     },
     addedAfter: 'Taking it in, photographs and files, and a vehicle come after the first save.',
@@ -121,14 +122,16 @@ const pages: Record<string, EntryPattern> = {
   // Somebody checked on: who, who asked, where and when. How it ended is the narrative.
   WelfareCheck: {
     narrativeHint:
-      'Why the check was asked for, how you found them, who you spoke to, any help you called, and how it ended.',
+      'Why the check was asked for, when you got there and how you found them, who you spoke to, any help you called, and how it ended.',
     noCrime: 'WelfareCheck',
     whoTitle: 'Who was checked on, and who asked',
-    whenTitle: 'When and where you checked',
-    whenLabels: { occurredOn: 'When you checked', occurredTo: 'Until' },
+    whenTitle: 'When and where',
+    // The check comes after it was asked for, and no time of the form may follow "Reported on" from the start: so neither asks for it.
+    whenLabels: { occurredOn: 'Last heard from', occurredTo: 'Became worried' },
     whenHelps: {
-      occurredOn: 'When you went to check on them. When the check was asked for is “Reported on”.',
-      occurredTo: 'When you left, if it matters. Leave it blank otherwise.',
+      occurredOn:
+        'The last time anybody saw or heard from them, if whoever asked can say. Leave it blank otherwise. When you got there goes in the narrative.',
+      occurredTo: 'When somebody first became worried, if that is known. Leave it blank otherwise.',
     },
     offersViolence: true,
   },

@@ -591,7 +591,7 @@ test('a welfare check says who was checked on and who asked, and starts the narr
     await page.getByRole('button', { name: 'Add to the report' }).click();
     await page.getByRole('button', { name: new RegExp(`^${role} ?: ${last}, ${first}`) }).click();
   }
-  await fillDateTime(page, 'When you checked', aMinute(5));
+  await fillDateTime(page, 'Last heard from', aMinute(5));
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toHaveValue(
     new RegExp(`^Ana ${last} asked for a check on Joe ${last} at `),

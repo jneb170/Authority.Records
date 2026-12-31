@@ -96,8 +96,11 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 /** One of each kind of vehicle and building: the list words them as a class ("Structures-Single Occupancy Dwellings"). */
 const oneOf: Readonly<Record<string, string>> = {
   '03': 'automobile',
+  '04': 'bicycle',
   '05': 'bus',
+  '13': 'firearm',
   '24': 'motor vehicle',
+  '25': 'purse or wallet',
   '28': 'recreational vehicle',
   '37': 'truck',
   '29': 'home',
@@ -123,7 +126,7 @@ export function itemWords(item: SentenceItem): string {
     .filter(Boolean)
     .join(' ');
   if (!named) return one ? withArticle(one) : kind;
-  // A color alone does not say what it is: "a blue automobile", not "a blue (automobile)"; "brown purses/handbags/wallets".
+  // A color alone does not say what it is: "a blue automobile", not "a blue (automobile)"; "brown computer hardware/software".
   if (!item.make.trim() && !item.model.trim() && (one || kind))
     return one ? withArticle(`${named} ${one}`) : `${named} ${kind}`;
   return `${withArticle(named)}${kind ? ` (${kind})` : ''}`;

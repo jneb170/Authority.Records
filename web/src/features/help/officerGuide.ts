@@ -319,14 +319,14 @@ export const officerGuide: Guide = {
         'One page holds the whole report. It enters nobody in the state or national files: make that entry in your state’s system, as you do today.',
       steps: [
         'Choose **Incidents** in the menu, then **New incident**, then **Missing person**.',
-        'In Texas, the top of the page shows the time two hours after the report was received. It counts from **Reported on**: change that if the call came in earlier.',
+        'In Texas, the top of the page shows the time two hours after the report was received, and what the law asks by then. It counts from **Reported on**: change that if the call came in earlier.',
         'Under **Who is missing, and who reported it**, add the person and choose **Missing** or **Runaway**. Then type their **Description and clothing at the time**.',
         'Add whoever reported it, and choose **Reported it** or **Parent or guardian, and reported it**.',
         'Enter **Last seen**, and choose the **Location** where they were last seen.',
         'Add what you did to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
       ],
       notes: [
-        'The two hours are a reminder only. Nothing on the page, or on the report, says whether the entry was made.',
+        'The card is a reminder only: the time limit is the law’s. Nothing on the page, or on the report, says whether the entry or a notice was made.',
         'A photograph, a vehicle, and height, weight, hair and eyes on the name record are added after the first save.',
       ],
     },
@@ -361,8 +361,8 @@ export const officerGuide: Guide = {
       steps: [
         'Choose **Incidents** in the menu, then **New incident**, then **Welfare check**.',
         'Add who you checked on and choose **Checked on**. Add who asked and choose **Asked for the check**.',
-        'Enter **When you checked**, and choose the **Location**.',
-        'Say how you found them and how it ended in the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+        'If whoever asked can say, enter **Last heard from**. Choose the **Location**. **Reported on** is when the check was asked for: change it if the call came in earlier.',
+        'Say when you got there, how you found them and how it ended in the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
       ],
       notes: [
         'If you found family violence, choose the button for it on the page and answer its questions.',
