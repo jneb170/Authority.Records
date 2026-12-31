@@ -129,11 +129,20 @@ export const vehicleOffenses = (a: KindAnswers): string[] =>
 
 /**
  * Whether the type's own charge is of another offense than this vehicle's: "unauthorized use of a vehicle" on a trailer, which is no
- * motor vehicle. The type then does not put it on. One whose offenses are not known goes on.
+ * motor vehicle. The type then does not put it on. One whose offenses are not known goes on, and so does one of no offense of this
+ * page at all (`outsidePattern`): that one goes on as on any page, and fills in no offense (E3).
  */
-export const isChargeOfAnother = (charge: { nibrsCodes: readonly string[] }, a: KindAnswers) => {
+export const isChargeOfAnother = (
+  charge: { nibrsCodes: readonly string[]; outsidePattern?: boolean | undefined },
+  a: KindAnswers,
+) => {
   const kind = vehicleClass(a);
-  return kind !== undefined && charge.nibrsCodes.length > 0 && !charge.nibrsCodes.includes(kind.offense);
+  return (
+    kind !== undefined &&
+    !charge.outsidePattern &&
+    charge.nibrsCodes.length > 0 &&
+    !charge.nibrsCodes.includes(kind.offense)
+  );
 };
 
 /** The kinds of item a saved report of this pattern has its vehicle as: a motor vehicle's, and those of the kinds that are none. */
@@ -157,7 +166,7 @@ export const emptyVehicle = (typed: Partial<Pick<VehicleFormValues, 'plateNumber
 });
 
 /** The fields of the part, for what is wrong with each. */
-export type VehicleField = keyof VehicleFormValues | 'vehicleKind' | 'vehicleValue' | 'foundOn';
+export type VehicleField = keyof VehicleFormValues | 'vehicleKind' | 'ownMotor' | 'vehicleValue' | 'foundOn';
 export type VehicleProblems = Partial<Record<VehicleField, string>>;
 export const vehicleFieldId = (field: VehicleField) => `entry-vehicle-${field}`;
 /** The search box of the vehicle, whose typed text holds a save. */
@@ -180,6 +189,15 @@ export function vehicleProblems(
   }
   if (hasVehicle(a) && a.vehicleKind === '') problems.vehicleKind = 'Choose what kind of vehicle it is.';
   const value = a.vehicleValue.trim().replace(/[,$\s]/g, '');
+  // Until it is answered there is no item to hold the loss, and what was typed of it would be left out without a word.
+  if (
+    hasVehicle(a) &&
+    a.vehicleKind === 'Other' &&
+    a.ownMotor === '' &&
+    a.tookVehicle === 'yes' &&
+    (value !== '' || isFound(a))
+  )
+    problems.ownMotor = 'Answer this before the report is saved: the value and where it was found are saved with it.';
   if (a.tookVehicle === 'yes' && value !== '' && !/^\d+$/.test(value))
     problems.vehicleValue = 'The value is whole dollars, with no cents.';
   else if (a.tookVehicle === 'yes' && Number(value) > factLimits.valueMax)

@@ -85,7 +85,9 @@ import {
   vehicleFieldId,
   vehicleParts,
   vehicleProblems,
+  vehicleClass,
   vehicleSearchId,
+  vehicleTheft,
   vehicleWords,
   type VehicleField,
   type VehicleProblems,
@@ -520,21 +522,28 @@ function EntryForm({
   }, [leaving, destination, navigate]);
 
   const place = useQuery({ ...locationQuery(location.value ?? ''), enabled: Boolean(location.value) });
-  // The charges on the page that are of another offense for the state report (E3). With no other charge, none is filled in.
-  const outsideCharges = !crime
-    ? []
-    : [
-        ...(typeCharge?.outsidePattern ? [typeCharge.name] : []),
-        ...staged.add.filter((c) => chargeIsOutside(c, crime)).map((c) => c.readableName ?? c.offenseName),
-      ];
-  const noOffense =
-    outsideCharges.length > 0 && outsideCharges.length === staged.add.length + (typeCharge === undefined ? 0 : 1);
+  // The charges on the page that are of another offense for the state report (E3). With no other charge, none is filled in. Of the
+  // type's charge as it goes on: a vehicle answered at a save may be of another kind than the one typed, and take it or not.
+  const outsideWith = (ofType: typeof putOn) =>
+    !crime
+      ? []
+      : [
+          ...(ofType?.outsidePattern ? [ofType.name] : []),
+          ...staged.add.filter((c) => chargeIsOutside(c, crime)).map((c) => c.readableName ?? c.offenseName),
+        ];
+  const noOffenseWith = (ofType: typeof putOn) => {
+    const outside = outsideWith(ofType).length;
+    return outside > 0 && outside === staged.add.length + (ofType === undefined ? 0 : 1);
+  };
+  const outsideCharges = outsideWith(typeCharge);
+  const noOffense = noOffenseWith(typeCharge);
   const contextOf = (
     all: readonly StagedPerson[],
     premiseType = location.value ? place.data?.premiseTypeCode : undefined,
+    ofType = typeCharge,
   ): FillContext => ({
     placePremiseType: premiseType || undefined,
-    noOffense,
+    noOffense: noOffenseWith(ofType),
     reportsCargoTheft: settings.nibrsReportsCargoTheft === true,
     typeKind: type.kind,
     victimRefs: inRole(roleValues.victim, all).map((p) => p.ref),
@@ -733,7 +742,7 @@ function EntryForm({
                 ),
                 victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
               },
-              contextOf(with_.people ?? people, premiseType),
+              contextOf(with_.people ?? people, premiseType, keepsChargeWith(answers) ? putOn : undefined),
             ),
           }
         : undefined,
@@ -1663,8 +1672,11 @@ function EntryForm({
               )}
               {putOn && ofAnotherVehicle && !staged.add.some((c) => c.id === putOn.id) && (
                 <p className={own.quiet}>
-                  <strong>{putOn.name}</strong> goes with a motor vehicle, so it is not put on for this one. Add the
-                  charge that fits.
+                  <strong>{putOn.name}</strong>{' '}
+                  {vehicleClass(crimeAnswers)?.offense === vehicleTheft
+                    ? 'is not a charge for a stolen motor vehicle'
+                    : 'goes with a motor vehicle'}
+                  , so it is not put on for this one. Add the charge that fits.
                 </p>
               )}
               {!type.putsChargeOn && (

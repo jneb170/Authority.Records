@@ -375,3 +375,16 @@ describe('the sentences of a fraud', () => {
     expect(fraudSentences(entries({ kindOfFraud: 'FalseStory', items: [] }))).toEqual([]);
   });
 });
+
+describe('a vehicle in a sentence', () => {
+  const none = { year: '', color: '', make: '', model: '' };
+
+  it('is counted by its kind, and equipment by the piece', () => {
+    expect(vehicleInWords({ ...none, kind: 'Automobile' })).toBe('an automobile');
+    expect(vehicleInWords({ ...none, color: 'Yellow', kind: 'Construction Equipment' })).toBe(
+      'a piece of yellow construction equipment',
+    );
+    expect(vehicleInWords({ ...none, kind: 'Farm Equipment' })).toBe('a piece of farm equipment');
+    expect(vehicleInWords({ ...none, make: 'Deere', kind: 'Farm Equipment' })).toBe('a Deere');
+  });
+});

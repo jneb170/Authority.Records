@@ -28,7 +28,7 @@ import {
 } from './stolenVehicle';
 import own from './entry.module.css';
 
-export const ownMotorId = 'entry-vehicle-own-motor';
+export const ownMotorId = vehicleFieldId('ownMotor');
 export const tookVehicleId = 'entry-took-vehicle';
 export const permissionId = 'entry-had-permission';
 export const foundPlaceId = 'entry-found-place';
@@ -157,7 +157,7 @@ export function VehiclePart({
           options={yesNo}
           value={answers.ownMotor}
           onChange={(ownMotor) => onChange({ ownMotor: ownMotor as VehicleAnswers['ownMotor'] })}
-          error={answers.ownMotor === '' ? motorError : undefined}
+          error={answers.ownMotor === '' ? (problems.ownMotor ?? motorError) : undefined}
         />
       )}
       <ChoiceField

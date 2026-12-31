@@ -112,6 +112,16 @@ const onFile = {
   isIdentified: true,
 };
 let found = onFile;
+/** The agency's charges, as the picker's search returns them: one of another offense than this page's. */
+const catalog = [
+  {
+    id: 'c-mischief',
+    offenseName: 'CRIMINAL MISCHIEF >=$100<$750',
+    readableName: 'Criminal mischief $100 to $750',
+    nibrsCandidateCodes: '290',
+    ucrCode: '290',
+  },
+];
 interface Body {
   chargeIds: string[];
   vehicles?: {
@@ -139,6 +149,7 @@ vi.mock('../../../api/client', async (original) => ({
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
       if (path === '/api/v1/entry-types/for-entry') return answer({ types: [stolen, burglary] });
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
+      if (path === '/api/v1/charges') return answer(catalog);
       if (path === '/api/v1/incidents/{id}') return answer(saved);
       if (path.startsWith('/api/v1/picklists')) {
         const asked = init?.params?.path?.type ?? '';
@@ -299,6 +310,49 @@ describe('the stolen vehicle page', () => {
     expect(body.offenses).toEqual([]);
   });
 
+  it('holds a draft too where the motor is not answered and a value would be left out', async () => {
+    mount();
+    await typeNew();
+    await kindOf('Other');
+    await choose('Did they take the vehicle?', 'Yes');
+    await user.type(screen.getByRole('textbox', { name: 'Value of the vehicle, in dollars' }), '900');
+    await user.click(button(/^Save as draft/));
+    const motor = await screen.findByRole('radiogroup', { name: 'Does it drive on land by its own motor?' });
+    await waitFor(() =>
+      expect(motor).toHaveAccessibleDescription(/the value and where it was found are saved with it/),
+    );
+    await waitFor(() => expect(motor.contains(document.activeElement)).toBe(true));
+    expect(sent).toHaveLength(0);
+    await choose('Does it drive on land by its own motor?', 'Yes');
+    const body = await saveDraft();
+    expect(body.property?.[0]?.roles).toEqual([{ roleId: 'id-7', facts: { value: 900, isValueUnknown: false } }]);
+  });
+
+  it('puts a charge of no offense of this page on any kind of vehicle, and fills in no offense', async () => {
+    const own = stolen.charges;
+    stolen.charges = [
+      {
+        id: 'c-own',
+        name: 'Criminal mischief',
+        statute: 'PC 28.03',
+        level: null,
+        outsidePattern: true,
+        nibrsCodes: ['290'],
+      },
+    ];
+    try {
+      mount();
+      await lookUp();
+      expect(block().getByText('None filled in.')).toBeInTheDocument();
+      expect(screen.queryByText(/so it is not put on for this one/)).not.toBeInTheDocument();
+      const body = await saveDraft();
+      expect(body.chargeIds).toEqual(['c-own']);
+      expect(body.offenses).toEqual([]);
+    } finally {
+      stolen.charges = own;
+    }
+  });
+
   it('asks when and where it was found, and saves it as recovered too', async () => {
     mount();
     await lookUp();
@@ -426,6 +480,26 @@ describe('the question about a new vehicle', () => {
     expect(sent[0]?.chargeIds).toEqual([]);
     expect(sent[1]?.offenses[0]?.offenseCode).toBe('240');
     expect(sent[1]?.chargeIds).toEqual(['c-use']);
+  });
+
+  it('files the offense of the vehicle on file, beside a charge of another offense added by hand', async () => {
+    refusals = [duplicate()];
+    mount();
+    await typeNew();
+    await kindOf('Trailer');
+    // With the type's charge left off a trailer, this one stands alone: nothing is filled in while it does.
+    const charges = screen.queryByRole('button', { name: /Charges$/ });
+    if (charges) await user.click(charges);
+    await user.type(await screen.findByRole('combobox', { name: 'Add an offense' }), 'mis');
+    await user.click(await screen.findByRole('option', { name: /^Criminal mischief/ }));
+    expect(block().getByText('None filled in.')).toBeInTheDocument();
+    await saveDraft();
+    await user.click(await screen.findByRole('button', { name: /^Use/ }));
+    await user.click(button(/^Save the report|^Save/));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]?.offenses).toEqual([]);
+    expect([...(sent[1]?.chargeIds ?? [])].sort()).toEqual(['c-mischief', 'c-use']);
+    expect(sent[1]?.offenses.map((o) => o.offenseCode)).toEqual(['240']);
   });
 
   it('says that it is another vehicle and why, and why its VIN is right, where those are asked', async () => {

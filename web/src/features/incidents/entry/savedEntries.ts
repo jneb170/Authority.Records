@@ -18,8 +18,9 @@ import {
   type Crime,
   type WhoDidIt,
 } from './fills';
+import { vehicleTypeLabel } from '../../vehicles/display';
 import { kindOfFraudOffense } from './fraud';
-import { isOtherVehicle } from './stolenVehicle';
+import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
 import {
   crimeSentences,
   sentencesText,
@@ -44,15 +45,23 @@ const damagedRole = '4';
 /** And of Recovered (5). */
 const recoveredRole = '5';
 
-/** A saved item's own words as a vehicle: one that names a vehicle has none but its kind, since the vehicle's record holds them. */
-const itemAsVehicle = (i: ReportProperty) => ({
-  year: '',
-  color: i.itemWithheld ? '' : (i.color ?? ''),
-  make: i.itemWithheld ? '' : (i.make ?? ''),
-  model: i.itemWithheld ? '' : (i.model ?? ''),
-  // The state's list has no motorcycle of its own: its 24 is any other motor vehicle.
-  kind: i.propertyDescriptionCode === '24' ? '' : i.propertyDescriptionLabel,
-});
+/**
+ * A saved item as a vehicle. One under a motor vehicle's description names a vehicle record, and the report's copy of it holds that
+ * record's codes ("TOYT", "BLU"), which are no words: it is said by its kind alone. One of another kind has the words typed for it.
+ */
+const itemAsVehicle = (i: ReportProperty) => {
+  const noWords = i.itemWithheld || isMotorVehicle(i.propertyDescriptionCode);
+  // The kind in the vehicle list's words, one of them: the state's list words a class ("Automobiles"), and its 24 is any other motor
+  // vehicle, not a motorcycle alone.
+  const kind = i.propertyDescriptionCode === '24' ? '' : kindOfDescription(i.propertyDescriptionCode);
+  return {
+    year: '',
+    color: noWords ? '' : (i.color ?? ''),
+    make: noWords ? '' : (i.make ?? ''),
+    model: noWords ? '' : (i.model ?? ''),
+    kind: kind ? vehicleTypeLabel(kind) : '',
+  };
+};
 
 /**
  * A person as a sentence names them: by the pseudonym on file for them, whoever reads, since a narrative leaves the agency;

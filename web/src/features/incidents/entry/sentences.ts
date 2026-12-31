@@ -356,8 +356,10 @@ export function vehicleInWords(v: VehicleWords): string {
   const kind = v.kind.trim().toLowerCase();
   const all = [v.year.trim(), ...named].filter(Boolean);
   // A year or a colour alone does not say what it is.
-  const parts = v.make.trim() || v.model.trim() ? all : [...all, kind === '' || kind === 'other' ? 'vehicle' : kind];
-  return withArticle(parts.join(' '));
+  if (v.make.trim() || v.model.trim()) return withArticle(all.join(' '));
+  const words = [...all, kind === '' || kind === 'other' ? 'vehicle' : kind].join(' ');
+  // Equipment is not counted: "a piece of farm equipment".
+  return withArticle(kind.endsWith('equipment') ? `piece of ${words}` : words);
 }
 
 /**

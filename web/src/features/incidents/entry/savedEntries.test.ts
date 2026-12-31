@@ -115,8 +115,19 @@ describe('the sentences of a saved draft', () => {
     // What was listed beside it is not the vehicle, nor is another item that was recovered.
     const other = item({ propertyItemId: 'p2', roleValue: '5', involvedOn: '2026-12-26' } as Partial<ReportProperty>);
     expect(said([item({ propertyItemId: 'p2' } as Partial<ReportProperty>), item(car), other])).toMatch(
-      /^Ana Rivera reported that an? automobiles? was taken from 100 Main St between .* at 07:30\.$/,
+      /^Ana Rivera reported that an automobile was taken from 100 Main St between .* at 07:30\.$/,
     );
+    // The report's copy of the item holds the vehicle record's codes, which are no words of a sentence.
+    const coded = item({ ...car, make: 'TOYT', model: 'Camry', color: 'BLU' } as Partial<ReportProperty>);
+    expect(said([coded])).toMatch(/^Ana Rivera reported that an automobile was taken from /);
+    // Of a kind that is no motor vehicle, the item is one of its own, with the words typed for it.
+    const trailer = item({
+      ...car,
+      propertyDescriptionCode: '78',
+      propertyDescriptionLabel: 'Trailers',
+      color: 'Black',
+    } as Partial<ReportProperty>);
+    expect(said([trailer])).toMatch(/^Ana Rivera reported that a black trailer was taken from /);
     const back = item({ ...car, roleValue: '5', involvedOn: '2026-12-28' } as Partial<ReportProperty>);
     expect(said([item(car), back])).toContain('It was found on 12/28/2026.');
     expect(said([])).toBe('');
