@@ -49,7 +49,8 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await page.getByRole('link', { name: 'New role' }).click();
   await page.getByRole('textbox', { name: /Name/ }).fill(name);
   await page.getByRole('button', { name: /Starts with/ }).click();
-  await page.getByRole('option', { name: 'What Dispatcher grants' }).click();
+  // The administrator holds all of it, so the copy leaves nothing out and can go back to the default (not so of a role with lookups).
+  await page.getByRole('option', { name: 'What Crime analyst grants' }).click();
   const make = page.getByRole('button', { name: /^Make the role/ });
   await expect(make).toBeEnabled();
   await make.click();
@@ -57,7 +58,7 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await expect(h1(page, name)).toBeVisible();
   const key = new URL(page.url()).pathname.split('/').pop() ?? '';
   expect(key).toMatch(/^custom-[a-z0-9]{12}$/);
-  await expect(region(page, 'Compared with the default of Dispatcher')).toBeVisible();
+  await expect(region(page, 'Compared with the default of Crime analyst')).toBeVisible();
 
   // What the change would do shows before it is saved, in the server's words.
   await page.getByRole('button', { name: 'Open all' }).click();
@@ -67,7 +68,7 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await tick(page, 'name.read');
   await tick(page, 'name.read');
   await expect(page.getByText(/not saved\./)).toHaveCount(0);
-  await tick(page, 'citation.read');
+  await tick(page, 'evidence.read');
   await expect(page.getByText(/1 change not saved\./)).toBeVisible();
   await expect(preview.getByText('With the changes not saved yet.')).toBeVisible();
   await expect.poll(() => preview.getByRole('listitem').count()).toBeGreaterThan(before);
@@ -79,13 +80,13 @@ test('a role is made from a copy, changed, compared with the default, renamed an
   await saved(page, `${name} is saved.`);
   await page.reload();
   await page.getByRole('button', { name: 'Open all' }).click();
-  await expect(permission(page, 'citation.read')).toBeChecked();
+  await expect(permission(page, 'evidence.read')).toBeChecked();
 
-  const comparison = region(page, 'Compared with the default of Dispatcher');
+  const comparison = region(page, 'Compared with the default of Crime analyst');
   await comparison.getByRole('button', { name: 'Reset to the default' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Reset', exact: true }).click();
   await saved(page, `${name} has what the default gives.`);
-  await expect(permission(page, 'citation.read')).not.toBeChecked();
+  await expect(permission(page, 'evidence.read')).not.toBeChecked();
 
   await page.getByRole('button', { name: 'Name and description' }).click();
   const dialog = page.getByRole('dialog', { name: `Name and description of ${name}` });

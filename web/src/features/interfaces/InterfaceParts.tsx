@@ -85,6 +85,7 @@ const directionIcons: Record<Direction, typeof ArrowUpDown> = {
   Inbound: ArrowDownRight,
   Outbound: ArrowUpRight,
   Both: ArrowUpDown,
+  Asks: ArrowUpDown,
   Unspecified: ArrowUpDown,
 };
 

@@ -264,15 +264,11 @@ public sealed class OutboundDeliveryWorker(
     /// </summary>
     private async Task<InterfaceSendContext?> MaySendAsync(IServiceProvider scope, Served connection, CancellationToken cancellationToken)
     {
-        if (await scope.GetRequiredService<IAgencyDirectory>().FindAsync(connection.AgencyId, cancellationToken) is not { IsActive: true }
-            || !scope.GetRequiredService<IAgencyModules>().IsEnabled(connection.AgencyId, ModuleCatalog.Interfaces))
-            return null;
         var db = scope.GetRequiredService<AppDbContext>();
-        var settings = await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken);
-        var setUp = await InterfaceSending.ToSendAsync(
-            db.InterfaceSigningSecrets.IgnoreQueryFilters().Where(s => s.JurisdictionId == connection.JurisdictionId), scope.GetRequiredService<IFieldProtector>(),
-            host.CurrentValue, SenderOf(connection.ConnectorKey, settings), connection.Id, connection.AgencyId, Now, cancellationToken);
-        return setUp.Needs.Count == 0 ? setUp.Context(connection.Id, connection.AgencyId, _options.SendTimeout) : null;
+        return await InterfaceSending.MaySendAsync(
+            db, db.InterfaceSigningSecrets.IgnoreQueryFilters().Where(s => s.JurisdictionId == connection.JurisdictionId), scope.GetRequiredService<IAgencyDirectory>(),
+            scope.GetRequiredService<IAgencyModules>(), services.GetRequiredService<IInterfaceConnectorRegistry>(), scope.GetRequiredService<IFieldProtector>(), host.CurrentValue,
+            connection.Id, connection.AgencyId, connection.ConnectorKey, c => c is IInterfaceSender, [], _options.SendTimeout, Now, cancellationToken);
     }
 
     private IInterfaceSender? SenderOf(string connectorKey, AgencySettings settings) =>

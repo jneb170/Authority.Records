@@ -107,6 +107,15 @@ public static class PermissionCatalog
         new(Permissions.CallRead, "Calls for service", "See the calls for service dispatch sent, and start a report from a call"),
         new(Permissions.CallRemarks, "Calls for service", "See a call's remarks and its caller, on the call's own page; each view is logged"),
 
+        new(Permissions.LookupRun, "State and national lookups", "Ask the state and national files about a person, a vehicle, a driver license, a gun, an article or a boat, one at a time; also needs a current operator record, and each lookup is logged"),
+        new(Permissions.LookupHistory, "State and national lookups", "Ask for criminal history, once that kind of lookup is offered; also needs the permission to run lookups"),
+        new(Permissions.LookupFile, "State and national lookups", "Keep an answer with a record you may change, where the agency allows it, and finish a colleague's confirmation of a hit"),
+        new(Permissions.LookupAnswers, "State and national lookups", "Open an answer kept with a record you may see; each opening is logged"),
+        new(Permissions.LookupDisseminate, "State and national lookups", "Record that a colleague's answer was passed on outside the agency, and print an answer kept with a record"),
+        new(Permissions.LookupAudit, "State and national lookups", "See who looked up what, when and why, and find it by a plate or a number; see lookups in the audit log"),
+        new(Permissions.LookupOperators, "State and national lookups", "Keep the list of people the state lets use its system: their state ID, access level and training dates; never your own"),
+        new(Permissions.LookupConfigure, "State and national lookups", "Change the settings of state and national lookups"),
+
         new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
         new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),
         new(Permissions.ReportsOfficer, "Reports", "See report figures for each officer or investigator, such as citations by officer"),
@@ -230,6 +239,8 @@ public static class PermissionCatalog
         foreach (var structure in new[] { Permissions.AdminOrg, Permissions.AdminRoles })
             requires[structure] = new HashSet<string>([Permissions.ConfigRead], StringComparer.Ordinal);
         requires[Permissions.AdminGeofile] = new HashSet<string>([Permissions.LocationRead], StringComparer.Ordinal);
+        // Criminal history is asked as every other kind is (roadmap 1G.1, D6).
+        requires[Permissions.LookupHistory] = new HashSet<string>([Permissions.LookupRun], StringComparer.Ordinal);
         return requires;
     }
 

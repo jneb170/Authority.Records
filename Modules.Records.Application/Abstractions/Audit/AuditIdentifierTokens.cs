@@ -64,6 +64,8 @@ public static partial class AuditIdentifierTokens
         AuditIdentifier.CourtDocumentNumber => "courtdoc",
         AuditIdentifier.SearchTerm => "term",
         AuditIdentifier.OrganizationIdentifier => "orgid",
+        AuditIdentifier.SurnameAndBirthDate => "surname-dob",
+        AuditIdentifier.BoatNumber => "boat",
         _ => throw new ArgumentOutOfRangeException(nameof(identifier), identifier, "This kind of identifier has no token code."),
     };
 

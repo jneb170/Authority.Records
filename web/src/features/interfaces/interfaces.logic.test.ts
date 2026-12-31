@@ -26,6 +26,7 @@ describe('the words', () => {
     expect(directionText('Inbound', 'County CAD')).toBe('from County CAD into Authority Records');
     expect(directionText('Outbound', 'County CAD')).toBe('from Authority Records to County CAD');
     expect(directionText('Both', 'County CAD')).toBe('between County CAD and Authority Records');
+    expect(directionText('Asks', 'the State switch')).toBe('questions from Authority Records to the State switch, one person at a time');
   });
 
   it('calls the other system by its agreement’s party, else by the connection’s name', () => {

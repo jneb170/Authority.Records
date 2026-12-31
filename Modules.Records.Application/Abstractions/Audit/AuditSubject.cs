@@ -35,6 +35,14 @@ public static class AuditSubjects
     /// </summary>
     public const string RoleAssignment = "RoleAssignment";
 
+    /// <summary>
+    /// A state or national lookup (roadmap 1G.1, D17): its id and kind, never what was asked. Left out of the audit log for a reader without <c>lookup.audit</c> (D34).
+    /// </summary>
+    public const string Lookup = "Lookup";
+
+    /// <summary>A person's record as an operator of the state's system (roadmap 1G.1, D7).</summary>
+    public const string LookupOperator = "LookupOperator";
+
     /// <summary>An item in the property index (roadmap 1.10).</summary>
     public const string PropertyItem = "PropertyItem";
 
@@ -182,7 +190,7 @@ public static class AuditSubjects
         FieldContactDisposal,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, EvidenceDisposition, PicklistItem, NameNickname, Attachment,
-        CallForService, InterfaceSuggestion, InterfaceMessage, ChargeSearchEntry,
+        CallForService, InterfaceSuggestion, InterfaceMessage, ChargeSearchEntry, Lookup, LookupOperator,
     };
 
     /// <summary>

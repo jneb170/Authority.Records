@@ -183,16 +183,22 @@ public sealed class SeparationRulesTests
         // restricted.juvenile put a holder of both in conflict, though neither change does alone.
         var f = Fakes();
         f.Account(Holder, [RoleNames.Dispatcher, RoleNames.Officer], [North]);
-        Assert.Empty(RolePermissions.For(RoleNames.Officer).Where(RolePermissions.RestrictedAccess.Contains));
-        Assert.Empty(RolePermissions.For(RoleNames.Dispatcher).Where(p => SeparationRules.UserAdministration.Contains(p) || RolePermissions.RestrictedAccess.Contains(p)));
-        var dispatcher = Change(RoleNames.Dispatcher, Permissions.AdminUsers)[RoleNames.Dispatcher];
-        var officer = Change(RoleNames.Officer, Permissions.RestrictedJuvenile)[RoleNames.Officer];
+        // Neither holds restricted access here: this agency lets nobody ask the state and national files (1G.1, D6), which both defaults may.
+        foreach (var role in new[] { RoleNames.Dispatcher, RoleNames.Officer })
+            f.Permissions.Set(North, role, Held(role).ToArray());
+        Assert.Empty(Held(RoleNames.Officer).Where(RolePermissions.RestrictedAccess.Contains));
+        Assert.Empty(Held(RoleNames.Dispatcher).Where(p => SeparationRules.UserAdministration.Contains(p) || RolePermissions.RestrictedAccess.Contains(p)));
+        var dispatcher = new RolePermissionChange(Held(RoleNames.Dispatcher), Held(RoleNames.Dispatcher, Permissions.AdminUsers));
+        var officer = new RolePermissionChange(Held(RoleNames.Officer), Held(RoleNames.Officer, Permissions.RestrictedJuvenile));
 
         await f.Separation().ThrowIfRoleChangesConflictAsync(North, new Dictionary<string, RolePermissionChange> { [RoleNames.Dispatcher] = dispatcher });
         await f.Separation().ThrowIfRoleChangesConflictAsync(North, new Dictionary<string, RolePermissionChange> { [RoleNames.Officer] = officer });
         var refused = await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() => f.Separation().ThrowIfRoleChangesConflictAsync(North,
             new Dictionary<string, RolePermissionChange> { [RoleNames.Dispatcher] = dispatcher, [RoleNames.Officer] = officer }));
         Assert.Contains("1 user who holds one of the Patrol officer, Dispatcher roles would then hold", refused.Message);
+
+        static HashSet<string> Held(string role, params string[] added) =>
+            RolePermissions.For(role).Where(p => !p.StartsWith("lookup.", StringComparison.Ordinal)).Concat(added).ToHashSet(StringComparer.Ordinal);
     }
 
     [Fact]

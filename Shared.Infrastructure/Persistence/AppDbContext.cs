@@ -1089,6 +1089,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             throw new DbUpdateConcurrencyException(
                 "Someone else changed this interface connection at the same moment. Read it again and retry.", ex);
         }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && LookupRace(ex) is { } lookupRace)
+        {
+            throw new DbUpdateConcurrencyException(lookupRace, ex);
+        }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {
             // Two saves wrote the same record's first restriction, the same grant or the same applied category at once
@@ -1942,6 +1946,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSigningSecret>()
             .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        ApplyLookupFilters(modelBuilder);
 
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).

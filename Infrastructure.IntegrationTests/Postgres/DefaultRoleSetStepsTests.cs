@@ -467,6 +467,68 @@ public sealed class DefaultRoleSetStepsTests
         Assert.Equal("call.read incident.read records.read", (await RolesAsync(h)).Single(r => r.Id == records).Permissions);
     }
 
+    // ---- State and national lookups for edited roles (roadmap 1G.1 PR 18a) ----
+
+    [Fact]
+    public async Task On_SQLite_edited_roles_gain_the_lookup_permissions_nobody_could_give_them_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsLookupsToEditedRolesAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_roles_gain_the_lookup_permissions_nobody_could_give_them_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsLookupsToEditedRolesAsync(h);
+    }
+
+    private static async Task GrantsLookupsToEditedRolesAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        // Edited before the lookup permissions existed.
+        var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "admin.users", "incident.read"], Before);
+        var officer = await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read", "incident.write@own"], Before);
+        var dispatcher = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Dispatcher, ["call.read"], Before);
+        var supervisor = await EditAsync(h, jurisdiction, agency, RoleNames.RecordsSupervisor, ["incident.read", "records.read"], Before);
+        var auditor = await EditAsync(h, jurisdiction, agency, RoleNames.Auditor, ["audit.read"], Before);
+        var analyst = await EditAsync(h, jurisdiction, agency, RoleNames.Analyst, ["incident.read", "records.read"], Before);
+        // A role that manages users gets the settings and none of the rest: restricted access is kept apart.
+        var usersAgency = Guid.NewGuid();
+        var managesUsers = await EditAsync(h, jurisdiction, usersAgency, RoleNames.RecordsSupervisor, ["admin.users", "incident.read"], Before);
+        // An agency that enforces the pair gives them on its Roles page.
+        var enforcingAgency = Guid.NewGuid();
+        await SetAsync(h, jurisdiction, enforcingAgency, ConfigurationKeys.UserAdminRestrictedMode, SeparationModes.Enforce);
+        var enforced = await EditAsync(h, jurisdiction, enforcingAgency, RoleNames.Officer, ["incident.read", "records.read"], Before);
+
+        var log = await RunAsync(h, EditedRoleLookupGrant.RunAsync);
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal("admin.roles admin.users incident.read lookup.configure", after[admin]);
+        Assert.Equal("incident.read incident.write@own lookup.answers lookup.file lookup.run", after[officer]);
+        Assert.Equal("call.read lookup.run", after[dispatcher]);
+        Assert.Equal("incident.read lookup.answers lookup.audit lookup.configure lookup.disseminate lookup.file lookup.operators lookup.run records.read", after[supervisor]);
+        Assert.Equal("audit.read lookup.audit", after[auditor]);
+        Assert.Equal("incident.read records.read", after[analyst]);
+        Assert.Equal("admin.users incident.read lookup.configure", after[managesUsers]);
+        Assert.Equal("incident.read records.read", after[enforced]);
+        Assert.Contains(log.Warnings, w => w.Contains(usersAgency.ToString()) && w.Contains("lookup.operators") && w.Contains("kept apart"));
+        Assert.Contains(log.Warnings, w => w.Contains(enforcingAgency.ToString()) && w.Contains("lookup.run") && w.Contains("enforces"));
+        Assert.All(EditedRoleLookupGrant.Grants, g => Assert.Contains(g.Permission, RolePermissions.For(g.Role)));
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: a role stripped of one afterwards keeps it off.
+        await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read"]);
+        await RunAsync(h, EditedRoleLookupGrant.RunAsync);
+        Assert.Equal("incident.read", (await RolesAsync(h)).Single(r => r.Id == officer).Permissions);
+    }
+
     // ---- Field contact permissions for edited roles (roadmap 1.17 PR 2) ----
 
     [Fact]

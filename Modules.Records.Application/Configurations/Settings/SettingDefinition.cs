@@ -486,6 +486,9 @@ public static class SettingAreas
     /// <summary>The interface engine (roadmap 1G.0, D34): content, keys, tries, alerts and who puts a change live.</summary>
     public const string Interfaces = "Interfaces";
 
+    /// <summary>State and national lookups (roadmap 1G.1): the reason, the waits, the hold and the limits.</summary>
+    public const string Lookups = "Lookups";
+
     public const string Reports = "Reports";
     public const string Maps = "Maps";
     public const string Notices = "Notices";
@@ -517,5 +520,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, RecordsRetention, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, UsersAndRoles, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, RecordsRetention, NibrsSubmission, Interfaces, Lookups, Reports, Maps, Notices, Search, HomePage, RecentRecords, UsersAndRoles, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

@@ -52,6 +52,7 @@ public static class ModuleCatalog
     public const string Reports = "reports";
     public const string Interfaces = "interfaces";
     public const string FieldContacts = "field-contacts";
+    public const string Lookups = "lookups";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -90,6 +91,9 @@ public static class ModuleCatalog
         // requests, which their own modules decide. Switched off, no connection moves anything and nothing of it is shown.
         new(Interfaces, "Interfaces", ["interface", "call"], Switchable: true, [],
             "Connections to other systems (dispatch, the jail, the prosecutor, the state), their review queue and monitor, what left the agency, and the calls for service dispatch sent."),
+        // Roadmap 1G.1 (D6). Asked through the interface engine's connection to the state's switch, so it needs that module on.
+        new(Lookups, "State and national lookups", ["lookup"], Switchable: true, [Interfaces],
+            "Asking the state and national files about a person, a vehicle, a driver license or a piece of property, through the state's system. The answers are shown and not kept."),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

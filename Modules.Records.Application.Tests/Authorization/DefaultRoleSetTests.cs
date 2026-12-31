@@ -134,11 +134,11 @@ public sealed class DefaultRoleSetTests
     [Fact]
     public void The_spec_table_roles_hold_what_it_gives_them()
     {
-        // The audit log, evidence audits (roadmap 1.11, D19 and D23), and the interfaces' connections and what left the agency
-        // through them (roadmap 1G.0, D35).
+        // The audit log, evidence audits (roadmap 1.11, D19 and D23), the interfaces' connections and what left the agency
+        // through them (roadmap 1G.0, D35), and who asked the state and national files (1G.1, D18).
         Assert.Equal(
             [Permissions.AuditRead, Permissions.ConfigRead, Permissions.EvidenceAudit, Permissions.EvidenceRead, Permissions.InterfaceAudit,
-                Permissions.InterfaceRead, Permissions.PicklistRead],
+                Permissions.InterfaceRead, Permissions.LookupAudit, Permissions.PicklistRead],
             RolePermissions.For(RoleNames.Auditor).Order(StringComparer.Ordinal));
         // The evidence technician is the custodian since 1.11 PR 2 (the Records role was until 1.3 PR 6 added this role, the
         // owner's decision 8 of 6 December 2026); it reads records and writes none.

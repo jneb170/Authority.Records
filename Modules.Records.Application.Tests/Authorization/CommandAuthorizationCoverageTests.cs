@@ -169,7 +169,9 @@ public sealed class CommandAuthorizationCoverageTests
     public void Every_permission_is_held_by_a_role_and_named_once()
     {
         Assert.Equal(Permissions.All.Count, Permissions.All.Distinct(StringComparer.Ordinal).Count());
-        Assert.All(Permissions.All, p => Assert.NotEmpty(RolePermissions.RolesWith(p)));
+        // Asking for a criminal history is held by nobody until an agency grants it (roadmap 1G.1, D6): the kind itself is a later PR.
+        Assert.Empty(RolePermissions.RolesWith(Permissions.LookupHistory));
+        Assert.All(Permissions.All.Where(p => p != Permissions.LookupHistory), p => Assert.NotEmpty(RolePermissions.RolesWith(p)));
         var catalogued = typeof(Permissions).GetFields()
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!);

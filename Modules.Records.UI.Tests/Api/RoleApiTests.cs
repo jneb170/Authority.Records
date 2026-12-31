@@ -407,7 +407,7 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
 
         var created = await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles",
-            new { name = "Reserve officer", description = "Volunteers", copyFrom = RoleNames.Officer }), HttpStatusCode.Created);
+            new { name = "Reserve officer", description = "Volunteers", copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin }), HttpStatusCode.Created);
         var key = created.GetProperty("role").GetString()!;
         Assert.StartsWith("custom-", key);
         var listed = await RoleAsync(admin, key);
@@ -462,16 +462,19 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }));
 
         var unconfirmed = await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles",
-            new { name = "Reserve officer", copyFrom = RoleNames.Officer }), HttpStatusCode.UnprocessableEntity);
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(unconfirmed));
         Assert.Contains(Permissions.CitationWrite, unconfirmed.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
         Assert.DoesNotContain((await ApiRecords.JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray(),
             r => r.GetProperty("displayName").GetString() == "Reserve officer");
         await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles",
-            new { name = "Reserve officer", copyFrom = RoleNames.Officer, confirmRestrictedAccess = true }), HttpStatusCode.Created);
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin, confirmRestrictedAccess = true }), HttpStatusCode.Created);
 
-        // Officer retired while nobody holds it, then given to someone: reinstating it is a grant to them.
-        var retired = (await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/retire", new { expectedVersion = 0 })))
+        // Officer retired while nobody holds it, then given to someone: reinstating it is a grant to them. The agency's officers
+        // run no lookups here, since Admin, who holds none, could not give those back.
+        var without = (await ApiRecords.JsonAsync(await admin.PutAsync($"/api/v1/roles/{RoleNames.Officer}/grants",
+            new { grants = ApiRecords.OfficerGrantsOfAdmin, expectedVersion = 0 }))).GetProperty("version").GetInt64();
+        var retired = (await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/retire", new { expectedVersion = without })))
             .GetProperty("version").GetInt64();
         await host.CreateUserAsync(RoleNames.Officer, agency);
         var reinstate = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reinstate",

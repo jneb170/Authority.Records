@@ -1688,6 +1688,39 @@ public static class ConfigurationKeys
     public const string InterfaceSecondPersonActivates = "InterfaceSecondPersonActivates";
     public const string DefaultInterfaceSecondPersonActivates = "Off";
 
+    // ---- State and national lookups (roadmap 1G.1, Documents/specs/1G.1-state-and-national-lookups.md, "Settings") ----
+
+    /// <summary>Whether every lookup needs a reason (D9): <c>On</c> (default) or <c>Off</c>. Criminal history will always need one.</summary>
+    public const string LookupReasonRequired = "LookupReasonRequired";
+    public const string DefaultLookupReasonRequired = "On";
+
+    /// <summary>How many seconds the sources of a lookup are waited for before one that is silent reads "no answer in time" (D25): 15 to 300, default 60.</summary>
+    public const string LookupWaitSeconds = "LookupWaitSeconds";
+    public const int DefaultLookupWaitSeconds = 60;
+    public const int MinLookupWaitSeconds = 15;
+    public const int MaxLookupWaitSeconds = 300;
+
+    /// <summary>
+    /// How many minutes the answers to a lookup are held for the person who asked, from the later of the last answer and the end of the wait (D12): 1 to 30,
+    /// default 15. Never past an hour from the ask, whatever this says.
+    /// </summary>
+    public const string LookupAnswerMinutes = "LookupAnswerMinutes";
+    public const int DefaultLookupAnswerMinutes = 15;
+    public const int MinLookupAnswerMinutes = 1;
+    public const int MaxLookupAnswerMinutes = 30;
+
+    /// <summary>How many lookups one person may run in an hour (D10): 10 to 600, default 120.</summary>
+    public const string LookupsPerHour = "LookupsPerHour";
+    public const int DefaultLookupsPerHour = 120;
+    public const int MinLookupsPerHour = 10;
+    public const int MaxLookupsPerHour = 600;
+
+    /// <summary>How many days ahead an operator and who keeps the operators are warned that a date runs out (D7): 0 to 90, default 30.</summary>
+    public const string LookupExpiryWarningDays = "LookupExpiryWarningDays";
+    public const int DefaultLookupExpiryWarningDays = 30;
+    public const int MinLookupExpiryWarningDays = 0;
+    public const int MaxLookupExpiryWarningDays = 90;
+
     // ---- The region's values (roadmap 3.11, D12): once columns of JurisdictionConfiguration, now rows of JurisdictionSetting. ----
 
     /// <summary>The keyboard shortcut that starts a new record: a key combination, <c>Alt+N</c> by default.</summary>

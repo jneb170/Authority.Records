@@ -66,7 +66,7 @@ public sealed class AccessReviewApiTests(ApiTestHost host) : IClassFixture<ApiTe
         string own;
         using (var client = await host.SignedInAsync(admin))
         {
-            own = (await ApiRecords.JsonAsync(await client.PostAsync("/api/v1/roles", new { name = "Reserve officer", copyFrom = RoleNames.Officer }),
+            own = (await ApiRecords.JsonAsync(await client.PostAsync("/api/v1/roles", new { name = "Reserve officer", copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin }),
                 HttpStatusCode.Created)).GetProperty("role").GetString()!;
             await ApiRecords.JsonAsync(await client.PostAsync($"/api/v1/personnel/{officer.UserId}/roles",
                 new { role = own, startsOn = today.AddDays(3), endsOn = today.AddDays(5) }), HttpStatusCode.Created);

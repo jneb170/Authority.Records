@@ -21,6 +21,12 @@ public sealed class DemoRateLimitOptions
     /// </summary>
     public int MaxCreatesPerWindowAllVisitors { get; set; } = 600;
 
+    /// <summary>
+    /// How many simulated lookups of the state system one visitor may run in 24 hours (roadmap 1G.1, the owner's ruling 8):
+    /// <c>Demo:RateLimit:MaxLookupsPerDay</c>, 30 by default. 0 turns it off.
+    /// </summary>
+    public int MaxLookupsPerDay { get; set; } = 30;
+
     /// <summary>Rolling window, in minutes, the create count is measured over.</summary>
     public int WindowMinutes { get; set; } = 60;
 

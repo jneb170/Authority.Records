@@ -281,7 +281,8 @@ public sealed class RoleAssignmentApiTests(ApiTestHost host) : IClassFixture<Api
         using var desk = await host.SignedInAsync(deskAccount);
 
         var target = await host.CreateUserAsync(RoleNames.Officer, agency);
-        var officers = await GivenAsync(desk, target, Give(RoleNames.Officer, today, today.AddDays(5)));
+        // Confirmed: an officer runs lookups in the state's files, which is restricted access (1G.1, D6).
+        var officers = await GivenAsync(desk, target, Give(RoleNames.Officer, today, today.AddDays(5), confirm: true));
         // D37: nor gives what they never held. The role is named as people know it, and nothing is said of days.
         var approver = await MakeRoleAsync(admin, "Shift approver", Permissions.IncidentRead, Permissions.IncidentApprove);
         var refused = await DetailAsync(await desk.PostAsync(RolesUrl(target), Give(approver, today)), HttpStatusCode.Forbidden);

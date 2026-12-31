@@ -11,6 +11,8 @@ namespace Shared.Infrastructure.Persistence.Configurations;
 /// </summary>
 public sealed class InterfaceConnectionConfiguration : IEntityTypeConfiguration<InterfaceConnection>
 {
+    public const string OneLiveStateSwitchIndex = "UX_InterfaceConnections_OneLiveStateSwitch";
+
     public void Configure(EntityTypeBuilder<InterfaceConnection> builder)
     {
         builder.ToTable("InterfaceConnections");
@@ -45,6 +47,15 @@ public sealed class InterfaceConnectionConfiguration : IEntityTypeConfiguration<
         builder.Navigation(x => x.Changes).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(x => new { x.AgencyId, x.Status });
+
+        // The connector's kind of system (roadmap 1G.1, D33), with a default for a row the release before adds: it has no connector of the kind the index is about.
+        builder.Property(x => x.SystemKind).HasConversion<string>().HasMaxLength(InterfaceConnection.SystemKindMaxLength)
+            .HasDefaultValue(InterfaceSystemKind.Unspecified).IsRequired();
+        builder.Property(x => x.DeviceName).HasMaxLength(Modules.Records.Domain.Entities.Lookups.Lookup.DeviceNameMaxLength);
+        // One live connection to the state's switch for an agency, so which switch is asked is never decided at the ask.
+        builder.HasIndex(x => x.AgencyId).IsUnique()
+            .HasFilter("\"SystemKind\" = 'StateSwitch' AND \"Status\" = 'Live'")
+            .HasDatabaseName(OneLiveStateSwitchIndex);
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

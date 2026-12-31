@@ -74,6 +74,15 @@ public enum AuditIdentifier
     /// owner's Social Security number (A5), so it never sits readable in the trail.
     /// </summary>
     OrganizationIdentifier,
+
+    /// <summary>
+    /// A surname with a date of birth, as a state or national lookup asks by them (roadmap 1G.1, D11): tokenized together, so neither can be tested by itself. In the lookup
+    /// log alone, so the audit trail's own search does not offer it.
+    /// </summary>
+    SurnameAndBirthDate,
+
+    /// <summary>A boat's registration or hull number (roadmap 1G.1, D11). In the lookup log alone, as <see cref="SurnameAndBirthDate"/>.</summary>
+    BoatNumber,
 }
 
 /// <summary>

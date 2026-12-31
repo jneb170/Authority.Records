@@ -16,6 +16,9 @@ public enum InterfaceDirection
 
     /// <summary>Both ways.</summary>
     Both,
+
+    /// <summary>We ask and are answered, one question of one person's at a time (roadmap 1G.1, D2): the state's switch. It is sent no record, and sends none.</summary>
+    Asks,
 }
 
 /// <summary>How a connector's messages travel (D1). <see cref="Unspecified"/> is never a declaration.</summary>
@@ -96,6 +99,9 @@ public enum InterfaceDestinationKind
     StateRegistry,
     SharedIndex,
     VictimNotification,
+
+    /// <summary>The state's message switch (roadmap 1G.1): it is asked lookups and is sent no record, so the release table has no column for it and never will.</summary>
+    StateSwitch,
 }
 
 /// <summary>Why a send did not deliver (roadmap 1G.0, D27), so the monitor can group failures by cause. Stored by name; a new one goes at the end.</summary>
@@ -213,6 +219,7 @@ public static class InterfaceKindLabels
         InterfaceDestinationKind.StateRegistry => "State registry or crash system",
         InterfaceDestinationKind.SharedIndex => "Shared index",
         InterfaceDestinationKind.VictimNotification => "Victim notification service",
+        InterfaceDestinationKind.StateSwitch => "The state's message switch, which is asked and sent nothing",
         _ => "Not declared",
     };
 

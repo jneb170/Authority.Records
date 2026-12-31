@@ -75,8 +75,11 @@ public sealed class AuditIdentifierLookupTests
     [Fact]
     public void The_lookup_takes_every_kind_the_identifier_key_tokenizes_and_never_a_user_name()
     {
+        // The last two are tokenized for the log of state and national lookups only (roadmap 1G.1, D18), which has a search of its
+        // own: no request the audit log keeps carries them, so looking for one here could only answer "nothing", wrongly.
         Assert.Equal(
-            Enum.GetValues<AuditIdentifier>().Where(k => k is not (AuditIdentifier.None or AuditIdentifier.UserName)).Order(),
+            Enum.GetValues<AuditIdentifier>().Where(k => k is not (AuditIdentifier.None or AuditIdentifier.UserName
+                or AuditIdentifier.SurnameAndBirthDate or AuditIdentifier.BoatNumber)).Order(),
             AuditIdentifierLookups.Kinds.Order());
         Assert.False(AuditIdentifierLookups.TryParseKind(nameof(AuditIdentifier.UserName), out _));
         Assert.False(AuditIdentifierLookups.TryParseKind(((int)AuditIdentifier.SocialSecurityNumber).ToString(), out _));
