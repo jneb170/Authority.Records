@@ -1088,4 +1088,21 @@ describe('a report of no crime', () => {
     const [taken] = takeRecordOnFile([missing()], 'b', { nameId: 'name-9', label: 'Roe, Samuel' } as never);
     expect(taken?.describedAs).toBe(' Red hoodie ');
   });
+
+  it('keeps both descriptions where the record on file is on the page already', () => {
+    const join = (kept?: string, other?: string) =>
+      takeRecordOnFile(
+        [
+          missing({ ref: 'a', nameId: 'name-9', describedAs: kept }),
+          missing({ ref: 'b', nameId: undefined, describedAs: other }),
+        ],
+        'b',
+        { id: 'name-9', label: 'Roe, Samuel' },
+      ).map((p) => p.describedAs);
+    expect(join('Red hoodie', 'Gray backpack')).toEqual(['Red hoodie\nGray backpack']);
+    expect(join('Red hoodie', ' Red hoodie ')).toEqual(['Red hoodie']);
+    expect(join('', 'Gray backpack')).toEqual(['Gray backpack']);
+    expect(join('Red hoodie', undefined)).toEqual(['Red hoodie']);
+    expect(join()).toEqual([undefined]);
+  });
 });

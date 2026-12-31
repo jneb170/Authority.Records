@@ -498,6 +498,13 @@ export function startQuestions(error: unknown): StartQuestions | undefined {
   };
 }
 
+/** Two descriptions of one person as one, so neither is dropped; undefined where it was asked of neither entry. */
+const joinedDescription = (kept: string | undefined, other: string | undefined) => {
+  const [first, second] = [(kept ?? '').trim(), (other ?? '').trim()];
+  if (!first || !second || first === second) return kept?.trim() ? kept : (other ?? kept);
+  return `${first}\n${second}`;
+};
+
 /**
  * "Use this one": the record on file takes the place of what was typed, under the same key and roles. Where that record
  * is on the page already, the two entries are one person: the typed entry goes and its roles join the other, since a name
@@ -518,7 +525,7 @@ export function takeRecordOnFile(
           ? {
               ...p,
               roleIds: [...new Set([...p.roleIds, ...typed.roleIds])],
-              describedAs: p.describedAs || typed.describedAs,
+              describedAs: joinedDescription(p.describedAs, typed.describedAs),
               joined: [...(p.joined ?? []), ref, ...(typed.joined ?? [])],
             }
           : p,

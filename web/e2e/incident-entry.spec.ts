@@ -569,7 +569,7 @@ test('found property entered by keyboard alone is saved in the role Found, with 
   await page.getByRole('link', { name: 'Take it in' }).press('Enter');
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   await expect(page.locator('#sec-property')).toBeInViewport();
-  await expect(page.locator('#sec-property')).toContainText('Found');
+  await expect(page.getByRole('region', { name: 'Property' })).toContainText('Found');
   const state = await nibrsOf(page);
   expect([state.offenses, state.victims, state.property?.segments ?? []]).toEqual([[], [], []]);
   noErrors();
@@ -589,11 +589,10 @@ test('a welfare check says who was checked on and who asked, and starts the narr
     await page.getByRole('textbox', { name: /^Last name/ }).fill(last);
     await page.getByRole('textbox', { name: 'First name' }).fill(first);
     await page.getByRole('button', { name: 'Add to the report' }).click();
-    await page.getByRole('button', { name: `${role}: ${last}, ${first}` }).click();
+    await page.getByRole('button', { name: new RegExp(`^${role} ?: ${last}, ${first}`) }).click();
   }
   await fillDateTime(page, 'When you checked', aMinute(5));
-  await page.getByRole('combobox', { name: 'Location' }).focus();
-  await chooseFirst(page, 'Location', 'Main');
+  await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toHaveValue(
     new RegExp(`^Ana ${last} asked for a check on Joe ${last} at `),
   );
@@ -1230,7 +1229,7 @@ test.describe('on a phone', () => {
     await page.getByRole('textbox', { name: 'First name' }).fill('Ada');
     await page.getByLabel('Date of birth').first().fill('2015-03-04');
     await page.getByRole('button', { name: 'Add to the report' }).tap();
-    await page.getByRole('button', { name: `Missing: ${last}, Ada` }).tap();
+    await page.getByRole('button', { name: new RegExp(`^Missing ?: ${last}, Ada`) }).tap();
     await expect(reminder).not.toContainText('63.009(a)');
     await page.getByRole('textbox', { name: 'Description and clothing at the time' }).fill('Red hoodie, gray backpack');
     await fillDateTime(page, 'Last seen', '2026-01-05T15:30');

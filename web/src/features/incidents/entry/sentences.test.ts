@@ -177,6 +177,7 @@ describe('an item in a sentence', () => {
       'an Apple iPad (computer hardware/software)',
     );
     expect(itemWords(bag)).toBe('purses/handbags/wallets');
+    expect(itemWords({ ...bag, color: 'brown' })).toBe('brown purses/handbags/wallets');
   });
   it('never holds its serial number, also where the entry given carries one (E18, rule 5)', () => {
     const numbered = { ...laptop, serialNumber: '7HXQ2T3' };

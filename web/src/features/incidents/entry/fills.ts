@@ -421,10 +421,13 @@ export const withItems = (of: ItemsOf, a: CrimeAnswers, items: readonly StagedIt
   [listOf(of)]: items,
 });
 
-/** Whether anything of a crime's page is answered: a report of no crime keeps it on the page and saves none of it. */
+/**
+ * Whether anything of a crime's page is answered: a report of no crime keeps it on the page and saves none of it. By what the answers
+ * hold: a duplicate question answered, or an item taken off again, leaves a new list with nothing in it.
+ */
 export const holdsCrime = (a: CrimeAnswers) =>
   (Object.keys(noCrimeAnswers) as (keyof CrimeAnswers)[]).some(
-    (key) => key !== 'foundProperty' && a[key] !== noCrimeAnswers[key],
+    (key) => key !== 'foundProperty' && JSON.stringify(a[key]) !== JSON.stringify(noCrimeAnswers[key]),
   );
 
 /** "Was anything taken?" as it stands: nobody took anything from where they did not get in. */

@@ -1061,9 +1061,10 @@ function EntryForm({
 
   /** What a page of no crime is about has to be on it before it is submitted: who is missing, or what was found. A draft waits for neither. */
   const heldByNoCrime = () => {
-    // Somebody whose roles put no people, or no property, on a report cannot say it here: their report is not held for it.
+    // Somebody whose roles put no people, or no property, on a report cannot say it here: their report is not held for it. Both the
+    // search of the names on file and the fields of a new person need the names to be readable.
     const lacks =
-      (isMissing && writesParts && missingPeople.length === 0) ||
+      (isMissing && writesParts && hasPermission(user, Permissions.nameRead) && missingPeople.length === 0) ||
       (isProperty && writesItems && savedItems.length === 0);
     setSubjectHeld(lacks);
     if (lacks) focusWhenPresent(() => document.getElementById(subjectHoldId));

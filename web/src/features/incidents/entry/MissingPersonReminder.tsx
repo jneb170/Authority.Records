@@ -36,42 +36,46 @@ export function MissingPersonReminder({
       <h2 id="entry-two-hours-title" className={styles.cardTitle}>
         {hours} hours from the report
       </h2>
-      {received === undefined ? (
-        <p>Enter “Reported on”, below, to see the time {hours} hours after it.</p>
-      ) : (
-        <dl className={own.twoTimes}>
-          <div>
-            <dt>Report received</dt>
-            <Dd>{formatInstant(received, zone, clock)}</Dd>
-          </div>
-          <div>
-            <dt>{hours} hours later</dt>
-            <Dd>{formatInstant(received + hours * 3_600_000, zone, clock)}</Dd>
-          </div>
-        </dl>
-      )}
-      <p>
-        {article === 'child' ? (
-          <>
-            For a person under {law.adultAge}, <strong>{law.childArticle}</strong> has
-          </>
-        ) : article === 'adult' ? (
-          <>
-            For a person {law.adultAge} or older, <strong>{law.adultArticle}</strong> has
-          </>
+      <div className={own.reminder}>
+        {received === undefined ? (
+          <p>Enter “Reported on”, below, to see the time {hours} hours after it.</p>
         ) : (
-          <>
-            Under {law.adultAge} it is <strong>{law.childArticle}</strong>, and from {law.adultAge}{' '}
-            <strong>{law.adultArticle}</strong>: the date of birth decides. Either has
-          </>
-        )}{' '}
-        the agency enter the name in the state and national files immediately, and no later than {hours} hours after it
-        received the report, where the national file’s criteria are met.
-      </p>
-      <p className={own.quiet}>
-        A reminder only. The entry is made in the state system, not on this page, and nothing here says whether it was
-        made. If the report came in earlier, change “Reported on”.
-      </p>
+          <dl className={own.twoTimes}>
+            <div>
+              <dt>Report received</dt>
+              <Dd>{formatInstant(received, zone, clock)}</Dd>
+            </div>
+            <div>
+              <dt>{hours} hours later</dt>
+              <Dd>{formatInstant(received + hours * 3_600_000, zone, clock)}</Dd>
+            </div>
+          </dl>
+        )}
+        <div>
+          <p>
+            {article === 'child' ? (
+              <>
+                For a person under {law.adultAge}, <strong>{law.childArticle}</strong> has
+              </>
+            ) : article === 'adult' ? (
+              <>
+                For a person {law.adultAge} or older, <strong>{law.adultArticle}</strong> has
+              </>
+            ) : (
+              <>
+                For a person under {law.adultAge}, <strong>{law.childArticle}</strong>; {law.adultAge} or older,{' '}
+                <strong>{law.adultArticle}</strong>. The date of birth decides which. Both have
+              </>
+            )}{' '}
+            the agency enter the name in the state and national files immediately, and no later than {hours} hours after
+            it received the report, where the national file’s criteria are met.
+          </p>
+          <p className={own.quiet}>
+            A reminder only. The entry is made in the state system, not on this page, and nothing here says whether it
+            was made. If the report came in earlier, change “Reported on”.
+          </p>
+        </div>
+      </div>
     </section>
   );
 }

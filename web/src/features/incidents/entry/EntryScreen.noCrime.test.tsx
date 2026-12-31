@@ -273,6 +273,15 @@ describe('the page of a missing person', () => {
     expect(await screen.findByText(/list of roles has none for a missing person.*Save as draft/)).toBeInTheDocument();
     await saveDraft();
   });
+
+  it('does not hold somebody who may not read the names, and so can put nobody on the page', async () => {
+    lacking = ['name.read'];
+    mount('missing');
+    await user.type(await screen.findByRole('textbox', { name: 'Description' }), 'Did not come home');
+    expect(screen.queryByRole('button', { name: 'Add a person who is not on file' })).not.toBeInTheDocument();
+    await user.click(button('Save and submit'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
 });
 
 describe('the page of found property', () => {
