@@ -29,6 +29,7 @@ import {
   notMeasured,
   otherActivities,
   overThreeKinds,
+  weaponLabel,
   weaponsFound,
   withActivity,
   type FoundAnswers,
@@ -192,7 +193,7 @@ export function FoundPart({
               <span className={own.personName}>
                 <strong>{names.get(item.ref) ?? item.descriptionLabel}</strong>
                 <span className={own.quiet}>
-                  {item.weapon ? ` ${item.descriptionLabel}` : ''}
+                  {item.weapon ? ` ${weaponLabel(item.weapon)}` : ''}
                   {item.drug?.measurementCode === notMeasured ? ' amount not known yet' : ''}
                   {!item.weapon && !item.drug
                     ? item.value

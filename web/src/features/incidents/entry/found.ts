@@ -243,6 +243,9 @@ export const isSeveral = (drug: Pick<DrugFound, 'measurementCode' | 'amount'>) =
 /** A weapon in the words of a sentence, by its code; never by its serial number (E18, rule 5). */
 export const weaponWords = (code: string): string => weaponsFound.find((w) => w.code === code)?.words ?? 'weapon';
 
+/** What the list calls it, from its code: the record of one on file says "Firearms" alone. */
+export const weaponLabel = (code: string): string => weaponsFound.find((w) => w.code === code)?.label ?? 'Weapon';
+
 /** Something found, as a sentence reads it: what the page or a saved draft holds of it, and no number that tells it apart. */
 export type FoundWords =
   | ({ kind: 'drug' } & Pick<DrugFound, 'typeCode' | 'measurementCode' | 'amount'>)
