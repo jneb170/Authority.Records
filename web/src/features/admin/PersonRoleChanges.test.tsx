@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { resetUnsavedChangesForTests, unsavedChanges } from '../../components/useUnsavedGuard';
 import type { CurrentUser } from '../../auth/session';
 import type { Affiliation, AssignRoleRequest, PersonRoles, RoleAssignment, RoleToGive } from './api';
 
@@ -131,6 +132,7 @@ const press = async (u: User, displayName: string, name: RegExp) => {
 };
 
 beforeEach(() => {
+  resetUnsavedChangesForTests();
   mock.permissions = ['admin.users'];
   mock.roles.mockReset().mockResolvedValue(rolesOf());
   mock.toGive.mockReset().mockResolvedValue([
@@ -288,7 +290,8 @@ describe('giving a role', () => {
     const give = within(dialog).getByRole('button', { name: 'Give the role' });
     await u.click(give);
     let asked = await screen.findByRole('alertdialog', { name: 'Give this access?' });
-    expect(asked).toHaveTextContent('Zoe Hart will be able to:');
+    // The role may hold what is limited to units they are not in.
+    expect(asked).toHaveTextContent('As far as their units allow, Zoe Hart will be able to:');
     expect(asked).toHaveTextContent('Restricted: Read sealed records');
     await u.click(within(asked).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -440,7 +443,11 @@ describe('a nearer last day', () => {
     expect(
       await within(dialog).findByText('The agency would have no administrator on Dec 10, 2026'),
     ).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('Nothing was changed. Make somebody else an administrator for that day first');
+    // As LastAdministratorRule counts them: every day without one, and no jurisdiction administrator.
+    expect(dialog).toHaveTextContent(
+      'Nothing was changed. First make somebody else an administrator for every day there would be none',
+    );
+    expect(dialog).toHaveTextContent('A jurisdiction administrator does not count.');
     expect(dialog).not.toHaveTextContent('2026-12-10');
   });
 });
@@ -514,7 +521,7 @@ describe('revoking and cancelling', () => {
     await press(u, 'Supervisor', /^Cancel/);
     const asked = await ask('Cancel Supervisor?');
     expect(asked).toHaveTextContent(
-      'It would start on Jan 4, 2027. Cancelled, it never counts, and nobody is signed out.',
+      'It would start on Jan 4, 2027. Cancelled before then, it never counts, and nobody is signed out.',
     );
   });
 
@@ -554,10 +561,14 @@ describe('agency personnel', () => {
     expect(save).toBeDisabled();
     expect((await axe(container)).violations).toEqual([]);
 
+    expect(unsavedChanges.any()).toBe(false);
     await u.click(within(box).getByRole('radio', { name: 'Not agency personnel' }));
+    // Reported, so a switch of agency in another tab does not restart the page over it.
+    expect(unsavedChanges.any()).toBe(true);
     mock.roles.mockResolvedValue(rolesOf({ affiliation: 'NonAgency' }));
     await u.click(save);
     expect(await screen.findByText('Zoe Hart is marked: not agency personnel.')).toBeInTheDocument();
+    expect(unsavedChanges.any()).toBe(false);
     expect(await chosen()).toEqual(['Not agency personnel']);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Agency personnel' })).toHaveFocus());
 

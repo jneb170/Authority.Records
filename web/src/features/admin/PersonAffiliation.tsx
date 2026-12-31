@@ -7,6 +7,7 @@ import { ChoiceField } from '../../components/ChoiceField';
 import { focusIfLost } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { AffiliationValue } from './AffiliationValue';
 import { adminKeys, setAffiliation, type Affiliation, type PersonRoles } from './api';
 import { affiliationName, notSaid } from './roleAssignment';
@@ -58,6 +59,7 @@ function AffiliationForm({ roles }: { roles: PersonRoles }) {
   // What is chosen, or null while nothing is: the choice then shows the marker as stored, also after a change made elsewhere.
   const [chosen, setChosen] = useState<string | null>(null);
   const value = chosen ?? current;
+  useReportUnsaved(value !== current);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<unknown>();

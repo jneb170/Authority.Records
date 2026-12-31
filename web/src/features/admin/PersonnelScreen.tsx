@@ -119,8 +119,11 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
   const personnel = useQuery({ ...personnelQuery, enabled: canOrg });
   const review = useQuery({ ...reviewPeopleQuery, enabled: readsReview });
   const settings = useAgencySettings();
-  const error = personnel.error ?? review.error ?? settings.error;
-  const isLoading = (canOrg && !personnel.data) || (readsReview && !review.data) || !settings.data;
+  const error = personnel.error ?? review.error;
+  // The settings say only which day it is in the agency and what ends soon. A role of the agency's own may not read them
+  // (config.read): whoever holds it still gets the people and the way to each, without what needs the day.
+  const withoutDay = !settings.data && Boolean(settings.error);
+  const isLoading = (canOrg && !personnel.data) || (readsReview && !review.data) || (!settings.data && !withoutDay);
 
   useEffect(() => {
     document.title = 'Personnel — Authority Records';
@@ -153,7 +156,7 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
       phoneLabel: 'Primary unit',
       cell: (p) => p.unit ?? <StandIn className={styles.missing}>No primary unit</StandIn>,
     }),
-    ...only(readsReview, {
+    ...only(readsReview && !withoutDay, {
       id: 'roles',
       header: 'Roles today',
       width: 12,
@@ -242,6 +245,12 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
               />
             )}
           </div>
+          {withoutDay && (
+            <p className={styles.note}>
+              The agency’s settings could not be read, so {readsReview && 'the roles held today and '}what ends soon{' '}
+              {readsReview ? 'are' : 'is'} not shown.{readsReview && ' Open a person to see their roles.'}
+            </p>
+          )}
           <DataTable
             label="Personnel"
             columns={columns}

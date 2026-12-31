@@ -338,7 +338,7 @@ describe('a save', () => {
     await u.click(box(/Do incident\.write/));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Take this away from Officer?' });
-    expect(within(ask).getByRole('listitem')).toHaveTextContent('You hold it only through this role, so this takes it from you too.');
+    expect(within(ask).getByRole('listitem')).toHaveTextContent('You hold it for good only through this role, so this takes it from you too.');
     expect(ask).not.toHaveTextContent('You do not hold');
   });
 

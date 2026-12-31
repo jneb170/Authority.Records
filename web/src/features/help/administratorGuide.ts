@@ -86,7 +86,7 @@ export const administratorGuide: Guide = {
       needs: [Permissions.adminUsers],
       words: 'acting temporary cover sergeant dates until assign revoke agency personnel vendor contractor',
       steps: [
-        'Choose **Personnel** and open the person.',
+        'Choose **Personnel** and open the person. If your menu has no **Personnel**, open them in **Users** and follow the link to their page.',
         'Under **Roles**, choose **Give a role**. Pick the **Role**, its **First day** and, if it should stop by itself, its **Last day**. Read the line under them, then choose **Give the role**.',
         'To stop it earlier, choose **End sooner** beside the role, or **Set last day** where it has none. To take it away at once, choose **Revoke now**, or **Cancel** if it has not started.',
       ],

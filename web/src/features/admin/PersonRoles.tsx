@@ -18,7 +18,8 @@ export function PersonRoles({
   actions,
 }: {
   roles: Roles;
-  settings: AgencySettings;
+  /** Undefined where they could not be read: the days a role was given on, and what ends soon, are then left out, and said to be. */
+  settings: AgencySettings | undefined;
   /**
    * What the reader may do to a role given for dates that is not over (PersonRoleChanges.tsx); left out for a reader who only reads.
    * Who changes these changes the roles held for good too, on the Users screen.
@@ -57,6 +58,11 @@ export function PersonRoles({
         </ul>
       )}
       {over.length > 0 && <Earlier count={over.length}>{over.map(row)}</Earlier>}
+      {!settings && roles.assignments.length > 0 && (
+        <p className={styles.note}>
+          The agency’s settings could not be read, so the days these were given on and which end soon are not shown.
+        </p>
+      )}
     </>
   );
 }
@@ -71,12 +77,13 @@ function AssignmentRow({
 }: {
   assignment: RoleAssignment;
   today: string;
-  settings: AgencySettings;
+  settings: AgencySettings | undefined;
   actions: ((assignment: RoleAssignment) => ReactNode) | undefined;
 }) {
-  const on = (utc: string) => formatInstantDate(utcInstant(utc), settings.timeZoneId);
+  // A day is the agency's: without its time zone none is said, rather than another zone's.
+  const on = (utc: string) => (settings ? ` on ${formatInstantDate(utcInstant(utc), settings.timeZoneId)}` : '');
   const running = a.state === 'Current' || a.state === 'Upcoming';
-  const ending = running && endsSoon(a.endsOn, today, settings.assignmentEndingNoticeDays) ? a.endsOn : null;
+  const ending = running && endsSoon(a.endsOn, today, settings?.assignmentEndingNoticeDays ?? 0) ? a.endsOn : null;
   const change = lastChange(a);
   return (
     <li className={styles.row}>
@@ -92,10 +99,12 @@ function AssignmentRow({
           )}
         </p>
         <p className={styles.rowLine}>
-          Given {by(a.assignedBy)} on {on(a.assignedAtUtc)}
+          Given {by(a.assignedBy)}
+          {on(a.assignedAtUtc)}
           {change && a.changedAtUtc && (
             <>
-              . {change} {by(a.changedBy)} on {on(a.changedAtUtc)}
+              . {change} {by(a.changedBy)}
+              {on(a.changedAtUtc)}
             </>
           )}
           .

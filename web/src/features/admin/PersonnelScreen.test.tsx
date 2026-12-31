@@ -13,6 +13,7 @@ const mock = vi.hoisted(() => ({
   personnel: vi.fn<() => Promise<Personnel[]>>(),
   review: vi.fn<() => Promise<ReviewPerson[]>>(),
   noticeDays: 14,
+  settingsError: undefined as unknown,
   navigate: vi.fn(),
   permissions: [] as string[],
 }));
@@ -28,10 +29,10 @@ vi.mock('./api', async (original) => ({
   reviewPeopleQuery: { queryKey: ['admin', 'personnel', 'review'], queryFn: () => mock.review() },
 }));
 vi.mock('../../api/agency', () => ({
-  useAgencySettings: () => ({
-    data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays },
-    error: null,
-  }),
+  useAgencySettings: () =>
+    mock.settingsError
+      ? { data: undefined, error: mock.settingsError }
+      : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays }, error: null },
 }));
 vi.mock('./dates', async (original) => ({
   ...(await original<typeof import('./dates')>()),
@@ -86,6 +87,7 @@ beforeEach(() => {
   mock.personnel.mockReset().mockResolvedValue(people);
   mock.review.mockReset().mockResolvedValue([]);
   mock.noticeDays = 14;
+  mock.settingsError = undefined;
   mock.navigate.mockReset();
 });
 
@@ -234,6 +236,30 @@ describe('the personnel list', () => {
     expect(mock.personnel).not.toHaveBeenCalled();
     expect(screen.queryByRole('columnheader', { name: /unit/i })).toBeNull();
     expect(document.body).not.toHaveTextContent('primary unit');
+  });
+
+  it('lists the people to a reviewer who may not read the agency’s settings, without what needs its day', async () => {
+    mock.permissions = ['audit.read'];
+    mock.settingsError = new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need config.read.' });
+    mock.review.mockResolvedValue([
+      reviewed('p1', 'Avery Cole', {
+        affiliation: 'Agency',
+        heldRoles: [{ role: 'Auditor', displayName: 'Auditor', startsOn: '2026-12-20', endsOn: '2026-12-22' }],
+      }),
+      reviewed('p2', 'Zoe Hart'),
+    ]);
+    show();
+    expect(await screen.findByRole('row', { name: /Avery Cole/ })).toHaveTextContent('Agency personnel');
+    expect(rowNames()).toEqual(['Avery Cole', 'Zoe Hart']);
+    // A role to come is not said to be held today, nor is anybody said to hold none.
+    expect(screen.queryByRole('columnheader', { name: 'Roles today' })).toBeNull();
+    expect(document.body).not.toHaveTextContent('No role');
+    expect(
+      screen.getByText(
+        'The agency’s settings could not be read, so the roles held today and what ends soon are not shown. Open a person to see their roles.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('You need config.read.')).toBeNull();
   });
 
   it('takes the marker from the review for a reader of both lists whom the structure’s does not tell', async () => {

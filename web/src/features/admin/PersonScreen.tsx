@@ -22,6 +22,7 @@ import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
 import {
   adminKeys,
@@ -214,26 +215,35 @@ function RolesSection({
 }) {
   const settings = useAgencySettings();
   const headingId = 'roles-heading';
+  // A jurisdiction administrator first, on their own page too: no other administrator changes their roles.
   const why = !canManageUsers
     ? undefined
-    : self
-      ? 'Nobody changes their own roles: another administrator does.'
-      : roles?.isProtectedDemoAccount
-        ? 'A demo account keeps its roles while the demo is on.'
-        : isManaged || (!roles && !isJurisdictionAdministrator && !isUnread)
-          ? undefined
-          : isJurisdictionAdministrator
-            ? 'A jurisdiction administrator, whose roles only a Super user manages.'
+    : isJurisdictionAdministrator && !isManaged
+      ? 'A jurisdiction administrator, whose roles only a Super user manages.'
+      : self
+        ? 'Nobody changes their own roles: another administrator does.'
+        : roles?.isProtectedDemoAccount
+          ? 'A demo account keeps its roles while the demo is on.'
+          : isManaged || (!roles && !isUnread)
+            ? undefined
             : 'You do not manage this person’s roles.';
+  // The settings say only which zone a role was given in and what ends soon: a role of the agency's own may not read them
+  // (config.read), and whoever holds it still sees the roles, and changes them where the server lets them.
+  const settingsRead = settings.data !== undefined || Boolean(settings.error);
+  // The roles stay on the page when a later read of them fails: said, since a change just made may not show.
+  const stale = roles !== undefined && Boolean(error) && !isNotFound(error) && (
+    <ProblemMessage error={error} action="Could not read the roles again, so they may have changed" />
+  );
   // Focusable from script only: it takes the focus when a change takes away the button that opened its dialog.
   const heading = (
     <h2 id={headingId} className={personStyles.sectionTitle} tabIndex={-1}>
       Roles
     </h2>
   );
-  if (canChange && roles && settings.data)
+  if (canChange && roles && settingsRead)
     return (
       <section className={personStyles.section} aria-labelledby={headingId}>
+        {stale}
         <ChangeableRoles roles={roles} settings={settings.data} heading={heading} headingId={headingId} />
       </section>
     );
@@ -241,11 +251,10 @@ function RolesSection({
     <section className={personStyles.section} aria-labelledby={headingId}>
       {heading}
       {why && <p className={personStyles.note}>{why}</p>}
+      {stale}
       {error && !roles && !isNotFound(error) ? (
         <ProblemMessage error={error} action="Could not load the roles" />
-      ) : settings.error ? (
-        <ProblemMessage error={settings.error} action="Could not read the agency's time zone" />
-      ) : roles && settings.data ? (
+      ) : roles && settingsRead ? (
         <PersonRoles roles={roles} settings={settings.data} />
       ) : !roles && isNotFound(error) ? (
         // The review leaves out somebody of another jurisdiction whom the personnel list has.
@@ -263,6 +272,7 @@ function RolesSection({
 
 /** Why somebody who manages users marks nobody here; a jurisdiction administrator's row says it in place of the marker. */
 function whyNotMarked(roles: PersonRolesDto, self: boolean): string | undefined {
+  if (!roles.hasHomeAgency) return undefined;
   if (self) return 'Nobody marks themselves: another administrator does, or a jurisdiction administrator.';
   if (roles.isProtectedDemoAccount) return 'A demo account is not marked while the demo is on.';
   return undefined;
@@ -285,6 +295,7 @@ function BadgeNumber({ person, self }: { person: Personnel; self: boolean }) {
   // made elsewhere.
   const [typed, setTyped] = useState<string | null>(null);
   const value = typed ?? current;
+  useReportUnsaved(value !== current);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<unknown>();

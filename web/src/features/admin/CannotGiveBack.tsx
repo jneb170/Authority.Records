@@ -71,8 +71,8 @@ export function CannotGiveBack({
 function why({ throughThisRole, youHold }: Lost): string {
   if (throughThisRole)
     return youHold === null
-      ? 'You hold it only through this role, so this takes it from you too.'
-      : `You hold it this widely only through this role. After this you hold it for ${scopeName(youHold).toLowerCase()} only.`;
+      ? 'You hold it for good only through this role, so this takes it from you too.'
+      : `You hold it this widely for good only through this role. After this you hold it for ${scopeName(youHold).toLowerCase()} only.`;
   return youHold === null ? 'You do not hold it yourself, or only until a date.' : `You hold it for ${scopeName(youHold).toLowerCase()} only.`;
 }
 

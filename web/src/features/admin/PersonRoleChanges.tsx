@@ -65,7 +65,7 @@ export function ChangeableRoles({
   headingId,
 }: {
   roles: Roles;
-  settings: AgencySettings;
+  settings: AgencySettings | undefined;
   heading: ReactNode;
   /** The section's heading: the focus goes there when a change takes away the button that opened its dialog. */
   headingId: string;
@@ -226,8 +226,8 @@ function Consequence({
         </p>
       ) : (
         <p>
-          It would start on {formatDate(a.startsOn)}. Cancelled, it never counts, and nobody is signed out. It stays in
-          the history as cancelled.
+          It would start on {formatDate(a.startsOn)}. Cancelled before then, it never counts, and nobody is signed out.
+          It stays in the history as cancelled.
         </p>
       )}
       <HeldForGood roles={roles} role={a.role} />
@@ -252,8 +252,8 @@ function Refusal({ error, action, onDismiss }: { error: unknown; action: string;
       dismissible={onDismiss !== undefined}
       onDismiss={onDismiss}
     >
-      Nothing was changed. Make somebody else an administrator for that day first: an active user who can manage both
-      users and roles.
+      Nothing was changed. First make somebody else an administrator for every day there would be none: an active user
+      who can manage both users and roles. A jurisdiction administrator does not count.
     </StatusMessage>
   );
 }
@@ -279,7 +279,7 @@ function GiveRoleDialog({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const confirmed = useConfirmedChange(
-    `This role opens restricted access, or a part of the system that is limited to some units. ${name} will be able to:`,
+    `This role opens restricted access, or a part of the system that is limited to some units. As far as their units allow, ${name} will be able to:`,
   );
   const refused = giveRoleRefusal(problem);
   const fieldError = (field: keyof GiveRoleValues) => errors[field] ?? refused?.fields[field];

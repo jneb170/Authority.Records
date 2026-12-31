@@ -20,6 +20,7 @@ const mock = vi.hoisted(() => ({
   access: vi.fn<(userId: string, reader: Reader) => Promise<EffectiveAccess>>(),
   permissions: [] as string[],
   noticeDays: 14,
+  settingsError: undefined as unknown,
 }));
 
 vi.mock('../../auth/session', async (original) => ({
@@ -33,10 +34,10 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 vi.mock('../../api/agency', () => ({
-  useAgencySettings: () => ({
-    data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays },
-    error: null,
-  }),
+  useAgencySettings: () =>
+    mock.settingsError
+      ? { data: undefined, error: mock.settingsError }
+      : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays }, error: null },
 }));
 vi.mock('./api', async (original) => {
   const api = await original<typeof import('./api')>();
@@ -151,6 +152,7 @@ const held = async () =>
 beforeEach(() => {
   mock.permissions = ['admin.users'];
   mock.noticeDays = 14;
+  mock.settingsError = undefined;
   mock.person.mockReset().mockResolvedValue(row());
   mock.roles.mockReset().mockResolvedValue(rolesOf());
   mock.access.mockReset().mockResolvedValue(accessOf());
@@ -240,6 +242,46 @@ describe('the roles of a person', () => {
     mock.roles.mockResolvedValue(rolesOf({ assignments: [given('now', 'Reserve officer', { endsOn: '2026-12-09' })] }));
     show();
     expect((await held())[1]).not.toHaveTextContent('ends today');
+  });
+});
+
+describe('a role that may not read the agency’s settings (config.read)', () => {
+  beforeEach(() => {
+    mock.settingsError = new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need config.read.' });
+    mock.roles.mockResolvedValue(
+      rolesOf({
+        assignments: [
+          given('now', 'Reserve officer', {
+            endsOn: '2026-12-10',
+            changedBy: 'Dana Lee',
+            changedAtUtc: '2026-12-05T18:00:00',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('still shows whoever reviews access the roles, without the days that need the agency’s zone', async () => {
+    mock.permissions = ['audit.read'];
+    show();
+    const dated = (await held())[1];
+    expect(dated).toHaveTextContent('Current · Dec 1, 2026 to Dec 10, 2026');
+    expect(dated).toHaveTextContent('Given by Ada Admin. Last day set by Dana Lee.');
+    // Another zone's day would be a wrong one, and a missing mark is said to be missing.
+    expect(dated).not.toHaveTextContent('Nov 30');
+    expect(dated).not.toHaveTextContent('ends tomorrow');
+    expect(await section('Roles')).toHaveTextContent(
+      'The agency’s settings could not be read, so the days these were given on and which end soon are not shown.',
+    );
+    expect(screen.queryByText('You need config.read.')).toBeNull();
+  });
+
+  it('still changes them, where the server lets its holder', async () => {
+    show();
+    const dated = (await held())[1] as HTMLElement;
+    expect(screen.getByRole('button', { name: 'Give a role' })).toBeInTheDocument();
+    expect(within(dated).getByRole('button', { name: /^Revoke now/ })).toBeInTheDocument();
+    expect(within(dated).getByRole('button', { name: /^End sooner/ })).toBeInTheDocument();
   });
 });
 
@@ -344,6 +386,34 @@ describe('who reads what', () => {
     expect(await section('Roles')).toHaveTextContent('Nobody changes their own roles: another administrator does.');
     expect((await held())[0]).not.toHaveTextContent('Changed on');
     expect(mock.roles.mock.calls).toEqual([[ME, 'manager']]);
+  });
+
+  it('says on a jurisdiction administrator’s own page that a Super user does, and that nobody marks them', async () => {
+    mock.permissions = ['admin.users', 'audit.read'];
+    mock.roles.mockImplementation((_, reader) =>
+      reader === 'manager'
+        ? Promise.reject(notFound())
+        : Promise.resolve(rolesOf({ userId: ME, hasHomeAgency: false })),
+    );
+    show(ME);
+    expect(await section('Roles')).toHaveTextContent(
+      'A jurisdiction administrator, whose roles only a Super user manages.',
+    );
+    expect(await section('Agency personnel')).toHaveTextContent('Jurisdiction administrator');
+    expect(document.body).not.toHaveTextContent('another administrator does');
+  });
+
+  it('keeps the roles when a later read of them fails, and says that they may have changed', async () => {
+    const client = newClient();
+    show(ZOE, client);
+    await held();
+    mock.roles.mockRejectedValue(
+      new ApiProblem(503, { status: 503, code: 'audit-unavailable', detail: 'The audit log cannot be written.' }),
+    );
+    await client.invalidateQueries({ queryKey: ['admin', 'personnel'] });
+    expect(await screen.findByText('Could not read the roles again, so they may have changed')).toBeInTheDocument();
+    expect(screen.getByText('The audit log cannot be written.')).toBeInTheDocument();
+    expect(await held()).toHaveLength(1);
   });
 
   it('is a page that does not exist once every read says so, and not before', async () => {

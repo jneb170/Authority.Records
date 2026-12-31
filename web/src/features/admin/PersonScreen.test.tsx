@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
 import type { CurrentUser } from '../../auth/session';
 import type { OrgUnit, Personnel, Shift, UnitAssignment } from './api';
 
@@ -583,9 +584,11 @@ describe('the person screen', () => {
 
     await u.clear(badge);
     await u.type(badge, '4471');
+    expect(unsavedChanges.any()).toBe(true);
     await u.click(save);
     expect(mock.badge).toHaveBeenCalledWith(P2, '4471');
     expect(await screen.findByText("Zoe Hart's badge or ID number is saved.")).toBeInTheDocument();
+    expect(unsavedChanges.any()).toBe(false);
 
     await u.clear(badge);
     await u.click(screen.getByRole('button', { name: 'Save badge or ID number' }));
