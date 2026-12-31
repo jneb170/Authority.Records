@@ -47,20 +47,33 @@ internal sealed class CourtOrderPrivateCopyRecords
         bool IsJuvenile, bool IsProtected, Guid RecordId);
 
     /// <summary>A relative of a child, or whoever took them home, whose name was only typed on the custody record of an arrest.</summary>
-    internal sealed record Relative(IReadOnlySet<string> Words, ReleaseProtections.PersonFacts Facts)
+    /// <param name="Family">
+    /// The same person by each word after the first as a last name: who typed "Ines Ravensmoor Lopez" or "Maria Reyes (mother)" did not say which word is the
+    /// family's, and whoever shares it leads to the child.
+    /// </param>
+    internal sealed record Relative(IReadOnlySet<string> Words, ReleaseProtections.PersonFacts Facts, ReleaseProtections.PersonFacts Family)
     {
+        /// <summary>What is typed beside a name and is no part of it.</summary>
+        private static readonly HashSet<string> NotNames = new(StringComparer.OrdinalIgnoreCase) { "JR", "SR", "II", "III", "IV", "MR", "MRS", "MS", "MISS", "DR" };
+
         public static Relative? Of(string? typed)
         {
             if (string.IsNullOrWhiteSpace(typed))
                 return null;
+            // Brackets only part words: what stands in them can be the name, "Grandma (Maria Reyes)".
+            static string[] Split(string part) => part.Split([' ', '\t', ',', '(', ')'], StringSplitOptions.RemoveEmptyEntries)
+                .Where(word => !NotNames.Contains(word.TrimEnd('.'))).ToArray();
             var comma = typed.IndexOf(',');
             // "Reyes, Maria" and "Maria Reyes".
-            var words = (comma < 0 ? typed : $"{typed[(comma + 1)..]} {typed[..comma]}").Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries);
+            string[] words = comma < 0 ? Split(typed) : [.. Split(typed[(comma + 1)..]), .. Split(typed[..comma])];
             if (words.Length == 0)
                 return null;
             var (first, middle) = (words.Length > 1 ? words[0] : null, words.Length > 2 ? string.Join(' ', words[1..^1]) : null);
+            static ReleaseProtections.PersonFacts Of(IEnumerable<(string Last, string? First, string? Middle)> names) =>
+                new(names.Select(n => ((string?)NameTypes.Person, (string?)n.Last, n.First, n.Middle)).ToList(), [], [], [], []);
             return new Relative(PrintPseudonyms.Words(ReleaseProtections.FoldAccents(typed)).ToHashSet(StringComparer.Ordinal),
-                new ReleaseProtections.PersonFacts([(NameTypes.Person, words[^1], first, middle)], [], [], [], []));
+                Of([(words[^1], first, middle)]),
+                Of(words.Length == 1 ? [(words[0], null, null)] : words.Skip(1).Select(last => (last, first, (string?)null))));
         }
 
         /// <summary>The typed name has somebody's first and last name in it.</summary>
@@ -195,12 +208,14 @@ internal sealed class CourtOrderPrivateCopyRecords
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         var theirCaseIds = theirCases.Keys.ToList();
         var warrants = await db.Warrants.AsNoTracking().ReadToDecide(access)
+            // And a warrant that one of the arrests served: its numbers are of a record beside these, whatever it was issued on.
             .Where(w => (w.IncidentId != null && reportIds.Contains(w.IncidentId.Value)) || (w.CitationId != null && citationIds.Contains(w.CitationId.Value))
-                || (w.CaseId != null && theirCaseIds.Contains(w.CaseId.Value)))
+                || (w.CaseId != null && theirCaseIds.Contains(w.CaseId.Value)) || w.Services.Any(x => x.ArrestId != null && arrestIds.Contains(x.ArrestId.Value)))
             .Select(w => new
             {
                 w.IncidentId, w.CitationId, w.CaseId, w.RecordNumber, w.WarrantNumber, w.CourtCaseNumber,
                 w.SubjectNameId, w.SubjectNameAsOnWarrant, w.SubjectDateOfBirthOnWarrant, w.SubjectIsJuvenile,
+                ServedBy = w.Services.Where(x => x.ArrestId != null && arrestIds.Contains(x.ArrestId.Value)).Select(x => x.ArrestId!.Value).ToList(),
             }).ToListAsync(cancellationToken);
         var protections = await db.ProtectionOrders.AsNoTracking().ReadToDecide(access)
             .Where(o => (o.IncidentId != null && reportIds.Contains(o.IncidentId.Value)) || (o.ArrestId != null && arrestIds.Contains(o.ArrestId.Value)))
@@ -213,7 +228,8 @@ internal sealed class CourtOrderPrivateCopyRecords
         static (string? NameType, string? Last, string? First, string? Middle)? Typed(string? name) => Relative.Of(name) is { } person ? person.Facts.Names[0] : null;
         var onPapers = warrants.Select(w => new PaperPerson(
                 w.SubjectNameId, Typed(w.SubjectNameAsOnWarrant), w.SubjectDateOfBirthOnWarrant?.ToDateTime(TimeOnly.MinValue), [], [], w.SubjectIsJuvenile, IsProtected: false,
-                w.IncidentId is { } on && reportIds.Contains(on) ? on : w.CitationId is { } citation && citationIds.Contains(citation) ? citation : theirCases[w.CaseId!.Value]))
+                w.IncidentId is { } on && reportIds.Contains(on) ? on : w.CitationId is { } citation && citationIds.Contains(citation) ? citation
+                : w.CaseId is { } of && theirCases.TryGetValue(of, out var report) ? report : w.ServedBy[0]))
             .Concat(protections.SelectMany(o => o.Parties.Select(x => new PaperPerson(x.NameId, Typed(x.NameAsOnOrder), null,
                 [.. o.Contacts.Where(c => c.PartyId == x.Id).Select(c => c.Phone)],
                 [.. o.Contacts.Where(c => c.PartyId == x.Id).SelectMany(c => new[] { c.Street, c.WorkplaceName, c.WorkplaceStreet, c.ChildCareOrSchool })

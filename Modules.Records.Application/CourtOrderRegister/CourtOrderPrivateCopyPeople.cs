@@ -251,10 +251,11 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         // record no longer names. Withheld in every text, and leading to whoever is like them as anybody left out does, but for somebody who was of age on a record that is open.
         // The person's own name, typed again, is theirs.
         var nameless = theirs[Guid.Empty].Where(d => d.Facts.Names.All(n => n.NameType != NameTypes.Business)).ToList();
-        var leading = relatives.Select(r => r.Facts)
+        var leading = relatives.Where(r => !r.Facts.HasNameOf(facts[subject])).Select(r => r.Family)
             .Concat(nameless.Where(d => closedRecords.Contains(d.RecordId)
-                || !WasOfAge(d.Facts.Births, [d.Said ?? new Appearance(Guid.Empty, records.DatesOf(d.RecordId), null, null)], adultAge)).Select(d => d.Facts))
-            .Where(f => !f.HasNameOf(facts[subject])).ToList();
+                    || !WasOfAge(d.Facts.Births, [d.Said ?? new Appearance(Guid.Empty, records.DatesOf(d.RecordId), null, null)], adultAge))
+                .Select(d => d.Facts).Where(f => !f.HasNameOf(facts[subject])))
+            .ToList();
         await LeaveOutWhoLeadsToThemAsync(db, standings, facts, kept, leading, subject, IsBusiness, cancellationToken);
 
         var pseudonymsOf = pseudonyms.SelectMany(x => new[] { (Guid?)x.NameId, entries.FirstOrDefault(e => e.Id == x.InvolvementId)?.NameId }.OfType<Guid>()

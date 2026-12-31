@@ -10,6 +10,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Domain.Warrants;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -547,6 +548,34 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
         const string mark = CourtOrderTexts.Mark;
         Assert.Equal($"{mark} of {mark}, {mark}, was at {mark} then; [Victim] has order {mark}; {mark} is wanted on {mark} too.", await PrintedAsync(r));
         Assert.Empty(await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task A_warrant_that_an_arrest_served_is_withheld_though_it_names_none_of_these_records()
+    {
+        var r = await SceneAsync();
+        var warrant = await PlantAsync("Warrants", ("RecordNumber", 90501L), ("WarrantNumber", "MC-880331"), ("CourtCaseNumber", "MAG-2026-0512"), ("SubjectNameId", r.NameId));
+        await PlantAsync("WarrantServices", ("WarrantId", warrant), ("Method", WarrantServiceMethod.Arrested), ("ArrestId", r.ArrestId));
+        await TellArrestAsync(r.ArrestId, "Held on warrant MC-880331, cause MAG-2026-0512, record 90501.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"Held on warrant {mark}, cause {mark}, record {mark}.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("Ines Ravensmoor Jr.")]
+    [InlineData("Ravensmoor Sr, Ines")]
+    [InlineData("Ines Ravensmoor Lopez")]
+    [InlineData("Ines Ravensmoor (mother)")]
+    [InlineData("Grandma (Ines Ravensmoor)")]
+    public async Task The_family_of_a_relative_is_left_out_whatever_is_typed_beside_their_last_name(string typed)
+    {
+        var r = await SceneAsync();
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", typed));
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Ravensmoor", "Odalys"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Witness");
+
+        Assert.Equal([new PrivateCopyPerson("Witness", "Vexley, Orson")], await PeopleAsync(r));
     }
 
     [Theory]
