@@ -1,17 +1,17 @@
-// A person in the agency's structure (roadmap 1.3R, PR 2b): their unit assignments with dates, the history with ended
-// and cancelled ones; add one, end one on a day (its last day, a past day too while it has not ended), cancel one that has
-// not started. The screen is sections, each shown to its own permission (R23): unit assignments to admin.org. 1.3R PR 7
-// adds role assignments (admin.users), effective access and the affiliation beside them, and admits admin.users and
-// audit.read to the route; until then the route is admin.org's, and the person's name comes from the personnel list,
-// which admin.org reads. Nobody changes their own assignments (1.3 PR 3): on one's own screen the section is read-only,
-// and the server refuses it anyway. Dates are agency-local; "today" is the agency's (dates.ts). The server is the
-// authority on every rule and words every refusal.
+// A person of the agency (roadmap 1.3R, PR 2b and PR 7): their roles with dates (R11), whether they are agency personnel (R27), their
+// unit assignments with dates and their badge number, and what they may do today. The screen is sections, each shown to its own
+// permission (R23): roles and the marker to admin.users, read-only to audit.read; units and the badge number to admin.org; effective
+// access to admin.roles or audit.read. Who the person is comes from whichever of those reads the reader may make, one person's each,
+// never from a list of everybody. Nobody changes their own (1.3 PR 3, D27): on one's own screen the sections are read-only, and the
+// server refuses it anyway. Dates are agency-local; "today" is the agency's (dates.ts). The server is the authority on every rule and
+// words every refusal.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CalendarX, Plus, Undo2 } from 'lucide-react';
 import { z } from 'zod';
 import { useAgencySettings } from '../../api/agency';
+import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -28,14 +28,17 @@ import {
   assignUser,
   cancelAssignment,
   endAssignment,
-  personnelQuery,
+  personQuery,
+  personRolesQuery,
   setBadgeNumber,
   shiftsQuery,
   unitsQuery,
   userAssignmentsQuery,
+  type PersonRoles as PersonRolesDto,
   type Personnel,
   type UnitAssignment,
 } from './api';
+import { AffiliationValue } from './AffiliationValue';
 import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import {
   AssignmentKind,
@@ -60,58 +63,183 @@ import {
   type EndValues,
 } from './assignmentForm';
 import { formatDate, todayIn } from './dates';
+import { PersonAccess } from './PersonAccess';
+import { PersonRoles } from './PersonRoles';
 import { serverErrors, type FieldErrors } from './structureForms';
 import { shiftTimes } from './ShiftsScreen';
 import { unitPath } from './unitTree';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
+import personStyles from './person.module.css';
 
 const isGuid = (value: string) => z.guid().safeParse(value).success;
 
-export function PersonScreen({ userId }: { userId: string }) {
+const isNotFound = (error: unknown) => isProblem(error) && error.code === ProblemCodes.notFound;
+
+export function PersonScreen({ userId: address }: { userId: string }) {
   const user = useCurrentUser();
   const canOrg = hasPermission(user, Permissions.adminOrg);
-  const valid = isGuid(userId);
-  const personnel = useQuery({ ...personnelQuery, enabled: canOrg && valid });
+  const canUsers = hasPermission(user, Permissions.adminUsers);
+  const canAudit = hasPermission(user, Permissions.auditRead);
+  const accessReader = hasPermission(user, Permissions.adminRoles) ? 'manager' : canAudit ? 'reviewer' : undefined;
+  const valid = isGuid(address);
   // An id in the address may come in capitals; the server writes it in lower case.
-  const person = personnel.data?.find((p) => p.userId.toLowerCase() === userId.toLowerCase());
+  const userId = address.toLowerCase();
+  const self = userId === user.userId.toLowerCase();
+
+  const personnel = useQuery({ ...personQuery(userId), enabled: canOrg && valid });
+  const managed = useQuery({ ...personRolesQuery(userId, 'manager'), enabled: canUsers && valid });
+  // Whoever reviews access reads more people than they manage: a jurisdiction administrator is one a Super user manages.
+  const reviewed = useQuery({
+    ...personRolesQuery(userId, 'reviewer'),
+    enabled: canAudit && valid && (!canUsers || isNotFound(managed.error)),
+  });
+  const person = personnel.data;
+  const roles = managed.data ?? reviewed.data;
+  const name = person?.displayName ?? roles?.displayName;
+  const isActive = person?.isActive ?? roles?.isActive ?? true;
 
   useEffect(() => {
-    if (person) document.title = `${person.displayName} — Authority Records`;
-  }, [person]);
+    if (name) document.title = `${name} — Authority Records`;
+  }, [name]);
 
-  // An address that names nobody in the agency is a page that does not exist, as any record's.
-  if (!valid || (personnel.data && !person)) return <NotFoundScreen />;
-  // The route lets in only admin.org today; a role changed mid-session lands here rather than waiting forever.
-  if (!canOrg)
+  const reads = [canOrg && personnel, canUsers && managed, reviewed.isEnabled && reviewed].filter(
+    (read) => read !== false,
+  );
+  // An address that names nobody in the agency is a page that does not exist, as any record's: every read the reader may make says so.
+  if (!valid || (reads.length > 0 && reads.every((read) => isNotFound(read.error)))) return <NotFoundScreen />;
+  // The route lets in nobody else; a role changed mid-session lands here rather than waiting forever.
+  if (reads.length === 0)
     return (
       <>
         <PageHeader eyebrow="Personnel" title="Person" />
-        <p className={styles.note}>Your role cannot manage the agency's personnel.</p>
+        <p className={styles.note}>Your role cannot open the agency's personnel.</p>
       </>
     );
-  if (personnel.error)
+  if (!name) {
+    const failed = reads.find((read) => read.error && !isNotFound(read.error));
+    // The heading mounts with the person's name, so the focus a navigation gives it lands on the name.
+    if (!failed || reads.some((read) => read.isFetching)) return <p aria-busy="true">Loading the person…</p>;
     return (
       <>
         <PageHeader eyebrow="Personnel" title="Person" />
-        <ProblemMessage error={personnel.error} action="Could not load this person" />
+        <ProblemMessage error={failed.error} action="Could not load this person" />
       </>
     );
-  // The heading mounts with the person's name, so the focus a navigation gives it lands on the name.
-  if (!person) return <p aria-busy="true">Loading the person…</p>;
+  }
 
   return (
     <>
-      <PageHeader eyebrow="Personnel" title={person.displayName} meta={personLine(person)} />
+      <PageHeader
+        eyebrow="Personnel"
+        title={name}
+        meta={person ? personLine(person) : isActive ? 'Active account' : 'Inactive account'}
+      />
       <p className={styles.note}>
-        {/* Back to the list as it showed this person: an inactive account is listed only when asked for. */}
-        <Link to="/admin/personnel" search={person.isActive ? {} : { inactive: true }}>
-          All personnel
-        </Link>
+        {canOrg || canAudit ? (
+          // Back to the list as it showed this person: an inactive account is listed only when asked for.
+          <Link to="/admin/personnel" search={isActive ? {} : { inactive: true }}>
+            All personnel
+          </Link>
+        ) : (
+          <Link to="/admin/users">All users</Link>
+        )}
       </p>
-      <BadgeNumber person={person} self={person.userId === user.userId} />
-      <UnitAssignments person={person} self={person.userId === user.userId} />
+      <div className={personStyles.columns}>
+        <div className={personStyles.column}>
+          {(canUsers || canAudit) && (
+            <RolesSection
+              roles={roles}
+              error={managed.error && !isNotFound(managed.error) ? managed.error : reviewed.error}
+              isManaged={managed.data !== undefined}
+              // Told by the review where the reader may read it, by the personnel row otherwise.
+              isJurisdictionAdministrator={(roles?.hasHomeAgency ?? person?.hasHomeAgency) === false}
+              canManageUsers={canUsers}
+              self={self}
+            />
+          )}
+          {person && <UnitAssignments person={person} self={self} />}
+        </div>
+        <div className={personStyles.column}>
+          {roles && <AffiliationSection roles={roles} />}
+          {person && <BadgeNumber person={person} self={self} />}
+        </div>
+      </div>
+      {accessReader && <PersonAccess userId={userId} name={name} reader={accessReader} />}
     </>
+  );
+}
+
+/** The roles section (admin.users, or read-only audit.read): what it can't show or change, it says why. */
+function RolesSection({
+  roles,
+  error,
+  isManaged,
+  isJurisdictionAdministrator,
+  canManageUsers,
+  self,
+}: {
+  roles: PersonRolesDto | undefined;
+  /** A read that failed for another reason than that the reader does not manage the person. */
+  error: unknown;
+  /** Whether the reader manages the person's roles, as the server answered. */
+  isManaged: boolean;
+  isJurisdictionAdministrator: boolean;
+  canManageUsers: boolean;
+  self: boolean;
+}) {
+  const settings = useAgencySettings();
+  const headingId = 'roles-heading';
+  const why = !canManageUsers
+    ? undefined
+    : self
+      ? 'Nobody changes their own roles: another administrator does.'
+      : roles?.isProtectedDemoAccount
+        ? 'A demo account keeps its roles while the demo is on.'
+        : isManaged || (!roles && !isJurisdictionAdministrator)
+          ? undefined
+          : isJurisdictionAdministrator
+            ? 'A jurisdiction administrator, whose roles only a Super user manages.'
+            : 'You do not manage this person’s roles.';
+  return (
+    <section className={personStyles.section} aria-labelledby={headingId}>
+      <h2 id={headingId} className={personStyles.sectionTitle} tabIndex={-1}>
+        Roles
+      </h2>
+      {why && <p className={personStyles.note}>{why}</p>}
+      {error && !roles && !isNotFound(error) ? (
+        <ProblemMessage error={error} action="Could not load the roles" />
+      ) : settings.error ? (
+        <ProblemMessage error={settings.error} action="Could not read the agency's time zone" />
+      ) : roles && settings.data ? (
+        <PersonRoles
+          roles={roles}
+          settings={settings.data}
+          changesStanding={isManaged && !self && !roles.isProtectedDemoAccount}
+        />
+      ) : (
+        !why && <p role="status">Loading the roles…</p>
+      )}
+    </section>
+  );
+}
+
+/** Whether the person is agency personnel (R27, CJIS IA-4(4)): it says who they are, and gives and takes no access. */
+function AffiliationSection({ roles }: { roles: PersonRolesDto }) {
+  const headingId = 'affiliation-heading';
+  return (
+    <section className={personStyles.section} aria-labelledby={headingId}>
+      <h2 id={headingId} className={personStyles.sectionTitle}>
+        Agency personnel
+      </h2>
+      <p className={personStyles.value}>
+        <AffiliationValue affiliation={roles.affiliation} hasHomeAgency={roles.hasHomeAgency} />
+      </p>
+      <p className={personStyles.note}>
+        A contractor, a vendor’s technician or another agency’s officer is not agency personnel. It gives and takes no
+        access.
+      </p>
+    </section>
   );
 }
 

@@ -7,7 +7,9 @@
 // and Release ask first when something was changed, and so does leaving the page.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
+import { useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
@@ -81,6 +83,10 @@ export function UserDialog({
   const id = useId();
   const fieldId = (field: UserField) => `${id}-${field}`;
   const hotkeys = useAgencySettings().data?.hotkeys;
+  // The person's page is about the agency the session works in; the list has people of the reader's other agencies too.
+  const { agencyId } = useCurrentUser();
+  const isOfThisAgency = (u: ManagedUser) =>
+    agencyId != null && (u.primaryAgencyId === agencyId || u.agencyIds.includes(agencyId));
 
   const dirty = hasChanges(values, original);
   const blocker = useUnsavedGuard(dirty && !busy);
@@ -308,6 +314,15 @@ export function UserDialog({
             )}
             {otherRoles.length > 0 && (
               <p className={styles.note}>Also holds {otherRoles.join(', ')}, which is not given here: kept as it is.</p>
+            )}
+            {user && isOfThisAgency(user) && (
+              <p className={styles.note}>
+                A role for some days, one of your agency’s own, and what they may do are on{' '}
+                <Link to="/admin/personnel/$userId" params={{ userId: user.id }}>
+                  {user.fullName}’s page
+                </Link>
+                . A role given there stays when the same one is taken away here.
+              </p>
             )}
             {fieldError('roles') && (
               <p id={`${fieldId('roles')}-error`} className={styles.fieldError}>

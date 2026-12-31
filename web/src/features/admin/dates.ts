@@ -27,3 +27,32 @@ export function formatDate(value: string | null | undefined): string {
   if (!m) return value ?? '';
   return `${months[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}`;
 }
+
+/** The days from one calendar date to a later one: 0 for the same day. */
+export function daysUntil(from: string, to: string): number {
+  // Both at midnight UTC, so no clock change makes a day shorter or longer.
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Whether a last day is near enough to be marked: from the agency's today, within the days its setting "Mark assignments about to
+ * end" gives (`assignmentEndingNoticeDays`; 0 marks none).
+ */
+export function endsSoon(endsOn: string | null | undefined, today: string, noticeDays: number): endsOn is string {
+  if (!endsOn || noticeDays <= 0) return false;
+  return endsOn >= today && daysUntil(today, endsOn) <= noticeDays;
+}
+
+/** "ends today", "ends tomorrow", "ends in 5 days, on Jan 4, 2027": a last day in words, for the marks and the lists. */
+export function endingWords(endsOn: string, today: string): string {
+  const days = daysUntil(today, endsOn);
+  if (days === 0) return 'ends today';
+  if (days === 1) return 'ends tomorrow';
+  return `ends in ${days} days, on ${formatDate(endsOn)}`;
+}
+
+/** The days of something held from a day, or from the start (`startsOn` null), until a last day or for good. */
+export function heldDays({ startsOn, endsOn }: { startsOn: string | null; endsOn: string | null }): string {
+  if (startsOn === null) return endsOn === null ? 'For good' : `Until ${formatDate(endsOn)}`;
+  return endsOn === null ? `From ${formatDate(startsOn)}` : `${formatDate(startsOn)} to ${formatDate(endsOn)}`;
+}

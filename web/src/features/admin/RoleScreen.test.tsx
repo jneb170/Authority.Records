@@ -10,7 +10,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
-import type { AgencyRole, PermissionEntry, PermissionHolders, RolePreview, RoleSettings } from './api';
+import type { AgencyRole, PermissionEntry, PermissionHolders, RolePreview, RoleSettings, RoleHolder } from './api';
 import { entry, holdersOf, person, preview, role } from './roleTestData';
 
 const mock = vi.hoisted(() => ({
@@ -19,6 +19,10 @@ const mock = vi.hoisted(() => ({
   catalog: [] as PermissionEntry[],
   settings: { settings: [] } as unknown as RoleSettings,
   holds: ['Admin'],
+  /** Those the editor holds for good: only these could give a permission back. */
+  forGood: ['Admin'],
+  heldBy: [] as RoleHolder[],
+  permissions: ['admin.roles'],
   preview: vi.fn<(...args: unknown[]) => Promise<RolePreview>>(),
   holders: vi.fn<(permission: string) => Promise<PermissionHolders>>(),
   save: vi.fn(),
@@ -34,7 +38,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
-  useCurrentUser: () => ({ userId: 'me', permissions: ['admin.roles'], roles: mock.holds }) as unknown as CurrentUser,
+  useCurrentUser: () => ({ userId: 'me', permissions: mock.permissions, roles: mock.holds }) as unknown as CurrentUser,
 }));
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
@@ -45,6 +49,9 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => mock.navigate,
   useRouterState: () => mock.notice,
 }));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: 14 }, error: null }),
+}));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 vi.mock('./api', async (original) => {
   const api = await original<typeof import('./api')>();
@@ -54,8 +61,14 @@ vi.mock('./api', async (original) => {
     permissionHoldersQuery: (p: string) => ({ ...api.permissionHoldersQuery(p), queryFn: () => mock.holders(p) }),
     allRolesQuery: {
       queryKey: ['admin', 'roles', 'all'],
-      queryFn: () => (mock.rolesError ? Promise.reject(mock.rolesError as Error) : { roles: mock.roles }),
+      queryFn: () => (mock.rolesError
+          ? Promise.reject(mock.rolesError as Error)
+          : { roles: mock.roles.map((r) => ({ ...r, heldForGood: mock.forGood.includes(r.name) })) }),
     },
+    roleHoldersQuery: (role: string, on: string | null) => ({
+      queryKey: ['admin', 'role-holders', role, on],
+      queryFn: () => ({ role, displayName: role, isRetired: false, on: on ?? '2026-12-09', holders: mock.heldBy }),
+    }),
     permissionCatalogQuery: { queryKey: ['admin', 'permissions'], queryFn: () => mock.catalog },
     roleSettingsQuery: { queryKey: ['admin', 'roles', 'settings'], queryFn: () => mock.settings },
     rolePreviewQuery: (...args: unknown[]) => ({ queryKey: ['preview', ...args], queryFn: () => mock.preview(...args) }),
@@ -113,6 +126,9 @@ const pending = (permission: string, over: Partial<AgencyRole['pending'][number]
 
 beforeEach(() => {
   mock.holds = ['Admin'];
+  mock.forGood = ['Admin'];
+  mock.heldBy = [];
+  mock.permissions = ['admin.roles'];
   mock.notice = undefined;
   mock.rolesError = undefined;
   mock.roles = [admin, officer()];
@@ -138,7 +154,7 @@ describe('a role’s permissions', () => {
     const u = userEvent.setup();
     const { container } = show();
     expect(await screen.findByRole('heading', { level: 1, name: 'Officer' })).toBeInTheDocument();
-    const summaries = [...container.querySelectorAll('summary')].map((s) => s.textContent);
+    const summaries = [...container.querySelectorAll('section[aria-labelledby="role-grants"] summary')].map((s) => s.textContent);
     expect(summaries).toEqual(['Incidents2 of 2', 'Cases0 of 2', 'Administration0 of 1']);
     expect(screen.queryByRole('checkbox')).toBeNull();
     await open(u);
@@ -314,6 +330,7 @@ describe('a save', () => {
 
   it('says when the change takes it from the editor too, who holds it through this very role', async () => {
     mock.holds = ['Officer'];
+    mock.forGood = ['Officer'];
     mock.roles = [admin, officer()];
     const u = userEvent.setup();
     show();
@@ -323,6 +340,31 @@ describe('a save', () => {
     const ask = await screen.findByRole('alertdialog', { name: 'Take this away from Officer?' });
     expect(within(ask).getByRole('listitem')).toHaveTextContent('You hold it only through this role, so this takes it from you too.');
     expect(ask).not.toHaveTextContent('You do not hold');
+  });
+
+  it('says so to an editor who holds it only until a date: they could not give it back for good', async () => {
+    // Held today, so the page still says a change here is one of theirs, but not for good (R13).
+    mock.holds = ['Admin'];
+    mock.forGood = [];
+    mock.roles = [role('Admin', { grants: { 'admin.roles': 'agency', 'incident.read': 'agency', 'incident.write': 'agency' } }), officer()];
+    const u = userEvent.setup();
+    show();
+    await open(u);
+    await u.click(box(/Do incident\.write/));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Take this away from Officer?' });
+    expect(ask).toHaveTextContent('You do not hold it yourself, or only until a date.');
+    expect(mock.save).not.toHaveBeenCalled();
+  });
+
+  it('lists who holds the role beside it', async () => {
+    mock.heldBy = [
+      { userId: 'a', displayName: 'Avery Cole', isActive: true, assignmentId: null, startsOn: null, endsOn: null },
+    ];
+    show();
+    const holders = await screen.findByRole('region', { name: 'Who holds it' });
+    expect(await within(holders).findByText('Avery Cole')).toBeInTheDocument();
+    expect(within(holders).getByText('1 person today')).toBeInTheDocument();
   });
 
   it('looks up anew who could for each question: the last save may have taken it from them', async () => {
@@ -541,7 +583,7 @@ describe('the comparison with the default', () => {
     await u.click(await screen.findByRole('button', { name: 'Reset to the default' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Reset Officer to the default?' });
     expect(ask).toHaveTextContent('You could not give this permission back to the role:');
-    expect(ask).toHaveTextContent('You do not hold it yourself.');
+    expect(ask).toHaveTextContent('You do not hold it yourself, or only until a date.');
     expect(await within(ask).findByText(/Nobody else in the agency could\.$/)).toBeInTheDocument();
   });
 

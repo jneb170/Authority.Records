@@ -1,0 +1,123 @@
+// The roles of the person screen (roadmap 1.3R, PR 7, R11): the standing ones, held for good in every agency of theirs and changed on
+// the Users screen, then those given in this agency for dates, with who gave each and who changed it. What is over is folded: it is
+// the history, kept for an audit. A standing role taken away on the Users screen leaves the same role given for dates standing, so
+// both are listed.
+import { useId, useState, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { AgencySettings } from '../../api/agency';
+import { StandIn } from '../../components/Value';
+import { formatInstantDate, utcInstant } from '../../time/zonedTime';
+import type { PersonRoles as Roles, RoleAssignment } from './api';
+import { endingWords, endsSoon, heldDays } from './dates';
+import { lastChange, roleStateName, rolesInOrder } from './roleAssignment';
+import styles from './person.module.css';
+
+export function PersonRoles({
+  roles,
+  settings,
+  changesStanding,
+}: {
+  roles: Roles;
+  settings: AgencySettings;
+  /** Whether the reader changes the person's standing roles, on the Users screen. */
+  changesStanding: boolean;
+}) {
+  const { held, over } = rolesInOrder(roles.assignments);
+  const name = roles.displayName;
+  const row = (a: RoleAssignment) => (
+    <AssignmentRow key={a.id} assignment={a} today={roles.today} settings={settings} />
+  );
+  return (
+    <>
+      {roles.standingRoles.length + held.length === 0 ? (
+        <p className={styles.note}>{name} holds no role in this agency.</p>
+      ) : (
+        <ul className={styles.rows} aria-label={`Roles of ${name}`}>
+          {roles.standingRoles.map((r) => (
+            <li key={r.role} className={styles.row}>
+              <div className={styles.rowText}>
+                <h3 className={styles.rowTitle}>{r.displayName}</h3>
+                <p className={styles.rowLine}>
+                  For good, in every agency of theirs.
+                  {changesStanding && (
+                    <>
+                      {' '}
+                      Changed on <Link to="/admin/users">Users</Link>.
+                    </>
+                  )}
+                </p>
+                {r.isRetired && <Inactive />}
+              </div>
+            </li>
+          ))}
+          {held.map(row)}
+        </ul>
+      )}
+      {over.length > 0 && <Earlier count={over.length}>{over.map(row)}</Earlier>}
+    </>
+  );
+}
+
+const Inactive = () => <p className={styles.rowLine}>The agency has retired this role: it gives nothing now.</p>;
+
+function AssignmentRow({
+  assignment: a,
+  today,
+  settings,
+}: {
+  assignment: RoleAssignment;
+  today: string;
+  settings: AgencySettings;
+}) {
+  const on = (utc: string) => formatInstantDate(utcInstant(utc), settings.timeZoneId);
+  const running = a.state === 'Current' || a.state === 'Upcoming';
+  const ending = running && endsSoon(a.endsOn, today, settings.assignmentEndingNoticeDays) ? a.endsOn : null;
+  const change = lastChange(a);
+  return (
+    <li className={styles.row}>
+      <div className={styles.rowText}>
+        <h3 className={styles.rowTitle}>{a.displayName}</h3>
+        <p className={styles.rowLine}>
+          {roleStateName[a.state]} · <span className={styles.value}>{heldDays(a)}</span>
+          {ending && (
+            <>
+              {' '}
+              <span className={styles.soon}>{endingWords(ending, today)}</span>
+            </>
+          )}
+        </p>
+        <p className={styles.rowLine}>
+          Given {by(a.assignedBy)} on {on(a.assignedAtUtc)}
+          {change && a.changedAtUtc && (
+            <>
+              . {change} {by(a.changedBy)} on {on(a.changedAtUtc)}
+            </>
+          )}
+          .
+        </p>
+        {a.isInactive && running && <Inactive />}
+      </div>
+    </li>
+  );
+}
+
+/** Who did it; the server says nobody for an account that is gone or has no name. */
+const by = (name: string | null) => (name ? `by ${name}` : 'by somebody no longer named');
+
+function Earlier({ count, children }: { count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <details className={styles.earlier} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary id={id}>
+        {count === 1 ? '1 role that is over' : `${count} roles that are over`}
+        <StandIn className={styles.count}>ended, revoked or cancelled</StandIn>
+      </summary>
+      {open && (
+        <ul className={styles.rows} aria-labelledby={id}>
+          {children}
+        </ul>
+      )}
+    </details>
+  );
+}

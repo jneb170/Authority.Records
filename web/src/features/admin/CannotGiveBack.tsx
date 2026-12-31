@@ -73,7 +73,7 @@ function why({ throughThisRole, youHold }: Lost): string {
     return youHold === null
       ? 'You hold it only through this role, so this takes it from you too.'
       : `You hold it this widely only through this role. After this you hold it for ${scopeName(youHold).toLowerCase()} only.`;
-  return youHold === null ? 'You do not hold it yourself.' : `You hold it for ${scopeName(youHold).toLowerCase()} only.`;
+  return youHold === null ? 'You do not hold it yourself, or only until a date.' : `You hold it for ${scopeName(youHold).toLowerCase()} only.`;
 }
 
 function restorers({ names, complete }: Restorers, standard: boolean): string {
