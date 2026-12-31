@@ -93,6 +93,18 @@ describe('a fraud', () => {
     );
   });
 
+  it('never answers "not suspected of using" where a phone or a computer was the means', () => {
+    const using = (with_: Partial<CrimeAnswers>) => {
+      const a = page({ whoDidIt: 'nobody', ...with_ });
+      return [offenseOf(a)?.details.offenderSuspectedOfUsing, filledOf(a).some((f) => f.startsWith('not-using'))];
+    };
+    expect(using({ kindOfFraud: 'FalseStory', kindOfPlace: 'home' })).toEqual([['N'], true]);
+    expect(using({ kindOfFraud: 'FalseStory', kindOfPlace: 'online' })).toEqual([[], false]);
+    expect(using({ kindOfFraud: 'WireOrPhone' })).toEqual([[], false]);
+    expect(using({ kindOfFraud: 'AccountBrokenInto' })).toEqual([[], false]);
+    expect(using({ kindOfFraud: 'WireOrPhone', own: { suspectedOfUsing: ['C'] } })).toEqual([['C'], false]);
+  });
+
   it('keeps "Online", and an officer’s own Cyberspace, off an offense the state refuses it on (error 205)', () => {
     const online = page({ kindOfTheft: 'Other', kindOfPlace: 'online' });
     expect(crimeState('Theft', online, ctx).offenses[0]?.details.locationType).toBeNull();

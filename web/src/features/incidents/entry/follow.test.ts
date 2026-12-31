@@ -98,8 +98,19 @@ describe('answersToFollow', () => {
     expect(answersToFollow(fraud({ offenses: besideTheft, property: stolen('09') }), nowhere)).toEqual([]);
   });
 
+  it('empties "not suspected of using" where a phone or a computer was the means', () => {
+    const nibrs = draft({ offenses: [offense('o1', '26E')], victims: [] });
+    const wanted = answersToFollow(nibrs, nowhere);
+    expect(wanted).toEqual([{ answer: '8', entryId: 'o1', value: null }]);
+    expect(answersToFollow(draft({ offenses: [offense('o1', '26A')], victims: [] }), nowhere)).toEqual([]);
+  });
+
   it('leaves "Online" where the place of the report changes: it is how it was done', () => {
-    const online = draft({ offenses: [offense('o1', '26E', { locationType: '58' })], victims: [] });
+    const online = draft({
+      offenses: [offense('o1', '26E', { locationType: '58' })],
+      victims: [],
+      filledAnswers: { answers: on('o1', '9') },
+    });
     expect(answersToFollow(online, { premiseType: '20', kindsBefore: ['18'] })).toEqual([]);
     expect(answersToFollow(online, { premiseType: undefined, kindsBefore: ['18'] })).toEqual([]);
   });

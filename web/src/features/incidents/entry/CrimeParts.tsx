@@ -747,7 +747,7 @@ export function StateBlock({
   );
   const offenseName = (code: string) => lists?.offenses.find((o) => o.code === code)?.name ?? 'Offense';
   const using = first?.details?.offenderSuspectedOfUsing ?? [];
-  // Filled in only where nobody was seen, and there the boxes open with "Change". Opening them answers nothing: the
+  // Filled in only where nobody was seen and no phone or computer was the means, and there the boxes open with "Change". Opening them answers nothing: the
   // answer is the officer's own from the first box they tick or untick. Until "Do we know who did it?" is answered,
   // nothing is asked of somebody who may not have been seen at all.
   const usingFilled = isFilled('8');
@@ -755,7 +755,8 @@ export function StateBlock({
     open === 'suspectedOfUsing' ||
     answers.whoDidIt === 'known' ||
     answers.whoDidIt === 'seen' ||
-    'suspectedOfUsing' in answers.own;
+    'suspectedOfUsing' in answers.own ||
+    (answers.whoDidIt === 'nobody' && !usingFilled);
   const setUsing = (code: string, on: boolean) => {
     // From the boxes as they are shown, whichever answer that is.
     const now = using;

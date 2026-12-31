@@ -199,6 +199,15 @@ const buildingTypes: readonly string[] = ['05', '14', '19'];
 const fraudPlaces: readonly KindOfPlace[] = ['home', 'online', 'office', 'specialtyStore'];
 /** Of the offenses of these pages, those the state takes at "Online" (error 205): a threat, damage and a fraud. */
 const onlineOffenses: readonly string[] = ['13C', '290', '26A', '26B', '26C', '26D', '26E', '26F', '26G'];
+/** Those done with a phone, a computer or an account whoever did it: by wire or phone, and by breaking into one. */
+const computerOffenses: readonly string[] = ['26E', '26G'];
+/**
+ * Whether a phone or computer was used to do it (data element 8, C), as its offense or "Online" says. The usual answer, that nobody
+ * seen is suspected of using anything, would then be wrong: the question is asked, and never answered for the officer.
+ */
+export const usedComputer = (offenseCode: string, locationType: string | null | undefined) =>
+  computerOffenses.includes(offenseCode) || locationType === codes.cyberspace;
+
 /**
  * Whether the state report takes that kind of place for these offenses. "Online" said of a fraud is not filed on the theft the report
  * is changed to: the kind of place is asked again.
@@ -648,7 +657,8 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
   const method = crime === 'Burglary' ? methodOf(a) : '';
   const premises = asksPremises(crime, a, ctx) ? Number(a.premisesEntered) : 0;
   const nobody = a.whoDidIt === 'nobody';
-  const usingFilled = nobody && !('suspectedOfUsing' in a.own);
+  const usingFilled =
+    nobody && !('suspectedOfUsing' in a.own) && !offenseCodes.some((code) => usedComputer(code, locationType));
   const using = usingFilled ? [codes.notUsing] : [...(a.own.suspectedOfUsing ?? [])];
 
   const offenses = offenseCodes.map((code) => {

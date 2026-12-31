@@ -6,7 +6,7 @@
 import type { components } from '../../../api/schema.gen';
 import { meaningOf } from '../nibrs/forms';
 import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
-import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith } from './fills';
+import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith, usedComputer } from './fills';
 
 export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
 export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
@@ -94,8 +94,11 @@ export function answersToFollow(
       const taken = takesItems(offense.offenseCode) && itemsTaken(nibrs, offense.offenseCode);
       if (answer === '7' && taken) follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
       if (answer === '14' && taken) follow(answer, entryId, offense.propertyLoss ?? null, null);
-      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16): with anybody else, it is asked.
-      if (answer === '8' && !nibrs.offenders.some((o) => o.isUnknown))
+      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16) and no phone or computer was the means: else it is asked.
+      if (
+        answer === '8' &&
+        (!nibrs.offenders.some((o) => o.isUnknown) || usedComputer(offense.offenseCode, now.locationType))
+      )
         follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
       if (answer === '9') {
         const kind = now.locationType ?? null;
@@ -139,7 +142,9 @@ export function followedText(
         case '7':
           return `${meaningOf(lists.attemptedCompleted, offense?.details.attemptedCompleted).toLowerCase() || 'attempted or completed'} is now ${meaningOf(lists.attemptedCompleted, a.value).toLowerCase()}`;
         case '8':
-          return 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
+          return offense && usedComputer(offense.offenseCode, offense.details.locationType)
+            ? 'what the offender is suspected of using is no longer answered, since a phone or computer was used to do it'
+            : 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
         case '9':
           return a.value
             ? `the kind of place is now ${meaningOf(lists.locationType, a.value)}`

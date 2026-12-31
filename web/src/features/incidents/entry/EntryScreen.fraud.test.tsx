@@ -235,8 +235,13 @@ describe('the fraud page', () => {
     await user.click(button('Add the item'));
     await user.click(button('Another item'));
     await addItem('Money', '500');
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(block().getByText(/^Not suspected of using any/)).toBeInTheDocument();
     await choose('Kind of place', 'Online');
     expect(block().getByText(/\(58\)/)).toBeInTheDocument();
+    // The internet was the means, so it is asked what was used, and nothing is answered for the officer.
+    expect(block().queryByText(/^Not suspected of using any/)).not.toBeInTheDocument();
+    expect(block().getByRole('group', { name: /Was a phone or computer used to do it\?/ })).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     const body = await saveDraft();
