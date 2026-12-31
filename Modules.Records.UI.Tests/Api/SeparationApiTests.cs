@@ -244,17 +244,17 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
             g => g.GetProperty("permission").GetString() == Permissions.AdminUsers);
 
         // So does giving restricted.juvenile to a role with no restricted access whose holder administers users through
-        // another role: the Officer role, held by a dispatcher whose role here was given admin.users.
-        Assert.Empty(RolePermissions.For(RoleNames.Officer).Where(RolePermissions.RestrictedAccess.Contains));
-        await GrantAsync(agency, RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher), Permissions.AdminUsers]);
+        // another role: the Analyst role, held by a dispatcher whose role here runs no lookups and was given admin.users.
+        Assert.Empty(RolePermissions.For(RoleNames.Analyst).Where(RolePermissions.RestrictedAccess.Contains));
+        await GrantAsync(agency, RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher).Except([Permissions.LookupRun]), Permissions.AdminUsers]);
         var both = await host.CreateUserAsync(RoleNames.Dispatcher, agency);
         using (var scope = host.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(both.UserId.ToString()))!, RoleNames.Officer)).Succeeded);
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(both.UserId.ToString()))!, RoleNames.Analyst)).Succeeded);
         }
-        Assert.Contains("1 user who holds the Patrol officer role", await RefusedAsync(
-            await ChangeRoleAsync(admin, RoleNames.Officer, [Permissions.RestrictedJuvenile]), HttpStatusCode.Forbidden,
+        Assert.Contains("1 user who holds the Crime analyst role", await RefusedAsync(
+            await ChangeRoleAsync(admin, RoleNames.Analyst, [Permissions.RestrictedJuvenile]), HttpStatusCode.Forbidden,
             SeparationOfDutiesRefusedException.Code));
 
         // A save that leaves the Admin role's conflict as it is goes through.
@@ -408,24 +408,28 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
     public async Task Under_Enforce_the_sign_in_of_a_user_with_restricted_access_the_administrator_lacks_is_not_reset()
     {
         // A reset lets the administrator act as the user, with the access their role grants: D27's Warn mode records it as a
-        // grant, so Enforce refuses it, through the user service's own check (1.3 PR 7c). An officer's is reset as before.
+        // grant, so Enforce refuses it, through the user service's own check (1.3 PR 7c). An officer's too, who runs lookups in the state's
+        // files (1G.1, D6). An analyst's, whose role grants none, is reset as before.
         var agency = await AgencyAsync("Enforce Resets Police");
         var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
         using var admin = await host.SignedInAsync(adminAccount);
         var clerk = await host.CreateUserAsync(RoleNames.Records, agency);
         var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var analyst = await host.CreateUserAsync(RoleNames.Analyst, agency);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, SeparationRules.UserAdminRestricted, SeparationModes.Enforce)).StatusCode);
 
         foreach (var route in new[] { "password-reset", "mfa-reset" })
             Assert.Contains("you can't reset the sign-in of a user whose role Records grants restricted access", await RefusedAsync(
                 await admin.PostAsync($"/api/v1/users/{clerk.UserId}/{route}"), HttpStatusCode.Forbidden, SeparationOfDutiesRefusedException.Code));
+        Assert.Contains("grants restricted access", await RefusedAsync(
+            await admin.PostAsync($"/api/v1/users/{officer.UserId}/password-reset"), HttpStatusCode.Forbidden, SeparationOfDutiesRefusedException.Code));
         using (var scope = host.Services.CreateScope())
             Assert.Null((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(clerk.UserId.ToString()))!
                 .PasswordChangeRequired);
         Assert.DoesNotContain(await host.AuditRowsOfAsync(adminAccount.UserId),
             r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction);
 
-        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{officer.UserId}/password-reset")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{analyst.UserId}/password-reset")).StatusCode);
     }
 
     [Fact]

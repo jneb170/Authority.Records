@@ -42,9 +42,10 @@ public sealed class FieldContactRemoval(IAuditTombstones tombstones) : IFieldCon
 
     /// <summary>
     /// The tables that go on naming a contact, and why: its reporting officer, whom the record of the stop keeps (the officers beside them go);
-    /// and the disposal itself.
+    /// the disposal itself; and the log of lookups in the state and national files, which the state may audit and which is kept as long as the
+    /// access log is, whatever becomes of the record a lookup was run for (roadmap 1G.1, D20).
     /// </summary>
-    internal static readonly IReadOnlyList<string> KeptBesides = ["OfficersOfRecord", "FieldContactDisposalLines"];
+    internal static readonly IReadOnlyList<string> KeptBesides = ["OfficersOfRecord", "FieldContactDisposalLines", "Lookups"];
 
     /// <summary>The requests that list the contacts of a person, a vehicle or an address, on its own page: their entries are about that one.</summary>
     private static readonly string[] PagesThatList =

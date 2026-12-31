@@ -97,9 +97,15 @@ const mount = (props: Parameters<typeof Host>[0] = {}) =>
   );
 const user = userEvent.setup();
 const dialog = () => within(screen.getByRole('dialog', { name: 'Change type' }));
-const chooseType = async (name: string) => {
+const openTypes = async () => {
   await user.click(screen.getByRole('button', { name: 'Change type' }));
-  await user.click(await screen.findByRole('button', { name: /Type of report/ }));
+  const list = await screen.findByRole('button', { name: /Type of report/ });
+  // The dialog moves the focus to the list a frame after it shows it, and that move closes a list already open.
+  await waitFor(() => expect(list).toHaveFocus());
+  await user.click(list);
+};
+const chooseType = async (name: string) => {
+  await openTypes();
   await user.click(await screen.findByRole('option', { name }));
 };
 const send = () => user.click(dialog().getByRole('button', { name: 'Change type' }));
@@ -188,8 +194,7 @@ it('asks the kind of theft and about force before it is sent, and puts no offens
 
 it('lists the types that have a page, without the one the report has', async () => {
   mount();
-  await user.click(screen.getByRole('button', { name: 'Change type' }));
-  await user.click(await screen.findByRole('button', { name: /Type of report/ }));
+  await openTypes();
   expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
     'Theft',
     'Shoplifting',

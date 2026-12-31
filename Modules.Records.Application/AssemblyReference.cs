@@ -103,8 +103,13 @@ namespace Modules.Records.Application
             // NibrsArresteeDetailsValidator is built by the arrestee commands' validators with the rule each needs (its
             // constructor takes it), never resolved: registering it would fail the Development host's validation of the
             // container at start (scripts/run-local-demo.sh --test-clock, roadmap 1.5 PR 3a).
+            // LookupFieldRules is the same: RunLookupValidator builds it for the kind that is asked (roadmap 1G.1).
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly,
-                filter: v => v.ValidatorType != typeof(Nibrs.Arrestees.NibrsArresteeDetailsValidator));
+                filter: v => v.ValidatorType != typeof(Nibrs.Arrestees.NibrsArresteeDetailsValidator) && v.ValidatorType != typeof(Lookups.LookupFieldRules));
+
+            // Roadmap 1G.1 (D12, D33): the answers of the state system, in this host's memory alone, and the one connection that can be asked.
+            services.TryAddSingleton<Lookups.LookupHold>();
+            services.TryAddScoped<Lookups.LookupConnections>();
 
             // Defaults apply unless a host binds the "Demo:RateLimit" section.
             services.AddOptions<DemoRateLimitOptions>();

@@ -114,6 +114,17 @@ export const Permissions = {
   interfaceReview: 'interface.review',
   callRead: 'call.read',
   callRemarks: 'call.remarks',
+  // State and national lookups (roadmap 1G.1): run one; ask for criminal history, once that exists; put an
+  // answer on a record and open one; write down who it was passed on to; read the lookup log; keep the operators' records;
+  // set the module up.
+  lookupRun: 'lookup.run',
+  lookupHistory: 'lookup.history',
+  lookupFile: 'lookup.file',
+  lookupAnswers: 'lookup.answers',
+  lookupDisseminate: 'lookup.disseminate',
+  lookupAudit: 'lookup.audit',
+  lookupOperators: 'lookup.operators',
+  lookupConfigure: 'lookup.configure',
   adminPicklists: 'admin.picklists',
   // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
   adminCodeTables: 'admin.code-tables',

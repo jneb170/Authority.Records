@@ -125,6 +125,7 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
     public const int ConfirmedByMaxLength = 200;
     public const int StatusMaxLength = 16;
     public const int DestinationKindMaxLength = 40;
+    public const int SystemKindMaxLength = 32;
 
     /// <summary>How long after signing an agreement is next reviewed, by default (CJIS CA-3 c: every three years).</summary>
     public const int DefaultReviewYears = 3;
@@ -136,6 +137,12 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
 
     /// <summary>The connector's key in the product's registry; never changes.</summary>
     public string ConnectorKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The kind of system it is to, copied from the connector when the connection is made (roadmap 1G.1, D33): what the database holds an agency to one live connection to the
+    /// state's switch by. Never changes, as the connector does not.
+    /// </summary>
+    public InterfaceSystemKind SystemKind { get; private set; }
 
     public string Name { get; private set; } = string.Empty;
     public InterfaceConnectionStatus Status { get; private set; }
@@ -168,7 +175,8 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
 
     /// <summary>A new connection of the agency to <paramref name="connectorKey"/>, in set-up.</summary>
     public static InterfaceConnection Create(
-        Guid jurisdictionId, Guid agencyId, string connectorKey, string name, Guid byUserId, DateTime atUtc)
+        Guid jurisdictionId, Guid agencyId, string connectorKey, string name, Guid byUserId, DateTime atUtc,
+        InterfaceSystemKind systemKind = InterfaceSystemKind.Unspecified)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("A connection belongs to an agency.");
@@ -182,6 +190,7 @@ public sealed partial class InterfaceConnection : AggregateRoot, IMultiTenant, I
             JurisdictionId = jurisdictionId,
             AgencyId = agencyId,
             ConnectorKey = key,
+            SystemKind = systemKind,
             Name = CheckedName(name),
             Status = InterfaceConnectionStatus.Setup,
             AgreementDestinationKind = InterfaceDestinationKind.Unspecified,
@@ -438,6 +447,7 @@ public static class InterfaceConnectionChangeKinds
     public const string KeyStopped = "KeyStopped";
     public const string SecretStored = "SecretStored";
     public const string AutomaticAcceptance = "AutomaticAcceptance";
+    public const string DeviceNameChanged = "DeviceNameChanged";
     public const int MaxLength = 32;
 }
 

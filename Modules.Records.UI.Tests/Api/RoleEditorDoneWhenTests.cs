@@ -24,9 +24,10 @@ public sealed class RoleEditorDoneWhenTests(ApiTestHost host) : IClassFixture<Ap
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var officers = await ReportAsync(officer);
 
-        // Copied without what the agency does not trust a reserve officer with.
+        // Copied without what the agency does not trust a reserve officer with, nor the lookups, which Admin does not hold to give.
         var patrol = await RoleAsync(admin, RoleNames.Officer);
-        var kept = Grants(patrol).Where(g => !g.Permission.EndsWith(".approve", StringComparison.Ordinal) && !g.Permission.StartsWith("case.", StringComparison.Ordinal)).ToList();
+        var kept = Grants(patrol).Where(g => !g.Permission.EndsWith(".approve", StringComparison.Ordinal) && !g.Permission.StartsWith("case.", StringComparison.Ordinal)
+            && !g.Permission.StartsWith("lookup.", StringComparison.Ordinal)).ToList();
         Assert.True(kept.Count < Grants(patrol).Count);
         var key = (await JsonOfAsync(await admin.PostAsync("/api/v1/roles", new
         {

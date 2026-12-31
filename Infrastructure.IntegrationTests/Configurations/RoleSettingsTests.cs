@@ -138,7 +138,8 @@ public sealed class RoleSettingsTests : MasterIndexHarness
     {
         await GiveAsync(RoleNames.Officer, Search, locked: true);
 
-        ActInRole(RoleNames.Admin);
+        // An administrator who is an officer too: a role is copied whole only by who holds all of it, and Admin holds no lookups (1G.1, D6).
+        ActInRoles(RolePermissions.For(RoleNames.Admin).Union(RolePermissions.For(RoleNames.Officer)).ToHashSet(), RoleNames.Admin, RoleNames.Officer);
         var made = await Send(new CreateAgencyRoleCommand("Night shift", null, RoleNames.Officer, null, ConfirmRestrictedAccess: true));
 
         Assert.Equal((Home, SettingSource.Default), await HasAsync(made.Role));

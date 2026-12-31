@@ -273,6 +273,25 @@ public static class Permissions
     /// </summary>
     public const string CallRemarks = "call.remarks";
 
+    // State and national lookups (roadmap 1G.1, Documents/specs/1G.1-state-and-national-lookups.md, D6). A permission alone sends nothing:
+    // the agency's own operator record of the person (D7) and the connection (D33) must also allow it. All but the last are restricted access.
+    /// <summary>Ask the state's switch about a person, a vehicle, a licence, a gun, an article or a boat; record what was done with an answer of one's own.</summary>
+    public const string LookupRun = "lookup.run";
+    /// <summary>Ask for criminal history, when that is built (D1, the owner's ruling 1). Checked with <see cref="LookupRun"/>.</summary>
+    public const string LookupHistory = "lookup.history";
+    /// <summary>File an answer to a record the holder may change; finish a colleague's confirmation (from PR 18b).</summary>
+    public const string LookupFile = "lookup.file";
+    /// <summary>Open an answer filed to a record the holder can see (from PR 18b).</summary>
+    public const string LookupAnswers = "lookup.answers";
+    /// <summary>Record that a colleague's answer was passed on; print a filed answer (from PR 18b).</summary>
+    public const string LookupDisseminate = "lookup.disseminate";
+    /// <summary>Read the lookup log and see lookups in the general audit log (D18, D34).</summary>
+    public const string LookupAudit = "lookup.audit";
+    /// <summary>Keep the operator records, never one's own (D7).</summary>
+    public const string LookupOperators = "lookup.operators";
+    /// <summary>Change the lookup settings. Not restricted access: it opens nothing.</summary>
+    public const string LookupConfigure = "lookup.configure";
+
     // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
     // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
     // widens what a user can see.
@@ -418,6 +437,7 @@ public static class Permissions
         NibrsReport, NibrsSubmit,
         InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
         CallRead, CallRemarks,
+        LookupRun, LookupHistory, LookupFile, LookupAnswers, LookupDisseminate, LookupAudit, LookupOperators, LookupConfigure,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
         RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RestrictedSealed, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,

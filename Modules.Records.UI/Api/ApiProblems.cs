@@ -19,6 +19,7 @@ using Modules.Records.Application.Configurations.AddedFields;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Locations.Commands;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
@@ -577,6 +578,13 @@ public static class ApiProblems
         InterfaceCallRefusedException refused => Problem(StatusCodes.Status403Forbidden, refused.Code, "Not allowed", refused.Message),
         InterfaceMessageIdReusedException reused => Problem(StatusCodes.Status409Conflict, reused.Code, "Identifier already used", reused.Message,
             new Dictionary<string, object?> { ["messageId"] = reused.FirstMessageId }),
+
+        // A lookup of the state's system (roadmap 1G.1): too many for now, the way to it is down, it could not be logged, or its answers are gone. The rest are 422s.
+        LookupRefusedException { Code: LookupRefusedException.LimitCode } many => Problem(StatusCodes.Status429TooManyRequests, many.Code, "Too many lookups", many.Message),
+        LookupRefusedException { Code: LookupRefusedException.SwitchDownCode } down =>
+            Problem(StatusCodes.Status503ServiceUnavailable, down.Code, "Lookups are not connected", down.Message),
+        LookupNotLoggedException unsaved => Problem(StatusCodes.Status503ServiceUnavailable, unsaved.Code, "Not sent", unsaved.Message),
+        LookupEndedException ended => Problem(StatusCodes.Status410Gone, ended.Code, "No longer held", ended.Message),
 
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
 

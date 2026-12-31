@@ -237,7 +237,7 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
         [.. (await ReadAsync(client, "/api/v1/roles")).GetProperty("roles").EnumerateArray()];
 
     private static async Task<string> MakeRoleAsync(ApiClient admin, string name) =>
-        (await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles", new { name, copyFrom = RoleNames.Officer }), HttpStatusCode.Created))
+        (await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles", new { name, copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin }), HttpStatusCode.Created))
         .GetProperty("role").GetString()!;
 
     private async Task<Guid> AgencyAsync(string name)

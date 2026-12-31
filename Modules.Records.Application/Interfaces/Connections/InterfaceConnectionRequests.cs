@@ -101,7 +101,11 @@ public sealed record InterfaceConnectionDto(
     IReadOnlyList<string> OutstandingSteps,
     IReadOnlyList<string> BeforeLive,
     bool SecondPersonRequired,
-    long Version);
+    long Version)
+{
+    /// <summary>For a connection to the state's switch: the name the state gave this system there (roadmap 1G.1, D8). Null until it is recorded, and for every other connection.</summary>
+    public string? DeviceName { get; init; }
+}
 
 /// <summary>One change in a connection's history (D2): when, by whom, what.</summary>
 public sealed record InterfaceConnectionChangeDto(DateTime ChangedAtUtc, Guid ChangedByUserId, string ChangedBy, string Kind, string Summary);
@@ -416,10 +420,17 @@ public sealed class GetInterfaceConnectionHandler(
             InterfaceConnectionRules.ReviewIsDue(connection, today),
             connector is null ? [] : await InterfaceConnectionRules.OutstandingStepsAsync(db, connector, connection, cancellationToken),
             InterfaceConnectionRules.BeforeLive(connection, connector, liveTraffic, today,
-                connector is null || connection.Status == InterfaceConnectionStatus.Retired ? [] : (await InterfaceSending.ReadAsync(
-                    db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs),
+                connector is null || connection.Status == InterfaceConnectionStatus.Retired ? [] :
+                [
+                    .. (await InterfaceSending.ReadAsync(
+                        db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs,
+                    .. InterfaceSending.AskingNeeds(connector.Descriptor, connection.DeviceName),
+                ]),
             InterfaceConnectionRules.SecondPersonRequired(settings),
-            connection.Version);
+            connection.Version)
+        {
+            DeviceName = connection.DeviceName,
+        };
     }
 }
 
@@ -457,7 +468,7 @@ public sealed class CreateInterfaceConnectionHandler(
         var connector = InterfaceConnectionRules.Available(registry, request.ConnectorKey.Trim(), settings.State)
             ?? throw new DomainException("interface.connector.unavailable", "That connector is not available to the agency.");
         var connection = InterfaceConnection.Create(tenant.GetJurisdictionId(), agencyId, connector.Descriptor.Key, request.Name,
-            tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+            tenant.GetUserId(), clock.GetUtcNow().UtcDateTime, connector.Descriptor.SystemKind);
         db.InterfaceConnections.Add(connection);
         await db.SaveChangesAsync(cancellationToken);
         return connection.Id;
@@ -530,6 +541,12 @@ public sealed class ActivateInterfaceConnectionHandler(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State).Descriptor;
         var wasPaused = connection.Status == InterfaceConnectionStatus.Paused;
+        // One live connection to the state's switch (roadmap 1G.1, D33), so which switch is asked is never decided at the ask. The database holds two at once to it.
+        if (connector.SystemKind == InterfaceSystemKind.StateSwitch
+            && await db.InterfaceConnections.AnyAsync(c => c.AgencyId == agencyId && c.Id != connection.Id && c.SystemKind == InterfaceSystemKind.StateSwitch
+                                                           && c.Status == InterfaceConnectionStatus.Live, cancellationToken))
+            throw new DomainException("interface.connection.one-switch",
+                "The agency has a live connection to the state's system already. Pause or retire that one first.");
         connection.Activate(new InterfaceActivation(
             connector.ReachesRealSystem,
             connector.DestinationKind,
@@ -540,8 +557,12 @@ public sealed class ActivateInterfaceConnectionHandler(
             InterfaceConnectionRules.AgencyToday(settings, clock),
             clock.GetUtcNow().UtcDateTime)
         {
-            SendingNeeds = (await InterfaceSending.ReadAsync(
-                db.InterfaceSigningSecrets, protector, host.Value, connector, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs,
+            SendingNeeds =
+            [
+                .. (await InterfaceSending.ReadAsync(
+                    db.InterfaceSigningSecrets, protector, host.Value, connector, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs,
+                .. InterfaceSending.AskingNeeds(connector, connection.DeviceName),
+            ],
         });
         // What waited while it was paused is accepted together, by its count (PR 23, A28), and not as if it came now.
         if (wasPaused)

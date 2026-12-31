@@ -402,13 +402,13 @@ public sealed class AgencySetupFlowTests : IDisposable
     public async Task A_role_the_person_setting_up_holds_is_left_out_only_when_Admin_could_bring_it_back()
     {
         // They become a member, so they hold it in the new agency, and reinstating a held role is a grant (R5, D37): the agency's
-        // administrators must hold all it grants. Records, evidence and the custodian's roles grant what Admin does not.
-        _mine.Standing = [RoleNames.Admin, RoleNames.Dispatcher, RoleNames.Records, RoleNames.EvidenceTechnician];
+        // administrators must hold all it grants. Records, evidence and the custodian's roles grant what Admin does not; an analyst's grants nothing more.
+        _mine.Standing = [RoleNames.Admin, RoleNames.Analyst, RoleNames.Records, RoleNames.EvidenceTechnician];
         SetUpAgencyCommand Retiring(params string[] roles) =>
             new("Elm", "E", "TX", "America/Chicago", Roles: [.. roles.Select(role => new SetupRole(role, Retire: true))]);
 
         var refused = await Assert.ThrowsAsync<ValidationException>(() =>
-            SetUpAsync(Retiring(RoleNames.Dispatcher, RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.EvidenceTechnician)));
+            SetUpAsync(Retiring(RoleNames.Analyst, RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.EvidenceTechnician)));
         Assert.Equal(["Roles[1].Retire", "Roles[3].Retire"], refused.Errors.Select(e => e.PropertyName));
         Assert.All(refused.Errors, e => Assert.StartsWith("You hold the ", e.ErrorMessage, StringComparison.Ordinal));
         Assert.Empty(_directory.Created);
@@ -422,8 +422,8 @@ public sealed class AgencySetupFlowTests : IDisposable
         }
 
         // Held, but Admin holds all of it; and one they do not hold, whatever it grants.
-        var result = await SetUpAsync(Retiring(RoleNames.Dispatcher, RoleNames.RecordsSupervisor));
-        Assert.Equal([RoleNames.Dispatcher, RoleNames.RecordsSupervisor], result.Structure.RolesRetired);
+        var result = await SetUpAsync(Retiring(RoleNames.Analyst, RoleNames.RecordsSupervisor));
+        Assert.Equal([RoleNames.Analyst, RoleNames.RecordsSupervisor], result.Structure.RolesRetired);
     }
 
     [Fact]

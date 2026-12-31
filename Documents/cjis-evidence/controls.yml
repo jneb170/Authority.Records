@@ -633,7 +633,10 @@ controls:
     cloud: agency
     hands: [application, agency]
     status: not-applicable
-    stops_at: Applies once the application queries a state or national system. None is connected.
+    stops_at: >-
+      Applies once the application queries a state or national system for criminal history. None is connected, and
+      criminal history is not one of the six kinds of lookup built. The lookup log already names the operator with the
+      state's own ID, the agency by its ORI and who it was run for; the secondary recipient is still to build.
     closed_by: [1G.1]
 
   - id: "AU-3(3)"
@@ -854,7 +857,8 @@ controls:
       what was held back; who holds the permission for it reads and prints both, and who also answers for the court order
       register checks what a system has against what may go to it now. What was sent is kept encrypted for the
       agency's period and opened under a permission of its own, with an audit row. A connector to a jail's system is built, and the server allows it no traffic yet. The application
-      is connected to no state system, and validating the requestor is the agency's.
+      is connected to no state system: a lookup in one can be asked only of a test double, and passing its answer on is
+      not logged yet. Validating the requestor is the agency's.
     closed_by: [1G.1, O15]
     evidence:
       - test: ReleaseApiTests.A_request_is_logged_a_copy_prepared_by_one_clerk_issued_by_another_and_downloaded_as_issued
@@ -1264,7 +1268,9 @@ controls:
     cloud: agency
     hands: [application, agency]
     status: not-applicable
-    stops_at: Applies once the application sends transactions to a state or national system. None is connected.
+    stops_at: >-
+      Applies once the application sends transactions to a state or national system. None is connected. Built: every
+      lookup carries the agency's ORI, and one is refused, with nothing sent, while the agency has none.
     closed_by: [1G.1]
 
   - id: "IA-1"

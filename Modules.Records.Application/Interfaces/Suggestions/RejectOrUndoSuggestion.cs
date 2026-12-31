@@ -151,6 +151,8 @@ internal static class DraftAdditions
                || await db.FieldContacts.ReadToDecide(access).AnyAsync(c => c.Links.Any(l => l.RecordId == incidentId), cancellationToken)
                || await db.ReleaseCopies.ReadToDecide(access).AnyAsync(c => c.RecordId == incidentId, cancellationToken)
                || await db.ReleaseRequests.AnyAsync(r => r.RecordLinks.Any(l => l.RecordId == incidentId), cancellationToken)
+               // The report is the reason a lookup in the state and national files gives (1G.1, D9), which somebody may have to answer for.
+               || await db.Lookups.AnyAsync(l => l.RecordId == incidentId, cancellationToken)
                || await db.IssuedPublicOutputs.AnyAsync(o => o.Records.Any(r => r.RecordId == incidentId), cancellationToken)
                || await db.RecordRestrictionLedger.AnyAsync(
                    r => r.RecordId == incidentId

@@ -327,6 +327,29 @@ public sealed record StateProfile(string Code)
         ? "Texas State Library, Local Schedule PS (Revised Fourth Edition), PS4100-05, dispatch reports: 2 years"
         : null;
 
+    /// <summary>What the state calls its own file of wanted persons and stolen property (roadmap 1G.1, D3); a plain description where it is not on file.</summary>
+    public string StateFileName => IsTexas ? "TCIC" : "the state file";
+
+    /// <summary>
+    /// The state's own files that are not protected (roadmap 1G.1, D13), each named one by one: its counterparts of the unrestricted national files, and its driver and
+    /// vehicle records. Every other file of the state's is protected, those the state itself makes confidential among them. None for a state whose files are not on file here.
+    /// </summary>
+    public IReadOnlyList<LookupFile> LookupFiles => IsTexas ? TexasLookupFiles : [];
+
+    private static readonly IReadOnlyList<LookupFile> TexasLookupFiles =
+    [
+        Common.LookupFiles.Hit("tcic.wanted-person", "TCIC wanted persons"),
+        Common.LookupFiles.Hit("tcic.missing-person", "TCIC missing persons"),
+        Common.LookupFiles.Hit("tcic.protection-order", "TCIC protection orders"),
+        Common.LookupFiles.Hit("tcic.stolen-vehicle", "TCIC stolen vehicles"),
+        Common.LookupFiles.Hit("tcic.stolen-license-plate", "TCIC stolen license plates"),
+        Common.LookupFiles.Hit("tcic.stolen-gun", "TCIC stolen guns"),
+        Common.LookupFiles.Hit("tcic.stolen-article", "TCIC stolen articles"),
+        Common.LookupFiles.Hit("tcic.stolen-boat", "TCIC stolen boats"),
+        Common.LookupFiles.Vehicle("tx.driver-license", "Texas driver license records"),
+        Common.LookupFiles.Vehicle("tx.vehicle-registration", "Texas vehicle registration records"),
+    ];
+
     /// <summary>The law that requires the notice of alternatives to paying the fine on a citation, where it is on file.</summary>
     public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
 

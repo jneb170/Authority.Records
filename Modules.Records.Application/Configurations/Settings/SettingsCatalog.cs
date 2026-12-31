@@ -185,6 +185,24 @@ public static class SettingsCatalog
         Permission = Abstractions.Permissions.InterfaceConfigure,
     };
 
+    /// <summary>A whole number of the state and national lookups (roadmap 1G.1), changed with their own permission.</summary>
+    private static SettingDefinition LookupWholeNumber(
+        string key, string title, string description, int min, int max, int defaultValue, Stricter? stricterIs = null) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Lookups,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        Minimum = min,
+        Maximum = max,
+        DefaultFor = _ => defaultValue.ToString(),
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(min, max, $"{key} must be a whole number between {min} and {max}."),
+        StricterIs = stricterIs,
+        Permission = Abstractions.Permissions.LookupConfigure,
+    };
+
     /// <summary>
     /// A keyboard shortcut (roadmap 3.11, D12). Its reader takes a stored value as it is: the shortcuts were saved without a
     /// rule before they were settings, and one the rules would refuse today is still the shortcut its officers use.
@@ -2621,6 +2639,37 @@ public static class SettingsCatalog
             // Who may switch the rule off decides who may put a change live by themselves (D35).
             Permission = Abstractions.Permissions.InterfaceActivate,
         },
+
+        // ---- State and national lookups (roadmap 1G.1, Documents/specs/1G.1-state-and-national-lookups.md, "Settings") ----
+        new()
+        {
+            Key = ConfigurationKeys.LookupReasonRequired,
+            Area = SettingAreas.Lookups,
+            Title = "Every lookup needs a reason",
+            Description = "On: whoever runs a lookup names the record it is for or types why. Off: they may leave it out. The reason is kept with the lookup, " +
+                          "encrypted, for the agency's coordinator and an auditor.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: a record or a typed reason"), (AttachmentSettingValues.Off, "Off: the reason may be left out")),
+            DefaultFor = _ => ConfigurationKeys.DefaultLookupReasonRequired,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.LookupReasonRequired, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+            Permission = Abstractions.Permissions.LookupConfigure,
+        },
+        LookupWholeNumber(ConfigurationKeys.LookupWaitSeconds, "Seconds to wait for each source",
+            "How many seconds the state and national files are waited for. A file that is silent then shows \"no answer in time\", which is not \"no record\". " +
+            "An answer that comes later is still shown while the answers are held.",
+            ConfigurationKeys.MinLookupWaitSeconds, ConfigurationKeys.MaxLookupWaitSeconds, ConfigurationKeys.DefaultLookupWaitSeconds),
+        LookupWholeNumber(ConfigurationKeys.LookupAnswerMinutes, "Minutes the answers can be read",
+            "How many minutes the answers to a lookup can be read by the person who asked, after the last one came. Then they are gone: nothing of an answer is " +
+            "kept. Never longer than an hour from the lookup.",
+            ConfigurationKeys.MinLookupAnswerMinutes, ConfigurationKeys.MaxLookupAnswerMinutes, ConfigurationKeys.DefaultLookupAnswerMinutes, Stricter.Lower),
+        LookupWholeNumber(ConfigurationKeys.LookupsPerHour, "Lookups one person may run in an hour",
+            "How many lookups one person may run in an hour. Each is a logged transaction on the state's system in that person's name.",
+            ConfigurationKeys.MinLookupsPerHour, ConfigurationKeys.MaxLookupsPerHour, ConfigurationKeys.DefaultLookupsPerHour, Stricter.Lower),
+        LookupWholeNumber(ConfigurationKeys.LookupExpiryWarningDays, "Days of warning before an operator's date runs out",
+            "How many days before a certification or a year of security training runs out the operator list says so. On the day after it runs out the person " +
+            "can run no lookup.",
+            ConfigurationKeys.MinLookupExpiryWarningDays, ConfigurationKeys.MaxLookupExpiryWarningDays, ConfigurationKeys.DefaultLookupExpiryWarningDays),
 
         // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
         new()

@@ -33,6 +33,9 @@ internal static class AuditLogQueryExecutor
 
         if (!managesAudit)
             query = WithoutAuditManagement(db, query);
+        // Who looked whom up in the state system, which the lookup log tells only to who holds its permission.
+        if (!AuditLogLookups.MayBeToldWhoAsked(currentUser))
+            query = AuditLogLookups.WithoutThem(query);
 
         // Victim pseudonyms (roadmap 1.27 PR 3): rows tied to an incident with one in force, for a reader who may not see the
         // victim's name there, are withheld from the page and the text search, and so are the rows about name records, every

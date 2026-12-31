@@ -17,10 +17,10 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
-| `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
-| `AuditSubject.cs` | 7-258 | `AuditSubjects` (17), `IAuditSubjectSource` (240), `IAuditSubjects` (246; `SaysHowMany`), `IAuditSubject` (255) | Record types; the request, response and item interfaces. |
+| `AuditRedactAttribute.cs` | 4-109 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (94) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
+| `AuditSubject.cs` | 7-266 | `AuditSubjects` (17), `IAuditSubjectSource` (248), `IAuditSubjects` (254; `SaysHowMany`), `IAuditSubject` (263) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
-| `AuditIdentifierTokens.cs` | 25-211 | `Normalize` (78), `Spellings` (105), `Format` (123) | Token shape; a token holds no digit. |
+| `AuditIdentifierTokens.cs` | 25-213 | `Normalize` (80), `Spellings` (107), `Format` (125) | Token shape; a token holds no digit. |
 
 Under `Modules.Records.Application/Common/`:
 
@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 52-336 | `CreateFromDomainEvent` (52), `ScrubTypedTextPayload` (178) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 53-337 | `CreateFromDomainEvent` (53), `ScrubTypedTextPayload` (179) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-129 | `MaskProperties` (94) | What a row's payload keeps of its event: identifiers masked by name, the few kept on purpose, and what is said to have been given alone (`Withheld`). |
 | `Audit/AuditRecordStamp.cs` | 27-165 | `ApplyAsync` (40), `MarkSealedAsync` (143) | Stamps `RestrictedRecordId`, and marks a list's or an export's row with the sealed records it held; the viewer withholds by both. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
@@ -72,9 +72,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-441 | `AuditRead` (359), `AuditManage` (366), `All` (401), `Retired` (437) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-461 | `AuditRead` (378), `AuditManage` (385), `All` (420), `Retired` (457) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-231 | `AllowedFor` (158), `Grant` (186) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-456 | `RestrictedAccess` (334), `For` (390), `ScopeFor` (398), `LockedFor` (402) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-483 | `RestrictedAccess` (352), `For` (417), `ScopeFor` (425), `LockedFor` (429) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 17-74 | `Handle` (32) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density, shortcuts, starting screen and lists (`OwnAccountRequestAttribute`, roadmap 3.11). First of all, a call with an outside system's key sends only what is marked `InterfaceCallerRequestAttribute`, and nobody else sends that (1G.0 PR 3). |
@@ -95,7 +95,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Persistence/AppDbContext.cs` | 893-1062 | `SaveChangesAsync` (893), `Collect` (1039), `ApplyAsync` (1056) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1777-1828 | `ApplyGlobalFilters` (1777) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 1782-1833 | `ApplyGlobalFilters` (1782) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-69 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 171-352 | `Collect` (171), `ApplyAsync` (352) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
@@ -106,7 +106,7 @@ Under `Shared.Infrastructure/`:
 | `Identity/PasswordRecheck.cs`, `Identity/DemoAccounts.cs` | A password that signs in, looked at again (roadmap 1.5 PR 6b-2, D14): on the banned list (`IsListedAsync`, at the first step; after a new list or 90 days) or older than the primary agency's `PasswordMaxAgeDays` (`RequireAsync`, before the session is issued). Only the outcome crosses to the second step, in its cookie (`Carry`, `WasListedAsync`). An account whose security stamp has changed since the first step starts its sign-in again. Called by `AuditingSignInManager` alone. |
 | `Identity/RecordsPasswordValidator.cs`, `Identity/AccountRules.cs`, `Identity/BannedPasswords/BannedPasswordList.cs`, `Identity/PwnedPasswordsRangeCheck.cs` | The password rules (roadmap 1.5 PR 6a, D13): the only `IPasswordValidator` (registered in `AddRecordsIdentity`), so an account's creation, a reset and a change all meet them; the primary agency's `PasswordMinimumLength` and `PasswordMaxAgeDays` (`IAccountRules`, D8); the bundled list (`passwords.txt.gz`, `version.txt`, read once); the optional range check (`Authentication:PasswordRangeCheck`). The demo exemption (D16) only while `Demo:Enabled`. |
 
-Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:200-221` (`AddPrincipalOnlyTenancy`); pages and circuits get `BlazorTenantProvider`, which follows the same session's agency through the classic header's `Modules.Records.UI/Services/ActiveAgencyContext.cs` (D19; `MainLayout.razor`'s `FollowSessionAgencyAsync` reloads a page whose session has moved). The request's agency is put on it by `Modules.Records.UI/Middleware/SessionStateMiddleware.cs` (`InvokeAsync`); the page's stated agency is checked by `Modules.Records.UI/Api/ApiActiveAgencyFilter.cs` (409 `agency-changed`).
+Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:206-227` (`AddPrincipalOnlyTenancy`); pages and circuits get `BlazorTenantProvider`, which follows the same session's agency through the classic header's `Modules.Records.UI/Services/ActiveAgencyContext.cs` (D19; `MainLayout.razor`'s `FollowSessionAgencyAsync` reloads a page whose session has moved). The request's agency is put on it by `Modules.Records.UI/Middleware/SessionStateMiddleware.cs` (`InvokeAsync`); the page's stated agency is checked by `Modules.Records.UI/Api/ApiActiveAgencyFilter.cs` (409 `agency-changed`).
 
 ## Entry points
 
