@@ -1,12 +1,14 @@
 // One role of the agency (roadmap 1.3R PR 6): what it grants, what that lets somebody do, how it stands to its default, and its
 // name. A change is gathered on the screen and saved whole, against the version it was made on: a role somebody else changed
 // meanwhile is never written over unseen (R6). Before a save that takes away what the editor could not give back it says so,
-// naming who could (R19); one that opens restricted access asks (R10). The server decides everything else, and words it.
+// naming who could (R19); one that opens restricted access asks (R10). Beside it, who holds the role (PR 7). The server decides
+// everything else, and words it. Whoever reviews access, and edits no role, reads it on RoleReview.tsx.
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Archive, ArchiveRestore, Pencil, Save, Undo2 } from 'lucide-react';
-import { useCurrentUser } from '../../auth/session';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PageHeader } from '../../components/PageHeader';
@@ -49,13 +51,24 @@ import {
   type Lost,
 } from './roleEditor';
 import { RoleGrantEditor } from './RoleGrantEditor';
+import { RoleBadges, RolesBreadcrumb } from './RoleBadges';
+import { RoleHolders } from './RoleHolders';
 import { RolePreview } from './RolePreview';
-import { RoleBadges } from './RolesScreen';
+import { RoleReview } from './RoleReview';
 import { count, describe } from './roleWords';
 import './roleNotice';
 import styles from './roles.module.css';
 
 export function RoleScreen({ roleKey }: { roleKey: string }) {
+  const user = useCurrentUser();
+  return !hasPermission(user, Permissions.adminRoles) && hasPermission(user, Permissions.auditRead) ? (
+    <RoleReview roleKey={roleKey} />
+  ) : (
+    <EditedRole roleKey={roleKey} />
+  );
+}
+
+function EditedRole({ roleKey }: { roleKey: string }) {
   const roles = useQuery(allRolesQuery);
   const catalog = useQuery(permissionCatalogQuery);
   const role = roles.data?.roles.find((r) => r.name === roleKey);
@@ -71,23 +84,12 @@ export function RoleScreen({ roleKey }: { roleKey: string }) {
   const error = roles.error ?? catalog.error;
   return (
     <>
-      <Breadcrumb>{title}</Breadcrumb>
+      <RolesBreadcrumb>{title}</RolesBreadcrumb>
       <PageHeader eyebrow="Administration" title={title} />
       {error ? <ProblemMessage error={error} action="Could not load the role" /> : <p role="status">Loading the role…</p>}
     </>
   );
 }
-
-export const Breadcrumb = ({ children }: { children: string }) => (
-  <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
-    <ol>
-      <li>
-        <Link to="/admin/roles">Roles</Link>
-      </li>
-      <li aria-current="page">{children}</li>
-    </ol>
-  </nav>
-);
 
 /** A question asked before a change, about the role at a `version`: what it says is true of that one only. */
 type Question =
@@ -211,7 +213,7 @@ function RoleEditor({
       },
     );
   const save = () => {
-    const lost = cannotGiveBack(catalog, roles, user.roles, role, now);
+    const lost = cannotGiveBack(catalog, roles, role, now);
     if (lost.length > 0) setQuestion({ kind: 'save', version: role.version, lost });
     else void sendGrants();
   };
@@ -263,7 +265,7 @@ function RoleEditor({
 
   return (
     <>
-      <Breadcrumb>{role.displayName}</Breadcrumb>
+      <RolesBreadcrumb>{role.displayName}</RolesBreadcrumb>
       <PageHeader
         eyebrow="Administration"
         title={role.displayName}
@@ -405,12 +407,15 @@ function RoleEditor({
                       setQuestion({
                         kind: 'reset',
                         version: role.version,
-                        lost: cannotGiveBack(catalog, roles, user.roles, role, defaults),
+                        lost: cannotGiveBack(catalog, roles, role, defaults),
                       }),
                   })}
             />
           </div>
-          <RolePreview role={role} grants={asPreviewed} catalog={catalog} />
+          <div className={styles.sections}>
+            <RoleHolders roleKey={role.name} reader="manager" />
+            <RolePreview role={role} grants={asPreviewed} catalog={catalog} />
+          </div>
         </div>
       </div>
 

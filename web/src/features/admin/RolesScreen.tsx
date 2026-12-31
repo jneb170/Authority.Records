@@ -1,5 +1,6 @@
 // The agency's roles (roadmap 1.3R PR 6): the default ones, those it made and those it retired, each marked with how it stands
-// to its default. For holders of admin.roles (R23); the route answers "Page not found" to anyone else.
+// to its default. For holders of admin.roles (R23), and read-only for whoever reviews access (audit.read; PR 7), from a read of
+// their own; the route answers "Page not found" to anyone else.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -8,40 +9,30 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { allRolesQuery, type AgencyRole } from './api';
+import { allRolesQuery, reviewRolesQuery, type AgencyRole, type ReviewRole } from './api';
+import { RoleBadges } from './RoleBadges';
 import { isCustom } from './roleEditor';
 import styles from './roles.module.css';
 
-/** How a role stands, as text on a tinted pill: the words carry it. */
-export function RoleBadges({ role }: { role: AgencyRole }) {
-  const pending = role.pending.length;
-  // A custom role never follows a default, so it is never "changed" from one.
-  const changed = !isCustom(role) && role.isCustomized;
-  if (!isCustom(role) && !changed && !role.isRetired && pending === 0) return null;
-  return (
-    <span className={styles.badges}>
-      {isCustom(role) && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Custom</span>}
-      {changed && <span className={styles.badge}>Changed</span>}
-      {role.isRetired && <span className={`${styles.badge} ${styles.badgeNeutral}`}>Retired</span>}
-      {pending > 0 && (
-        <span className={`${styles.badge} ${styles.badgeWarning}`}>
-          {pending === 1 ? '1 new in the default' : `${pending} new in the default`}
-        </span>
-      )}
-    </span>
-  );
-}
+/** What the list shows of a role; the access review is not told what its editors are: what is new in the default, or a notice. */
+type ListedRole = Pick<AgencyRole, 'name' | 'displayName' | 'description' | 'kind' | 'isCustomized' | 'isRetired'> &
+  Partial<Pick<AgencyRole, 'pending' | 'notice'>>;
+const asListed = ({ role, ...rest }: ReviewRole): ListedRole => ({ name: role, ...rest });
 
 export function RolesScreen() {
   const user = useCurrentUser();
   const canManage = hasPermission(user, Permissions.adminRoles);
-  const { data, error } = useQuery({ ...allRolesQuery, enabled: canManage });
+  const canReview = !canManage && hasPermission(user, Permissions.auditRead);
+  const editors = useQuery({ ...allRolesQuery, enabled: canManage });
+  const review = useQuery({ ...reviewRolesQuery, enabled: canReview });
+  const error = editors.error ?? review.error;
+  const roles: ListedRole[] | undefined = canManage ? editors.data?.roles : review.data?.map(asListed);
 
   useEffect(() => {
     document.title = 'Roles — Authority Records';
   }, []);
 
-  const active = data?.roles.filter((r) => !r.isRetired) ?? [];
+  const active = roles?.filter((r) => !r.isRetired) ?? [];
   return (
     <>
       <PageHeader
@@ -58,15 +49,19 @@ export function RolesScreen() {
         }
       />
       <div className={styles.note}>
-        <p>
-          A change applies at once to everyone who holds the role. Give standard roles on Users; giving your agency’s
-          own roles comes with a later update. Starting screens are on{' '}
-          <Link to="/admin/roles/settings">Settings by role</Link>.
-        </p>
+        {canManage ? (
+          <p>
+            A change applies at once to everyone who holds the role. Give a standard role for good on Users, and any role for
+            some days, or one of your agency’s own, on the person’s page in Personnel. Starting screens are on{' '}
+            <Link to="/admin/roles/settings">Settings by role</Link>.
+          </p>
+        ) : (
+          <p>Open a role to see what it holds and who holds it.</p>
+        )}
       </div>
-      {!canManage ? (
-        <p className={styles.note}>Your role cannot manage the agency&rsquo;s roles.</p>
-      ) : data ? (
+      {!canManage && !canReview ? (
+        <p className={styles.note}>Your role cannot open the agency&rsquo;s roles.</p>
+      ) : roles ? (
         <div className={styles.sections}>
           <RoleList title="Standard roles" roles={active.filter((r) => !isCustom(r))} />
           <RoleList
@@ -76,7 +71,7 @@ export function RolesScreen() {
           />
           <RoleList
             title="Retired roles"
-            roles={data.roles.filter((r) => r.isRetired)}
+            roles={roles.filter((r) => r.isRetired)}
             none="None. A role nobody needs can be retired: it then grants nothing, and is kept for the history."
           />
         </div>
@@ -89,7 +84,7 @@ export function RolesScreen() {
   );
 }
 
-function RoleList({ title, roles, none }: { title: string; roles: AgencyRole[]; none?: string }) {
+function RoleList({ title, roles, none }: { title: string; roles: ListedRole[]; none?: string }) {
   return (
     <section aria-label={title} className={styles.section}>
       <h2>{title}</h2>

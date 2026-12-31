@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
 import type { CurrentUser } from '../../auth/session';
 import type { OrgUnit, Personnel, Shift, UnitAssignment } from './api';
 
@@ -47,7 +48,14 @@ vi.mock('./dates', async (original) => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  personnelQuery: { queryKey: ['admin', 'personnel'], queryFn: () => mock.personnel() },
+  personQuery: (userId: string) => ({
+    queryKey: ['admin', 'personnel', userId, 'person'],
+    queryFn: async () => {
+      const found = (await mock.personnel()).find((p) => p.userId === userId);
+      if (!found) throw new ApiProblem(404, { status: 404, code: 'not-found', detail: 'User not found.' });
+      return found;
+    },
+  }),
   userAssignmentsQuery: (userId: string) => ({
     queryKey: ['admin', 'personnel', userId, 'assignments'],
     queryFn: () => mock.assignments(userId),
@@ -263,6 +271,8 @@ describe('the person screen', () => {
       // The person's assignments sit under the personnel key, the members of a unit under the units key.
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'personnel'] });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'units'] });
+      // What they may do follows their units, where the agency organizes access by unit.
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'person-access', P2] });
       invalidate.mockClear();
     };
 
@@ -391,7 +401,11 @@ describe('the person screen', () => {
     const ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
     await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
     await waitFor(() =>
-      expect(mock.end).toHaveBeenLastCalledWith('current', { endsOn: '2026-12-09', expectedVersion: 4, confirmRestrictedAccess: true }),
+      expect(mock.end).toHaveBeenLastCalledWith('current', {
+        endsOn: '2026-12-09',
+        expectedVersion: 4,
+        confirmRestrictedAccess: true,
+      }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -409,7 +423,13 @@ describe('the person screen', () => {
     await u.clear(last);
     await u.type(last, '2026-12-05');
     await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
-    await waitFor(() => expect(mock.end).toHaveBeenCalledWith('current', { endsOn: '2026-12-05', expectedVersion: 4, confirmRestrictedAccess: false }));
+    await waitFor(() =>
+      expect(mock.end).toHaveBeenCalledWith('current', {
+        endsOn: '2026-12-05',
+        expectedVersion: 4,
+        confirmRestrictedAccess: false,
+      }),
+    );
     expect(await screen.findByText('The assignment to Patrol ends on Dec 5, 2026, its last day.')).toBeInTheDocument();
   });
 
@@ -419,7 +439,8 @@ describe('the person screen', () => {
         title: 'Changed by someone else',
         status: 409,
         code: 'concurrency',
-        detail: "Someone else changed this person's assignments since you read them. Read them again, then make your change.",
+        detail:
+          "Someone else changed this person's assignments since you read them. Read them again, then make your change.",
       }),
     );
     const u = userEvent.setup();
@@ -433,7 +454,11 @@ describe('the person screen', () => {
     expect(await within(dialog).findByText(/^Nov 1, 2026 to Dec 24, 2026\./)).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
     await waitFor(() =>
-      expect(mock.end).toHaveBeenLastCalledWith('current', { endsOn: '2026-12-09', expectedVersion: 5, confirmRestrictedAccess: false }),
+      expect(mock.end).toHaveBeenLastCalledWith('current', {
+        endsOn: '2026-12-09',
+        expectedVersion: 5,
+        confirmRestrictedAccess: false,
+      }),
     );
   });
 
@@ -559,9 +584,11 @@ describe('the person screen', () => {
 
     await u.clear(badge);
     await u.type(badge, '4471');
+    expect(unsavedChanges.any()).toBe(true);
     await u.click(save);
     expect(mock.badge).toHaveBeenCalledWith(P2, '4471');
     expect(await screen.findByText("Zoe Hart's badge or ID number is saved.")).toBeInTheDocument();
+    expect(unsavedChanges.any()).toBe(false);
 
     await u.clear(badge);
     await u.click(screen.getByRole('button', { name: 'Save badge or ID number' }));

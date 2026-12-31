@@ -2,7 +2,8 @@
 // units, shifts, who is assigned where, a unit's default restriction (RestrictionApiEndpoints.cs), the reads the
 // unit-scope readiness panel needs (R25), and the agency's modules (ModuleApiEndpoints.cs). The structure needs
 // admin.org, a unit's default restriction record.restrict, the roles and the modules admin.roles; reading the units,
-// shifts and settings needs config.read. The server refuses every request on its own. Each change takes its body as one
+// shifts and settings needs config.read. Who holds which role in the agency (PR 7; RoleAssignmentApiEndpoints.cs) is read by
+// whoever manages users, admin.users, and by whoever reviews access, audit.read, from reads of their own (AccessReviewApiEndpoints.cs). The server refuses every request on its own. Each change takes its body as one
 // object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess) changes no call site. Dates are agency-local
 // calendar dates (`yyyy-MM-dd`).
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
@@ -31,20 +32,48 @@ export type AgencyModule = components['schemas']['AgencyModuleDto'];
 export type SetModuleRequest = components['schemas']['SetAgencyModuleRequest'];
 export type SetModuleUnitsRequest = components['schemas']['SetModuleUnitsRequest'];
 
+export type PersonRoles = components['schemas']['UserRoleAssignmentsDto'];
+export type RoleAssignment = components['schemas']['RoleAssignmentDto'];
+export type StandingRole = components['schemas']['StandingRoleDto'];
+export type HeldRole = components['schemas']['HeldRoleDto'];
+export type Affiliation = components['schemas']['UserAffiliation'];
+export type EffectiveAccess = components['schemas']['EffectiveAccessDto'];
+export type EffectivePermission = components['schemas']['EffectivePermissionDto'];
+export type ReviewPerson = components['schemas']['ReviewPersonDto'];
+export type ReviewRole = components['schemas']['ReviewRoleDto'];
+export type RoleHolders = components['schemas']['RoleHoldersDto'];
+export type RoleHolder = components['schemas']['RoleHolderDto'];
+export type AssignRoleRequest = components['schemas']['AssignRoleRequest'];
+export type RoleToGive = components['schemas']['UserRoleOptionDto'];
+
+/** Which of two reads of the same thing: the one of whoever manages it, or the access review's (audit.read), which says the same. */
+export type Reader = 'manager' | 'reviewer';
+
 export const adminKeys = {
   all: ['admin'] as const,
   units: ['admin', 'units'] as const,
-  members: (unitId: string, on: string, beneath: boolean) => ['admin', 'units', unitId, 'members', on, beneath] as const,
+  members: (unitId: string, on: string, beneath: boolean) =>
+    ['admin', 'units', unitId, 'members', on, beneath] as const,
   shifts: ['admin', 'shifts'] as const,
   personnel: ['admin', 'personnel'] as const,
   // Under personnel: a change of assignments refreshes the list's primary units with the same invalidation.
   assignments: (userId: string) => ['admin', 'personnel', userId, 'assignments'] as const,
+  person: (userId: string) => ['admin', 'personnel', userId, 'person'] as const,
+  personRoles: (userId: string, reader: Reader) => ['admin', 'personnel', userId, 'roles', reader] as const,
+  reviewPeople: ['admin', 'personnel', 'review'] as const,
+  // Not under personnel: each read is a line of the audit trail, so only what changes somebody's access asks for it again.
+  personAccess: (userId: string) => ['admin', 'person-access', userId] as const,
   modules: ['admin', 'modules'] as const,
   settings: ['admin', 'settings'] as const,
   roles: ['admin', 'roles'] as const,
   // Under roles: a change to a role refreshes them all.
   allRoles: ['admin', 'roles', 'all'] as const,
   roleSettings: ['admin', 'roles', 'settings'] as const,
+  reviewRoles: ['admin', 'roles', 'review'] as const,
+  rolesToGive: ['admin', 'roles', 'to-give'] as const,
+  // Not under roles, as below: what a role grants is not who holds it.
+  holders: ['admin', 'role-holders'] as const,
+  roleHolders: (role: string) => ['admin', 'role-holders', role] as const,
   permissions: ['admin', 'permissions'] as const,
   // Not under roles: each read is a line of the audit trail, so a save does not ask again for what it is about to replace.
   rolePreview: (role: string | null, version: number, grants: string) =>
@@ -55,7 +84,8 @@ export const adminKeys = {
 /** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
 export const unitsQuery = queryOptions({
   queryKey: adminKeys.units,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** Who is assigned to the unit on an agency-local date, with the units beneath it when asked. */
@@ -74,13 +104,82 @@ export const unitMembersQuery = (unitId: string, on: string, includeUnitsBeneath
 /** Every shift, inactive ones included. */
 export const shiftsQuery = queryOptions({
   queryKey: adminKeys.shifts,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** The agency's users with their primary unit today, unassigned ones included (admin.org). */
 export const personnelQuery = queryOptions({
   queryKey: adminKeys.personnel,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/personnel', { signal })),
+});
+
+/**
+ * One person's row of that list (admin.org; ruling of 13 December, Q3), so that opening somebody's screen reads nobody else. A demo
+ * visitor's account is in neither, though their roles can be read.
+ */
+export const personQuery = (userId: string) =>
+  queryOptions({
+    queryKey: adminKeys.person(userId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/personnel/{userId}', { params: { path: { userId } }, signal })),
+  });
+
+/**
+ * A person's roles in the agency, the standing ones and those given for dates, with who the person is and whether they are agency
+ * personnel: for whoever manages them (admin.users), or whoever reviews access (audit.read), who may read more people than they manage.
+ */
+export const personRolesQuery = (userId: string, reader: Reader) =>
+  queryOptions({
+    queryKey: adminKeys.personRoles(userId, reader),
+    queryFn: ({ signal }) => {
+      const options = { params: { path: { userId } }, signal };
+      return unwrap(() =>
+        reader === 'manager'
+          ? api.GET('/api/v1/personnel/{userId}/roles', options)
+          : api.GET('/api/v1/access-review/people/{userId}/roles', options),
+      );
+    },
+  });
+
+/**
+ * What a person may do in the agency today, permission by permission: admin.roles, or audit.read's own read. Asked only once its
+ * section is opened, and again after a change of the person made here or once the page was left (a role or a module changed on
+ * another screen changes it too): the audit log has a row for each.
+ */
+export const personAccessQuery = (userId: string, reader: Reader) =>
+  queryOptions({
+    queryKey: [...adminKeys.personAccess(userId), reader] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        reader === 'manager'
+          ? api.GET('/api/v1/users/{id}/access', { params: { path: { id: userId } }, signal })
+          : api.GET('/api/v1/access-review/people/{userId}/access', { params: { path: { userId } }, signal }),
+      ),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
+/** The most people one page of the access review's list gives (ListPaging.MaxPageSize). */
+const reviewPage = 200;
+
+/** Everybody in the agency with the roles they hold and whether they are agency personnel, every page of it (audit.read). */
+export const reviewPeopleQuery = queryOptions({
+  queryKey: adminKeys.reviewPeople,
+  queryFn: async ({ signal }) => {
+    // By id: somebody added between two pages would move another person onto both.
+    const people = new Map<string, ReviewPerson>();
+    for (let page = 1; ; page++) {
+      const read = await unwrap(() =>
+        api.GET('/api/v1/access-review/people', { params: { query: { Page: page, PageSize: reviewPage } }, signal }),
+      );
+      for (const person of read.items) people.set(person.userId, person);
+      // A page past the last one answers with the last.
+      if (read.pageNumber * read.pageSize >= read.totalCount || read.pageNumber < page) return [...people.values()];
+    }
+  },
+  refetchOnWindowFocus: false,
 });
 
 /** Every assignment of a user in the agency, cancelled ones included (admin.org). */
@@ -161,6 +260,53 @@ export const endAssignment = (id: string, body: EndAssignmentRequest) =>
 export const cancelAssignment = (id: string, expectedVersion: number) =>
   unwrap(() => api.DELETE('/api/v1/assignments/{id}', { params: { path: { id }, query: { expectedVersion } } }));
 
+/**
+ * The agency's roles that can be given for dates, its own included and none it has retired (admin.users): `agencyRoles` of the Users
+ * screen's options, asked for here because one feature does not reach into another. `roles` there are the ones held for good.
+ */
+export const rolesToGiveQuery = queryOptions({
+  queryKey: adminKeys.rolesToGive,
+  queryFn: async ({ signal }): Promise<RoleToGive[]> =>
+    (await unwrap(() => api.GET('/api/v1/users/options', { signal }))).agencyRoles,
+});
+
+/** Gives somebody a role in this agency from a day, today or later, until its last day, or with none (`endsOn` null). */
+export const assignRole = (userId: string, body: AssignRoleRequest) =>
+  unwrap(() => api.POST('/api/v1/personnel/{userId}/roles', { params: { path: { userId } }, body }));
+
+/** A nearer last day for a role given to somebody, from the version the person's roles were read at. */
+export const endRoleAssignment = (id: string, endsOn: string, expectedVersion: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/role-assignments/{id}/end', { params: { path: { id } }, body: { endsOn, expectedVersion } }),
+  );
+
+/** Stops a role somebody has now, at once. */
+export const revokeRoleAssignment = (id: string, expectedVersion: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/role-assignments/{id}/revoke', { params: { path: { id } }, body: { expectedVersion } }),
+  );
+
+/** Calls off a role before it starts, or on its first day; it stays in the history as cancelled. */
+export const cancelRoleAssignment = (id: string, expectedVersion: number) =>
+  unwrap(() => api.DELETE('/api/v1/role-assignments/{id}', { params: { path: { id }, query: { expectedVersion } } }));
+
+/** Says whether somebody is agency personnel, or, with null, takes back what was said (R27). */
+export const setAffiliation = (userId: string, affiliation: Affiliation) =>
+  unwrap(() =>
+    api.PUT('/api/v1/personnel/{userId}/affiliation', { params: { path: { userId } }, body: { affiliation } }),
+  );
+
+/**
+ * After a change to somebody's roles or units: their page and the personnel list, who holds each role, and, where its section is
+ * open, what they may do today.
+ */
+export const refreshPerson = (client: QueryClient, userId: string) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: adminKeys.personnel }),
+    client.invalidateQueries({ queryKey: adminKeys.personAccess(userId) }),
+    client.invalidateQueries({ queryKey: adminKeys.holders }),
+  ]);
+
 /** Switches a module on or off for the agency, from the version the list returned; answers the new version. */
 export const setModule = (key: string, body: SetModuleRequest) =>
   unwrap(() => api.PUT('/api/v1/modules/{key}', { params: { path: { key } }, body }));
@@ -184,6 +330,28 @@ export const allRolesQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() => api.GET('/api/v1/roles', { params: { query: { includeRetired: true } }, signal })),
 });
+
+/** The same roles for whoever reviews access (audit.read), each permission in words, since that reader can't read the catalogue. */
+export const reviewRolesQuery = queryOptions({
+  queryKey: adminKeys.reviewRoles,
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/access-review/roles', { params: { query: { includeRetired: true } }, signal })),
+});
+
+/** Who holds a role on a day: today in the agency when `on` is null, or a later one. Each read is a row of the audit log. */
+export const roleHoldersQuery = (role: string, on: string | null, reader: Reader) =>
+  queryOptions({
+    queryKey: [...adminKeys.roleHolders(role), on, reader] as const,
+    queryFn: ({ signal }) => {
+      const options = { params: { path: { role }, query: on === null ? {} : { on } }, signal };
+      return unwrap(() =>
+        reader === 'manager'
+          ? api.GET('/api/v1/roles/{role}/holders', options)
+          : api.GET('/api/v1/access-review/roles/{role}/holders', options),
+      );
+    },
+    refetchOnWindowFocus: false,
+  });
 
 /** Every permission an agency's roles may hold, with its module, words, scopes and needs: the code's, the same everywhere. */
 export const permissionCatalogQuery = queryOptions({

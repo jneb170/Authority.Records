@@ -123,13 +123,15 @@ describe('what the editor could not give back', () => {
   const officer = role('Officer', {
     grants: { 'incident.read': 'agency', 'incident.write': 'unit', 'incident.approve': 'agency' },
   });
+  /** The roles as the server gives them to an editor who holds these for good. */
+  const held = (roles: AgencyRole[], holds: string[]) => roles.map((r) => ({ ...r, heldForGood: holds.includes(r.name) }));
   const lost = (holds: string[], of: AgencyRole, after: Record<string, string>, roles = [admin, officer]) =>
-    cannotGiveBack(catalog, roles, holds, of, after).map(({ permission, scope }) => ({ permission, scope }));
+    cannotGiveBack(catalog, held(roles, holds), of, after).map(({ permission, scope }) => ({ permission, scope }));
 
   it('says why: not held, held through this very role, or held less widely', () => {
     const all = [admin, officer, role('Own', { grants: { 'incident.read': 'agency', 'incident.write': 'own' } })];
     const why = (holds: string[], after: Record<string, string>) =>
-      cannotGiveBack(catalog, all, holds, officer, { 'incident.approve': 'agency', ...after }).find((l) => l.permission === 'incident.write');
+      cannotGiveBack(catalog, held(all, holds), officer, { 'incident.approve': 'agency', ...after }).find((l) => l.permission === 'incident.write');
     expect(why(['Admin'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: false, youHold: null });
     expect(why(['Own'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: false, youHold: 'own' });
     expect(why(['Officer'], { 'incident.read': 'agency' })).toMatchObject({ throughThisRole: true, youHold: null });

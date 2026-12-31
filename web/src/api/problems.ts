@@ -31,6 +31,8 @@ export interface ProblemDetails {
   problems?: { code: string; message: string }[];
   /** With a change that opens restricted access unconfirmed (422 `confirmation-required`), the permissions it opens. */
   permissions?: string[];
+  /** With a change that would leave the agency with no administrator (409 `last-administrator`), the first day without one (`yyyy-MM-dd`). */
+  date?: string;
   /** With `permissions`: each one's area and description, and for restricted access the reason it is kept apart. */
   opens?: OpenedPermission[];
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
@@ -114,6 +116,10 @@ export const ProblemCodes = {
    * R10). Nothing was saved: `opens` says what it gives, and the change is sent again with `confirmRestrictedAccess`.
    */
   confirmationRequired: 'confirmation-required',
+  /** 409: the change would leave the agency with no administrator on a day, today or later (1.3R, R14): `date` is the first. */
+  lastAdministrator: 'last-administrator',
+  /** 422: the agency has retired the role (1.3R, R5), so it is neither changed nor given. */
+  roleRetired: 'role-retired',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */

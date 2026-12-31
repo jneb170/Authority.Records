@@ -17,7 +17,7 @@ import { allRolesQuery, createRole, permissionCatalogQuery, refreshRoles, rolePr
 import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import { roleServerFields } from './RoleDetailsDialog';
 import { copyWithout, descriptionError, grantsOf, nameError, roleLimits, scopeName, toGrantList } from './roleEditor';
-import { Breadcrumb } from './RoleScreen';
+import { RolesBreadcrumb } from './RoleBadges';
 import { describe } from './roleWords';
 import { serverErrors, type FieldErrors } from './structureForms';
 import './roleNotice';
@@ -94,7 +94,7 @@ export function RoleNewScreen() {
       await navigate({
         to: '/admin/roles/$role',
         params: { role: made.role },
-        state: { roleNotice: `${name.trim()} is made. Nobody holds it yet. The screen for giving it to people comes with a later update.` },
+        state: { roleNotice: `${name.trim()} is made. Nobody holds it yet. Give it to people on their pages in Personnel.` },
       });
     } catch (err) {
       const refused = serverErrors(err, roleServerFields);
@@ -111,7 +111,7 @@ export function RoleNewScreen() {
   const loadError = roles.error ?? catalog.error;
   return (
     <>
-      <Breadcrumb>New role</Breadcrumb>
+      <RolesBreadcrumb>New role</RolesBreadcrumb>
       <PageHeader eyebrow="Administration" title="New role" meta="A role of the agency’s own" />
       {loadError ? (
         <ProblemMessage error={loadError} action="Could not load the roles" />

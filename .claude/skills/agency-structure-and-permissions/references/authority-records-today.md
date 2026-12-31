@@ -187,11 +187,11 @@ they belong to), a role, default or the agency's own, can be given in one agency
 good (`RoleAssignment` in the accounts database). `UserRoleAccount.RolesIn(agency, day)` holds both, and every check answers from it for
 the agency's own day (`IUserAgencyRoles`), so a role starts and ends by itself. It is ended (only nearer), revoked at once or
 cancelled before it starts; a role given or taken today also ends the person's sessions. Nobody gives what they do not hold on every
-day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Through the API until
-the person screen (PR 7). Not yet: standing roles are not per agency (PR 8a).
+day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Set on the
+person's screen (PR 7, `/app/admin/personnel/{userId}`). Not yet: standing roles are not per agency (PR 8a).
 
 **Agency or non-agency personnel (1.3R PR 5c, CJIS IA-4(4)).** Each agency marks each of its people as its own personnel or not
-(`IUserAffiliations`, `UserAgencyAttributes` in the accounts database; unset until somebody says). `admin.users` sets it through the API,
+(`IUserAffiliations`, `UserAgencyAttributes` in the accounts database; unset until somebody says). `admin.users` sets it on the person's screen,
 never one's own; it shows with a person's roles and effective access, in the personnel list (`admin.org` with `admin.users`) and in the
 access review's list of people (`audit.read`). It decides nothing about access: do not read it in a check. It
 goes when the person leaves the agency.
@@ -272,7 +272,8 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 (`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). The structure has React screens at
 `/app/admin/units` (the tree, a unit's panel, its default restriction for `record.restrict` holders, members on a date,
 the unit-scope readiness panel), `/app/admin/shifts`, `/app/admin/personnel` and a person's unit assignments
-(`/app/admin/personnel/{userId}`: add, end, cancel; read-only on one's own), on `admin.org`, and `/app/admin/modules`
+(`/app/admin/personnel/{userId}`: add, end, cancel; read-only on one's own; beside their roles, marker and effective access since
+PR 7, each to its own permission), on `admin.org`, and `/app/admin/modules`
 (switch, limit to units) on `admin.roles` (1.3R PR 2, `web/src/features/admin/`). What the structure opens is confirmed as a
 role edit is (R10, 1.3R PR 4a, `StructureConfirmation`): a module switched on, its limit widened or lifted, a unit moved or
 a person assigned under a unit it is limited to, a later last day, and `OrganizationScope` back to `AgencyWide` are refused

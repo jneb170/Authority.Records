@@ -109,13 +109,16 @@ describe('visibleNavigation', () => {
     expect(sections(['admin.org']).map((s) => [s.group, s.title])).toEqual([['Administration', 'People and access']]);
     // Users, roles and restricted access open none: the structure is admin.org's alone.
     for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read', 'audit.read']) {
-      for (const entry of ['Units', 'Shifts', 'Personnel']) expect(labels([other])).not.toContain(entry);
+      for (const entry of ['Units', 'Shifts']) expect(labels([other])).not.toContain(entry);
+      // Whoever reviews access reads the personnel and the roles (PR 7), and changes nothing there.
+      expect(labels([other]).includes('Personnel')).toBe(other === 'audit.read');
+      expect(labels([other]).includes('Roles')).toBe(other === 'admin.roles' || other === 'audit.read');
     }
   });
 
   it('shows Modules and Settings by role in Administration to a holder of admin.roles only (1.3R, R23)', () => {
     expect(labels(['admin.roles'])).toEqual(['Roles', 'Settings by role', 'Modules']);
-    for (const other of ['admin.org', 'admin.users', 'admin.config', 'config.read']) {
+    for (const other of ['admin.org', 'admin.users', 'admin.config', 'config.read', 'audit.read']) {
       for (const entry of ['Settings by role', 'Modules']) expect(labels([other])).not.toContain(entry);
     }
     expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Settings by role', 'Modules']);
