@@ -4,6 +4,7 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
+import { isProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -33,7 +34,10 @@ export function PersonAccess({ userId, name, reader }: { userId: string; name: s
         <p className={styles.note}>Every permission, and the role it comes from. The audit log records who looks.</p>
       )}
       <div id={bodyId} className={styles.section} hidden={!open}>
-        {access.error ? (
+        {isProblem(access.error) && access.error.code === ProblemCodes.notFound ? (
+          // The demo's shared account is nobody's to review: the page reads its roles, and this has nothing to say.
+          <p className={styles.note}>What this person may do is not shown here.</p>
+        ) : access.error ? (
           <ProblemMessage error={access.error} action="Could not work out what they may do" />
         ) : !access.data ? (
           <p role="status">Working it out…</p>

@@ -228,8 +228,9 @@ function RolesSection({
             ? undefined
             : 'You do not manage this person’s roles.';
   // The settings say only which zone a role was given in and what ends soon: a role of the agency's own may not read them
-  // (config.read), and whoever holds it still sees the roles, and changes them where the server lets them.
-  const settingsRead = settings.data !== undefined || Boolean(settings.error);
+  // (config.read), and whoever holds it still sees the roles, and changes them where the server lets them. Not `error`,
+  // which a later read of a query with no data clears: that would take the roles, and an open dialog, off the page.
+  const settingsRead = settings.data !== undefined || settings.isFetched;
   // The roles stay on the page when a later read of them fails: said, since a change just made may not show.
   const stale = roles !== undefined && Boolean(error) && !isNotFound(error) && (
     <ProblemMessage error={error} action="Could not read the roles again, so they may have changed" />

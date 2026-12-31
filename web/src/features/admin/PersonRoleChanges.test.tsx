@@ -1,8 +1,8 @@
 // Changing somebody's roles and saying whether they are agency personnel, on the person screen with the API replaced (roadmap 1.3R,
 // PR 7): only the moves the server takes are offered, each says beforehand what signs the person out, each refusal stands where it
 // belongs, and nobody has a choice where the server would refuse one.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { vi } from 'vitest';
@@ -23,6 +23,8 @@ const mock = vi.hoisted(() => ({
   revoke: vi.fn<(id: string, version: number) => Promise<unknown>>(),
   cancel: vi.fn<(id: string, version: number) => Promise<unknown>>(),
   mark: vi.fn<(userId: string, affiliation: Affiliation) => Promise<unknown>>(),
+  settings: vi.fn<() => unknown>(),
+  readSettings: vi.fn<() => Promise<never>>(),
   permissions: [] as string[],
 }));
 
@@ -34,12 +36,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
 }));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
-vi.mock('../../api/agency', () => ({
-  useAgencySettings: () => ({
-    data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: 14 },
-    error: null,
-  }),
-}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => mock.settings() }));
 vi.mock('./api', async (original) => {
   const api = await original<typeof import('./api')>();
   return {
@@ -131,8 +128,14 @@ const press = async (u: User, displayName: string, name: RegExp) => {
   await u.click(button);
 };
 
+const readable = { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: 14 }, error: null };
+/** The real query over a read that is refused: what `data`, `error` and `isFetched` do while it is asked again. */
+const useRefusedSettings = () => useQuery({ queryKey: ['agency', 'settings'], queryFn: mock.readSettings });
+
 beforeEach(() => {
   resetUnsavedChangesForTests();
+  mock.settings.mockReset().mockReturnValue(readable);
+  mock.readSettings.mockReset().mockRejectedValue(refusal(403, 'forbidden', 'Not yours to read.'));
   mock.permissions = ['admin.users'];
   mock.roles.mockReset().mockResolvedValue(rolesOf());
   mock.toGive.mockReset().mockResolvedValue([
@@ -635,5 +638,22 @@ describe('who has no choice here', () => {
       'Jurisdiction administrator',
     );
     expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+});
+
+describe('a role that may not read the agency’s settings, while they are asked for again', () => {
+  it('keeps the open dialog on the page', async () => {
+    mock.settings.mockImplementation(useRefusedSettings);
+    withRoles(given('a1', 'Supervisor'));
+    const u = userEvent.setup();
+    show();
+    await press(u, 'Supervisor', /Revoke now/);
+    await screen.findByRole('alertdialog');
+    // As on coming back to the window; this second read never answers, so the page is looked at while it runs.
+    mock.readSettings.mockReturnValue(new Promise<never>(() => {}));
+    act(() => void client.refetchQueries({ queryKey: ['agency', 'settings'] }));
+    await waitFor(() => expect(mock.readSettings).toHaveBeenCalledTimes(2));
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 });

@@ -36,7 +36,7 @@ vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page n
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () =>
     mock.settingsError
-      ? { data: undefined, error: mock.settingsError }
+      ? { data: undefined, error: mock.settingsError, isFetched: true }
       : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays }, error: null },
 }));
 vi.mock('./api', async (original) => {
@@ -476,6 +476,15 @@ describe('what a person may do today', () => {
     await u.click(screen.getByRole('button', { name: 'Hide what Zoe Hart may do today' }));
     await open();
     expect(mock.access.mock.calls).toEqual([[ZOE, 'manager']]);
+  });
+
+  it('says it is not shown for an account the answer leaves out, as the demo’s shared one', async () => {
+    mock.permissions = ['admin.users', 'admin.roles'];
+    mock.access.mockRejectedValue(new ApiProblem(404, { status: 404, code: 'not-found', detail: 'User not found.' }));
+    show();
+    await open();
+    expect(await screen.findByText('What this person may do is not shown here.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('User not found.');
   });
 
   it('is asked again on the next visit to the page: a role or a module may have changed on another screen', async () => {

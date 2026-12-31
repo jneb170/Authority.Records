@@ -13,6 +13,7 @@ const mock = vi.hoisted(() => ({
   holders: vi.fn<(role: string, on: string | null, reader: Reader) => RoleHolder[]>(),
   roles: [] as ReviewRole[],
   permissions: [] as string[],
+  settingsRefused: false,
 }));
 
 vi.mock('../../auth/session', async (original) => ({
@@ -34,7 +35,10 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 vi.mock('../../api/agency', () => ({
-  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: 14 }, error: null }),
+  useAgencySettings: () =>
+    mock.settingsRefused
+      ? { data: undefined, error: null, isFetched: true }
+      : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: 14 }, error: null },
 }));
 vi.mock('./dates', async (original) => ({
   ...(await original<typeof import('./dates')>()),
@@ -111,6 +115,7 @@ beforeEach(() => {
   mock.permissions = ['admin.roles', 'admin.users'];
   mock.holders.mockReset().mockReturnValue([]);
   mock.roles = [auditor];
+  mock.settingsRefused = false;
 });
 
 describe('who holds a role', () => {
@@ -179,6 +184,31 @@ describe('who holds a role', () => {
     expect(mock.holders).toHaveBeenLastCalledWith('Officer', '2027-01-05', 'manager');
     await u.click(screen.getByRole('button', { name: 'Back to today' }));
     expect(await screen.findByText('Nobody today')).toBeInTheDocument();
+  });
+});
+
+describe('who holds a role, to a reader whose role may not read the agency’s settings (config.read)', () => {
+  it('says that the endings are not marked, and still takes a later day from the today the server answered', async () => {
+    mock.settingsRefused = true;
+    const u = userEvent.setup();
+    mock.holders.mockReturnValue([
+      holder('a', 'Avery Cole', { assignmentId: 'x', startsOn: '2026-12-01', endsOn: '2026-12-10' }),
+    ]);
+    show(<RoleHolders roleKey="Officer" reader="reviewer" />);
+    expect((await lines())[0]).not.toHaveTextContent('ends');
+    const line = 'The agency’s settings could not be read, so which of these end soon is not shown.';
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await u.click(screen.getByText('On a later day'));
+    const ask = screen.getByRole('button', { name: 'Show who holds it then' });
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-12-08' } });
+    await u.click(ask);
+    expect(screen.getByText(/^Enter today or a later day\./)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2027-01-05' } });
+    await u.click(ask);
+    expect(await screen.findByText('1 person on Jan 5, 2027')).toBeInTheDocument();
+    expect(screen.queryByText(line)).toBeNull();
+    // Still offered for another day, and judged by the same today.
+    expect(screen.getByRole('button', { name: 'Show who holds it then' })).toBeInTheDocument();
   });
 });
 

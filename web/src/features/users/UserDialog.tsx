@@ -9,7 +9,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
-import { useCurrentUser } from '../../auth/session';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
@@ -84,7 +85,11 @@ export function UserDialog({
   const fieldId = (field: UserField) => `${id}-${field}`;
   const hotkeys = useAgencySettings().data?.hotkeys;
   // The person's page is about the agency the session works in; the list has people of the reader's other agencies too.
-  const { agencyId } = useCurrentUser();
+  const currentUser = useCurrentUser();
+  const { agencyId } = currentUser;
+  // What a person may do is on their page only for whoever edits or reviews the roles (R23).
+  const readsAccess =
+    hasPermission(currentUser, Permissions.adminRoles) || hasPermission(currentUser, Permissions.auditRead);
   const isOfThisAgency = (u: ManagedUser) =>
     agencyId != null && (u.primaryAgencyId === agencyId || u.agencyIds.includes(agencyId));
 
@@ -317,7 +322,11 @@ export function UserDialog({
             )}
             {user && isOfThisAgency(user) && (
               <p className={styles.note}>
-                A role for some days, one of your agency’s own, and what they may do are on{' '}
+                A role for some days
+                {readsAccess
+                  ? ', one of your agency’s own, and what they may do are'
+                  : ' and one of your agency’s own are'}{' '}
+                on{' '}
                 <Link to="/admin/personnel/$userId" params={{ userId: user.id }}>
                   {user.fullName}’s page
                 </Link>

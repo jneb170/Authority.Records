@@ -122,7 +122,8 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
   const error = personnel.error ?? review.error;
   // The settings say only which day it is in the agency and what ends soon. A role of the agency's own may not read them
   // (config.read): whoever holds it still gets the people and the way to each, without what needs the day.
-  const withoutDay = !settings.data && Boolean(settings.error);
+  // Not `error`, which a later read of a query with no data clears: the rows would leave the table while it runs.
+  const withoutDay = !settings.data && settings.isFetched;
   const isLoading = (canOrg && !personnel.data) || (readsReview && !review.data) || (!settings.data && !withoutDay);
 
   useEffect(() => {

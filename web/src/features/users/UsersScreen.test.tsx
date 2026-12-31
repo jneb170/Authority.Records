@@ -29,13 +29,17 @@ const mock = vi.hoisted(() => ({
   removeTemplates: vi.fn(),
   navigate: vi.fn(),
   permissions: [] as string[],
+  /** The agency the session works in: the dialog links to a person's page only for its people. */
+  agencyId: undefined as string | undefined,
 }));
 
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
-  useCurrentUser: () => ({ userId: ME, permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
+  useCurrentUser: () =>
+    ({ userId: ME, agencyId: mock.agencyId, permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
 }));
 vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="/app/admin/personnel">{children}</a>,
   useNavigate: () => mock.navigate,
   useBlocker: () => ({ status: 'idle' }),
 }));
@@ -137,6 +141,7 @@ const row = async (name: string) =>
 
 beforeEach(() => {
   mock.permissions = ['admin.users'];
+  mock.agencyId = undefined;
   mock.list.mockReset().mockResolvedValue(page(users));
   mock.options.mockReset().mockResolvedValue(options);
   mock.create.mockReset().mockResolvedValue({ id: 'u-new', temporaryPassword: PASSWORD });
@@ -155,6 +160,20 @@ afterEach(() => {
 });
 
 describe('the users screen', () => {
+  it.each([
+    [['admin.users'], 'A role for some days and one of your agency’s own are on'],
+    [['admin.users', 'admin.roles'], 'A role for some days, one of your agency’s own, and what they may do are on'],
+    [['admin.users', 'audit.read'], 'A role for some days, one of your agency’s own, and what they may do are on'],
+  ])('points from the dialog to what the person’s page shows a holder of %j', async (permissions, sentence) => {
+    mock.permissions = permissions;
+    mock.agencyId = 'a1';
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Sam Ortiz' });
+    expect(dialog).toHaveTextContent(`${sentence} Sam Ortiz’s page.`);
+  });
+
   it('lists the users the administrator manages, an inactive one dimmed, and passes axe', async () => {
     const { container } = show();
     const dana_ = await row('Dana Rivera');

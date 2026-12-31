@@ -43,20 +43,25 @@ export function RoleHolders({ roleKey, reader }: { roleKey: string; reader: Read
     hasPermission(user, p),
   );
   const settings = useAgencySettings();
-  // The day asked about; null is the agency's today, whichever day that is when it is read.
-  const [on, setOn] = useState<string | null>(null);
+  // The day asked about; null is the agency's today, whichever day that is when it is read. With it, the today the
+  // server answered when it was asked, for a reader whose role may not read the agency's zone (config.read).
+  const [asked, setAsked] = useState<{ on: string; today: string }>();
+  const on = asked?.on ?? null;
   const [all, setAll] = useState(false);
   const holders = useQuery(roleHoldersQuery(roleKey, on, reader));
   const headingId = useId();
   const people = byPerson(holders.data?.holders ?? []);
   const shown = all ? people : people.slice(0, firstHolders);
   const notice = settings.data?.assignmentEndingNoticeDays ?? 0;
+  const today = settings.data ? todayIn(settings.data.timeZoneId) : (asked?.today ?? holders.data?.on);
+  // Not `error`, which a later read of a query with no data clears.
+  const withoutSettings = !settings.data && settings.isFetched;
 
   return (
     <section aria-labelledby={headingId} className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 id={headingId}>Who holds it</h2>
-        {on !== null && <Button onPress={() => setOn(null)}>Back to today</Button>}
+        {on !== null && <Button onPress={() => setAsked(undefined)}>Back to today</Button>}
       </div>
       {holders.error ? (
         <ProblemMessage error={holders.error} action="Could not load who holds the role" />
@@ -68,6 +73,11 @@ export function RoleHolders({ roleKey, reader }: { roleKey: string; reader: Read
             {people.length === 0 ? 'Nobody' : count(people.length, 'person', 'people')}{' '}
             {on === null ? 'today' : `on ${formatDate(on)}`}
           </p>
+          {withoutSettings && on === null && people.length > 0 && (
+            <p className={personStyles.note}>
+              The agency’s settings could not be read, so which of these end soon is not shown.
+            </p>
+          )}
           {people.length > 0 && (
             <ul className={styles.list} aria-labelledby={headingId}>
               {shown.map((p) => (
@@ -99,7 +109,7 @@ export function RoleHolders({ roleKey, reader }: { roleKey: string; reader: Read
           )}
         </>
       )}
-      {settings.data && <AnotherDay today={todayIn(settings.data.timeZoneId)} onAsk={setOn} />}
+      {today !== undefined && <AnotherDay today={today} onAsk={(day) => setAsked({ on: day, today })} />}
     </section>
   );
 }

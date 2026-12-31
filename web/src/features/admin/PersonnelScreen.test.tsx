@@ -1,7 +1,7 @@
 // The personnel list mounted with the API replaced: people with no primary unit today first, then by name; rows open the
 // person screen; inactive accounts only when asked; no e-mail address and no role shown.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -14,6 +14,9 @@ const mock = vi.hoisted(() => ({
   review: vi.fn<() => Promise<ReviewPerson[]>>(),
   noticeDays: 14,
   settingsError: undefined as unknown,
+  /** Set to the real query over a read that is refused, for what happens while it is asked again. */
+  useSettings: undefined as undefined | (() => unknown),
+  readSettings: vi.fn<() => Promise<never>>(),
   navigate: vi.fn(),
   permissions: [] as string[],
 }));
@@ -30,9 +33,11 @@ vi.mock('./api', async (original) => ({
 }));
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () =>
-    mock.settingsError
-      ? { data: undefined, error: mock.settingsError }
-      : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays }, error: null },
+    mock.useSettings
+      ? mock.useSettings()
+      : mock.settingsError
+        ? { data: undefined, error: mock.settingsError, isFetched: true }
+        : { data: { timeZoneId: 'America/Chicago', assignmentEndingNoticeDays: mock.noticeDays }, error: null },
 }));
 vi.mock('./dates', async (original) => ({
   ...(await original<typeof import('./dates')>()),
@@ -67,8 +72,11 @@ const people = [
   person('p5', 'Ana Ruiz', null),
 ];
 
+let client: QueryClient;
+const useRefusedSettings = () => useQuery({ queryKey: ['agency', 'settings'], queryFn: mock.readSettings });
+
 function show(includeInactive = false, onlyUnsaid = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <PersonnelScreen includeInactive={includeInactive} onlyUnsaid={onlyUnsaid} />
@@ -88,6 +96,7 @@ beforeEach(() => {
   mock.review.mockReset().mockResolvedValue([]);
   mock.noticeDays = 14;
   mock.settingsError = undefined;
+  mock.useSettings = undefined;
   mock.navigate.mockReset();
 });
 
@@ -260,6 +269,23 @@ describe('the personnel list', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('You need config.read.')).toBeNull();
+  });
+
+  it('keeps the rows while settings that could not be read are asked for again', async () => {
+    mock.permissions = ['audit.read'];
+    mock.useSettings = useRefusedSettings;
+    mock.readSettings
+      .mockReset()
+      .mockRejectedValue(new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need config.read.' }));
+    mock.review.mockResolvedValue([reviewed('p1', 'Avery Cole')]);
+    show();
+    await screen.findByRole('row', { name: /Avery Cole/ });
+    // As on coming back to the window; this second read never answers, so the list is looked at while it runs.
+    mock.readSettings.mockReturnValue(new Promise<never>(() => {}));
+    act(() => void client.refetchQueries({ queryKey: ['agency', 'settings'] }));
+    await waitFor(() => expect(mock.readSettings).toHaveBeenCalledTimes(2));
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(screen.getByRole('row', { name: /Avery Cole/ })).toBeInTheDocument();
   });
 
   it('takes the marker from the review for a reader of both lists whom the structure’s does not tell', async () => {
