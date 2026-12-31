@@ -40,12 +40,34 @@ public sealed record RecordCourtOrderLetterCommand(
 /// <summary>
 /// Verifies that an order is done (D27): every record on it dealt with, every file gone, every letter its law asks for sent. One person does it (D32 does not
 /// ask for a second). An order that took records away, or a person out of them, is reduced to what the register keeps of one that ended (D28); one that
-/// restricts or seals stays whole and in force. An order that found no records and owes no letter ends the same way.
+/// restricts or seals stays whole and in force, but the register forgets its person where a later order took them out of its records meanwhile (PR 10c). An order
+/// that found no records and owes no letter ends the same way.
 /// </summary>
 /// <param name="Version">The order as the caller was shown it: a reduction cannot be taken back.</param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record VerifyCourtOrderCommand(Guid Id, Guid Version) : IRequest;
+
+/// <summary>
+/// Says whether the person an order is about is still on one of its records, where a later order took somebody out of that record and the register could not be
+/// certain who that was (roadmap 1.20 PR 10c). Where they are not, and are on none of its other records either, the register forgets whom the order was about.
+/// </summary>
+/// <param name="Version">The order as the caller was shown it: that the register forgets somebody cannot be taken back.</param>
+/// <remarks>The trail has the name of this request, so that name does not say what is asked, and it leaves the line and the answer out: they would tell of the later order (D25).</remarks>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record AnswerCourtOrderCheckCommand(
+    Guid Id, Guid Version, [property: AuditRedact(AuditMask.Omit)] Guid LineId, [property: AuditRedact(AuditMask.Omit)] bool StillOnRecord) : IRequest;
+
+public sealed class AnswerCourtOrderCheckValidator : AbstractValidator<AnswerCourtOrderCheckCommand>
+{
+    public AnswerCourtOrderCheckValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.Version).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+    }
+}
 
 public sealed class PrintCourtOrderLetterValidator : AbstractValidator<PrintCourtOrderLetterCommand>
 {
@@ -159,15 +181,28 @@ internal static class CourtOrderEnding
 
     /// <summary>
     /// What stands beside a reduced order and tells of the person goes in the same save (D28): the copies that left, each with whom it went to, and what was
-    /// decided of texts. Those left as they are beside a record that is kept closed stay until its line ends, as they would on an order that is whole (B8).
+    /// decided of texts. Those left as they are beside a record that is kept closed stay until its line ends, as they would on an order that is whole (B8). So it
+    /// does of an order in force whose person the register forgot (PR 10c): the texts were left though they speak of them.
     /// </summary>
     public static async Task ForgetBesideAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
-        if (!order.IsReduced)
+        if (!order.IsReduced && !order.IsPersonForgotten)
             return;
         db.CourtOrderCopiesLeft.RemoveRange(await db.CourtOrderCopiesLeft.Where(c => c.OrderId == order.Id).ToListAsync(cancellationToken));
         if (!order.ScopeLines.Any(l => l.KeepsClosed))
             db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Saves an order that somebody closed by hand: one that was withdrawn, or an inspection that is over. Where a later order had taken its person out of every one of
+    /// its records while it was open, the register forgets them now (PR 10c, <see cref="CourtOrder.ForgetOnceClosed"/>).
+    /// </summary>
+    public static async Task SaveClosedAsync(
+        IApplicationDbContext db, ICourtOrderExecutor executor, CourtOrder order, bool keepsCourtReference, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        order.ForgetOnceClosed(keepsCourtReference, byUserId, nowUtc);
+        await ForgetBesideAsync(db, order, cancellationToken);
+        await executor.SaveEndingAsync(db, order, byUserId, nowUtc, cancellationToken);
     }
 }
 
@@ -284,6 +319,28 @@ public sealed class VerifyCourtOrderHandler(
             await CourtOrderEnding.FilesWaitAsync(db, order.Id, cancellationToken),
             await CourtOrderEnding.ReductionAsync(db, db.Access, tenant.GetJurisdictionId(), order, settings.KeepsCourtReference, cancellationToken),
             tenant.GetUserId(), now);
+        await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
+        await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);
+    }
+}
+
+public sealed class AnswerCourtOrderCheckHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ICourtOrderExecutor executor)
+    : IRequestHandler<AnswerCourtOrderCheckCommand>
+{
+    public async Task Handle(AnswerCourtOrderCheckCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = CourtOrderRules.RequireAgency(tenant);
+        var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        CourtOrderLifts.RequireCustodianOfSeal(db.Access, order);
+        // Whoever may not be asked is answered as for a line on which there is nothing to say (D25), before anything of the line is looked at.
+        if (!await CourtOrderPeopleOut.MayBeAskedAsync(db, currentUser, db.Access, cancellationToken)
+            || !(await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)).Contains(request.LineId))
+            throw new DomainException(CourtOrders.PersonCode, "There is nothing to check about the person on this record.");
+        // Of a record that a reduced order let the agency keep it is asked too.
+        order.EnsureRetainedLineVersion(request.Version);
+        var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        var now = DateTime.UtcNow;
+        order.SettlePerson(request.LineId, request.StillOnRecord, settings.KeepsCourtReference, tenant.GetUserId(), now);
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
         await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);
     }

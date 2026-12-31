@@ -127,8 +127,8 @@ internal sealed partial class CourtOrderRemoval
                     Refuse(report.Line, "The report's crime data for the state lists somebody and does not say who it is: this person, or somebody else. "
                                         + "Link that entry to their name record, or list this person there as an entry of their own."
                                         + (found.OffendersOfNobody == 0 ? string.Empty
-                                            : " If they were never on the report as an offender, and no arrest or citation of theirs is on it, you can put them on it in the "
-                                              + "role they had instead, and say on the line that they are taken off it."));
+                                            : " If they were never on the report as an offender, and no arrest or citation of theirs is on it (a deleted one "
+                                              + "counts), you can put them on it in the role they had instead, and say on the line that they are taken off it."));
             }
             if (!_incidents.TryGetValue(report.Incident, out var lines))
                 _incidents[report.Incident] = lines = [];

@@ -1276,7 +1276,7 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
     }
 }
 
-public sealed class UpdateCourtOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class UpdateCourtOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICourtOrderExecutor executor)
     : IRequestHandler<UpdateCourtOrderCommand>
 {
     public async Task Handle(UpdateCourtOrderCommand request, CancellationToken cancellationToken)
@@ -1284,11 +1284,13 @@ public sealed class UpdateCourtOrderHandler(IApplicationDbContext db, ITenantPro
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        var now = DateTime.UtcNow;
         order.Update(
             CourtOrderRules.Details(request.Court, request.CauseNumber, request.County, request.SignedOn, request.FinalOn,
                 request.SubjectName, request.SubjectDateOfBirth, request.Authority, request.ReturnOnly),
-            request.HearingOn, CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow));
-        await db.SaveChangesAsync(cancellationToken);
+            request.HearingOn, CourtOrderRules.Today(zones, agencyId, now));
+        // Corrected to somebody else, what the journal says of the person whom a later order took out of a record is not of them (PR 10c).
+        await executor.SaveEndingAsync(db, order, tenant.GetUserId(), now, cancellationToken);
     }
 }
 
@@ -1368,7 +1370,7 @@ public sealed class AddCourtOrderScopeLineHandler(
 }
 
 public sealed class ChangeCourtOrderScopeLineHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor)
     : IRequestHandler<ChangeCourtOrderScopeLineCommand>
 {
     public async Task Handle(ChangeCourtOrderScopeLineCommand request, CancellationToken cancellationToken)
@@ -1402,7 +1404,8 @@ public sealed class ChangeCourtOrderScopeLineHandler(
         order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed,
             instructionNeeded, request.Instruction, involvements,
             new CourtOrderIdentity(request.IdentityBasis, request.SubstituteNameId, request.ProtectionOrderNamedWrongPerson));
-        await db.SaveChangesAsync(cancellationToken);
+        // As when the order's own person is corrected (UpdateCourtOrderHandler).
+        await executor.SaveEndingAsync(db, order, tenant.GetUserId(), DateTime.UtcNow, cancellationToken);
     }
 }
 
@@ -1670,7 +1673,8 @@ public sealed class ConfirmCourtOrderCloseHandler(
         var undecided = order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
-        order.ConfirmClose(request.Outcome, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow, undecided);
-        await db.SaveChangesAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        order.ConfirmClose(request.Outcome, tenant.GetUserId(), settings.RequiresAnotherUser, now, undecided);
+        await CourtOrderEnding.SaveClosedAsync(db, executor, order, settings.KeepsCourtReference, tenant.GetUserId(), now, cancellationToken);
     }
 }

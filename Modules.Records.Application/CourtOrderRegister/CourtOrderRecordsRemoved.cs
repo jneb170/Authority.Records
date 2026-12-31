@@ -23,17 +23,24 @@ public static class CourtOrderRecordsRemoved
     /// For the check after a restore, by order: whether the court and the cause number stayed when it was reduced, as the journal says. Of any other order the
     /// agency's setting says so, which after a restore is as old as the backup.
     /// </param>
+    /// <param name="peopleOut">
+    /// The lines of other orders on whose record, which stays, the removal took somebody out (<see cref="CourtOrderPeopleOut.ReadAsync"/>, read before it); null
+    /// for the check after a restore, to which the journal says what became of them.
+    /// </param>
     /// <returns>The orders that changed.</returns>
     public static async Task<IReadOnlyList<CourtOrder>> EndAsync(
         IApplicationDbContext db, Guid agencyId, Guid removedBy, IReadOnlyCollection<CourtOrderGoneRecord> gone, Guid? byUserId, DateTime nowUtc,
-        CancellationToken cancellationToken, IReadOnlyDictionary<Guid, bool>? keptCourtReference = null)
+        CancellationToken cancellationToken, IReadOnlyDictionary<Guid, bool>? keptCourtReference = null, IReadOnlyCollection<CourtOrderPersonOutOf>? peopleOut = null)
     {
         var ids = gone.Select(r => r.RecordId).Distinct().ToList();
-        if (ids.Count == 0)
+        var named = (peopleOut ?? []).Select(p => p.OrderId).Distinct().ToList();
+        if (ids.Count + named.Count == 0)
             return [];
         var orders = await db.CourtOrders
             .Where(o => o.AgencyId == agencyId && o.Id != removedBy
-                        && (o.ScopeLines.Any(l => ids.Contains(l.RecordId) || (l.PersonNameId != null && ids.Contains(l.PersonNameId.Value)))
+                        && (named.Contains(o.Id)
+                            || o.ScopeLines.Any(l => ids.Contains(l.RecordId) || (l.PersonNameId != null && ids.Contains(l.PersonNameId.Value))
+                                                     || l.NameFields.Any(f => ids.Contains(f.NameId)))
                             || o.SetAsides.Any(a => ids.Contains(a.RecordId))))
             .OrderBy(o => o.Id).ToListAsync(cancellationToken);
         if (orders.Count == 0)
@@ -47,10 +54,17 @@ public static class CourtOrderRecordsRemoved
                     other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
                 order.GiveUpNameFields(line.Id);
             }
+        // A line about a record that stays gives up what it kept of whoever is not on it any more, and only that.
+        var goneNames = gone.Where(r => r.RecordType == CourtOrders.NameRecord).Select(r => r.RecordId).ToHashSet();
+        foreach (var order in orders)
+            foreach (var line in order.ScopeLines.Where(l => l.NameFields.Count > 0).ToList())
+                await GiveUpAsync(db, order, line,
+                    goneNames.Concat((peopleOut ?? []).Where(p => p.LineId == line.Id).SelectMany(p => p.Names)).ToHashSet(), cancellationToken);
 
         var keepsCourtReference = (await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken)).KeepsCourtReference;
         var changed = orders.Where(o => o.RecordsRemovedElsewhere(
-            gone, keptCourtReference?.TryGetValue(o.Id, out var kept) == true ? kept : keepsCourtReference, byUserId, nowUtc)).ToList();
+            gone, keptCourtReference?.TryGetValue(o.Id, out var kept) == true ? kept : keepsCourtReference, byUserId, nowUtc,
+            (peopleOut ?? []).Where(p => p.OrderId == o.Id && p.IsTheirs != false).Select(p => new CourtOrderPersonOut(p.LineId, p.IsTheirs == true)).ToList())).ToList();
         foreach (var order in changed)
             await ForgetBesideAsync(db, order, cancellationToken);
         // B12: as when a seal ends, an order that lets somebody see sealed records closes once it lists none.
@@ -61,12 +75,29 @@ public static class CourtOrderRecordsRemoved
     }
 
     /// <summary>
+    /// The line gives up what it kept of <paramref name="names"/> (B7): each value goes to another line that still seals a record of that name, and is deleted
+    /// where there is none. It is not put back on the name: the record it came from does not name that person any more. The caller saves.
+    /// </summary>
+    public static async Task GiveUpAsync(
+        IApplicationDbContext db, CourtOrder order, CourtOrderScopeLine line, IReadOnlySet<Guid> names, CancellationToken cancellationToken)
+    {
+        var kept = line.NameFields.Where(f => names.Contains(f.NameId)).ToList();
+        if (kept.Count == 0)
+            return;
+        var values = kept.Where(f => !string.IsNullOrEmpty(f.Kept)).Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).ToList();
+        foreach (var (other, lineId, field) in
+                 (await CourtOrderNameFieldReading.KeptAsync(db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc), values, cancellationToken, line.Id)).TakenOver)
+            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        order.GiveUpNameFields(line.Id, names);
+    }
+
+    /// <summary>
     /// What stands beside the ended lines goes in the same save: the copies that left of those records alone, each with whom it went to, and, once no line of the
     /// order holds a seal, what was decided of the texts beside one (B8). Of an order that is reduced, what its end takes with it.
     /// </summary>
     private static async Task ForgetBesideAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
-        if (order.IsReduced)
+        if (order.IsReduced || order.IsPersonForgotten)
         {
             await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
             return;

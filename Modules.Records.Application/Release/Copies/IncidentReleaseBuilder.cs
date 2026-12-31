@@ -208,7 +208,7 @@ public static class ReleaseRefusals
         Juvenile => "This report concerns a juvenile in an offender role, arrested or cited (a deleted arrest or citation counts), " +
                     "and cannot be released to the public.",
         Nondisclosed => "This report is under a court order that keeps somebody on it from the public, and nobody on the report now is " +
-                        "that person. It cannot be released until the records unit settles who it is.",
+                        "that person. It cannot be released until the records unit settles who it is, or the order is lifted.",
         _ => "This report cannot be released to the public. Ask a records supervisor.",
     };
 }
@@ -1811,7 +1811,8 @@ internal static class ReleaseDecideReads
     /// Whom the carried-out orders of nondisclosure that were not lifted name on a report or on its case (3.3 D15, D20), read whatever the caller may know of
     /// the register: who a report under such an order keeps from the public. The one place that decides it. <c>OfReport</c>: a line
     /// on the report itself names them, not only one on its case, which can be about somebody the report never had. A line whose person's name record another
-    /// order removed names <see cref="Guid.Empty"/>, who is on no report: whether they are on it under another name record still has to be settled.
+    /// order removed, or that a later order took out of the report (3.3, PR 10c), names <see cref="Guid.Empty"/>, who is on no report: the report is not released
+    /// until the order is lifted.
     /// </summary>
     public static async Task<IReadOnlyList<(Guid NameId, bool OfReport)>> NondisclosedNamesAsync(
         IApplicationDbContext db, RecordAccess access, Guid incidentId, CancellationToken cancellationToken)

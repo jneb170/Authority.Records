@@ -63,7 +63,7 @@ public sealed class CourtOrderExecutor(
 
     public async Task SaveEndingAsync(IApplicationDbContext db, CourtOrder order, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        if (!order.IsReduced || order.ReductionJournalEntryId is not null)
+        if (!CourtOrderReductionNote.IsNeededFor(order))
         {
             await db.SaveChangesAsync(cancellationToken);
             return;
@@ -71,9 +71,9 @@ public sealed class CourtOrderExecutor(
         var (context, transaction) = await BeginTransactionAsync(db, cancellationToken);
         await using (transaction)
         {
-            var note = CourtOrderReductionNote.Of(order, byUserId, nowUtc);
+            var notes = CourtOrderReductionNote.Of(order, byUserId, nowUtc);
             await context.SaveChangesAsync(cancellationToken);
-            await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.Id, (epoch, now) => [note.Entry(epoch, now)],
+            await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.Id, (epoch, now) => [.. notes.Select(n => n.Entry(epoch, now))],
                 "the order was not ended", cancellationToken);
             // From here the caller's token no longer stops it: the intent is written, and the commit completes it.
             await transaction.CommitAsync(CancellationToken.None);

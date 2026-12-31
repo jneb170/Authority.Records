@@ -304,6 +304,9 @@ public sealed class ReadToDecideCoverageTests
                 + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it, and whether they can open the report a copy "
                 + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it. "
                 + "And who an arrest lists: whether one of them is somebody its own page shows the clerk by a pseudonym, so that the order says nothing of the arrest to them."),
+            ["CourtOrderRegister/CourtOrderPeopleOut.cs"] = (2,
+                "The names and the date of birth of whoever is on a record an order takes somebody out of: whether that is certainly the person an earlier order on it is about, so that the register forgets them (1.20 PR 10c). It is compared with the one typed on that order, and never shown. "
+                + "And which reports the arrests are on that it removes, or puts somebody else on: whether whoever was there by one of them alone is off the report too. Only the reports' ids."),
             ["CourtOrderRegister/CourtOrderDriversAndOwners.cs"] = (2,
                 "Whom the vehicles and the items on a record name as driver or owner, reduced to the record's and the person's ids. Whoever may not read vehicles or property is "
                 + "told by the search only that the record is to be decided, by the list of what a seal closes how many there are, and on a line that the person is not on it."),

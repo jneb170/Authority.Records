@@ -141,6 +141,9 @@ public sealed class CarryOutCourtOrderHandler(
         RefuseUnread(lines, readable, beside, "deleted", "Records that stay open beside one that is kept closed");
 
         using var system = SystemAccess.Begin();
+        // Whom the agency's other orders on those records are about is asked while the person is still on them (PR 10c).
+        var peopleOut = await CourtOrderPeopleOut.ReadAsync(
+            db, access, order, personNames, plan.Filings.Select(f => f.FilingId).Concat(plan.FilingsMoved).ToList(), cancellationToken);
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
         var carriedOut = done.Lines;
@@ -164,8 +167,10 @@ public sealed class CarryOutCourtOrderHandler(
         var left = beside.Where(t => t.Reviewed).Select(t => CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field)).ToHashSet();
         db.CourtOrderTextReviews.RemoveRange((await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken))
             .Where(r => r.Decision != CourtOrderTexts.LeftAsItIs || !left.Contains(r.Id)));
-        // What the agency's other orders say of the records that went goes with them (B11 (4)).
-        removal.NoteEndings(await CourtOrderRecordsRemoved.EndAsync(db, agencyId, order.Id, done.Gone, tenant.GetUserId(), DateTime.UtcNow, cancellationToken));
+        // What the agency's other orders say of the records that went goes with them (B11 (4)), and so does the person they were about, once they are on none of
+        // the records that stay.
+        removal.NoteEndings(await CourtOrderRecordsRemoved.EndAsync(
+            db, agencyId, order.Id, done.Gone, tenant.GetUserId(), DateTime.UtcNow, cancellationToken, peopleOut: peopleOut));
         order.CarryOut(request.ScopeVersion, today, carriedOut, done.Files.Count > 0, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAsync(cancellationToken);

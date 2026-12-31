@@ -78,6 +78,12 @@ internal sealed class CourtOrderJournaled
     /// </summary>
     public bool IsOfReduction => Copies.Any(c => c.Disposition == CourtOrderJournalEntry.Reduced);
 
+    /// <summary>It is about what became of an order's person, by any copy of it (PR 10c). As with a reduction there is no record to hide or to ask about.</summary>
+    public bool IsOfPerson => Copies.Any(c => c.Disposition == CourtOrderJournalEntry.PersonOut);
+
+    /// <summary>It is about the register alone, and says nothing of what was done to a record.</summary>
+    public bool IsOfRegister => IsOfReduction || IsOfPerson;
+
     /// <summary>What the entry says went, or null when this version does not know its form.</summary>
     public CourtOrderJournalContent? Content => _content ??= Entry switch
     {
@@ -86,6 +92,7 @@ internal sealed class CourtOrderJournaled
         { Format: CourtOrderJournalEntry.FormatWithIdentity } entry => Read(entry.Content) is { Identity: not null, Mark: null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatOfMark or CourtOrderJournalEntry.FormatOfSeal } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: not null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatOfReduction } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: null, Reduction: not null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatOfPerson } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: null, Reduction: null, Person: not null } content ? content : null,
         _ => null,
     };
 

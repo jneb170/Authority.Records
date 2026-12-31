@@ -13,5 +13,5 @@ public sealed class CourtOrderReachTests : CourtOrderReachHarness
     public Task Taken_out_of_a_report() => A_person_taken_out_of_a_report_that_stays_is_nowhere_once_the_order_has_ended();
 
     [Fact]
-    public Task Taken_out_of_a_report_under_an_earlier_order() => An_earlier_order_on_a_report_that_stays_says_no_more_than_whom_it_was_about();
+    public Task Taken_out_of_a_report_under_an_earlier_order() => An_earlier_order_on_a_report_that_stays_forgets_the_person_with_the_later_one();
 }
