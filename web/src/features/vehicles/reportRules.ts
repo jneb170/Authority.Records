@@ -7,6 +7,9 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { components } from '../../api/schema.gen';
 
+/** The fixed values of an agency's vehicle roles the screens read (VehicleInvolvementRoles.cs). */
+export const VehicleInvolvementRoles = { victimVehicle: 'VictimVehicle' } as const;
+
 type Incident = Pick<components['schemas']['IncidentDto'], 'status' | 'isDeleted' | 'isVoided' | 'reviewStatus'>;
 
 export interface VehicleReportRules {

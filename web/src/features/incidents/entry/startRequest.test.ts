@@ -395,7 +395,9 @@ describe('startQuestions', () => {
 
   it('says when a question is about a part this page cannot answer', () => {
     expect(startQuestions(refusal({ place: { matches: [{}] }, people: [], reports: [] }))?.other).toBe(true);
-    expect(startQuestions(refusal({ people: [], reports: [], vehicles: [{}] }))?.other).toBe(true);
+    // One vehicle is asked about; of a second this page knows nothing.
+    expect(startQuestions(refusal({ people: [], reports: [], vehicles: [{}] }))?.other).toBe(false);
+    expect(startQuestions(refusal({ people: [], reports: [], vehicles: [{}, {}] }))?.other).toBe(true);
   });
 
   it('is nothing for any other refusal', () => {
@@ -413,11 +415,12 @@ describe('a refusal', () => {
     ['charges', { part: 'charges' }],
     ['narrative', { part: 'narrative' }],
     ['familyViolence', { part: 'familyViolence' }],
+    ['vehicles[0]', { part: 'vehicles', index: 0 }],
   ])('names its part: %s', (part, expected) => {
     expect(refusedPart({ part } as never)).toEqual(expected);
   });
 
-  it.each([['vehicles[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
+  it.each([['somethingElse[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
     expect(refusedPart({ part } as never)).toBeUndefined();
   });
 

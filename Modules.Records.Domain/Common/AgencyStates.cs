@@ -470,6 +470,12 @@ public sealed record StateProfile(string Code)
     public string? AssaultReportMilitaryLaw => IsTexas ? "Code of Criminal Procedure art. 2A.202" : null;
 
     /// <summary>
+    /// The article that has a report of identifying information or a payment card's information misused (Penal Code 32.51, 31.17) say the
+    /// type of information and the results of the investigation; null where no such law is on file. Read on 31 December 2026.
+    /// </summary>
+    public string? IdentityTheftReportLaw => IsTexas ? "Code of Criminal Procedure art. 2A.201" : null;
+
+    /// <summary>
     /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
     /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
     /// </summary>

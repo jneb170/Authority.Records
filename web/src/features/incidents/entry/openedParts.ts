@@ -25,6 +25,8 @@ export const openedParts = (pattern: string, openParts: readonly string[]): Part
     'people',
     // What was taken or damaged is asked of every crime but an assault.
     ...(crimeOf(pattern) && crimeOf(pattern) !== 'Assault' ? (['property'] as const) : []),
+    // A stolen vehicle is on the report as property, and one nobody took under Vehicles.
+    ...(crimeOf(pattern) === 'StolenVehicle' ? (['vehicles'] as const) : []),
     ...openParts.map((part) => partOf[part]).filter((part) => part !== undefined),
   ]),
 ];
