@@ -499,11 +499,7 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 ### 4.13 Record screens built around common entries
 
-Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. The packet for each PR is written while the one before it is being built.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [4.13-pr12b](4.13-pr12b.md) | second part: the four reports of no crime on the entry page | M | Opus `high` | none | 4.13 PR 12b, first part |
+Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. PRs 1 to 12b are built and their packets are gone. The packet for each PR is written while the one before it is being built.
 
 ### Post-MVP items 11, 12, 14 and 17
 

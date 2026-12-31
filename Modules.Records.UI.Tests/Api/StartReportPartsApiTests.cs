@@ -450,6 +450,58 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_missing_person_is_saved_in_the_agencys_role_with_what_they_wore_and_the_report_files_no_offense()
+    {
+        var scene = await SceneAsync();
+        var missing = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.NameInvolvementRole, "MissingPerson", "Missing Person");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+
+        var started = await ReadAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "Did not come home from school",
+            people = new object[]
+            {
+                new
+                {
+                    @ref = "p1", @new = NewPerson(Unique("Okafor"), "Ada", "2012-03-04"),
+                    roles = new[] { new { roleId = missing, descriptionAtTime = "Red hoodie, gray backpack" } },
+                },
+            },
+        }), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        var incident = await StoredAsync(id);
+        Assert.Empty(incident.Offenses);
+        Assert.Empty(incident.Victims);
+        Assert.Empty(incident.FilledAnswers);
+        var person = Assert.Single((await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/persons"), HttpStatusCode.OK)).GetProperty("people").EnumerateArray());
+        Assert.Equal(("MissingPerson", "Red hoodie, gray backpack"), (person.GetProperty("roleValue").GetString(), person.GetProperty("descriptionAtTime").GetString()));
+    }
+
+    [Fact]
+    public async Task Found_property_is_saved_in_the_role_Found_with_no_offense_and_is_no_property_of_the_state_report()
+    {
+        var scene = await SceneAsync();
+        var found = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, "FOUND", "Found");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+
+        var started = await ReadAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "Laptop left on a bench",
+            property = new object[] { new { @ref = "i1", @new = Item(Serial()), roles = new[] { new { roleId = found, facts = new { isValueUnknown = false } } } } },
+        }), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        Assert.Empty((await StoredAsync(id)).Offenses);
+        var item = Assert.Single((await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/property"), HttpStatusCode.OK)).EnumerateArray());
+        Assert.Equal(("FOUND", false), (item.GetProperty("roleValue").GetString(), item.GetProperty("isValueUnknown").GetBoolean()));
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
+        Assert.Empty(nibrs.GetProperty("property").GetProperty("segments").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Every_question_about_property_and_vehicles_comes_at_once_and_the_answers_save_the_report_and_stay_on_the_trail()
     {
         var scene = await SceneAsync();

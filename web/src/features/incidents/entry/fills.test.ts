@@ -6,6 +6,7 @@ import {
   chargeIsOutside,
   fillTable,
   filledLocationType,
+  holdsCrime,
   itemGoesWith,
   kindsOfPlace,
   kindsOfTheft,
@@ -468,5 +469,15 @@ describe('answersAfterChange', () => {
     for (const a of [page({ bias: { theft: no } }), page()]) {
       expect(answersAfterChange(a, 'Theft')).toBe(a);
     }
+  });
+});
+
+describe('whether anything of a crime’s page is answered', () => {
+  it('goes by what is there, not by a list that was made anew with nothing in it', () => {
+    expect(holdsCrime(noCrimeAnswers)).toBe(false);
+    expect(holdsCrime({ ...noCrimeAnswers, victimTypes: {}, items: [], damaged: [] })).toBe(false);
+    expect(holdsCrime({ ...noCrimeAnswers, foundProperty: [laptop] })).toBe(false);
+    expect(holdsCrime({ ...noCrimeAnswers, items: [laptop] })).toBe(true);
+    expect(holdsCrime({ ...noCrimeAnswers, whoDidIt: 'nobody' })).toBe(true);
   });
 });

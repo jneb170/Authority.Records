@@ -499,6 +499,12 @@ public sealed record StateProfile(string Code)
     public string? IdentityTheftReportLaw => IsTexas ? "Code of Criminal Procedure art. 2A.201" : null;
 
     /// <summary>
+    /// The law on a missing person's name being entered in the state and national files, and how soon after the report is received; null
+    /// where none is on file, so an agency there is shown none. The articles were read on 31 December 2026.
+    /// </summary>
+    public MissingPersonEntryLaw? MissingPersonEntryLaw => IsTexas ? MissingPersonEntryLaw.Texas : null;
+
+    /// <summary>
     /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
     /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
     /// </summary>

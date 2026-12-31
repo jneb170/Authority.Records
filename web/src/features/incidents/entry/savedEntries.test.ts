@@ -1,7 +1,7 @@
 import type { Location } from '../../../api/lookups';
 import type { ReportProperty } from '../../property/api';
 import type { ReportPerson } from '../people';
-import { savedPerson, savedSentences, type SavedDraft } from './savedEntries';
+import { savedNoCrimeSentences, savedPerson, savedSentences, type SavedDraft } from './savedEntries';
 
 const person = (roleValue: string, over: Partial<ReportPerson> = {}, first: string | null = 'Ana', last = 'Rivera') =>
   ({
@@ -283,5 +283,44 @@ describe('the sentences of a saved draft', () => {
     const text = sentences({ property: [item({ itemWithheld: true })] });
     expect(text).toContain('computer hardware/software was taken');
     expect(text).not.toContain('Dell');
+  });
+});
+
+describe('the sentences of a saved draft of no crime', () => {
+  const of = (noCrime: 'MissingPerson' | 'FoundProperty' | 'WelfareCheck', over: object) =>
+    savedNoCrimeSentences(noCrime, draft({ nibrs: undefined, ...over }), 'America/Chicago', '24h');
+  const ada = { nameId: 'n2' };
+
+  it('name whoever is missing once, by either role, with when and where they were last seen', () => {
+    const persons = [
+      person('ReportingParty'),
+      person('MissingPerson', ada, 'Ada', 'Okafor'),
+      person('Runaway', ada, 'Ada', 'Okafor'),
+    ];
+    expect(of('MissingPerson', { persons, property: [] })).toBe(
+      'Ana Rivera reported Ada Okafor missing. Ada Okafor was last seen at 100 Main St on 12/23/2026 at 20:00.',
+    );
+  });
+
+  it('take two people whose records are not said for two', () => {
+    const nobody = { nameId: '' } as unknown as Partial<ReportPerson>;
+    const persons = [
+      person('MissingPerson', nobody, 'Ada', 'Okafor'),
+      person('MissingPerson', nobody, 'Ben', 'Okafor'),
+    ];
+    expect(of('MissingPerson', { persons })).toMatch(/^Okafor, Ada and Okafor, Ben were reported missing\./);
+  });
+
+  it('say what was found of the items in the role Found alone, and no serial number', () => {
+    const property = [item({ roleValue: 'FOUND', value: null }), item({ roleValue: '7', make: 'Acer' })];
+    const text = of('FoundProperty', { property });
+    expect(text).toContain('Ana Rivera reported that a black Dell Latitude (computer hardware/software) was found at');
+    expect(text).not.toMatch(/Acer|SN-/);
+    expect(of('FoundProperty', { property: [] })).toBe('');
+  });
+
+  it('say on whom a check was asked for', () => {
+    const persons = [person('ReportingParty'), person('Involved', ada, 'Joe', 'Marsh')];
+    expect(of('WelfareCheck', { persons })).toBe('Ana Rivera asked for a check on Joe Marsh at 100 Main St.');
   });
 });

@@ -22,8 +22,10 @@ import { makeName, vehicleTypeLabel } from '../../vehicles/display';
 import { foundDescriptions, foundRoleValues, weaponsFound, type FoundWords } from './found';
 import { kindOfFraudOffense } from './fraud';
 import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
+import { checkedOnRole, foundItemRole, missingRoleValues, type NoCrime } from './noCrime';
 import {
   crimeSentences,
+  noCrimeSentences,
   sentencesText,
   writtenDate,
   writtenPlace,
@@ -56,6 +58,14 @@ const itemDescribed = (i: ReportProperty) => {
   if (!words) return { make: i.make ?? '', model: i.model ?? '', color: i.color ?? '' };
   return { make: makeName(words.make ?? ''), model: i.model ?? '', color: (words.color ?? '').toLowerCase() };
 };
+
+/** A saved item as a sentence says it, field by field: a serial number is on the report and never in a sentence (E18, rule 5). */
+const savedItem = (i: ReportProperty) => ({
+  kind: i.propertyDescriptionLabel,
+  code: i.propertyDescriptionCode,
+  ...itemDescribed(i),
+  value: i.isValueUnknown || i.value === null ? '' : String(i.value),
+});
 
 /** A saved item as a vehicle: of a motor vehicle's item with no words from the server, only its kind is said. */
 const itemAsVehicle = (i: ReportProperty) => {
@@ -124,6 +134,34 @@ const foundOf = (property: readonly ReportProperty[], offenses: IncidentNibrs['o
   ];
 };
 
+/** The sentences of a pattern of no crime from a saved draft, or '' where it holds nothing to say. */
+export function savedNoCrimeSentences(noCrime: NoCrime, draft: SavedDraft, zone: string, clock: string | undefined) {
+  const { incident, place } = draft;
+  const inRole = (...values: string[]) => {
+    // Somebody in two of the roles is one person.
+    const held = draft.persons.filter((p) => values.includes(p.roleValue ?? ''));
+    return held
+      .filter((p, at) => !p.nameId || held.findIndex((other) => other.nameId === p.nameId) === at)
+      .map(savedPerson);
+  };
+  const time = (utc: string | null | undefined) => (utc ? writtenTime(toLocalInput(utcInstant(utc), zone), clock) : '');
+  return sentencesText(
+    noCrimeSentences[noCrime]({
+      reportedBy: inRole('ReportingParty')[0],
+      victims: [],
+      suspects: [],
+      missing: inRole(...missingRoleValues),
+      involved: inRole(checkedOnRole),
+      place: place ? writtenPlace(place) : undefined,
+      from: time(incident.occurredOn),
+      to: time(incident.occurredTo),
+      anythingTaken: '',
+      items: draft.property.filter((i) => i.roleValue === foundItemRole).map(savedItem),
+      whoDidIt: '',
+    }),
+  );
+}
+
 /** A crime pattern's sentences from a saved draft, or '' where it holds nothing to say. */
 export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, clock: string | undefined): string {
   const { incident, nibrs, place } = draft;
@@ -172,13 +210,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       from: time(incident.occurredOn),
       to: time(incident.occurredTo),
       anythingTaken: items.length > 0 ? 'yes' : nothingTaken ? 'no' : '',
-      // Field by field: a serial number is on the report and never in a sentence (E18, rule 5).
-      items: items.map((i) => ({
-        kind: i.propertyDescriptionLabel,
-        code: i.propertyDescriptionCode,
-        ...itemDescribed(i),
-        value: i.isValueUnknown || i.value === null ? '' : String(i.value),
-      })),
+      items: items.map(savedItem),
       whoDidIt,
       gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
       found: crime === 'DrugsOrWeapon' ? foundOf(draft.property, nibrs.offenses) : [],

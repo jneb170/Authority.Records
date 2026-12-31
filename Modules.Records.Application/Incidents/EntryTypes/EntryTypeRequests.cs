@@ -71,8 +71,13 @@ public sealed record EntryTypeChoiceChargeDto(
 /// The article of the agency's state that says what a report of identity theft holds, which the page's narrative hint names
 /// (<see cref="StateProfile.IdentityTheftReportLaw"/>); null where none is on file.
 /// </param>
+/// <param name="MissingPersonEntryLaw">
+/// The articles of the agency's state on a missing person's name being entered in the state and national files, which the page of a missing
+/// person shows as a reminder (<see cref="StateProfile.MissingPersonEntryLaw"/>); null where none is on file. It says nothing of any entry.
+/// </param>
 public sealed record EntryTypeChoicesDto(
-    IReadOnlyList<EntryTypeChoiceDto> Types, IReadOnlyList<EntryPatternDto> Patterns, string? IdentityTheftReportLaw);
+    IReadOnlyList<EntryTypeChoiceDto> Types, IReadOnlyList<EntryPatternDto> Patterns, string? IdentityTheftReportLaw,
+    MissingPersonEntryLaw? MissingPersonEntryLaw);
 
 /// <summary>
 /// Every type of the agency, off ones too, for its administrators. An agency that has none yet is given the twelve defaults
@@ -254,7 +259,7 @@ public sealed class GetEntryTypesForEntryHandler(IApplicationDbContext db, ITena
             [.. types.Select(t => new EntryTypeChoiceDto(
                 t.Id, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative, charges.PutOnBy(t) is not null,
                 [.. charges.OfferedOf(t).Select(c => new EntryTypeChoiceChargeDto(c.Id!.Value, c.Name ?? string.Empty, c.Statute, c.Level, c.OutsidePattern, charges.NibrsCodesOf(c.Id.Value)))]))],
-            EntryTypeRules.Patterns, settings.State.IdentityTheftReportLaw);
+            EntryTypeRules.Patterns, settings.State.IdentityTheftReportLaw, settings.State.MissingPersonEntryLaw);
     }
 }
 
