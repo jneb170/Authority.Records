@@ -216,6 +216,21 @@ public static class Permissions
     /// <summary>Carry a confirmed order out; what is removed cannot be brought back.</summary>
     public const string CourtOrderCarryOut = "court-order.carry-out";
 
+    // Records retention (roadmap 1.20R, D24): how long records are kept and, from PR 5, their scheduled destruction.
+    /// <summary>Where a record stands on the agency's retention schedule.</summary>
+    public const string RetentionRead = "retention.read";
+    /// <summary>Hold records so that no schedule lets them go, and release the hold.</summary>
+    public const string RetentionHold = "retention.hold";
+    /// <summary>Propose records for destruction.</summary>
+    public const string RetentionWrite = "retention.write";
+    /// <summary>
+    /// Decide the schedule and approve a destruction, as the agency's records management officer. Restricted access
+    /// (<see cref="RolePermissions.RestrictedAccess"/>): the gate is a person the agency chose, not its administrator.
+    /// </summary>
+    public const string RetentionApprove = "retention.approve";
+    /// <summary>Carry out an approved destruction, which cannot be undone. Restricted access as well.</summary>
+    public const string RetentionCarryOut = "retention.carry-out";
+
     // NIBRS reporting (roadmap 1.2)
     /// <summary>
     /// Record that the state accepted or deleted a NIBRS report keyed into its portal, and see the NIBRS work queue of reports
@@ -399,6 +414,7 @@ public static class Permissions
         RecordsRead, RecordsWrite, RecordsDelete, RecordsRoute, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
+        RetentionRead, RetentionHold, RetentionWrite, RetentionApprove, RetentionCarryOut,
         NibrsReport, NibrsSubmit,
         InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
         CallRead, CallRemarks,

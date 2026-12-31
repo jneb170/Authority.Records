@@ -9,6 +9,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Evidence;
+using Modules.Records.Application.Retention;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Roles;
 
@@ -183,18 +184,24 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     }
 
     /// <summary>
-    /// What a change of state asks and leaves while the agency holds evidence (roadmap 1.11, D27; <see cref="EvidenceStateChange"/>).
-    /// Saved with the state itself.
+    /// What a change of state asks and leaves while the agency holds evidence (roadmap 1.11, D27; <see cref="EvidenceStateChange"/>) or its
+    /// records schedule lets anything go (roadmap 1.20R, D6; <see cref="RetentionStateChange"/>). Both are asked before either is written, and
+    /// what they leave is saved with the state itself.
     /// </summary>
     private async Task KeepFormerStateAsync(StateProfile newState, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        if (!await EvidenceStateChange.HoldsEvidenceAsync(_dbContext, agencyId, cancellationToken))
-            return;
-        if (_currentUser?.HasPermission(Permissions.EvidenceManage) != true)
-            throw new UnauthorizedAccessException(EvidenceStateChange.Refusal);
         var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-        await EvidenceStateChange.KeepAsync(
-            _dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), settings, newState, imported: false, cancellationToken);
+        var holdsEvidence = await EvidenceStateChange.HoldsEvidenceAsync(_dbContext, agencyId, cancellationToken);
+        var letsRecordsGo = RetentionStateChange.LetsRecordsGo(settings);
+        if (holdsEvidence && _currentUser?.HasPermission(Permissions.EvidenceManage) != true)
+            throw new UnauthorizedAccessException(EvidenceStateChange.Refusal);
+        if (letsRecordsGo && _currentUser?.HasPermission(Permissions.RetentionApprove) != true)
+            throw new UnauthorizedAccessException(RetentionStateChange.Refusal);
+        var userId = _tenantProvider.GetUserId();
+        if (holdsEvidence)
+            await EvidenceStateChange.KeepAsync(_dbContext, jurisdictionId, agencyId, userId, settings, newState, imported: false, cancellationToken);
+        if (letsRecordsGo)
+            await RetentionStateChange.KeepAsync(_dbContext, jurisdictionId, agencyId, userId, settings, newState, imported: false, cancellationToken);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.Retention;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
@@ -997,6 +998,20 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
         { ConfigurationKeys.EvidenceRetentionRules, null }, { ConfigurationKeys.EvidenceRetentionRules, " general=reportclosed:120 " },
         { ConfigurationKeys.EvidenceRetentionRules, "Biological=Intake:1,SexualAssaultKit=Intake:365" }, { ConfigurationKeys.EvidenceRetentionRules, "Guns=Intake:1" },
+        { ConfigurationKeys.RecordsRetentionRulesIncidents, null }, { ConfigurationKeys.RecordsRetentionRulesIncidents, "E=5y|PS-1" },
+        { ConfigurationKeys.RecordsRetentionRulesIncidents, "C=10y|PS-1|KeepUncleared,E=5y|PS-1|WithoutConclusion|NotOnStateSchedule" },
+        { ConfigurationKeys.RecordsRetentionRulesIncidents, "E=5" }, { ConfigurationKeys.RecordsRetentionRulesIncidents, "Z=5y|PS-1" },
+        { ConfigurationKeys.RecordsRetentionRulesArrests, null }, { ConfigurationKeys.RecordsRetentionRulesArrests, "E=5y|PS-1,N=2y|PS-2" },
+        { ConfigurationKeys.RecordsRetentionRulesCitations, null }, { ConfigurationKeys.RecordsRetentionRulesCitations, "D=5y|PS-1,E=5y|PS-1" },
+        { ConfigurationKeys.RecordsRetentionRulesOther, null }, { ConfigurationKeys.RecordsRetentionRulesOther, "IndexEntry=1y|GR-1" },
+        { ConfigurationKeys.RecordsRetentionRulesOther, "Keep" },
+        { ConfigurationKeys.RetentionOffenseBands, null }, { ConfigurationKeys.RetentionOffenseBands, "E=23C,D=13B 13C" },
+        { ConfigurationKeys.RetentionOffenseBands, "None" }, { ConfigurationKeys.RetentionOffenseBands, "E=90Z" },
+        { ConfigurationKeys.RetentionApproval, null }, { ConfigurationKeys.RetentionApproval, " SameUserMayApprove " },
+        { ConfigurationKeys.RetentionApproval, "Nobody" },
+        { ConfigurationKeys.RetentionReviewDays, null }, { ConfigurationKeys.RetentionReviewDays, " 030 " }, { ConfigurationKeys.RetentionReviewDays, "91" },
+        { ConfigurationKeys.RetentionHoldReviewMonths, null }, { ConfigurationKeys.RetentionHoldReviewMonths, "24" },
+        { ConfigurationKeys.RetentionHoldReviewMonths, "0" },
         { ConfigurationKeys.EvidenceDispositionSignOffs, null }, { ConfigurationKeys.EvidenceDispositionSignOffs, " prosecutor, caseofficer " },
         { ConfigurationKeys.EvidenceDispositionSignOffs, "None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor" },
         { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor,None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "1" },
@@ -1100,6 +1115,25 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(EvidenceRetentionRules.Write(EvidenceRetentionRules.AtLeast(
                     EvidenceRetentionRules.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
                 break;
+            case ConfigurationKeys.RecordsRetentionRulesIncidents or ConfigurationKeys.RecordsRetentionRulesArrests
+                or ConfigurationKeys.RecordsRetentionRulesCitations or ConfigurationKeys.RecordsRetentionRulesOther:
+            {
+                // Its reader (AgencyRetention) raises it to the schedule of every state that binds the agency.
+                var set = RetentionRuleSet.All.Single(s => s.Key == key);
+                Assert.Equal(set.Write(set.AtLeast(set.FromSetting(stored), [StateProfile.Texas.RecordsSchedule])), resolved);
+                break;
+            }
+            case ConfigurationKeys.RetentionOffenseBands:
+                Assert.Equal(RetentionOffenseBands.Write(RetentionOffenseBands.AtLeast(
+                    RetentionOffenseBands.FromSetting(stored), StateProfile.Texas.RecordsSchedule.OffenseBands)), resolved);
+                break;
+            // Read from the requests of 1.20R PR 4 on, which take the catalog's answer.
+            case ConfigurationKeys.RetentionApproval:
+                Assert.Equal(stored?.Trim() == RetentionApprovals.SameUserMayApprove ? RetentionApprovals.SameUserMayApprove : RetentionApprovals.AnotherUser, resolved); break;
+            case ConfigurationKeys.RetentionReviewDays:
+                Assert.Equal(int.TryParse(stored, out var reviewDays) && reviewDays is >= 0 and <= 90 ? reviewDays : 14, int.Parse(resolved!)); break;
+            case ConfigurationKeys.RetentionHoldReviewMonths:
+                Assert.Equal(int.TryParse(stored, out var holdMonths) && holdMonths is >= 1 and <= 60 ? holdMonths : 12, int.Parse(resolved!)); break;
             case ConfigurationKeys.EvidenceDispositionSignOffs:
                 Assert.Equal(EvidenceDispositionSignOffs.Write(EvidenceDispositionSignOffs.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.EvidenceDestructionWitness:

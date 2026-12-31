@@ -199,11 +199,12 @@ public sealed record SettingDefinition
 
     /// <summary>
     /// Whether changing it is a privileged function, which asks for the password again (roadmap 1.5 PR 7b, D19): the sign-in and
-    /// session limits, the audit trail's settings, and any other that takes the permission of a privileged function to change, or
-    /// takes a second permission for some of its moves (<see cref="AlsoNeedsToChange"/>), as a grant to a role does.
+    /// session limits, how long records are kept (roadmap 1.20R), the audit trail's settings, and any other that takes the permission of a
+    /// privileged function to change, or takes a second permission for some of its moves (<see cref="AlsoNeedsToChange"/>), as a grant to a
+    /// role does.
     /// </summary>
     public bool IsPrivileged =>
-        Area == SettingAreas.SignInAndSessions || Scope == SettingScope.Audit || AlsoNeedsToChange is not null
+        Area is SettingAreas.SignInAndSessions or SettingAreas.RecordsRetention || Scope == SettingScope.Audit || AlsoNeedsToChange is not null
         || PrivilegedPermissions.All.Contains(Permission);
 
     /// <summary>
@@ -474,6 +475,12 @@ public static class SettingAreas
     public const string RecordsRelease = "Records release";
     public const string CourtOrders = "Court orders";
 
+    /// <summary>
+    /// How long records are kept and who approves their destruction (roadmap 1.20R, D5 and D6). Changing one needs
+    /// <c>retention.approve</c> besides <c>admin.config</c>, and asks for the password again.
+    /// </summary>
+    public const string RecordsRetention = "Records retention";
+
     /// <summary>The monthly NIBRS submission to the state program (roadmap 1.15).</summary>
     public const string NibrsSubmission = "NIBRS submission";
     /// <summary>The interface engine (roadmap 1G.0, D34): content, keys, tries, alerts and who puts a change live.</summary>
@@ -510,5 +517,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, UsersAndRoles, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, RecordsRetention, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, UsersAndRoles, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

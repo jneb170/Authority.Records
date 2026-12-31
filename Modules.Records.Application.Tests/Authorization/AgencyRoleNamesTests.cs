@@ -62,12 +62,13 @@ public sealed class AgencyRoleNamesTests
     }
 
     /// <summary>The agency roles there were then. A default role added since has none: no row of it was saved before.</summary>
-    private static readonly string[] RolesThen = [.. RoleNames.Agency.Except([RoleNames.CustodianOfRecords])];
+    private static readonly string[] RolesThen = [.. RoleNames.Agency.Except([RoleNames.CustodianOfRecords, RoleNames.RecordsManagementOfficer])];
 
     [Fact]
     public void The_defaults_as_roles_became_data_are_frozen_for_every_agency_role_of_then_and_read_as_grants()
     {
         Assert.Empty(RolePermissions.AsOfRoleEditor(RoleNames.CustodianOfRecords));
+        Assert.Empty(RolePermissions.AsOfRoleEditor(RoleNames.RecordsManagementOfficer));
         foreach (var role in RolesThen)
         {
             var frozen = RolePermissions.AsOfRoleEditor(role);

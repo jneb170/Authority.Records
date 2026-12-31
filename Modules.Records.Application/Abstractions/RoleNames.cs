@@ -65,11 +65,17 @@ public static class RoleNames
     /// </summary>
     public const string CustodianOfRecords = "CustodianOfRecords";
 
+    /// <summary>
+    /// The agency's records management officer (roadmap 1.20R, D24): decides the retention schedule and approves a destruction. It reads no
+    /// record type and changes no setting by itself, and a new agency has none, so nothing can be destroyed until the agency names one.
+    /// </summary>
+    public const string RecordsManagementOfficer = "RecordsManagementOfficer";
+
     /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
     public static readonly IReadOnlyList<string> All =
     [
         Super, Admin, Command, Supervisor, Officer, Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor,
-        EvidenceTechnician, InternalAffairs, Analyst, Auditor, CustodianOfRecords,
+        EvidenceTechnician, InternalAffairs, Analyst, Auditor, CustodianOfRecords, RecordsManagementOfficer,
     ];
 
     /// <summary>The roles an agency assigns and tailors: every one but the jurisdiction-level <see cref="Super"/>.</summary>
@@ -99,6 +105,7 @@ public static class RoleNames
         [Analyst] = "Crime analyst",
         [Auditor] = "Auditor",
         [CustodianOfRecords] = "Custodian of records",
+        [RecordsManagementOfficer] = "Records management officer",
     };
 
     /// <summary>What people read for <paramref name="role"/>; the key itself for a name that is not a role.</summary>

@@ -19,6 +19,7 @@ using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.FieldContacts;
+using Modules.Records.Domain.Retention;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -2386,6 +2387,91 @@ public static class SettingsCatalog
         CourtOrderLetterSetting(CourtOrders.ReturnOfRecordsLetter, "Letter: records returned",
             "What the letter that goes with the returned records says."),
 
+        // ---- Records retention (roadmap 1.20R, D5 to D8) ----
+        RetentionRulesSetting(RetentionRuleSet.Incidents, ConfigurationKeys.RecordsRetentionRulesIncidentsPending,
+            "How long incident reports are kept", "an incident report with its case and every arrest and citation linked to it"),
+        RetentionRulesSetting(RetentionRuleSet.Arrests, ConfigurationKeys.RecordsRetentionRulesArrestsPending,
+            "How long arrests with no incident are kept", "an arrest linked to no incident"),
+        RetentionRulesSetting(RetentionRuleSet.Citations, ConfigurationKeys.RecordsRetentionRulesCitationsPending,
+            "How long citations with no incident are kept", "a citation linked to no incident"),
+        RetentionRulesSetting(RetentionRuleSet.Others, ConfigurationKeys.RecordsRetentionRulesOtherPending,
+            "How long unused index entries are kept", "a name, vehicle or property item that no record refers to any more (IndexEntry)"),
+        new()
+        {
+            Key = ConfigurationKeys.RetentionOffenseBands,
+            Area = SettingAreas.RecordsRetention,
+            Title = "Retention band of each offense",
+            Description = "Which band an incident's offenses put it in, by NIBRS Group A code, as Band=codes pairs separated by commas, for " +
+                          "example D=13B 13C,E=23C, or None. A is the gravest and E the least. An offense in no band is in A, and so is every " +
+                          "Group B offense, which can't be listed. A charge's " +
+                          "band comes from its level instead, and a report has the gravest of them all. An offense moved to a graver band " +
+                          "counts there at once; one moved to a lesser band, 30 days after the change. Needs retention.approve as well.",
+            Kind = SettingKind.Structured,
+            AllowedValues = RetentionBands.OfOffenses.Select(b => new SettingChoice(b.ToString(), $"Band {b}")).ToList(),
+            DefaultFor = state => RetentionOffenseBands.Write(state.RecordsSchedule.OffenseBands),
+            ToCanonical = v => RetentionOffenseBands.TryParse(v, out var bands, out _) ? RetentionOffenseBands.Write(bands) : v,
+            Check = v => RetentionOffenseBands.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.RetentionOffenseBands}: {error}",
+            CheckForAgency = (v, context) =>
+                RetentionOffenseBands.Under(RetentionOffenseBands.FromSetting(v), context.State.RecordsSchedule.OffenseBands) is { Count: > 0 } under
+                    ? $"{ConfigurationKeys.RetentionOffenseBands}: {string.Join(", ", under)} can't be in a lesser band than the state's records schedule puts it."
+                    : null,
+            ResolveWith = (stored, state) => RetentionOffenseBands.Write(
+                RetentionOffenseBands.AtLeast(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None), state.RecordsSchedule.OffenseBands)),
+            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, _settings) => RetentionOffenseBands.Write(
+                RetentionOffenseBands.WhileLooseningWaits(RetentionOffenseBands.FromSetting(from), RetentionOffenseBands.FromSetting(to)))),
+            Permission = Abstractions.Permissions.RetentionApprove,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.RetentionApproval,
+            Area = SettingAreas.RecordsRetention,
+            Title = "Who may approve a destruction of records",
+            Description = "AnotherUser: records proposed for destruction are approved by someone other than the person who proposed them. " +
+                          "SameUserMayApprove: for a records unit of one. Asking for a second person applies at once; no longer asking, 30 " +
+                          "days after the change. Needs retention.approve as well.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((RetentionApprovals.AnotherUser, "Someone other than the person who proposed it"),
+                                    (RetentionApprovals.SameUserMayApprove, "The person who proposed it may approve it")),
+            DefaultFor = _ => RetentionApprovals.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.RetentionApproval, RetentionApprovals.All),
+            Loosening = new(ConfigurationKeys.RetentionApprovalPending, (from, to, _settings) =>
+                from == RetentionApprovals.SameUserMayApprove ? to : RetentionApprovals.AnotherUser),
+            Permission = Abstractions.Permissions.RetentionApprove,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.RetentionReviewDays,
+            Area = SettingAreas.RecordsRetention,
+            Title = "Days to look before a destruction is approved",
+            Description = "How many days after records are proposed for destruction before the proposal may be approved, so that anybody who " +
+                          "knows a reason to keep them can say so. A longer wait applies at once; a shorter one, 30 days after the change. " +
+                          "Needs retention.approve as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 90,
+            DefaultFor = _ => ConfigurationKeys.DefaultRetentionReviewDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, 90, "RetentionReviewDays must be a whole number of days between 0 and 90."),
+            Loosening = new(ConfigurationKeys.RetentionReviewDaysPending, (from, to, _settings) => int.Parse(from) > int.Parse(to) ? from : to),
+            Permission = Abstractions.Permissions.RetentionApprove,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.RetentionHoldReviewMonths,
+            Area = SettingAreas.RecordsRetention,
+            Title = "Months until a hold on records is reviewed",
+            Description = "The most months ahead the review date of a hold may be set. A review date that has passed releases nothing: the hold " +
+                          "stays and is listed as overdue, so no change here lets a record go. Needs retention.approve as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = 60,
+            DefaultFor = _ => ConfigurationKeys.DefaultRetentionHoldReviewMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(1, 60, "RetentionHoldReviewMonths must be a whole number of months between 1 and 60."),
+            Permission = Abstractions.Permissions.RetentionApprove,
+        },
+
         // ---- NIBRS submission (roadmap 1.15, Documents/specs/1.15-nibrs-submission.md, "Settings") ----
         new()
         {
@@ -3325,6 +3411,24 @@ public static class SettingsCatalog
         WaitingSetting(ConfigurationKeys.EvidenceRetentionRulesPending, "How long evidence is kept, the change that waits"),
         WaitingSetting(ConfigurationKeys.EvidenceDispositionSignOffsPending, "Sign-offs before evidence is disposed of, the change that waits"),
         WaitingSetting(ConfigurationKeys.EvidenceDestructionWitnessPending, "Witness of a destruction, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RecordsRetentionRulesIncidentsPending, "How long incident reports are kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RecordsRetentionRulesArrestsPending, "How long arrests with no incident are kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RecordsRetentionRulesCitationsPending, "How long citations with no incident are kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RecordsRetentionRulesOtherPending, "How long unused index entries are kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RetentionOffenseBandsPending, "Retention band of each offense, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RetentionApprovalPending, "Who may approve a destruction of records, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RetentionReviewDaysPending, "Days to look before a destruction is approved, the change that waits"),
+        new()
+        {
+            Key = ConfigurationKeys.RetentionFormerStates,
+            Area = SettingAreas.System,
+            Title = "Former states whose records schedule still applies",
+            Description = "Each state the agency left while its own schedule let records go, with the time that state's records schedule stops " +
+                          "applying, 30 days after the change. Written when the agency's state changes.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => null,
+        },
         new()
         {
             Key = ConfigurationKeys.EvidenceFormerStates,
@@ -3348,6 +3452,42 @@ public static class SettingsCatalog
             DefaultFor = _ => AddedFields.AddedFieldsAvailability.Off,
         },
     ];
+
+    /// <summary>One part of the agency's records schedule (roadmap 1.20R, D5): the rules of one <see cref="RetentionRuleSet"/>.</summary>
+    private static SettingDefinition RetentionRulesSetting(RetentionRuleSet set, string waitingKey, string title, string what) => new()
+    {
+        Key = set.Key,
+        Area = SettingAreas.RecordsRetention,
+        Title = title,
+        Description = $"How long {what} is kept, as Name=Rule pairs separated by commas: " +
+                      (set == RetentionRuleSet.Others
+                          ? "Keep, or whole years after its last use and the item of the agency's records schedule that says so, as 10y|item. "
+                          : "one for each band of its gravest offense, A (the gravest) to E, and N for no offense. A rule is Keep, or whole years " +
+                            "after everything in it ended and the item of the agency's records schedule that says so, as 10y|item. A report is kept " +
+                            "past that until each prosecution is recorded as concluded, unless the rule adds |WithoutConclusion; and while an " +
+                            "offense is not cleared, in bands A and B unless the rule adds |UnclearedToo, in the others where it adds " +
+                            "|KeepUncleared. A graver band is kept at least as long as a lesser one. ") +
+                      "Add |NotOnStateSchedule where the state's schedule doesn't list these records. A name left out is Keep, and nothing is " +
+                      "destroyed by the passing of time alone. A stricter rule applies at once; a looser one, 30 days after the change. Needs " +
+                      "retention.approve as well.",
+        Kind = SettingKind.Structured,
+        AllowedValues = set.Slots.Select(s => new SettingChoice(s.Name, s.Band is { } band
+            ? band == RetentionBand.N ? "No offense" : $"Band {band}"
+            : "Unused index entries")).ToList(),
+        DefaultFor = _ => set.DefaultValue,
+        ToCanonical = v => set.TryParse(v, out var rules, out _) ? set.Write(rules) : v,
+        Check = v => !set.TryParse(v, out var rules, out var error) ? $"{set.Key}: {error}"
+            : set.OrderProblem(rules) is { } problem ? $"{set.Key}: {problem}"
+            : null,
+        CheckForAgency = (v, context) => context.State.RecordsSchedule.Problem(set, set.FromSetting(v)) is { } problem ? $"{set.Key}: {problem}" : null,
+        LegalBasisFor = state => state.RecordsSchedule.IsIssued
+            ? $"{state.Name} issues a records schedule for local governments, and nothing may be kept for less than it says. Where its period is not on file here, a rule can only be Keep."
+            : null,
+        // A value stored in another state never goes under this one's schedule (D7).
+        ResolveWith = (stored, state) => set.Write(set.AtLeast(set.FromSetting(stored), [state.RecordsSchedule])),
+        Loosening = new(waitingKey, (from, to, _settings) => set.Write(set.WhileLooseningWaits(set.FromSetting(from), set.FromSetting(to)))),
+        Permission = Abstractions.Permissions.RetentionApprove,
+    };
 
     /// <summary>Holds a loosening until it takes effect (<see cref="SettingWaits"/>): when, then the value.</summary>
     private static SettingDefinition WaitingSetting(string key, string title) => new()

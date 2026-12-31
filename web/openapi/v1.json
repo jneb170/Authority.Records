@@ -48315,6 +48315,77 @@
         ],
         "type": "object"
       },
+      "RecordRetentionStatusDto": {
+        "properties": {
+          "band": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countsFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countsFromEvent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countsFromRecord": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodEndsOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "scheduleItem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "series": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "standing",
+          "series",
+          "band",
+          "countsFrom",
+          "countsFromRecord",
+          "countsFromEvent",
+          "periodEndsOn",
+          "scheduleItem"
+        ],
+        "type": "object"
+      },
       "RecordSourceDto": {
         "properties": {
           "acceptedBy": {
@@ -102535,6 +102606,46 @@
         ]
       }
     },
+    "/api/v1/retention/records/{type}/{id}": {
+      "get": {
+        "description": "Needs retention.read and sight of the record. A record is kept with everything it is linked to, so the answer is that of the whole family. standing is Kept, NotYet or PeriodEnded. Kept says nothing of what keeps the record, which may be one the caller can't see. Otherwise periodEndsOn is the first day after the period, countsFrom the day it counts from and countsFromRecord and countsFromEvent what happened then, all on the agency's calendar. PeriodEnded does not mean that the record may be destroyed: holds are asked separately.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetentionStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Where a record stands on the agency's retention schedule",
+        "tags": [
+          "Records retention"
+        ]
+      }
+    },
     "/api/v1/role-assignments/{id}": {
       "delete": {
         "description": "It stays in the history as cancelled. Cancelled on the day it starts, the person signs in again. 422 for a role that started before today (revoke it or end it) or is over. Refused for a role of your own, for somebody whose roles in the agency grant what you don't hold, and for a demo account while the demo is on (403). 409, concurrency, when the assignment changed since expectedVersion: read it again; 409, last-administrator, when it would leave the agency with no administrator on a day, today or later, on which it has one: date is the first such day. 404 for an assignment that is not of this agency, or of a person you don't manage.",
@@ -107087,6 +107198,9 @@
     },
     {
       "name": "Court orders"
+    },
+    {
+      "name": "Records retention"
     },
     {
       "name": "Audit"
