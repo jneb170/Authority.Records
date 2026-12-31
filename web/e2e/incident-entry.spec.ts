@@ -536,6 +536,76 @@ test('drugs and a handgun entered by keyboard alone file each its own offense ag
   noErrors();
 });
 
+test('found property entered by keyboard alone is saved in the role Found, with no offense, and leads on to taking it in', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('found property');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Found property/ })).toBeVisible();
+  await expect(stateReport(page)).toHaveCount(0);
+
+  const found = page.getByRole('region', { name: 'What was found' });
+  await found.getByRole('button', { name: /Kind of item/ }).focus();
+  // The field stands open from the start, and its list does not open until it has been read.
+  await expect(async () => {
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.type('Purses');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await found.getByRole('textbox', { name: 'Color' }).focus();
+  await page.keyboard.type('brown');
+  await page.keyboard.press('Enter');
+  await expect(found.getByRole('listitem')).toHaveCount(1);
+  await fillDateTime(page, 'When it was found', aMinute(4));
+  await keepsLayoutRules(page, 'the page of found property');
+
+  await page.keyboard.press('Alt+s');
+  await expect(page.getByRole('link', { name: 'Take it in' })).toBeVisible();
+  expect(saves).toEqual([201]);
+  await page.getByRole('link', { name: 'Take it in' }).press('Enter');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await expect(page.locator('#sec-property')).toBeInViewport();
+  await expect(page.getByRole('region', { name: 'Property' })).toContainText('Found');
+  const state = await nibrsOf(page);
+  expect([state.offenses, state.victims, state.property?.segments ?? []]).toEqual([[], [], []]);
+  noErrors();
+});
+
+test('a welfare check says who was checked on and who asked, and starts the narrative with them', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  const last = `Checktest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await page.getByRole('link', { name: /^Welfare check/ }).click();
+  for (const [first, role] of [
+    ['Joe', 'Checked on'],
+    ['Ana', 'Asked for the check'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Add a person who is not on file' }).click();
+    await page.getByRole('textbox', { name: /^Last name/ }).fill(last);
+    await page.getByRole('textbox', { name: 'First name' }).fill(first);
+    await page.getByRole('button', { name: 'Add to the report' }).click();
+    await page.getByRole('button', { name: new RegExp(`^${role} ?: ${last}, ${first}`) }).click();
+  }
+  await fillDateTime(page, 'Last heard from', aMinute(5));
+  await chooseFirst(page, 'Location', 'Ave');
+  await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toHaveValue(
+    new RegExp(`^Ana ${last} asked for a check on Joe ${last} at `),
+  );
+  await keepsLayoutRules(page, 'the page of a welfare check');
+  await page.getByRole('button', { name: /^Save as draft/ }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  expect((await nibrsOf(page)).offenses).toEqual([]);
+  noErrors();
+});
+
 test('a stolen vehicle entered by keyboard alone is typed once, and is the item that names it on the report', async ({
   page,
 }) => {
@@ -1134,6 +1204,49 @@ test.describe('on a phone', () => {
     await page.getByRole('link', { name: 'Open the report' }).tap();
     await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
     expect((await nibrsOf(page)).offenses.map((o) => o.offenseCode)).toEqual(['35B']);
+    noErrors();
+  });
+
+  test('a missing person fits a phone, with the two hours after the report and no word of an entry made', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const last = `Missingtest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Missing person/ }).tap();
+    const reminder = page.getByRole('region', { name: '2 hours from the report' });
+    await expect(reminder).toContainText('63.00905(a)');
+    await expect(reminder).toContainText('63.009(a)');
+    await fillDateTime(page, 'Reported on', '2026-01-05T23:15');
+    await expect(reminder).toContainText('01:15');
+
+    // Nobody is missing yet, so it does not go to review.
+    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Did not come home from school');
+    await page.getByRole('button', { name: /^Save and submit/ }).tap();
+    await expect(page.getByText(/Not submitted yet: say who is missing/)).toBeFocused();
+
+    await page.getByRole('button', { name: 'Add a person who is not on file' }).tap();
+    await page.getByRole('textbox', { name: /^Last name/ }).fill(last);
+    await page.getByRole('textbox', { name: 'First name' }).fill('Ada');
+    await page.getByLabel('Date of birth').first().fill('2015-03-04');
+    await page.getByRole('button', { name: 'Add to the report' }).tap();
+    await page.getByRole('button', { name: new RegExp(`^Missing ?: ${last}, Ada`) }).tap();
+    await expect(reminder).not.toContainText('63.009(a)');
+    await page.getByRole('textbox', { name: 'Description and clothing at the time' }).fill('Red hoodie, gray backpack');
+    await fillDateTime(page, 'Last seen', '2026-01-05T15:30');
+    await keepsLayoutRules(page, 'the page of a missing person on a phone');
+    expect(await fits()).toBe(true);
+
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const { people } = (await (await page.request.get(`/api/v1/incidents/${id}/persons`)).json()) as {
+      people: { roleValue: string; descriptionAtTime: string }[];
+    };
+    expect(people).toMatchObject([{ roleValue: 'MissingPerson', descriptionAtTime: 'Red hoodie, gray backpack' }]);
+    expect((await nibrsOf(page)).offenses).toEqual([]);
     noErrors();
   });
 

@@ -42,6 +42,7 @@ import {
   type CrimeAnswers,
   type FillContext,
   type KindOfTheft,
+  type ItemsOf,
   type ListingCrime,
   type OpenQuestion,
   type OwnAnswers,
@@ -121,9 +122,20 @@ const damagedLabels = {
   kind: 'Kind of thing',
   value: 'Cost to repair or replace, in dollars',
 };
+const foundPropertyLabels = {
+  title: 'What was found',
+  kind: 'Kind of item',
+  value: 'Value, in dollars',
+};
 /** The words of each page's list. */
-export const itemLabels = (crime: Crime) =>
-  crime === 'Vandalism' ? damagedLabels : crime === 'Fraud' ? lostLabels : takenLabels;
+export const itemLabels = (of: ItemsOf) =>
+  of === 'Vandalism'
+    ? damagedLabels
+    : of === 'Fraud'
+      ? lostLabels
+      : of === 'FoundProperty'
+        ? foundPropertyLabels
+        : takenLabels;
 const addItemId = 'entry-add-item';
 const usingId = 'entry-suspected-of-using';
 const kindOfTheftId = 'entry-kind-of-theft';
@@ -265,8 +277,8 @@ export const robberyBesideText =
   'The burglary is filled in, and force or a threat against a person is a robbery beside it. Add the robbery (120) in the NIBRS part once the report is saved: its victim is a person, with any injury, the weapon or force, and how they know the suspect.';
 
 export interface TakenPartProps {
-  /** Of vandalism it is what was damaged, with no question first: the damage is what is reported. */
-  crime: ListingCrime;
+  /** Of vandalism it is what was damaged, and of found property what was found, with no question first: that is what is reported. */
+  crime: ListingCrime | 'FoundProperty';
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
   answers: CrimeAnswers;
@@ -298,13 +310,17 @@ export function TakenPart({
   const kindId = useId();
   const listed = itemsHeld(crime, answers);
   const damaged = crime === 'Vandalism';
+  const found = crime === 'FoundProperty';
   const fraud = crime === 'Fraud';
+  // Where money, a card and an identity are among the commonest things: their number is never asked for.
+  const hasPapers = fraud || found;
   const labels = itemLabels(crime);
   // Whether what is listed is saved: with nothing taken it stays on the page, which says that it is not.
   const saved = savesItems(crime, answers);
   const answer = asksTaken(crime) ? takenAnswer(crime, answers) : '';
-  // Damage is why the report is written, so its first item's fields stand open; nothing is typed in them yet.
-  const typing = typedNow ?? (damaged && canAdd && listed.length === 0 ? emptyItem : undefined);
+  // Damage, or what was found, is why the report is written, so its first item's fields stand open; nothing is typed in them yet.
+  const opensFirst = damaged || found;
+  const typing = typedNow ?? (opensFirst && canAdd && listed.length === 0 ? emptyItem : undefined);
   const asksAttached = crime === 'VehicleBurglary';
   const [wrong, setWrong] = useState<{
     field: 'descriptionCode' | 'value' | 'serialNumber' | 'recoveredOn';
@@ -320,7 +336,7 @@ export function TakenPart({
   // The kind the field shows: one chosen under another type of report may be off this one's list, and then none is.
   const kind = descriptions.find((d) => d.value === typing?.descriptionCode)?.value ?? '';
   // Money, a card or an identity lost in a fraud has none of them either: what is on it is a number the page does not ask for.
-  const ofBuilding = isStructure(kind) || (fraud && isPaperOrNumber(kind));
+  const ofBuilding = isStructure(kind) || (hasPapers && isPaperOrNumber(kind));
   const asksSerial =
     typing !== undefined &&
     (typing.serialNumber !== '' || stays.includes('serialNumber') || !(ofBuilding || isMotorVehicle(kind)));
@@ -339,7 +355,7 @@ export function TakenPart({
   const errorOf = (field: NonNullable<typeof wrong>['field']) =>
     wrong?.field === field ? { error: wrong.says } : undefined;
   // The state counts a card or an identity at nothing: what was got with it is an item of its own.
-  const asksValue = !(fraud && hasNoValue(kind)) || (typing?.value ?? '') !== '' || stays.includes('value');
+  const asksValue = !(hasPapers && hasNoValue(kind)) || (typing?.value ?? '') !== '' || stays.includes('value');
   const names = itemNames(listed);
   const typed = holdsTypedItem(typing);
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
@@ -444,7 +460,7 @@ export function TakenPart({
       {saved && !canAdd && (
         <p className={own.quiet}>
           Your roles don’t let you put property on a report. Somebody who may can add what was{' '}
-          {damaged ? 'damaged' : fraud ? 'lost' : 'taken'} once it is saved.
+          {damaged ? 'damaged' : found ? 'found' : fraud ? 'lost' : 'taken'} once it is saved.
         </p>
       )}
       {saved && canAdd && (
@@ -460,9 +476,10 @@ export function TakenPart({
                       {item.descriptionLabel}
                       {item.value
                         ? ` · $${Number(item.value).toLocaleString('en-US')}`
-                        : fraud && hasNoValue(item.descriptionCode)
+                        : hasPapers && hasNoValue(item.descriptionCode)
                           ? null
-                          : ` · ${damaged ? 'cost' : 'value'} not known`}
+                          : // Nobody is asked what found property is worth to them.
+                            !found && ` · ${damaged ? 'cost' : 'value'} not known`}
                       {item.serialNumber ? (
                         <>
                           {' · serial number '}
@@ -505,9 +522,9 @@ export function TakenPart({
                     onPress={() => {
                       onChange(withItems(crime, answers, takeItemOff(listed, item.ref)));
                       setSaid(`${names.get(item.ref) ?? itemLabel(item)} taken off.`);
-                      // The fields stand open again once the last damaged item is off.
+                      // The fields stand open again once the last damaged or found item is off.
                       focusWhenPresent(() =>
-                        document.getElementById(typing || (damaged && listed.length === 1) ? kindId : addItemId),
+                        document.getElementById(typing || (opensFirst && listed.length === 1) ? kindId : addItemId),
                       );
                     }}
                   >
@@ -537,11 +554,15 @@ export function TakenPart({
                         ? 'A car, a home or a shop is on the list too.'
                         : crime === 'Burglary'
                           ? 'A vehicle taken in the burglary is one of its items.'
-                          : fraud
+                          : found
                             ? asksValue
-                              ? 'Money, a card, an identity, goods or anything else. Never type an account or card number.'
-                              : 'List the money or goods got with it as another item. Never type its number.'
-                            : 'A stolen vehicle, a motorcycle say, is added after the first save.'
+                              ? 'A wallet and the money in it are two items. A car or a motorcycle is added after the first save.'
+                              : 'Never type its number. Money found with it is another item.'
+                            : fraud
+                              ? asksValue
+                                ? 'Money, a card, an identity, goods or anything else. Never type an account or card number.'
+                                : 'List the money or goods got with it as another item. Never type its number.'
+                              : 'A stolen vehicle, a motorcycle say, is added after the first save.'
                   }
                   options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
                   selectedKey={typing.descriptionCode || null}
@@ -653,7 +674,7 @@ export function TakenPart({
                       onTyping(undefined);
                       setWrong(undefined);
                       focusWhenPresent(() =>
-                        document.getElementById(damaged && listed.length === 0 ? kindId : addItemId),
+                        document.getElementById(opensFirst && listed.length === 0 ? kindId : addItemId),
                       );
                     }}
                   >

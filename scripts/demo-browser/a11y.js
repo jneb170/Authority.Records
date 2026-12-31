@@ -194,6 +194,10 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/start', clicks: ['a:has-text("Fraud or identity theft")', 'label:has-text("Somebody’s identity used")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was lost")', as: 'fraud page an item' },
     // A stolen vehicle's page with one typed as new, its motor asked, and whoever took it known (4.13 PR 12a, second part).
     { route: '/app/incidents/start', clicks: ['a:has-text("Stolen vehicle")', 'button:has-text("Enter it as a new vehicle")', '#entry-took-vehicle label:has-text("Yes")', '#entry-vehicle-found label:has-text("Yes")', '#entry-who-did-it label:has-text("We know who")'], waitFor: '#entry-had-permission', as: 'stolen vehicle page' },
+    // The pages of no crime (4.13 PR 12b): a missing person with the reminder and the description, found property's item, a welfare check.
+    { route: '/app/incidents/start', clicks: ['a:has-text("Missing person")', 'button:has-text("Add a person who is not on file")'], waitFor: '#entry-two-hours-title', as: 'missing person page' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Found property")'], waitFor: 'legend:has-text("What was found")', as: 'found property page' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Welfare check")', 'button:has-text("Add a person who is not on file")'], waitFor: 'legend:has-text("A person not on file")', as: 'welfare check page' },
     // The page of drugs or a weapon with a drug being typed in, and with drug equipment listed, its question all open (4.13 PR 12b).
     { route: '/app/incidents/start', clicks: ['a:has-text("Drugs or weapon found")', 'button:text-is("Add a drug")'], waitFor: '#entry-found-drugTypeId', as: 'drugs or weapon page a drug' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Drugs or weapon found")', 'button:text-is("Add drug equipment")', 'button:text-is("Add this equipment")', 'button:has-text("Something else")'], waitFor: '#entry-activity-35B', as: 'drugs or weapon page what was found' },

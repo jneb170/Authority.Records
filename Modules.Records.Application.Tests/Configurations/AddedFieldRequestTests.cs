@@ -157,6 +157,8 @@ public sealed partial class AddedFieldRequestTests
         // The page of drugs or a weapon found: each kind of thing, a drug's amount, and what is asked of whoever had it.
         "A weapon", "Drug equipment", "What kind of weapon?", "Which drug?", "Amount", "Measured in", "Amount not known yet",
         "What they were doing", "What was found", "Do we know who had it?", "Nobody saw anyone", "Nobody was there, and nobody was seen",
+        // The missing person page's reminder: when the report came in, as "Reported on" says it.
+        "Report received",
         // A burglary whose robbery beside it is owed.
         "Robbery (120)",
         // "Change type" on a draft: the type to change to, and what the change does.

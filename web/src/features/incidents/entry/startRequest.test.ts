@@ -1018,3 +1018,91 @@ describe('an assault', () => {
     expect(says(again)).toEqual([]);
   });
 });
+
+describe('a report of no crime', () => {
+  const bike: StagedItem = {
+    ref: 'i1',
+    descriptionCode: '04',
+    label: 'Bicycles',
+    make: 'Trek',
+    model: '',
+    color: 'red',
+    serialNumber: '',
+    value: '',
+    differentFromRefs: [],
+  } as unknown as StagedItem;
+  const found = (items: StagedItem[], roleId: string | undefined = 'role-found') =>
+    page({ foundProperty: { items, roleId } });
+  const missing = (over: Partial<StagedPerson> = {}) => ({
+    ...typed,
+    roleIds: ['role-r', 'role-missing'],
+    describedAs: ' Red hoodie ',
+    ...over,
+  });
+
+  it('saves what was found in the role Found, with no value said to be unknown, and no offense or victim', () => {
+    const body = toStartRequest(found([bike]), zone, modes);
+    expect(body.property).toHaveLength(1);
+    expect(body.property?.[0]?.roles).toEqual([
+      expect.objectContaining({ roleId: 'role-found', facts: expect.objectContaining({ isValueUnknown: false }) }),
+    ]);
+    for (const key of ['offenses', 'victims', 'offenders', 'unknownOffender'])
+      expect((body as unknown as Record<string, unknown>)[key] ?? null).toBeNull();
+    expect(
+      toStartRequest(found([{ ...bike, value: '1,200' }]), zone, modes).property?.[0]?.roles?.[0]?.facts,
+    ).toMatchObject({ value: 1200, isValueUnknown: false });
+  });
+
+  it('is the body of an information report, to the letter, where nothing is listed', () => {
+    expect(JSON.stringify(toStartRequest(found([]), zone, modes))).toBe(
+      JSON.stringify(toStartRequest(page(), zone, modes)),
+    );
+  });
+
+  it('saves what somebody missing wore once, with the role that says they are missing', () => {
+    const of = (person: StagedPerson, missingRoleIds?: string[]) =>
+      toStartRequest(page({ people: [person], missingRoleIds }), zone, modes).people?.[0]?.roles;
+    expect(of(missing(), ['role-missing'])).toEqual([
+      { roleId: 'role-r' },
+      { roleId: 'role-missing', descriptionAtTime: 'Red hoodie' },
+    ]);
+    // The type was changed since: it is still theirs, so it is saved with the first role they hold.
+    expect(of(missing())).toEqual([{ roleId: 'role-r', descriptionAtTime: 'Red hoodie' }, { roleId: 'role-missing' }]);
+    expect(of(missing({ describedAs: '  ' }), ['role-missing'])).toEqual([
+      { roleId: 'role-r' },
+      { roleId: 'role-missing' },
+    ]);
+  });
+
+  it('names a changed description, and an item found since, after a save whose answer was lost', () => {
+    const says = (before: EntryPage, now: EntryPage) => changedSince([before], now).map((c) => c.says);
+    const with_ = (describedAs: string) =>
+      page({ people: [missing({ describedAs })], missingRoleIds: ['role-missing'] });
+    expect(says(with_('Red hoodie'), with_(' Red hoodie '))).toEqual([]);
+    expect(says(with_('Red hoodie'), with_('Blue coat')).join()).toMatch(/Roe, Sam/);
+    expect(says(found([]), found([bike])).join()).toMatch(/Trek/);
+    expect(says(found([bike]), found([bike]))).toEqual([]);
+  });
+
+  it('keeps the description where the record on file is used in place of what was typed', () => {
+    const [taken] = takeRecordOnFile([missing()], 'b', { nameId: 'name-9', label: 'Roe, Samuel' } as never);
+    expect(taken?.describedAs).toBe(' Red hoodie ');
+  });
+
+  it('keeps both descriptions where the record on file is on the page already', () => {
+    const join = (kept?: string, other?: string) =>
+      takeRecordOnFile(
+        [
+          missing({ ref: 'a', nameId: 'name-9', describedAs: kept }),
+          missing({ ref: 'b', nameId: undefined, describedAs: other }),
+        ],
+        'b',
+        { id: 'name-9', label: 'Roe, Samuel' },
+      ).map((p) => p.describedAs);
+    expect(join('Red hoodie', 'Gray backpack')).toEqual(['Red hoodie\nGray backpack']);
+    expect(join('Red hoodie', ' Red hoodie ')).toEqual(['Red hoodie']);
+    expect(join('', 'Gray backpack')).toEqual(['Gray backpack']);
+    expect(join('Red hoodie', undefined)).toEqual(['Red hoodie']);
+    expect(join()).toEqual([undefined]);
+  });
+});
