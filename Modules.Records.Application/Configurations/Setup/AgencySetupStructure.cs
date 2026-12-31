@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// <param name="Retire">Whether the agency starts with the role retired (R5): it grants nothing until reinstated on the Roles page.</param>
 public sealed record SetupRole(
     [property: AuditKeep] string Role,
-    [property: AuditRedact(AuditMask.Omit)] string? Name = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Name = null,
     bool Retire = false);
 
 /// <summary>A unit the new agency starts with, at the top of its structure (roadmap 1.3R PR 9, R22).</summary>
