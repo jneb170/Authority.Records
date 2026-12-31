@@ -128,7 +128,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PRs 2 to 5a, 6a and 6b-1 are built; PR 5b goes out by itself, after all of them; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 8a or 9 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6, 7 and 10 are built), 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
@@ -246,7 +246,7 @@ Counts are packets whose "Files" list names the file.
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 4 | 1.5 PR 6b, 8; 1.3R PR 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) |
 | `web/openapi/v1.json` | 46 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 26 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25 |
-| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
+| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 26 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it). 1.6 PR 4 (4b) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
 | `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 3 | 1.17 PR 2; 1.20 PR 6, 7 |
@@ -363,11 +363,10 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 5b (role assignments with dates: 5b-1 #962, then 5b-2 #970), 5c, 6 and 10 and 7's first part are built, which deleted the packets of those finished; 7's second part and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 5b (role assignments with dates: 5b-1 #962, then 5b-2 #970), 5c, 6, 7 and 10 are built, which deleted their packets; 8a and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr7](1.3R-pr7.md) | the person screen, second part: the screens (the first part, what they read, is built) | M | Opus `xhigh` | server first, screens second | its first part |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
