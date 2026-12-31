@@ -6,6 +6,7 @@
 import type { Location } from '../../../api/lookups';
 import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
+import { fraudWords, type FraudAnswers } from './fraud';
 
 export interface SentencePerson {
   /**
@@ -56,6 +57,8 @@ export interface SentenceEntries {
   /** A burglary's: whether they got in, and how. */
   gotIn?: '' | 'yes' | 'no';
   methodOfEntry?: MethodOfEntry;
+  /** A fraud's: what kind it was. */
+  kindOfFraud?: FraudAnswers['kindOfFraud'];
 }
 
 /**
@@ -90,12 +93,16 @@ const oneOf: Readonly<Record<string, string>> = {
   '34': 'storage building',
   '35': 'structure',
 };
+/** What the list words as a class of things and not as what somebody lost, in the words of a sentence. */
+const inWords: Readonly<Record<string, string>> = {
+  '66': 'personal identifying information',
+};
 const withArticle = (words: string) => `${/^[aeiou]/i.test(words) ? 'an' : 'a'} ${words}`;
 
 /** An item by its colour, make and model with its kind, or by its kind alone: "a black Dell Latitude (computer hardware/software)". */
 export function itemWords(item: SentenceItem): string {
   const one = oneOf[item.code ?? ''];
-  const kind = one ?? item.kind.trim().toLowerCase();
+  const kind = one ?? inWords[item.code ?? ''] ?? item.kind.trim().toLowerCase();
   const named = [item.color, item.make, item.model]
     .map((p) => p.trim())
     .filter(Boolean)
@@ -299,6 +306,37 @@ export function vandalismSentences(e: SentenceEntries): string[] {
   ];
 }
 
+/**
+ * A fraud's sentences, in order: what was lost, its value where it is one thing, how, and when; the loss, with two or more valued
+ * items; and when it was found out. With nothing got, that someone tried. No account and no card is said but as the kind of item it is.
+ */
+export function fraudSentences(e: SentenceEntries): string[] {
+  const how = e.kindOfFraud ? fraudWords[e.kindOfFraud] : '';
+  const when = e.from ? `on ${e.from}` : '';
+  const found = e.from && e.to ? [`It was found out on ${e.to}.`] : [];
+  const speaker = speakerOf(e);
+  const items = e.anythingTaken === 'yes' ? e.items : [];
+  if (!how || !when || (e.anythingTaken !== 'no' && items.length === 0)) return suspectSentences(e);
+  if (e.anythingTaken === 'no')
+    return [
+      speaker
+        ? `${speaker} reported that someone tried to get something ${how} ${when}.`
+        : `An attempt to get something ${how} ${when} was reported.`,
+      ...found,
+      ...suspectSentences(e),
+    ];
+  const values = valuesOf(items);
+  const what = `${listed(items.map(itemWords))}${items.length === 1 && values.length === 1 ? `, ${written(values)},` : ''}`;
+  const verb = items.length > 1 ? 'were' : 'was';
+  return [
+    speaker
+      ? `${speaker} reported that ${what} ${verb} taken ${how} ${when}.`
+      : `${upperFirst(what)} ${verb} reported taken ${how} ${when}.`,
+    ...found,
+    ...lossAndSuspect(e),
+  ];
+}
+
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
@@ -306,6 +344,7 @@ export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   Assault: assaultSentences,
   Vandalism: vandalismSentences,
   Burglary: burglarySentences,
+  Fraud: fraudSentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */

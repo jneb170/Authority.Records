@@ -845,6 +845,53 @@ test.describe('on a phone', () => {
     noErrors();
   });
 
+  test('a fraud fits a phone, online, with the money and the card that was used', async ({ page }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Fraud or identity theft/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Fraud or identity theft/ })).toBeVisible();
+    await chooseIn('What kind of fraud?', 'A card or a cash machine');
+    // The demo's agency is in Texas, whose law says what such a report holds.
+    await expect(
+      page.getByText(/what the investigation found \(Code of Criminal Procedure art\. 2A\.201\)/),
+    ).toBeVisible();
+    await fillDateTime(page, 'When it happened, or began', aMinute(3));
+    await chooseIn('Kind of place', 'Online');
+    await chooseIn('Do we know who did it?', 'Nobody saw anyone');
+    await chooseIn(/chosen out of bias/, 'No');
+    await chooseIn('Did they get the money or the goods?', 'Yes');
+    const lost = page.getByRole('region', { name: 'What was lost' });
+    const kind = lost.getByRole('button', { name: /Kind of item/ });
+    await kind.tap();
+    await page.getByRole('option', { name: /^Credit/ }).tap();
+    await expect(lost.getByRole('textbox')).toHaveCount(0);
+    await lost.getByRole('button', { name: 'Add the item' }).tap();
+    await lost.getByRole('button', { name: 'Another item' }).tap();
+    await kind.tap();
+    await page.getByRole('option', { name: /^Money/ }).tap();
+    await lost.getByRole('textbox', { name: 'How much, in dollars' }).fill('450');
+    await keepsLayoutRules(page, 'the fraud page on a phone');
+    await lost.getByRole('button', { name: 'Add the item' }).tap();
+    await expect(stateReport(page)).toContainText('Completed (C)');
+    expect(await fits()).toBe(true);
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    const state = await nibrsOf(page);
+    expect(state.offenses).toMatchObject([
+      { offenseCode: '26B', details: { attemptedCompleted: 'C', locationType: '58' } },
+    ]);
+    expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['7']);
+    noErrors();
+  });
+
   test('a shoplifting fits a phone, and a draft started as a vehicle burglary is changed to a theft', async ({
     page,
   }) => {

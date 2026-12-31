@@ -49,6 +49,15 @@ const pages: Record<string, EntryPattern> = {
     whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
     addedAfter: 'A suspect’s vehicle, a taken vehicle’s own record, files and evidence are added after the first save.',
   },
+  // Something got by a lie: what kind it was, who lost what, when it happened and when it was found out.
+  Fraud: {
+    narrativeHint:
+      'What they were told and how, how it was paid, who you spoke to, and what you did. Leave out full account and card numbers.',
+    crime: 'Fraud',
+    crimeName: 'a fraud',
+    whenLabels: { occurredOn: 'When it happened, or began', occurredTo: 'Found out' },
+    addedAfter: 'Statements, messages and other files, and evidence are added after the first save.',
+  },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
   // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.

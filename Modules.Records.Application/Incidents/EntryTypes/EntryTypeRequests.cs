@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Charges;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -66,7 +67,12 @@ public sealed record EntryTypeChoiceChargeDto(
     Guid Id, string Name, string? Statute, string? Level, bool OutsidePattern, IReadOnlyList<string> NibrsCodes);
 
 /// <summary>The "What happened?" list an officer chooses from: the types that are on, in the agency's order.</summary>
-public sealed record EntryTypeChoicesDto(IReadOnlyList<EntryTypeChoiceDto> Types, IReadOnlyList<EntryPatternDto> Patterns);
+/// <param name="IdentityTheftReportLaw">
+/// The article of the agency's state that says what a report of identity theft holds, which the page's narrative hint names
+/// (<see cref="StateProfile.IdentityTheftReportLaw"/>); null where none is on file.
+/// </param>
+public sealed record EntryTypeChoicesDto(
+    IReadOnlyList<EntryTypeChoiceDto> Types, IReadOnlyList<EntryPatternDto> Patterns, string? IdentityTheftReportLaw);
 
 /// <summary>
 /// Every type of the agency, off ones too, for its administrators. An agency that has none yet is given the twelve defaults
@@ -243,11 +249,12 @@ public sealed class GetEntryTypesForEntryHandler(IApplicationDbContext db, ITena
         await EntryTypeDefaults.EnsureAsync(db, tenant, cancellationToken);
         var types = (await EntryTypeRules.ListAsync(db, agencyId, tracked: false, cancellationToken)).Where(t => t.IsActive).ToList();
         var charges = await EntryTypeCharges.ReadAsync(db, agencyId, types, clock, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new EntryTypeChoicesDto(
             [.. types.Select(t => new EntryTypeChoiceDto(
                 t.Id, t.Name, t.Hint, t.Group, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative, charges.PutOnBy(t) is not null,
                 [.. charges.OfferedOf(t).Select(c => new EntryTypeChoiceChargeDto(c.Id!.Value, c.Name ?? string.Empty, c.Statute, c.Level, c.OutsidePattern, charges.NibrsCodesOf(c.Id.Value)))]))],
-            EntryTypeRules.Patterns);
+            EntryTypeRules.Patterns, settings.State.IdentityTheftReportLaw);
     }
 }
 

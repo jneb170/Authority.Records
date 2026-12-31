@@ -100,6 +100,23 @@ describe('the sentences of a saved draft', () => {
     );
   });
 
+  it('of a fraud say how it was done and what was lost', () => {
+    const property = [
+      item({
+        propertyDescriptionCode: '20',
+        propertyDescriptionLabel: 'Money',
+        make: '',
+        model: '',
+        color: '',
+        value: 300,
+      }),
+    ];
+    const nibrs = { offenses: [{ offenseCode: '26A', propertyLoss: null, details: {} }], offenders: [] };
+    expect(savedSentences('Fraud', draft({ property, nibrs }), 'America/Chicago', '24h')).toBe(
+      'Ana Rivera reported that money, $300, was taken by a trick or a false story on 12/23/2026 at 20:00. It was found out on 12/24/2026 at 07:30.',
+    );
+  });
+
   it('say nothing of a suspect where the report says two things', () => {
     expect(sentences({ persons: [person('ReportingParty'), person('Suspect')] })).not.toMatch(/suspect/i);
   });

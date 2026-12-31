@@ -86,6 +86,24 @@ describe('answersToFollow', () => {
     expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('03') }), nowhere)).toEqual(now);
   });
 
+  it('does so on a fraud, a car got by it among its items, and not beside a theft that can hold the item', () => {
+    const fraud = (over: object) => draft({ offenses: [offense('o1', '26A', {}, '1')], victims: [], ...over });
+    const now = [
+      { answer: '7', entryId: 'o1', value: 'C' },
+      { answer: '14', entryId: 'o1', value: null },
+    ];
+    for (const code of ['20', '66', '03'])
+      expect(answersToFollow(fraud({ property: stolen(code) }), nowhere)).toEqual(now);
+    const besideTheft = [offense('o1', '26B', {}, '1'), offense('o2', '23A')];
+    expect(answersToFollow(fraud({ offenses: besideTheft, property: stolen('09') }), nowhere)).toEqual([]);
+  });
+
+  it('leaves "Online" where the place of the report changes: it is how it was done', () => {
+    const online = draft({ offenses: [offense('o1', '26E', { locationType: '58' })], victims: [] });
+    expect(answersToFollow(online, { premiseType: '20', kindsBefore: ['18'] })).toEqual([]);
+    expect(answersToFollow(online, { premiseType: undefined, kindsBefore: ['18'] })).toEqual([]);
+  });
+
   it('leaves another offense of the report as the officer entered it', () => {
     const nibrs = draft({
       offenses: [offense('o1', '290', {}, '1')],

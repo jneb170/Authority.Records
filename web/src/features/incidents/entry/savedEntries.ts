@@ -9,15 +9,8 @@ import type { Incident } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
 import type { ReportPerson } from '../people';
 import { entryCodes } from './burglary';
-import {
-  codes,
-  crimeOffenses,
-  isPatternOffense,
-  itemGoesWith,
-  noCrimeAnswers,
-  type Crime,
-  type WhoDidIt,
-} from './fills';
+import { codes, isPatternOffense, itemGoesWith, itemOffenses, type Crime, type WhoDidIt } from './fills';
+import { kindOfFraudOffense } from './fraud';
 import { crimeSentences, sentencesText, writtenPlace, writtenTime, type SentencePerson } from './sentences';
 import { writtenName } from './startRequest';
 
@@ -60,8 +53,8 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
   const inRole = (value: string) => draft.persons.filter((p) => p.roleValue === value);
   const time = (utc: string | null | undefined) => (utc ? writtenTime(toLocalInput(utcInstant(utc), zone), clock) : '');
   const role = crime === 'Vandalism' ? damagedRole : stolenRole;
-  // The kinds of item the pattern's one offense takes; of a theft, whatever its kind, those of any theft.
-  const takes = crime === 'Vandalism' || crime === 'Burglary' ? crimeOffenses(crime, noCrimeAnswers, {}) : [];
+  // The kinds of item the pattern's offenses take; of a theft, whatever its kind, those of any theft.
+  const takes = itemOffenses(crime, []);
   const items = draft.property.filter((i) => i.roleValue === role && itemGoesWith(i.propertyDescriptionCode, takes));
   const thefts = nibrs.offenses.filter((o) => isPatternOffense(o.offenseCode, crime));
   const nothingTaken = thefts.length > 0 && thefts.every((o) => o.propertyLoss === codes.lossNone);
@@ -101,6 +94,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       })),
       whoDidIt,
       gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
+      kindOfFraud: crime === 'Fraud' ? kindOfFraudOffense(thefts[0]?.offenseCode ?? '') : '',
       methodOfEntry: method === entryCodes.force || method === entryCodes.noForce ? method : '',
     }),
   );

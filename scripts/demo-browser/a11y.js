@@ -187,6 +187,8 @@ const DEFAULT_PAGES = [
     // A burglary's page with every question it asks at a hotel, and vandalism's as it opens (4.13 PR 12a).
     { route: '/app/incidents/start', clicks: ['a:has-text("Burglary"):not(:has-text("Vehicle"))', 'label:has-text("Hotel or motel room")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was taken")', as: 'burglary page an item' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Vandalism")'], waitFor: 'legend:has-text("What was damaged")', as: 'vandalism page' },
+    // A fraud's page with its kind asked and a card being typed in, which has no make, number or value (4.13 PR 12a, second part).
+    { route: '/app/incidents/start', clicks: ['a:has-text("Fraud or identity theft")', 'label:has-text("Somebody’s identity used")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was lost")', as: 'fraud page an item' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

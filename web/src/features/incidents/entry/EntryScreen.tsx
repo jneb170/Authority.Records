@@ -17,7 +17,7 @@ import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import { ChoiceField } from '../../../components/ChoiceField';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
-import { SelectField, TextField, type TextFieldProps } from '../../../components/fields';
+import { CheckboxField, SelectField, TextField, type TextFieldProps } from '../../../components/fields';
 import { focusAfterDialog, focusWhenPresent } from '../../../components/focusAfterDialog';
 import {
   ErrorSummary,
@@ -68,16 +68,19 @@ import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
 import { holdsAssault, joinedAssault } from './assault';
 import { holdsBurglary } from './burglary';
+import { asksIdentityLaw, fraudOf, lostFirst } from './fraud';
 import { DonePart, HowTheyKnow, asksWhatWasDone } from './AssaultParts';
 import { EntryPart as BurglaryEntry, PremisesPart } from './BurglaryParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
 import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
   ForceQuestion,
+  FraudKind,
   StateBlock,
   TakenPart,
   TheftPart,
   holdsTypedItem,
+  itemLabels,
   itemHoldId,
   openQuestionId,
   type TypedItem,
@@ -88,18 +91,22 @@ import {
   asksPremises,
   asksTaken,
   chargeIsOutside,
+  codes,
   crimeOffenses,
   crimeState,
   holdsTheft,
   itemGoesWith,
+  itemOffenses,
   itemsHeld,
   itemsSaved,
   noCrimeAnswers,
   openQuestions,
   placesOffered,
   savesItems,
+  takesPlace,
   whoDidItChoices,
   withItems,
+  type Crime,
   type CrimeAnswers,
   type FillContext,
   type KindOfPlace,
@@ -235,6 +242,7 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
     <EntryForm
       type={type}
       pattern={pattern}
+      identityTheftLaw={choices.data?.identityTheftReportLaw ?? undefined}
       types={(choices.data?.types ?? []).filter((t) => entryPattern(t.pattern))}
       // The address keeps the type the page was opened with: another one there would open the page anew, with nothing on it.
       onChangeType={setOpened}
@@ -310,6 +318,7 @@ function EntryForm({
   type,
   pattern,
   types,
+  identityTheftLaw,
   onChangeType,
   settings,
   call,
@@ -318,6 +327,8 @@ function EntryForm({
   pattern: EntryPattern;
   /** The types the page can be changed to: those of a pattern that has a page, this one among them. */
   types: readonly EntryChoice[];
+  /** The article of the agency's state on what a report of identity theft says, where one is on file. */
+  identityTheftLaw: string | undefined;
   onChangeType: (type: EntryChoice) => void;
   settings: AgencySettings;
   call: Call | undefined;
@@ -485,6 +496,9 @@ function EntryForm({
   const fillContext = contextOf(people);
   const state = crime ? crimeState(crime, crimeAnswers, fillContext) : undefined;
   const offenseCodes = crime ? crimeOffenses(crime, crimeAnswers, fillContext) : noOffenseCodes;
+  const isOnline = crimeAnswers.kindOfPlace === 'online';
+  /** Whether the state takes "Online" here: before the kind of fraud is said, as of any fraud. */
+  const takesOnline = crime !== undefined && takesPlace(codes.cyberspace, itemOffenses(crime, offenseCodes));
   const named = (refs: readonly string[]) =>
     people.filter((p) => refs.includes(p.ref) && !p.organization).map((p) => ({ ref: p.ref, label: p.label }));
   const offenderRefs = crimeAnswers.whoDidIt === 'nobody' ? [] : fillContext.suspectRefs;
@@ -538,11 +552,13 @@ function EntryForm({
         })),
         whoDidIt: crimeAnswers.whoDidIt,
         gotIn: crimeAnswers.gotIn,
+        kindOfFraud: fraudOf(crimeAnswers, type.kind)?.id ?? '',
         methodOfEntry: crimeAnswers.methodOfEntry,
       }),
     );
   }, [
     crime,
+    type.kind,
     type.sentencesStartNarrative,
     writesParts,
     personRoles.data,
@@ -988,9 +1004,13 @@ function EntryForm({
     (part !== 'familyViolence' || violenceShown);
   // The section has the only field for it, and a "no" does not ask it: the article then has it in the narrative (E8).
   const militaryLaw = isAssault ? militaryToSay(violence.asks, violence.held.answer) : undefined;
+  // And no field holds what a state asks of a report of identity theft: the type of information, never the number itself.
+  const identityLaw = crime === 'Fraud' && asksIdentityLaw(offenseCodes) ? identityTheftLaw : undefined;
   const narrativeHint = militaryLaw
     ? `${pattern.narrativeHint} Say also whether the suspect is in the military (${militaryLaw}).`
-    : pattern.narrativeHint;
+    : identityLaw
+      ? `${pattern.narrativeHint} Say also what type of identifying or card information was used, and what the investigation found (${identityLaw}).`
+      : pattern.narrativeHint;
   const partProblem = (part: EntryPart) => problem?.part === part && problemMessage;
   const listSearch = call ? { call: call.id } : {};
 
@@ -1053,9 +1073,18 @@ function EntryForm({
           <BurglaryEntry answers={crimeAnswers} onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })} />
         </div>
       )}
+      {crime === 'Fraud' && !type.kind && (
+        <div className={own.whatAsks}>
+          <FraudKind
+            value={crimeAnswers.kindOfFraud}
+            onChange={(kindOfFraud) => changeCrime({ ...crimeAnswers, kindOfFraud })}
+            error={heldQuestions.some((q) => q.ask === 'kind') ? askedText : undefined}
+          />
+        </div>
+      )}
       {crime !== 'Theft' && asksTaken(crime) && asksForce(crime, offenseCodes, crimeAnswers.force) && (
         <div className={own.whatAsks}>
-          <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
+          <ForceQuestion crime={crime} answers={crimeAnswers} onChange={changeCrime} />
         </div>
       )}
       {crime && !asksTaken(crime) && (holdsTheft(crimeAnswers, crime) || holdsTypedItem(typingItems.taken)) && (
@@ -1070,6 +1099,16 @@ function EntryForm({
       {crime && crime !== 'Burglary' && holdsBurglary(crimeAnswers) && (
         <p className={own.quiet}>
           What you answered about how they got in is kept on this page, and is not saved with this type of report.
+        </p>
+      )}
+      {crime === 'Fraud' && crimeAnswers.kindOfTheft !== '' && (
+        <p className={own.quiet}>
+          What kind of theft it was is kept on this page, and is not saved with this type of report.
+        </p>
+      )}
+      {crime && crime !== 'Fraud' && crimeAnswers.kindOfFraud !== '' && (
+        <p className={own.quiet}>
+          What kind of fraud it was is kept on this page, and is not saved with this type of report.
         </p>
       )}
       {listing && holdsAssault(crimeAnswers) && (
@@ -1121,7 +1160,21 @@ function EntryForm({
           takesRecent={!busy && !done}
         />
       </div>
-      {isCrime &&
+      {isOnline && !takesOnline && (
+        <p className={own.quiet}>
+          “Online” is kept on this page, and is not saved with this type of report: the state report takes it for a
+          fraud.
+        </p>
+      )}
+      {crime && fillContext.placePremiseType && takesOnline && (crime === 'Fraud' || isOnline) && (
+        <CheckboxField
+          label="It happened online"
+          isSelected={isOnline}
+          onChange={(on) => setCrimeAnswers((a) => ({ ...a, kindOfPlace: on ? 'online' : '' }))}
+        />
+      )}
+      {crime &&
+        !(fillContext.placePremiseType && isOnline && takesOnline) &&
         (fillContext.placePremiseType ? (
           <p className={own.quiet}>
             Kind of place:{' '}
@@ -1136,7 +1189,12 @@ function EntryForm({
             <ChoiceField
               id="entry-kind-of-place"
               label="Kind of place"
-              options={placesOffered(offenseCodes, crimeAnswers.kindOfPlace)}
+              description={
+                crime === 'Fraud'
+                  ? '“Online” where it could not have been done without the internet. Otherwise, where the victim was.'
+                  : undefined
+              }
+              options={placesOffered(crime, offenseCodes, crimeAnswers.kindOfPlace)}
               value={crimeAnswers.kindOfPlace}
               onChange={(kind) => setCrimeAnswers((a) => ({ ...a, kindOfPlace: kind as KindOfPlace }))}
             />
@@ -1232,7 +1290,7 @@ function EntryForm({
   const itemsPart = listing && (
     <section key="taken" className={styles.card} aria-labelledby="entry-taken-title">
       <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
-        {isVandalism ? 'What was damaged' : 'What was taken'}
+        {itemLabels(listing).title}
       </h2>
       {partProblem('property')}
       {itemRoleHeld && lacksRole(savedItems) && (
@@ -1252,7 +1310,7 @@ function EntryForm({
         canAdd={writesItems}
         answers={crimeAnswers}
         onChange={changeCrime}
-        descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && itemGoesWith(d.value, offenseCodes))}
+        descriptions={itemsOffered(itemKinds.data ?? [], listing, offenseCodes)}
         offenseCodes={offenseCodes}
         // Nothing damaged is got back.
         recovery={
@@ -1677,6 +1735,18 @@ function EntryForm({
       </ConfirmDialog>
     </>
   );
+}
+
+/** The kinds of item a page offers, a fraud's commonest first. */
+function itemsOffered<T extends { value: string; isActive: boolean }>(
+  kinds: readonly T[],
+  crime: Crime,
+  offenseCodes: readonly string[],
+): T[] {
+  const offered = kinds.filter((d) => d.isActive && itemGoesWith(d.value, itemOffenses(crime, offenseCodes)));
+  if (crime !== 'Fraud') return offered;
+  const first = lostFirst.flatMap((code) => offered.filter((d) => d.value === code));
+  return [...first, ...offered.filter((d) => !first.includes(d))];
 }
 
 /** A charge of the type's own list, as the page holds one the officer chose. */

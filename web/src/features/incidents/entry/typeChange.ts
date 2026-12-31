@@ -12,6 +12,7 @@ import {
   isTheft,
   itemGoesWith,
   noCrimeAnswers,
+  robberyBeside,
   whyNoOffense,
   type Crime,
   type CrimeAnswers,
@@ -21,8 +22,8 @@ import { entryPattern } from './patterns';
 
 export type TypeChangeResult = components['schemas']['IncidentEntryTypeChangeDto'];
 
-/** What the dialog asks where the new type leaves it open: the kind of theft or of assault, and whether a theft was a robbery. */
-export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'force'>;
+/** What the dialog asks where the new type leaves it open: the kind of theft, assault or fraud, and whether a theft was a robbery. */
+export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'kindOfFraud' | 'force'>;
 
 /** The type the report has now: all of it where the list for entry holds it, and its pattern alone where it does not. */
 export type TypeNow = Pick<EntryChoice, 'pattern'> & Partial<Pick<EntryChoice, 'putsChargeOn' | 'charges'>>;
@@ -37,6 +38,8 @@ export interface TypeChange {
   keptCharges: { id: string; name: string }[];
   /** Why the new type fills in no offense, where it is one that would. */
   why: ReturnType<typeof whyNoOffense>;
+  /** The new type's offense goes on, and a robbery belongs beside it, which nothing fills in (`robberyBeside`). */
+  robberyBeside: boolean;
   /**
    * The report has stolen items and, once it is an assault or vandalism, no offense that takes them: the loss goes with the theft, and the
    * items stay on the report until somebody takes them off.
@@ -50,6 +53,8 @@ export interface TypeChange {
 
 /** A property segment's type of loss 7, Stolen. */
 const stolenLoss = '7';
+/** Robbery. */
+const robbery = '120';
 /** And 4, Destroyed, damaged or vandalized. */
 const damagedLoss = '4';
 
@@ -132,6 +137,7 @@ export function typeChange(
     keptOffenses: keptOffenses.map(said),
     keptCharges: kept.map(named),
     why,
+    robberyBeside: robberyBeside(crime, answers) && !nibrs.offenses.some((o) => o.offenseCode === robbery),
     itemsWithNoOffense:
       crime !== undefined &&
       !asksTaken(crime) &&

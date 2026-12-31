@@ -38,6 +38,8 @@ const types = [
     charges: [{ id: 'c1', name: 'Theft under $750', outsidePattern: false, nibrsCodes: ['23H'] }],
   }),
   type('t8', 'Assault', 'Assault'),
+  type('t9', 'Burglary', 'Burglary'),
+  type('t10', 'Fraud or identity theft', 'Fraud'),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -192,6 +194,8 @@ it('lists the types that have a page, without the one the report has', async () 
     'Parts taken',
     'Theft with a charge',
     'Assault',
+    'Burglary',
+    'Fraud or identity theft',
   ]);
 });
 
@@ -307,6 +311,31 @@ it('keeps a Yes to force, and its question, where another type is chosen in the 
   expect(says('Goes on')).toHaveTextContent('Nothing');
   expect(says('Stays')).toHaveTextContent('23F Theft From Motor Vehicle');
   expect(dialog().getByRole('radio', { name: 'No' })).toHaveFocus();
+});
+
+it('puts a burglary on where force was answered Yes, and asks for the robbery beside it', async () => {
+  mount();
+  await chooseType('Shoplifting');
+  await user.click(dialog().getByRole('radio', { name: 'Yes' }));
+  await user.click(dialog().getByRole('button', { name: /Type of report/ }));
+  await user.click(await screen.findByRole('option', { name: 'Burglary' }));
+  expect(says('Goes on')).toHaveTextContent(/220.*Add the robbery \(120\) in the NIBRS part/);
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ addOffenseCodes: ['220'] });
+});
+
+it('asks the kind of fraud before it is sent', async () => {
+  mount();
+  await chooseType('Fraud or identity theft');
+  await send();
+  const kind = dialog().getByRole('radiogroup', { name: 'What kind of fraud?' });
+  await waitFor(() => expect(kind).toHaveAccessibleDescription(/Answer this before the type is changed/));
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(kind).getByRole('radio', { name: /identity/ }));
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ addOffenseCodes: ['26F'] });
 });
 
 describe('with no answer to the request', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assaultSentences,
   burglarySentences,
+  fraudSentences,
   itemWords,
   theftSentences,
   totalLoss,
@@ -302,5 +303,37 @@ describe('the sentences of vandalism', () => {
   });
   it('say nothing of the damage while nothing is listed', () => {
     expect(vandalismSentences(entries({ items: [], whoDidIt: 'nobody' }))).toEqual(['No suspect was seen.']);
+  });
+});
+
+describe('the sentences of a fraud', () => {
+  const money = { kind: 'Money', code: '20', make: '', model: '', color: '', value: '1200' };
+  const card = { kind: 'Credit/Debit Cards', code: '09', make: '', model: '', color: '', value: '' };
+  const identity = { kind: 'Identity-Intangible', code: '66', make: '', model: '', color: '', value: '' };
+  it('say what was lost, how, when it happened and when it was found out', () => {
+    expect(fraudSentences(entries({ kindOfFraud: 'WireOrPhone', items: [money], whoDidIt: 'nobody' }))).toEqual([
+      'Ana Rivera reported that money, $1,200, was taken by a call or a message on 12/23/2026 at 22:00.',
+      'It was found out on 12/24/2026 at 07:30.',
+      'No suspect was seen.',
+    ]);
+    expect(
+      fraudSentences(entries({ kindOfFraud: 'IdentityUsed', items: [identity, card], to: '', reportedBy: undefined })),
+    ).toEqual([
+      'Personal identifying information and credit/debit cards were reported taken by the use of somebody’s identity on 12/23/2026 at 22:00.',
+    ]);
+  });
+  it('say of one that got nothing that someone tried', () => {
+    const tried = { kindOfFraud: 'FalseStory', anythingTaken: 'no', to: '' } as const;
+    expect(fraudSentences(entries(tried))).toEqual([
+      'Ana Rivera reported that someone tried to get something by a trick or a false story on 12/23/2026 at 22:00.',
+    ]);
+    expect(fraudSentences(entries({ ...tried, reportedBy: undefined }))).toEqual([
+      'An attempt to get something by a trick or a false story on 12/23/2026 at 22:00 was reported.',
+    ]);
+  });
+  it('say nothing of it before its kind, its time and what was lost are there', () => {
+    expect(fraudSentences(entries({ items: [money] }))).toEqual([]);
+    expect(fraudSentences(entries({ kindOfFraud: 'FalseStory', items: [money], from: '' }))).toEqual([]);
+    expect(fraudSentences(entries({ kindOfFraud: 'FalseStory', items: [] }))).toEqual([]);
   });
 });

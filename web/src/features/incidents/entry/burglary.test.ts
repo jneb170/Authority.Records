@@ -14,6 +14,7 @@ import {
   noCrimeAnswers,
   openQuestions,
   placesOffered,
+  robberyBeside,
   whyNoOffense,
   withItems,
   type Crime,
@@ -125,11 +126,13 @@ describe('a burglary', () => {
   });
 
   it('is in a building: no street and no parking lot, but for one answered before', () => {
-    const ids = placesOffered(['220'], '').map((k) => k.id);
+    const ids = placesOffered('Burglary', ['220'], '').map((k) => k.id);
     expect(ids).toEqual(['home', 'convenienceStore', 'specialtyStore', 'office', 'hotel', 'storage', 'other']);
-    expect(placesOffered(['220'], 'street').map((k) => k.id)).toContain('street');
-    expect(placesOffered(['220'], '').find((k) => k.id === 'home')?.label).toBe('Home, or its garage or shed');
-    expect(placesOffered(['290'], '').map((k) => k.id)).toEqual(['street', 'parkingLot', 'home', 'other']);
+    expect(placesOffered('Burglary', ['220'], 'street').map((k) => k.id)).toContain('street');
+    expect(placesOffered('Burglary', ['220'], '').find((k) => k.id === 'home')?.label).toBe(
+      'Home, or its garage or shed',
+    );
+    expect(placesOffered('Vandalism', ['290'], '').map((k) => k.id)).toEqual(['street', 'parkingLot', 'home', 'other']);
   });
 
   it('asks about cargo theft where the agency reports it (not-cargo)', () => {
@@ -137,10 +140,20 @@ describe('a burglary', () => {
     expect(crimeState('Burglary', page(), { ...ctx, reportsCargoTheft: false }).cargoTheft).toBeNull();
   });
 
-  it('is a robbery with a force question answered Yes before the type was changed', () => {
+  it('is filed with a force question answered Yes before the type was changed, and a robbery belongs beside it', () => {
     expect(asksForce('Burglary', ['220'], '')).toBe(false);
     expect(asksForce('Burglary', ['220'], 'yes')).toBe(true);
-    expect(whyNoOffense('Burglary', page({ force: 'yes' }), ctx)).toBe('force');
+    const forced = page({ force: 'yes' });
+    expect(whyNoOffense('Burglary', forced, ctx)).toBeUndefined();
+    // Nothing fills the robbery in: the page says that it is owed.
+    expect(crimeState('Burglary', forced, ctx).offenses.map((o) => o.offenseCode)).toEqual(['220']);
+    expect(robberyBeside('Burglary', forced)).toBe(true);
+    expect(robberyBeside('Burglary', page({ force: 'no' }))).toBe(false);
+    // A theft with the same answer is the robbery itself, and still files nothing.
+    expect(robberyBeside('Theft', forced)).toBe(false);
+    expect(whyNoOffense('Theft', page({ force: 'yes', kindOfTheft: 'Other' }), ctx)).toBe('force');
+    // A charge of another offense still goes first.
+    expect(crimeState('Burglary', forced, { ...ctx, noOffense: true }).offenses).toEqual([]);
   });
 
   it('is what a burglary’s charge is of, and a burglary of a vehicle is not', () => {

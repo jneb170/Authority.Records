@@ -148,6 +148,10 @@ public sealed partial class AddedFieldRequestTests
         // The burglary page's, and what one damaged thing is called on the vandalism page.
         "What was damaged", "Kind of thing", "Cost to repair or replace, in dollars",
         "Did they get in?", "How did they get in?", "Did they use force?",
+        // The fraud page's, where a loss is what was lost and not taken.
+        "What kind of fraud?", "What was lost", "How much, in dollars", "It happened online",
+        // A burglary whose robbery beside it is owed.
+        "Robbery (120)",
         // "Change type" on a draft: the type to change to, and what the change does.
         "Type of report", "Comes off", "Goes on", "Stays", "Your answers",
         // What the submission check says is missing.

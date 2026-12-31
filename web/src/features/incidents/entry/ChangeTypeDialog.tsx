@@ -20,7 +20,7 @@ import { entryChoicesQuery, type EntryChoice } from './api';
 import { listTypes } from './chooser';
 import { answerLost } from './startRequest';
 import { WhatTheyDid } from './AssaultParts';
-import { ForceQuestion, TheftPart, openQuestionId, robberyText } from './CrimeParts';
+import { ForceQuestion, FraudKind, TheftPart, openQuestionId, robberyBesideText, robberyText } from './CrimeParts';
 import { asksForce, asksTaken, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
 import { changedLines, typeChange, type TypeAnswers, type TypeChange, type TypeChangeResult } from './typeChange';
@@ -193,7 +193,7 @@ export function useChangeType(incident: Incident, user: CurrentUser, options: Ch
 const typeFieldId = 'change-type-to';
 
 /** The patterns whose offense is of a kind the officer says, where the type has not. */
-const asksKind = (pattern: string) => pattern === 'Theft' || pattern === 'Assault';
+const asksKind = (pattern: string) => pattern === 'Theft' || pattern === 'Assault' || pattern === 'Fraud';
 
 function ChangeTypeForm({
   incident,
@@ -217,7 +217,12 @@ function ChangeTypeForm({
   const [draft, setDraft] = useState<DraftRead>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
   const [toId, setToId] = useState<string>();
-  const [asked, setAsked] = useState<TypeAnswers>({ kindOfTheft: '', whatTheyDid: '', force: '' });
+  const [asked, setAsked] = useState<TypeAnswers>({
+    kindOfTheft: '',
+    whatTheyDid: '',
+    kindOfFraud: '',
+    force: '',
+  });
   const [held, setHeld] = useState<readonly OpenQuestion[]>([]);
   const [typeError, setTypeError] = useState<string>();
   const sending = useRef(false);
@@ -247,7 +252,7 @@ function ChangeTypeForm({
   }, [ready]);
 
   const types = (choices.data?.types ?? []).filter(
-    // The type it has is on the list where it leaves the kind of theft or of assault to the officer: that is changed here too.
+    // The type it has is on the list where it leaves the kind of theft, assault or fraud to the officer: that is changed here too.
     (t) => entryPattern(t.pattern) && (t.id !== incident.entryType?.id || (asksKind(t.pattern) && !t.kind)),
   );
   const to = types.find((t) => t.id === toId);
@@ -378,8 +383,16 @@ function ChangeTypeForm({
                 error={held.some((q) => q.ask === 'kind') ? 'Answer this before the type is changed.' : undefined}
               />
             )}
+            {to && crime === 'Fraud' && !to.kind && (
+              <FraudKind
+                value={asked.kindOfFraud}
+                onChange={(kindOfFraud) => setAsked((a) => ({ ...a, kindOfFraud }))}
+                error={held.some((q) => q.ask === 'kind') ? 'Answer this before the type is changed.' : undefined}
+              />
+            )}
             {crime !== 'Theft' && asksTaken(crime) && asksForce(crime, [], asked.force) && (
               <ForceQuestion
+                crime={crime}
                 answers={{ ...noCrimeAnswers, ...asked }}
                 onChange={({ kindOfTheft, force }) => setAsked((a) => ({ ...a, kindOfTheft, force }))}
               />
@@ -437,6 +450,7 @@ function WhatChanges({
       <Dd standIn>
         <Listed items={goesOn} none="Nothing" />
         {change.why === 'force' && <span className={own.quiet}>{robberyText}</span>}
+        {change.robberyBeside && change.why === undefined && <span className={own.quiet}>{robberyBesideText}</span>}
         {change.why === 'charge' && (
           <span className={own.quiet}>
             The charge on this report is of another offense for the state report, so none is filled in. Choose it in the

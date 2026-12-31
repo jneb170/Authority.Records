@@ -69,8 +69,9 @@ public sealed partial class EntryFillTableTests
         // The two of a theft from a car are the other page's; its victim's row names them.
         Assert.Equal(theft.Except(rows["victim-offenses"].Values), rows["victim-theft"].Values);
 
-        // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary and 23D, 23F and 23H ask about cargo theft.
-        string[] filed = ["220", "290", .. theft, .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes];
+        // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary, 23D, 23F, 23H and every fraud but a benefit claim (26D)
+        // ask about cargo theft.
+        string[] filed = ["220", "290", .. theft, .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.Fraud).OffenseCodes];
         Assert.Equal(filed.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
 
         // Each uses property, so "nothing taken" may be answered None on any.
@@ -170,6 +171,38 @@ public sealed partial class EntryFillTableTests
         // Error 390: a building cannot be taken in a burglary and a vehicle can; the table has no row for vandalism.
         Assert.Equal(NibrsIncidentCheck.IllogicalDescriptions["220"].Order(), ListOf("structures").Order());
         Assert.False(NibrsIncidentCheck.IllogicalDescriptions.ContainsKey("290"));
+    }
+
+    /// <summary>
+    /// A fraud (roadmap 4.13, entry by type, PR 12a): one offense for each kind, online where the state takes that kind of place, any
+    /// kind of item, and no value asked of one the state counts at nothing.
+    /// </summary>
+    [Fact]
+    public void Each_kind_of_fraud_is_the_offense_the_server_has_for_it()
+    {
+        var pattern = EntryPatterns.Get(EntryPatterns.Fraud);
+        var kinds = KindLine().Matches(Source("fraud.ts")).Select(m => (Code: m.Groups["id"].Value, Offense: m.Groups["offense"].Value)).ToList();
+        Assert.Equal(pattern.Kinds.Select(k => (k.Code, Offense: k.OffenseCode)).Order(), kinds.Order());
+
+        var rows = Rows().ToDictionary(r => r.Id);
+        Assert.Equal(pattern.OffenseCodes, rows["fraud-type"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["fraud-kind"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["victim-fraud"].Values);
+        Assert.All(pattern.OffenseCodes, code => Assert.True(NibrsOffenseFields.UsesProperty(code)));
+
+        // "Online" (error 205): on these offenses of the pages, and on no theft, burglary or assault with a weapon or a blow.
+        Assert.Equal([NibrsCodes.CyberspaceLocationType], rows["place-online"].Values);
+        string[] filed = [.. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, "220", "290", .. EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, .. pattern.OffenseCodes];
+        Assert.Equal(filed.Where(NibrsOffenseFields.AllowsCyberspace), ListOf("onlineOffenses"));
+
+        // Error 390 refuses a fraud no kind of item, so the page offers them all, those named first being kinds the state has.
+        Assert.All(pattern.OffenseCodes, code => Assert.False(NibrsIncidentCheck.IllogicalDescriptions.ContainsKey(code)));
+        var descriptions = NibrsCodes.PropertyDescription.Codes.ToDictionary(c => c.Code, c => c.Meaning);
+        Assert.All(ListOf("lostFirst", "fraud.ts"), code => Assert.True(descriptions.ContainsKey(code), code));
+        Assert.Contains("Money", descriptions["20"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Card", descriptions["09"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Identity", descriptions["66"], StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(NibrsPropertySegments.FixedValues.Where(f => f.Value == 0).Select(f => f.Key).Order(), ListOf("countedAtNothing", "fraud.ts").Order());
     }
 
     /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>

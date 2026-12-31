@@ -31,14 +31,17 @@ const robbery = '120';
 /** The two offenses of one theft from a car: the only ones a page puts on together. */
 const ofOneCar = (offenseCode: string) => isPatternOffense(offenseCode, 'VehicleBurglary');
 
+const isFraud = (offenseCode: string) => isPatternOffense(offenseCode, 'Fraud');
+
 /** The offenses that turn from attempted to completed by an item on the report as taken. */
-const takesItems = (offenseCode: string) => isTheft(offenseCode) || offenseCode === codes.burglary;
+const takesItems = (offenseCode: string) =>
+  isTheft(offenseCode) || offenseCode === codes.burglary || isFraud(offenseCode);
 
 /**
  * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
  * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is. So with any item beside a
  * theft that can hold it, or beside a robbery, which can hold them all, a carjacked vehicle among them: something taken from
- * the yard does not say that they got into the house.
+ * the yard does not say that they got into the house. And so with a fraud: a card stolen with a purse does not say that it was used.
  */
 const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
@@ -49,7 +52,7 @@ const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
           itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
           !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
           !(
-            offenseCode === codes.burglary &&
+            (offenseCode === codes.burglary || isFraud(offenseCode)) &&
             nibrs.offenses.some(
               (o) => o.offenseCode === robbery || (isTheft(o.offenseCode) && itemGoesWith(d.code, [o.offenseCode])),
             )
@@ -96,6 +99,8 @@ export function answersToFollow(
         follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
       if (answer === '9') {
         const kind = now.locationType ?? null;
+        // "Online" is how it was done, and not the report's place: no place takes it over.
+        if (kind === codes.cyberspace) continue;
         if (place.premiseType) follow(answer, entryId, kind, place.premiseType);
         // It came from a place the report had before. One the officer gave as "Kind of place" is the report's and stays.
         else if (kind && place.kindsBefore?.includes(kind)) follow(answer, entryId, kind, null);
