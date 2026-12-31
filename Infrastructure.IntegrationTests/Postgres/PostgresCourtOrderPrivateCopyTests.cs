@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.CourtOrderRegister;
+using Infrastructure.IntegrationTests.Printing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +16,8 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
-/// The review of what a copy for a person who is not a criminal justice agency prints (roadmap 1.20 PR 7c-2) on PostgreSQL, which production runs: one record of each
-/// kind, so that every read of who is on them, of what is withheld and of the texts translates and runs on the real server.
+/// The review of what a copy for a person who is not a criminal justice agency prints, and the copy (roadmap 1.20 PR 7c-2), on PostgreSQL, which production runs: one
+/// record of each kind, so that every read of who is on them, of what is withheld, of the texts and of the paper translates and runs on the real server.
 /// </summary>
 public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
 {
@@ -42,7 +43,7 @@ public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
     }
 
     [PostgresFact]
-    public async Task The_texts_of_every_kind_of_record_are_read_and_answered_on_postgres()
+    public async Task The_texts_of_every_kind_of_record_are_read_answered_and_printed_on_postgres()
     {
         AsCustodian();
         var born = new DateTime(DateTime.UtcNow.Year - 15, 1, 4);
@@ -59,7 +60,9 @@ public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, r.ArrestId, "Custody", "Orson Vexley saw citation CT-26-7C2."));
         await TellAsync(r.IncidentId, "First report", "The window was open.");
         var citationId = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationOffenseDetails", ("CitationId", citationId), ("OccurredAtText", "900 block of Larkspur"));
         var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
         // What a record names beside its people, and the numbers of what goes with it.
         var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("TagNumber", "E-26-551"));
         var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 90771L), ("RecipientNameId", await CreateNameAsync("Larkmoor", "Percival", born)));
@@ -107,5 +110,14 @@ public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
         const string mark = CourtOrderTexts.Mark;
         Assert.Equal($"Item {mark} went to {mark}, by {mark}, lab {mark}, licence {mark} shown.", printed.Single(t => t!.StartsWith("Item", StringComparison.Ordinal)));
         Assert.All((await GetAsync(orderId)).Inspection!.CopyLines, l => Assert.True(l.IsReady));
+
+        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+        var words = new List<string>();
+        foreach (var line in review.Lines)
+            words.AddRange(RecordPrintFlowTests.AllText(await Send(new PrintSealedRecordForInspectionCommand(orderId, line.LineId))));
+        Assert.All(new[] { $"{CourtOrderTexts.Mark} told [Jordan Pine] of it.", "Orson Vexley saw citation CT-26-7C2.", "900 block of Larkspur", "The window was open.", "District Attorney" },
+            word => Assert.Contains(word, words));
+        Assert.All(new[] { "Hollowbrook", "Harbinger" }, name => Assert.DoesNotContain(words, w => w.Contains(name, StringComparison.Ordinal)));
+        Assert.Equal(4, (await GetAsync(orderId)).Inspection!.Prints.Count);
     }
 }

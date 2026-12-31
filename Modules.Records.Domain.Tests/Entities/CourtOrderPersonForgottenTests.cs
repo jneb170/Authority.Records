@@ -330,6 +330,28 @@ public class CourtOrderPersonForgottenTests
         Assert.Equal((false, Subject), (order.IsReduced, order.SubjectName));
     }
 
+    /// <summary>What is left on the record is other people's, and the order lets nobody see that (3.3, B12).</summary>
+    [Fact]
+    public void AnInspectionOrder_PrintsNothingOfARecordThatNoLongerNamesItsPerson()
+    {
+        var order = Log(CourtOrderKinds.TexasJuvenileInspection,
+            new CourtOrderInspectionDetails(CourtOrderKinds.TexasNamedPerson, "Calloway Thistlewood", "Personal review", Today.AddDays(30), null));
+        var (taken, destroyed, other) = (Add(order, CourtOrders.Inspect), Add(order, CourtOrders.Inspect), Add(order, CourtOrders.Inspect, CourtOrders.ArrestRecord));
+        order.OpenInspection(order.ScopeVersion, Today, Supervisor, Now);
+        Assert.Same(taken, order.EnsureInspectionPrints(taken.Id, Today));
+
+        Assert.True(TakeOut(order, isCertain: true, taken));
+        Assert.True(Remove(order, destroyed));
+
+        foreach (var line in new[] { taken, destroyed })
+        {
+            Assert.Equal(CourtOrders.PersonCode, Assert.Throws<DomainException>(() => order.EnsureInspectionPrints(line.Id, Today)).Code);
+            Assert.Equal(CourtOrders.PersonCode, Assert.Throws<DomainException>(() => order.AddInspectionPrint(line.Id, Guid.NewGuid(), Today)).Code);
+        }
+        Assert.Empty(order.InspectionPrints);
+        Assert.Same(other, order.EnsureInspectionPrints(other.Id, Today));
+    }
+
     [Fact]
     public void AnOrderThatWasWithdrawn_IsReduced_AndAnOpenOneThatMarksRecords_SaysThatThePersonIsGone()
     {

@@ -140,8 +140,8 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
-    /// The line whose record is to be printed for the inspector, or a refusal: the order is open, and its last day has not passed (D19). Whether the record is
-    /// still sealed is the application's to ask.
+    /// The line whose record is to be printed for the inspector, or a refusal: the order is open, its last day has not passed (D19), and no other order took the
+    /// person out of the record or removed it since (PR 10c). Whether the record is still sealed is the application's to ask.
     /// </summary>
     /// <param name="today">Today on the agency's calendar.</param>
     public CourtOrderScopeLine EnsureInspectionPrints(Guid lineId, DateOnly today)
@@ -152,7 +152,16 @@ public sealed partial class CourtOrder
                 ? "A custodian of records opens the inspection order before anything is printed under it."
                 : "The inspection order is closed.");
         EnsureInspectionNotEnded(today);
-        return Line(lineId);
+        return LineStillOfPerson(lineId);
+    }
+
+    /// <summary>A line whose record is still there and still names the order's person. Of any other nothing is printed: what is left on it is other people's.</summary>
+    private CourtOrderScopeLine LineStillOfPerson(Guid lineId)
+    {
+        var line = Line(lineId);
+        return line.IsEndedAsRemoved || line.IsPersonOut
+            ? throw new DomainException(CourtOrders.PersonCode, "Another order took the person out of this record, or removed it. Nothing is printed of it.")
+            : line;
     }
 
     /// <summary>
@@ -171,9 +180,7 @@ public sealed partial class CourtOrder
             throw new DomainException("court-order.status", "The order is closed.");
         if (nameId == Guid.Empty)
             throw new DomainException(CourtOrders.PersonCode, "Say whose record it is.");
-        var line = Line(lineId);
-        if (line.IsEndedAsRemoved || line.IsPersonOut)
-            throw new DomainException(CourtOrders.PersonCode, "Another order took the person out of this record, or removed it. Nothing is printed of it.");
+        var line = LineStillOfPerson(lineId);
         if (line.PersonNameId == nameId)
             return false;
         line.KeepPerson(nameId);

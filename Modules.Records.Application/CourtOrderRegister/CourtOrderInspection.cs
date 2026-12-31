@@ -63,7 +63,9 @@ public sealed record CloseCourtOrderInspectionCommand(
 /// <summary>
 /// Prints one sealed record of an open inspection order for the person the order names (D19, B12). Refused before the order is opened, after its last day,
 /// and for a record that is not sealed any more. Each page says that the record is sealed, the order's number and whom it was printed for, or, where the
-/// court ordered the records released, whom they are released to. The print is logged against the order before it is returned.
+/// court ordered the records released, whom they are released to. The print is logged against the order before it is returned. Where the paper goes to somebody who is
+/// not a criminal justice agency (<see cref="CourtOrder.InspectionCopyIsPrivate"/>) it is the narrower copy (<see cref="CourtOrderPrivateCopyPaper"/>), refused until it is
+/// said whose record each line is and every text of the record is answered.
 /// </summary>
 /// <remarks>
 /// As with a return package, the order's rows in the output log and the audit trail name no record (D21, D25), and the record's own rows read as its own
@@ -75,8 +77,9 @@ public sealed record PrintSealedRecordForInspectionCommand(Guid Id, Guid LineId)
 
 /// <summary>An inspection order as its page shows it.</summary>
 /// <param name="ForCriminalJustice">
-/// The paper goes to a prosecutor, a court or a state department and to nobody else: a record is printed for them whole. For anybody else, a petitioner the
-/// court released the records to among them, nothing is printed yet.
+/// The paper goes to a prosecutor, a court or a state department and to nobody else: a record is printed for them whole. Anybody else, a petitioner the
+/// court released the records to among them, gets a copy without what the law keeps from them, once a custodian answered for each of its texts
+/// (<paramref name="CopyLines"/>).
 /// </param>
 /// <param name="HasEnded">The order's last day has passed on the agency's calendar: nothing more is printed under it.</param>
 /// <param name="Opened">When a custodian of records opened it; null before.</param>
@@ -415,9 +418,6 @@ public sealed class PrintSealedRecordForInspectionHandler(
     IAgencyModules modules,
     CourtOrderRecordTrail trail) : IRequestHandler<PrintSealedRecordForInspectionCommand, RecordReport>
 {
-    /// <summary>The refusal of a print for somebody who is not a criminal justice agency: such a copy leaves out what the law keeps from them, and is not made yet.</summary>
-    public const string PrivateCopyCode = "court-order.inspection.private-copy";
-
     internal const string Title = "Sealed record printed under an inspection order";
 
     public async Task<RecordReport> Handle(PrintSealedRecordForInspectionCommand request, CancellationToken cancellationToken)
@@ -429,7 +429,7 @@ public sealed class PrintSealedRecordForInspectionHandler(
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var today = CourtOrderRules.Today(timeZones, agencyId, DateTime.UtcNow);
         var line = order.EnsureInspectionPrints(request.LineId, today);
-        // The paper is the whole record (D19): somebody whose own reading would leave a part of it out does not make it.
+        // The paper is the whole record (D19), or was read through as a whole: somebody whose own reading would leave a part of it out does not make it.
         PrintCourtOrderReturnPackageHandler.RequireNeeds("Printing a record for an inspection", modules, currentUser, access, agencyId);
         if (!(await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken)).Contains(line.Id))
             throw Unreadable();
@@ -447,8 +447,25 @@ public sealed class PrintSealedRecordForInspectionHandler(
         // of the kind: the report is built in a scope of its own, whose rows read as the record's own print (D21, D25).
         var scope = trail.OpenScope();
         RecordReportBody body;
-        using (AuditScope.Enter(scope))
-            body = await new CourtOrderInspectionCopy(sender, db, tenant, currentUser, p).BuildAsync(order, line, cancellationToken);
+        ReportSection cover;
+        if (order.InspectionCopyIsPrivate)
+        {
+            // Such a copy shows nobody's true name in the place of a pseudonym, so nothing that is read to make it is on the record's row as shown.
+            using (AuditScope.Enter(trail.OpenScope()))
+            {
+                var opened = await new CourtOrderPrivateCopyReview(db, tenant, timeZones, currentUser, modules).OpenAsync(order.Id, scopeVersion: null, cancellationToken);
+                var paper = new CourtOrderPrivateCopyPaper(
+                    sender, db, tenant, p, order, await CourtOrderPrivateCopy.ReadAsync(db, order, opened.Records, opened.Settings, cancellationToken));
+                body = await paper.BuildAsync(line, cancellationToken);
+                cover = paper.Cover(body);
+            }
+        }
+        else
+        {
+            using (AuditScope.Enter(scope))
+                body = await new CourtOrderInspectionCopy(sender, db, tenant, currentUser, p).BuildAsync(line, cancellationToken);
+            cover = CourtOrderInspectionCopy.Cover(order, body);
+        }
         // What this reader's own print withholds would be withheld from the person the order names, and the order lets them see the whole.
         if (PrintCourtOrderReturnPackageHandler.IsShort(body))
             throw Unreadable();
@@ -466,7 +483,7 @@ public sealed class PrintSealedRecordForInspectionHandler(
         var header = await p.HeaderAsync(reservation, CourtOrderInspectionCopy.PrintedFor(order), body.ContainsJuvenile, cancellationToken,
             CourtOrderInspectionCopy.Marking(order));
         return new RecordReport(header, Title, body.RecordLabel, body.Watermark,
-            [CourtOrderInspectionCopy.Cover(order, body), .. body.Sections], PrintCourtOrderReturnPackageHandler.NotIncluded([body]));
+            [cover, .. body.Sections], PrintCourtOrderReturnPackageHandler.NotIncluded([body]));
     }
 
     private static DomainException Unreadable() => new("court-order.scope.unreadable",
@@ -475,7 +492,8 @@ public sealed class PrintSealedRecordForInspectionHandler(
 
 /// <summary>
 /// The paper an inspection order's print is (D19, B12): the record as its own report prints it, under a first page that says which order it was printed
-/// under, for whom and why. Victims' pseudonyms stand on it as on every print (1.19 D26).
+/// under, for whom and why. Victims' pseudonyms stand on it as on every print (1.19 D26). For a criminal justice agency alone: the copy for anybody else is
+/// <see cref="CourtOrderPrivateCopyPaper"/>.
 /// </summary>
 internal sealed class CourtOrderInspectionCopy(
     ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
@@ -495,14 +513,8 @@ internal sealed class CourtOrderInspectionCopy(
         : $"{SealedMarking.Sealed}. Printed for inspection by {order.InspectorName} under court order {order.DisplayNumber}. Not for any other use.";
 
     /// <summary>The record's whole report: every section its print can have, whatever the agency prints by default.</summary>
-    public async Task<RecordReportBody> BuildAsync(CourtOrder order, CourtOrderScopeLine line, CancellationToken cancellationToken)
-    {
-        if (order.InspectionCopyIsPrivate)
-            throw new DomainException(PrintSealedRecordForInspectionHandler.PrivateCopyCode,
-                "This order lets somebody see the record, or releases it to somebody, who is not a criminal justice agency. A copy for them leaves out what "
-                + "identifies any other juvenile and what the law keeps confidential, and the system does not make that copy yet. Records released to the "
-                + "prosecutor, court or department that inspected them are printed: give the same name in both places.");
-        return line.RecordType switch
+    public async Task<RecordReportBody> BuildAsync(CourtOrderScopeLine line, CancellationToken cancellationToken) =>
+        line.RecordType switch
         {
             CourtOrders.ArrestRecord => await new ArrestReportBuilder(sender, db, tenant, currentUser, p)
                 .BuildAsync(new PrintArrestReportCommand(Id: line.RecordId, Sections: PrintSections.Arrest), cancellationToken),
@@ -513,13 +525,19 @@ internal sealed class CourtOrderInspectionCopy(
                 .BuildAsync(new PrintCaseReportCommand(CaseId: line.RecordId, Sections: PrintSections.CaseReport), cancellationToken),
             _ => throw new DomainException("court-order.record", "The order lists a record that is not printed for an inspection."),
         };
-    }
+
+    internal const string CoverTitle = "Inspection of a sealed record";
+
+    /// <summary>What the first page of either copy says the paper is.</summary>
+    internal static ReportNote SealedNote(CourtOrder order) => new(order.InspectionReleasedTo is null
+        ? "This record is sealed by court order. It was printed for the person named above to inspect under that order, and for no other use."
+        : "This record is sealed by court order. The court ordered it released to the person named above after an inspection under that order.");
 
     /// <summary>The first page: the order, whom the record was printed for and why, and what the paper is.</summary>
     public static ReportSection Cover(CourtOrder order, RecordReportBody body)
     {
         var kind = CourtOrderKinds.FindAny(order.KindCode);
-        return new ReportSection(PrintSections.Front, "Inspection of a sealed record",
+        return new ReportSection(PrintSections.Front, CoverTitle,
         [
             new ReportFields([
                 new("Agency's order number", order.DisplayNumber),
@@ -534,9 +552,7 @@ internal sealed class CourtOrderInspectionCopy(
                 new("Released by the court to", order.InspectionReleasedTo),
                 new("Record", body.RecordLabel),
             ]),
-            new ReportNote(order.InspectionReleasedTo is null
-                ? "This record is sealed by court order. It was printed for the person named above to inspect under that order, and for no other use."
-                : "This record is sealed by court order. The court ordered it released to the person named above after an inspection under that order."),
+            SealedNote(order),
             new ReportNote("The record is printed as its own report prints it. Attached files and further photos are listed or counted here, not printed."),
             .. body.RecordType == AuditSubjects.Incident
                 ? [new ReportNote("The custody of evidence, and a case opened on a report, are not part of an incident's print.")]
