@@ -168,6 +168,22 @@ it('marks the weapon, the injury and the relationship an assault had filled in',
     expect(fact(term)).toHaveTextContent(/filled in, check it$/);
 });
 
+it('marks the method of entry a burglary had filled in, and lists it beside the button', async () => {
+  const burglary = filledIn({ answers: rows('o1', '11') });
+  view = {
+    ...burglary,
+    offenses: burglary.offenses.map((o) => ({
+      ...o,
+      offenseCode: '220',
+      details: { ...o.details, methodOfEntry: 'F' },
+    })),
+  };
+  expect(filledWords(view, lists)).toEqual(['method of entry: force']);
+  show();
+  await screen.findByText(note);
+  expect(fact('Method of entry')).toHaveTextContent('Force filled in, check it');
+});
+
 it('stays open, with nothing to close it, on a draft nobody has checked, for whoever may change it', async () => {
   show();
   await screen.findByText(note);

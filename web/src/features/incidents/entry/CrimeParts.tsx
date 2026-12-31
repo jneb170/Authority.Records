@@ -249,12 +249,14 @@ export function TakenPart({
   // A vehicle's VIN is on its own record and a building has no such facts, so neither is asked for them. What was typed before
   // the kind was chosen stays in view: it is never dropped unsaid, and its field does not go from under the cursor once emptied.
   const [stays, setStays] = useState<readonly string[]>([]);
-  const ofBuilding = typing !== undefined && isStructure(typing.descriptionCode);
+  // The kind the field shows: one chosen under another type of report may be off this one's list, and then none is.
+  const kind = descriptions.find((d) => d.value === typing?.descriptionCode)?.value ?? '';
+  const ofBuilding = isStructure(kind);
   const asksSerial =
     typing !== undefined &&
     (typing.serialNumber !== '' ||
       stays.includes('serialNumber') ||
-      !(ofBuilding || isMotorVehicle(typing.descriptionCode)));
+      !(ofBuilding || isMotorVehicle(kind)));
   const asksOf = (field: 'make' | 'model' | 'color') => !ofBuilding || typing?.[field] !== '' || stays.includes(field);
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;
@@ -453,7 +455,7 @@ export function TakenPart({
                   id={kindId}
                   label={labels.kind}
                   description={
-                    isMotorVehicle(typing.descriptionCode)
+                    isMotorVehicle(kind)
                       ? 'Its plate and VIN go on the vehicle’s own record, under Vehicles after the first save.'
                       : damaged
                         ? 'A car, a home or a shop is on the list too.'
@@ -645,6 +647,8 @@ export interface StateBlockProps {
   addsPeople: boolean;
   /** Whether a business has the role Suspect: it is no offender for the state report, which the block then says. */
   suspectsNoPerson?: boolean;
+  /** Whether this user's roles let the page list items: vandalism's "attempted or completed" rests on what was damaged. */
+  listsItems: boolean;
 }
 
 /** "For the state report": what was filled in, what the officer chose, and what is always asked. */
@@ -661,6 +665,7 @@ export function StateBlock({
   checkedBy,
   addsPeople,
   suspectsNoPerson = false,
+  listsItems,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
   const offenseCodes = state.offenses.map((o) => o.offenseCode);
@@ -791,7 +796,11 @@ export function StateBlock({
                 ) : (
                   crime !== 'Assault' && (
                     <>
-                      <span className={own.quiet}>{outcomeAskedBy[crime]}</span>
+                      <span className={own.quiet}>
+                        {crime === 'Vandalism' && !listsItems
+                          ? 'Your roles don’t let you list what was damaged.'
+                          : outcomeAskedBy[crime]}
+                      </span>
                       {/* No question of this page says that somebody tried and damaged nothing. */}
                       {crime === 'Vandalism' && <> {change('attempted', 'attempted or completed')}</>}
                     </>

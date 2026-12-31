@@ -1077,7 +1077,10 @@ function EntryForm({
           What you answered about an assault is kept on this page, and is not saved with this type of report.
         </p>
       )}
-      {!crime && crimeAnswers !== noCrimeAnswers && (
+      {!crime &&
+        (crimeAnswers !== noCrimeAnswers ||
+          holdsTypedItem(typingItems.taken) ||
+          holdsTypedItem(typingItems.damaged)) && (
         <p className={own.quiet}>
           What was taken or damaged and your answers for the state report are kept on this page, and are not saved with
           this type of report.
@@ -1579,6 +1582,7 @@ function EntryForm({
               <StateBlock
                 crime={crime}
                 addsPeople={writesParts}
+                listsItems={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
                 state={state}

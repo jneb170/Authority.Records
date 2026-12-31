@@ -25,6 +25,8 @@ export type OffenseRules = readonly Pick<NibrsCodeLists['offenses'][number], 'co
 const stolenLoss = '7';
 /** Motor vehicle theft. */
 const vehicleTheft = '240';
+/** Robbery: what it took says no more than a theft's about how anybody got into a building. */
+const robbery = '120';
 
 /** The two offenses of one theft from a car: the only ones a page puts on together. */
 const ofOneCar = (offenseCode: string) => isPatternOffense(offenseCode, 'VehicleBurglary');
@@ -35,7 +37,7 @@ const takesItems = (offenseCode: string) => isTheft(offenseCode) || offenseCode 
 /**
  * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
  * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is. So with any item beside a
- * theft that can hold it: something taken from the yard does not say that they got into the house.
+ * theft or a robbery that can hold it: something taken from the yard does not say that they got into the house.
  */
 const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
@@ -47,7 +49,10 @@ const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
           !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
           !(
             offenseCode === codes.burglary &&
-            nibrs.offenses.some((o) => isTheft(o.offenseCode) && itemGoesWith(d.code, [o.offenseCode]))
+            nibrs.offenses.some(
+              (o) =>
+                (isTheft(o.offenseCode) || o.offenseCode === robbery) && itemGoesWith(d.code, [o.offenseCode]),
+            )
           ),
       ),
   );

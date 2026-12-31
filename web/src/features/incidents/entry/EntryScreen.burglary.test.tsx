@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { Permissions } from '../../../auth/permissions';
 import { emptySection } from '../familyViolenceFixtures';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -19,7 +20,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
 vi.mock('../../../auth/session', async (original) => ({
   ...(await original<typeof import('../../../auth/session')>()),
   useCurrentUser: () => ({ userId: 'me', permissions: [] }),
-  hasPermission: () => true,
+  hasPermission: (_: unknown, permission: string) => !lacking.includes(permission),
 }));
 vi.mock('../../../api/agency', () => ({
   useAgencySettings: () => ({
@@ -36,6 +37,8 @@ vi.mock('../../../api/agency', () => ({
   }),
 }));
 
+/** The permissions a test takes from the officer. */
+let lacking: string[] = [];
 const charge = (id: string, name: string, ...nibrsCodes: string[]) => ({
   id,
   name,
@@ -64,6 +67,7 @@ const burglary = type({
 });
 const vandalism = type({ id: 't3', name: 'Vandalism', pattern: 'Vandalism' });
 const assault = type({ id: 't4', name: 'Assault', pattern: 'Assault', kind: 'Threat' });
+const other = type({ id: 't5', name: 'Other information report', pattern: 'Information', group: 'Other' });
 
 const item = (value: string, label: string) => ({ id: `id-${value}`, value, label, isActive: true });
 const picklists: Record<string, unknown[]> = {
@@ -137,7 +141,7 @@ vi.mock('../../../api/client', async (original) => ({
   unwrap: async (send: () => Promise<{ data: unknown }>) => (await send()).data,
   api: {
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
-      if (path === '/api/v1/entry-types/for-entry') return answer({ types: [theft, burglary, vandalism, assault] });
+      if (path === '/api/v1/entry-types/for-entry') return answer({ types: [theft, burglary, vandalism, assault, other] });
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path === '/api/v1/incidents/family-violence/for-entry') return answer(familyViolence);
       if (path === '/api/v1/incidents/{id}') return answer(saved);
@@ -196,6 +200,7 @@ const addItem = async (kind: string, value = '') => {
 
 beforeEach(() => {
   sent.length = 0;
+  lacking = [];
 });
 
 describe('the burglary page', () => {
@@ -365,6 +370,15 @@ describe('the vandalism page', () => {
     expect(screen.getByRole('list', { name: 'What was damaged' })).toHaveTextContent('Trucks');
   });
 
+  it('does not send somebody who may not list property to list what was damaged', async () => {
+    lacking = [Permissions.propertyWrite];
+    mount('t3');
+    const state = await screen.findByRole('region', { name: 'For the state report' });
+    expect(await within(state).findByText('Your roles don’t let you list what was damaged.')).toBeInTheDocument();
+    expect(screen.queryByText('List what was damaged, above.')).not.toBeInTheDocument();
+    expect(button(/^Change\s*attempted or completed/)).toBeInTheDocument();
+  });
+
   it('takes the officer’s own "attempted" where nothing was damaged', async () => {
     mount('t3');
     await user.click(await screen.findByRole('button', { name: /^Change\s*attempted or completed/ }));
@@ -414,12 +428,23 @@ describe('"Change type" between the crimes', () => {
     expect(screen.getByRole('textbox', { name: /in dollars/ })).toHaveValue('80.50');
   });
 
+  it('says of a half-typed item that a type with no crime does not save it', async () => {
+    mount('t3');
+    await user.type(await screen.findByRole('textbox', { name: /in dollars/ }), '45');
+    await changeTo('Other information report');
+    expect(screen.getByText(/What was taken or damaged .* are not saved with this type of report/)).toBeInTheDocument();
+    expect((await saveDraft()).property).toBeUndefined();
+  });
+
   it('asks again what kind of item a half-typed truck is on a theft, which has none on its list', async () => {
     mount('t2');
     await choose('Was anything taken?', 'Yes');
     await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
     await user.click(await screen.findByRole('option', { name: 'Trucks' }));
     await changeTo('Theft');
+    // No kind is shown, so nothing is said of a vehicle, and the field a vehicle does without is asked.
+    expect(screen.queryByText(/plate and VIN go on the vehicle’s own record/)).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Serial number/ })).toBeInTheDocument();
     await user.click(button('Add the item'));
     expect(screen.getByText('Choose what kind of item it is.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'What was taken' })).not.toBeInTheDocument();

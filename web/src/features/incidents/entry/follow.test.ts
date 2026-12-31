@@ -76,7 +76,9 @@ describe('answersToFollow', () => {
     const offenses = [offense('o1', '220', {}, '1'), offense('o2', '240')];
     expect(answersToFollow(burglary({ offenses, property: stolen('37') }), nowhere)).toEqual([]);
     expect(answersToFollow(burglary({ offenses, property: stolen('37', '07') }), nowhere)).toEqual(now);
-    // Beside a theft an item is that theft's: an attempt to get in stays one.
+    // Beside a theft or a robbery an item is that offense's: an attempt to get in stays one.
+    const besideRobbery = [offense('o1', '220', {}, '1'), offense('o2', '120')];
+    expect(answersToFollow(burglary({ offenses: besideRobbery, property: stolen('07') }), nowhere)).toEqual([]);
     const besideTheft = [offense('o1', '220', {}, '1'), offense('o2', '23H')];
     expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('07') }), nowhere)).toEqual([]);
   });
