@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using UglyToad.PdfPig;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -14,6 +16,16 @@ public static class ApiRecords
         Assert.True(expected == response.StatusCode, $"Expected {(int)expected}, got {(int)response.StatusCode}: {text}");
         return JsonDocument.Parse(text).RootElement;
     }
+
+    /// <summary>
+    /// The Officer default without what Admin does not hold, its lookups (1G.1, D6): what the Roles screen sends when an administrator
+    /// copies that role, since nobody gives a permission they don't hold.
+    /// </summary>
+    public static readonly object[] OfficerGrantsOfAdmin =
+    [
+        .. RoleGrants.Defaults(RoleNames.Officer).Where(g => RoleGrants.Defaults(RoleNames.Admin).ContainsKey(g.Key))
+            .Select(g => new { permission = g.Key, scope = PermissionScopes.NameOf(g.Value) }),
+    ];
 
     /// <summary>The words of a PDF the API answered as an attachment named *.pdf, never stored.</summary>
     public static async Task<string> PdfAsync(HttpResponseMessage response)

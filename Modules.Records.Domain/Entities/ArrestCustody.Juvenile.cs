@@ -6,7 +6,8 @@ namespace Modules.Records.Domain.Entities;
 /// The parts only a juvenile's custody record has (post-MVP item 6, <c>Documents/specs/juvenile-custody.md</c>): the juvenile processing
 /// office and the time spent there, the parent told, the juvenile court's office told, the magistrate's warnings before a statement, whom
 /// the juvenile was released to, and what became of the case. In the same row as the rest, so one save and one version say where the
-/// juvenile is. The names here are of people who are not on the report, so the audit log and the event say only which part changed.
+/// juvenile is. The names here are of people who are not on the report, so the event and what the audit log says of the
+/// change name only the part. The old and new names are among the entry's values, for who may open the arrest (roadmap 1.4).
 /// </summary>
 public sealed partial class ArrestCustody
 {

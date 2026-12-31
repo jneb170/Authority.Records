@@ -9988,6 +9988,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<DateTime?>("FileRuleProposedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -10055,10 +10059,22 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("SystemKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Unspecified");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AgencyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_InterfaceConnections_OneLiveStateSwitch")
+                        .HasFilter("\"SystemKind\" = 'StateSwitch' AND \"Status\" = 'Live'");
 
                     b.HasIndex("AgencyId", "Status");
 
@@ -12316,6 +12332,304 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("LocationPlaceNames", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.Lookup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Asked")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("AskedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("AskedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConnectorKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("HandedOverAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("KindVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ori")
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("PurposeCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<Guid?>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Refusal")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid?>("RunAgainOfId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RunForUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StateUserId")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AskedAtUtc")
+                        .HasDatabaseName("IX_Lookups_NotEnded")
+                        .HasFilter("\"Outcome\" = 'Asked'");
+
+                    b.HasIndex("AgencyId", "AskedAtUtc");
+
+                    b.HasIndex("RecordType", "RecordId");
+
+                    b.HasIndex("AgencyId", "AskedByUserId", "AskedAtUtc");
+
+                    b.ToTable("Lookups", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupOperator", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccessLevel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("CertificationEndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("CriminalHistory")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("StateUserId")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly>("TrainingCompletedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "StateUserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LookupOperators_OneStateUserId")
+                        .HasFilter("\"EndedAtUtc\" IS NULL");
+
+                    b.HasIndex("AgencyId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LookupOperators_OnePerson")
+                        .HasFilter("\"EndedAtUtc\" IS NULL");
+
+                    b.ToTable("LookupOperators", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupOperatorChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OperatorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperatorId", "ChangedAtUtc");
+
+                    b.ToTable("LookupOperatorChanges", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ArrivedAfterUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LookupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ShownAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LookupId", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("LookupSources", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LookupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LookupId");
+
+                    b.HasIndex("AgencyId", "Token");
+
+                    b.ToTable("LookupTokens", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Mugshot", b =>
@@ -20929,6 +21243,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupOperatorChange", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Lookups.LookupOperator", null)
+                        .WithMany("Changes")
+                        .HasForeignKey("OperatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupSource", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Lookups.Lookup", null)
+                        .WithMany("Sources")
+                        .HasForeignKey("LookupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupToken", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Lookups.Lookup", null)
+                        .WithMany("Tokens")
+                        .HasForeignKey("LookupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameAdditionalDateOfBirth", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -23288,6 +23629,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>
                 {
                     b.Navigation("PlaceNames");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.Lookup", b =>
+                {
+                    b.Navigation("Sources");
+
+                    b.Navigation("Tokens");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Lookups.LookupOperator", b =>
+                {
+                    b.Navigation("Changes");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>

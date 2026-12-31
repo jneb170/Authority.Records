@@ -19,6 +19,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Values;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
@@ -969,6 +970,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 .ToDictionary(x => x.Key, x => x.Last());
             var actorAgencyId = TryGetActorAgencyId();
             CustodyEntries? custodyEntries = null;
+            var changeRows = new List<(IDomainEvent Event, AuditLogReadModel Row)>();
 
             foreach (var domainEvent in domainEvents)
             {
@@ -997,7 +999,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 if (ofAnotherAgencysOrder)
                     rowsOfAnotherAgencysOrder.Add(changeRow);
                 AuditLogReadModels.Add(changeRow);
+                if (!ofAnotherAgencysOrder)
+                    changeRows.Add((domainEvent, changeRow));
             }
+
+            KeepValues(changeRows);
+        }
+        else
+        {
+            KeepValues([]);
         }
 
         // Roadmap 1.11 (D21): every custody event this save adds has its change row with its digest, or nothing is written. An
@@ -1088,6 +1098,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException(
                 "Someone else changed this interface connection at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && LookupRace(ex) is { } lookupRace)
+        {
+            throw new DbUpdateConcurrencyException(lookupRace, ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {
@@ -1402,7 +1416,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             if (entry.State != EntityState.Added || entry.Entity.Category != AuditCategories.Change)
                 continue;
 
-            any = true;
+            // An entry that holds values alone does not say what was asked, so the request's own entry is written beside it.
+            any |= entry.Entity.EventType != RecordValueCapture.EntryEventType;
             if (scope is not null && withoutOrigin.Contains(entry.Entity))
                 entry.Entity.StampOrigin(scope.CorrelationId, AuditSources.System, clientAddress: null, sessionId: null);
             else if (scope is not null)
@@ -1942,6 +1957,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSigningSecret>()
             .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        ApplyLookupFilters(modelBuilder);
 
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).

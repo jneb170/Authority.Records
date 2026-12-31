@@ -34,6 +34,7 @@ export const directionLabels: Record<Direction, string> = {
   Inbound: 'In',
   Outbound: 'Out',
   Both: 'Both ways',
+  Asks: 'Asks',
 };
 
 /** Which way data goes, and with whom: "from Northline CAD into Authority Records". */
@@ -45,6 +46,8 @@ export function directionText(direction: Direction, otherSystem: string): string
       return `from Authority Records to ${otherSystem}`;
     case 'Both':
       return `between ${otherSystem} and Authority Records`;
+    case 'Asks':
+      return `questions from Authority Records to ${otherSystem}, one person at a time`;
     case 'Unspecified':
       return `with ${otherSystem}`;
   }
@@ -98,6 +101,7 @@ export const destinationLabels: Record<DestinationKind, string> = {
   CriminalCourt: 'Criminal court',
   JuvenileJustice: 'Juvenile court or juvenile justice agency',
   OtherCriminalJusticeAgency: 'Another criminal justice agency',
+  StateSwitch: 'State message switch (asked, and sent no records)',
   ChildProtectiveServices: 'Child protective services',
   StateRegistry: 'State registry or crash system',
   SharedIndex: 'Shared index',

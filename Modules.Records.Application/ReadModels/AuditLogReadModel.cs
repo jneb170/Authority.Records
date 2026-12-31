@@ -302,6 +302,32 @@ public sealed class AuditLogReadModel
         return value[..cut] + "…";
     }
 
+    /// <summary>The name a change row's payload lists the old and new values of what was saved under (the 1.4 specification, "Old and new values").</summary>
+    public const string ValuesProperty = "Changes";
+
+    /// <summary>
+    /// The most characters of old and new values one row holds: some twenty long texts rewritten in one save, or a few thousand short fields. The log reads a
+    /// page of rows whole, so one save of a very long list must not weigh it down.
+    /// </summary>
+    public const int MaxValuesLength = 500_000;
+
+    /// <summary>
+    /// Adds the old and new values of what the save changed to the payload, beside what the event says. Only before the row is saved: from then on
+    /// its payload is what its MAC and its place in the chain were made over. Past <see cref="MaxValuesLength"/> characters the rest is counted.
+    /// </summary>
+    public void KeepValues(IReadOnlyCollection<System.Text.Json.Nodes.JsonObject> changes)
+    {
+        if (changes.Count == 0 || System.Text.Json.Nodes.JsonNode.Parse(Payload) is not System.Text.Json.Nodes.JsonObject properties)
+            return;
+        var (kept, length) = (new System.Text.Json.Nodes.JsonArray(), 0);
+        foreach (var change in changes.TakeWhile(c => (length += c.ToJsonString().Length) <= MaxValuesLength))
+            kept.Add((System.Text.Json.Nodes.JsonNode)change);
+        properties[ValuesProperty] = kept;
+        if (kept.Count < changes.Count)
+            properties[ValuesProperty + "LeftOut"] = changes.Count - kept.Count;
+        Payload = properties.ToJsonString();
+    }
+
     public static AuditLogReadModel Create(
         Guid id,
         Guid eventId,

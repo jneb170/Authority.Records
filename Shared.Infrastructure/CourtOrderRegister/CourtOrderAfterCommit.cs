@@ -12,6 +12,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Audit.Values;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -132,6 +133,7 @@ public sealed class CourtOrderAfterCommit(
         try
         {
             using var system = SystemAccess.Begin();
+            using var valuesLeftOut = RecordValueCapture.Suppress();
             var longAgo = DateTime.UtcNow - SweepAgainWithin;
             foreach (var known in _known.Where(k => k.Value.Since < longAgo).ToList())
                 _known.TryRemove(known);
@@ -434,6 +436,7 @@ public sealed class CourtOrderAfterCommit(
             Removed = await CourtOrderTrail.GoneAsync(tables, rows, cancellationToken),
             Numbers = known?.Numbers ?? new Dictionary<(string, long), Guid>(),
             Changed = await CourtOrderTrail.ChangedAsync(db, walk, orderId, said, cancellationToken),
+            Read = CourtOrderTrail.Read(said),
             People = [.. (await CourtOrderTrail.PeopleAsync(db, entries[0].AgencyId, orderId, said, cancellationToken)).People.Union(known?.People ?? [])],
             ChangedBeforeUtc = ended,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,

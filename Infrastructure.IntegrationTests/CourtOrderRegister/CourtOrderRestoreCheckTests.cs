@@ -8,6 +8,9 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -88,6 +91,49 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         Assert.Equal(content, await ContentAsync());
         Assert.Single(await RowsOfTheCheckAsync());
         Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+    }
+
+    /// <summary>The backup has the entry of the rewording as it was written, and what it said before goes again with the rest (3.3, "Old and new values in the trail").</summary>
+    [Fact]
+    public async Task What_a_restored_backup_brings_back_of_a_reworded_text_is_emptied_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Statement", "Wexcombe was booked.");
+        await using (var db = CreateDb())
+        {
+            var narrative = await db.Narratives.Select(n => new { n.Id, n.ContentVersion }).SingleAsync();
+            await Send(new UpdateNarrativeContentCommand(narrative.Id, "Statement", "The suspect was booked.", narrative.ContentVersion));
+        }
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+
+        await CheckAsync();
+
+        Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+    }
+
+    /// <summary>And of one that was cleared before the order, which the journal says nothing of: the report is asked for its texts again.</summary>
+    [Fact]
+    public async Task What_a_restored_backup_brings_back_of_a_cleared_text_is_emptied_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var vehicle = await VehicleOnReportAsync(r.IncidentId, "Wexcombe drove it");
+        await Send(new UpdateVehicleInvolvementCommand(vehicle, new ReportVehicleFactsInput()));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+
+        await CheckAsync();
+
+        Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
     }
 
     [Theory]

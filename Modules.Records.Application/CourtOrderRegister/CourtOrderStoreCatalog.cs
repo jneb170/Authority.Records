@@ -690,6 +690,14 @@ public static class CourtOrderStoreCatalog
         // Where a record stands with a connection (1G.0 PR 12b, D21): ids, dates, a keyed digest of what was sent and the number the
         // other system answered with (one with a digit and no space, as SignedHttpsClient keeps it). It goes with the record.
         Row("InterfaceSendStates", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
+        // State and national lookups (roadmap 1G.1, D7, D11, D20): the operators are employees of the agency. A lookup is a log of an employee's act: what was asked is
+        // encrypted, each identifier in it is a keyed token, and nothing of an answer is there. An order leaves the row, which says who asked what kind of thing and when;
+        // the emptying of what was asked about a person an order removes, found by the tokens, comes with the lookup log (D20), before anything can be asked.
+        new("LookupOperators", CourtOrderStoreClass.NoPersonData),
+        new("LookupOperatorChanges", CourtOrderStoreClass.NoPersonData),
+        Row("Lookups", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.LeftAlone),
+        Row("LookupSources", CourtOrderStoreClass.Log).GoesWith("LookupId", "Lookups"),
+        Row("LookupTokens", CourtOrderStoreClass.Log).GoesWith("LookupId", "Lookups"),
         // The interface engine's mappings and crosswalks (1G.0 PR 4, D36): set-up. A mapping names fields and changes, with
         // constants an administrator typed; a crosswalk entry is a code of theirs and its answer, held only up to 100
         // characters (a longer value is not listed). An officer crosswalk (a later message type's) names users, as other

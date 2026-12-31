@@ -4,6 +4,7 @@ using MediatR;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Systems;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.UI.Api;
@@ -111,6 +112,13 @@ public static class InterfaceApiEndpoints
             .WithSummary("Rename a connection")
             .WithDescription("Needs interface.configure. Refused once it is retired.");
 
+        connections.MapPut("/{id:guid}/device-name", (Guid id, NameInterfaceDeviceRequest body, ISender sender, CancellationToken ct) =>
+                ChangeAsync(id, new NameInterfaceDeviceCommand(id, body.DeviceName, body.ExpectedVersion), sender, ct))
+            .Produces<InterfaceConnectionDto>()
+            .WithSummary("Record the name the state gave this system on its switch")
+            .WithDescription("Needs interface.configure. Only for a connection to the state's system: letters, digits, periods, hyphens and underscores. "
+                + "An empty value takes it off. Each lookup carries it, and one to a real switch waits for it.");
+
         connections.MapPut("/{id:guid}/agreement", (Guid id, RecordInterfaceAgreementRequest body, ISender sender, CancellationToken ct) =>
                 ChangeAsync(id, new RecordInterfaceAgreementCommand(id, new InterfaceAgreementInput(
                     body.OtherParty, body.OtherPartyOri, body.DestinationKind ?? InterfaceDestinationKind.Unspecified, body.KindConfirmedBy,
@@ -213,6 +221,8 @@ public static class InterfaceApiEndpoints
 
     /// <summary>The body of <c>PUT /interfaces/connections/{id}/name</c>.</summary>
     public sealed record RenameInterfaceConnectionRequest(string? Name, [property: JsonRequired] long ExpectedVersion);
+
+    public sealed record NameInterfaceDeviceRequest(string? DeviceName, [property: JsonRequired] long ExpectedVersion);
 
     /// <summary>The body of <c>PUT /interfaces/connections/{id}/agreement</c>: the whole agreement.</summary>
     public sealed record RecordInterfaceAgreementRequest(

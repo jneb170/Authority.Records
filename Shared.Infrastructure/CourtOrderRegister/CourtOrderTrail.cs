@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
@@ -28,6 +29,36 @@ internal static class CourtOrderTrail
 
     /// <summary>What the journal says of one line.</summary>
     internal readonly record struct Line(Guid Id, string Disposition, CourtOrderJournalContent Content);
+
+    /// <summary>The rows of the texts somebody read for the order, by row, with their line (<see cref="AuditTombstoneRequest.Read"/>).</summary>
+    public static Dictionary<Guid, Guid> Read(IEnumerable<Line> lines) =>
+        Read(lines.SelectMany(l => (l.Content.Texts ?? []).Select(t => (l.Id, t))));
+
+    public static Dictionary<Guid, Guid> Read(IEnumerable<(Guid Line, CourtOrderJournalText Text)> texts) =>
+        texts.Where(t => Guid.TryParse(t.Text.Id, out _)).DistinctBy(t => Guid.Parse(t.Text.Id)).ToDictionary(t => Guid.Parse(t.Text.Id), t => t.Line);
+
+    /// <summary>
+    /// The fields whose words the review of an order reads (<see cref="CourtOrderStore.FreeText"/>), by the names the old and new values give them
+    /// (<see cref="AuditTombstoneRequest.Texts"/>). Not the state's reports: they are cut by a rule of their own and never read.
+    /// </summary>
+    public static IReadOnlySet<(string Entity, string Field)> TextFields(AppDbContext db, CourtOrderTables tables)
+    {
+        var fields = new HashSet<(string, string)>();
+        foreach (var type in db.Model.GetEntityTypes().Where(t => !t.IsMappedToJson()))
+            if (type.GetTableName() is { } name && HoldsReadTexts(name))
+            {
+                var here = StoreObjectIdentifier.Table(name, type.GetSchema());
+                var columns = CourtOrderStoreCatalog.Find(name)!.FreeText.SelectMany(tables[name].Columns).ToHashSet(StringComparer.Ordinal);
+                foreach (var property in type.GetProperties())
+                    if (property.GetColumnName(here) is { } column && columns.Contains(column))
+                        fields.Add((type.ClrType.Name, property.Name));
+            }
+        return fields;
+    }
+
+    /// <summary>Whether the table has texts that the review of an order lists.</summary>
+    public static bool HoldsReadTexts(string table) =>
+        CourtOrderStoreCatalog.Find(table) is { FreeText.Length: > 0 } && !table.StartsWith("Nibrs", StringComparison.Ordinal);
 
     public static CourtOrderRows RowsOf(IEnumerable<Line> lines)
     {

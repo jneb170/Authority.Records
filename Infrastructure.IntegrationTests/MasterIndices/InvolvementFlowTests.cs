@@ -2,6 +2,7 @@ using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
@@ -393,7 +394,9 @@ public sealed class InvolvementFlowTests : MasterIndexHarness
         Assert.Equal(2, payloads.Count);
         Assert.Equal(2, audit.Count);
         Assert.All(audit, a => Assert.Equal(AgencyA, a.AgencyId));
-        foreach (var stored in payloads.Concat(audit.Select(a => a.Payload)))
+        // The report's own copy of the person is among the old and new values, for who may open the report, their SSN as a code (1.4, "Old and new values").
+        Assert.All(audit, a => IdentifierLeakAssert.NotInJson(a.Payload, IdentifierLeakAssert.SsnFragments(ssn)));
+        foreach (var stored in payloads.Concat(audit.Select(a => AuditLogValues.WithoutValues(a.Payload))))
         {
             IdentifierLeakAssert.NotInJson(stored, IdentifierLeakAssert.SsnFragments(ssn));
             Assert.DoesNotContain("Carter", stored);

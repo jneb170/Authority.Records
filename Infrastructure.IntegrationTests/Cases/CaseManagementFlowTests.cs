@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 using Modules.Records.Application.Cases.Commands.CloseCase;
@@ -171,10 +172,11 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         Assert.Equal(2, stored.Assignments.Count);
         Assert.Equal(2, stored.StatusChanges.Count);
 
-        // The audit trail names the change but never copies the free-text reason.
+        // The audit trail names the change, and copies the free-text reason only among its values, for who may open the case.
         var audit = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == caseId).ToListAsync();
         Assert.Contains(audit, a => a.RecordType == "Case" && a.ActionType == "Assigned");
-        Assert.DoesNotContain(audit, a => a.Payload.Contains("Workload"));
+        Assert.DoesNotContain(audit, a => AuditLogValues.WithoutValues(a.Payload).Contains("Workload"));
+        Assert.Contains(audit, a => a.Payload.Contains("Workload"));
     }
 
     [Fact]

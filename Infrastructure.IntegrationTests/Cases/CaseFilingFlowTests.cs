@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.DTOs;
@@ -364,7 +365,7 @@ public sealed partial class CaseManagementFlowTests
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.RecordType == "Case").ToListAsync();
         Assert.Contains(audit, a => a.ActionType == "Filed" && a.AgencyId == AgencyA);
         Assert.Contains(audit, a => a.ActionType == "FilingPacketExported");
-        Assert.DoesNotContain(audit, a => a.Payload.Contains("DOYLE") || a.Payload.Contains("bartender"));
+        Assert.DoesNotContain(audit, a => AuditLogValues.WithoutValues(a.Payload) is var said && (said.Contains("DOYLE") || said.Contains("bartender")));
         Assert.Single(await db.CaseFilingPackets.IgnoreQueryFilters().ToListAsync());
 
         // Roadmap 1.4 PR 4c: the export is an Export access row naming the filing and every record the packet sends out,

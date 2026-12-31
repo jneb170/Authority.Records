@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
@@ -38,11 +39,12 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(0, detail.Summary.DaysSinceActivity);
         Assert.False(detail.Summary.IsStalled);
 
-        // The audit trail says what happened, but the summary (victim detail) stays in the log.
+        // The audit trail says what happened, and the summary (victim detail) only among its values, for who may open the case.
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "ActivityLogged");
         Assert.Equal("Case", audit.RecordType);
-        Assert.DoesNotContain("Jane Roe", audit.Payload);
+        Assert.DoesNotContain("Jane Roe", AuditLogValues.WithoutValues(audit.Payload));
+        Assert.Contains("Jane Roe", audit.Payload);
         Assert.DoesNotContain("Jane Roe", audit.Message);
     }
 

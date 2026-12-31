@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Abstractions;
@@ -131,13 +132,13 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(("2", "Brooks, Hannah", "Theo Brooks", "Passport", (string?)null),
             (FieldOf(receipt, "Items"), FieldOf(receipt, "Returned to"), FieldOf(receipt, "Taken by"), FieldOf(receipt, "Identification shown"), FieldOf(receipt, "Court order")));
 
-        // The trail names the items and what was done, and neither the person nor a word anyone typed.
+        // The trail names the items and what was done, and the person and what anyone typed only among the values, which take opening the record.
         await using var db = CreateDb();
         var trail = (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.RecordType != "Name").ToListAsync())
             .Where(r => r.Category == AuditCategories.Change && r.RecordType is AuditSubjects.EvidenceDisposition or AuditSubjects.EvidenceItem).ToList();
         Assert.NotEmpty(trail);
         foreach (var word in new[] { "Brooks", "Hannah", "Theo", "Zebra", "Passport", owner.ToString() })
-            Assert.All(trail, r => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+            Assert.All(trail, r => Assert.DoesNotContain(word, r.Message + AuditLogValues.WithoutValues(r.Payload), StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Nobody named, and no one owner to go by: the custodian names whom it goes back to.</summary>

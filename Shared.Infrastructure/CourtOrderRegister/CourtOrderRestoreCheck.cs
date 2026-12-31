@@ -13,6 +13,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Audit.Values;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -132,6 +133,7 @@ public sealed partial class CourtOrderRestoreCheck(
     private async Task<CourtOrderRestoreReport> FindAsSystemAsync(bool apply, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
+        using var valuesLeftOut = RecordValueCapture.Suppress();
         return await FindAsync(apply, cancellationToken);
     }
 
@@ -943,6 +945,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 {
                     Removed = await CourtOrderTrail.GoneAsync(tables, CourtOrderTrail.RowsOf(lines), cancellationToken),
                     Changed = await CourtOrderTrail.ChangedAsync(db, new CourtOrderWalk(tables), of.OrderId, lines, cancellationToken),
+                    Read = CourtOrderTrail.Read(lines),
                     People = people,
                     ChangedBeforeUtc = of.WrittenAtUtc,
                     PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,

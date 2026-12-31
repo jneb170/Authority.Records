@@ -37,6 +37,7 @@
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\TestFieldContacts.cs" Link="TestInfrastructure\TestFieldContacts.cs" />
     <!-- The agencies' days for tests of roles given for dates (roadmap 1.3R PR 5b), shared with the application tests. -->
     <Compile Include="..\Modules.Records.Application.Tests\Roles\AgencyDays.cs" Link="TestInfrastructure\AgencyDays.cs" />
+    <Compile Include="..\Infrastructure.IntegrationTests\Lookups\ScriptedSwitch.cs" Link="TestInfrastructure\ScriptedSwitch.cs" />
     <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\GivenUserAgencyRoles.cs" Link="TestInfrastructure\GivenUserAgencyRoles.cs" />
   </ItemGroup>
 

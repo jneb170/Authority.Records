@@ -186,6 +186,12 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"AcceptanceBatchId\" IS NOT NULL)", predicates["IX_InterfaceSuggestions_AcceptanceBatchId"]);
         // A record that could not be sent and changed since waits again: it is no longer one that needs a person.
         Assert.Equal("(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))", predicates["IX_InterfaceSendStates_Failed"]);
+        // One operator record in force for a person, and for a state-issued ID; ended ones are kept beside it. One live connection to
+        // the state's switch for an agency. The sweep reads only the lookups that have not ended (roadmap 1G.1 PR 18a, D7, D28, D33).
+        Assert.Equal("(\"EndedAtUtc\" IS NULL)", predicates["UX_LookupOperators_OnePerson"]);
+        Assert.Equal("(\"EndedAtUtc\" IS NULL)", predicates["UX_LookupOperators_OneStateUserId"]);
+        Assert.Equal("(((\"SystemKind\")::text = 'StateSwitch'::text) AND ((\"Status\")::text = 'Live'::text))", predicates["UX_InterfaceConnections_OneLiveStateSwitch"]);
+        Assert.Equal("((\"Outcome\")::text = 'Asked'::text)", predicates["IX_Lookups_NotEnded"]);
         // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
         // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
         Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
@@ -233,6 +239,9 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"DraftDueUtc\" IS NOT NULL)",
             "(\"AcceptanceBatchId\" IS NOT NULL)",
             "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
+            "(\"EndedAtUtc\" IS NULL)",
+            "(((\"SystemKind\")::text = 'StateSwitch'::text) AND ((\"Status\")::text = 'Live'::text))",
+            "((\"Outcome\")::text = 'Asked'::text)",
             "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
             "(\"CompletedAtUtc\" IS NULL)",
             "(\"ReleasedAtUtc\" IS NULL)",

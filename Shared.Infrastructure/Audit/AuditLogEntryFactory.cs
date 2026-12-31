@@ -8,6 +8,7 @@ using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Entities.Lookups;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
@@ -141,7 +142,7 @@ internal static partial class AuditLogEntryFactory
     /// The tokenizer of a caller that has none (a test building a row by hand): a scrubbed run is then written as [SSN] or
     /// [PHONE]. <c>AppDbContext</c> passes the host's, so the rows it saves carry the run's token (PR 5b).
     /// </summary>
-    private static readonly IAuditIdentifierTokenizer NoKey = new NoAuditIdentifierTokenizer();
+    internal static readonly IAuditIdentifierTokenizer NoKey = new NoAuditIdentifierTokenizer();
 
     /// <summary>
     /// The text a user typed into a change, such as the reason for a void, a reopen, an amendment, a lock take-over, an
@@ -719,6 +720,16 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "SigningSecretStored", Truncate(
                     $"Interface connection \"{Scrubbed(secret.ConnectionName, tokenizer)}\": signing secret {(secret.Replaces ? "replaced" : "stored")}.",
                     AuditMessageMaxLength));
+        }
+
+        // State and national lookups (roadmap 1G.1, D17): the lookup's kind alone, and never what was asked, why, for whom or how it ended.
+        switch (domainEvent)
+        {
+            case LookupAskedDomainEvent asked:
+                return new AuditLogMetadata("Information", AuditSubjects.Lookup, "Asked", $"State and national lookup asked: {LookupLabels.Of(asked.Kind)}.");
+            case LookupOperatorChangedDomainEvent person:
+                return new AuditLogMetadata("Warning", AuditSubjects.LookupOperator, "OperatorRecordChanged", Truncate(
+                    $"State system operator record of user {person.OperatorUserId}: {person.What}.", AuditMessageMaxLength));
         }
 
         // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source

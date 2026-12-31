@@ -82,7 +82,7 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         using var a = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
         using var b = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
         var takeover = $"/api/v1/configuration/settings/{ConfigurationKeys.LockTakeoverRoles}";
-        var made = await ApiRecords.JsonAsync(await a.PostAsync("/api/v1/roles", new { name = "Reserve officer", copyFrom = RoleNames.Officer }), HttpStatusCode.Created);
+        var made = await ApiRecords.JsonAsync(await a.PostAsync("/api/v1/roles", new { name = "Reserve officer", copyFrom = RoleNames.Officer, grants = ApiRecords.OfficerGrantsOfAdmin }), HttpStatusCode.Created);
         var key = made.GetProperty("role").GetString()!;
         Assert.Equal(HttpStatusCode.NoContent, (await a.PutAsync(takeover, new { value = "Reserve officer" })).StatusCode);
         var setting = (await ReadAsync(await a.GetAsync("/api/v1/configuration/settings"))).GetProperty("areas").EnumerateArray()

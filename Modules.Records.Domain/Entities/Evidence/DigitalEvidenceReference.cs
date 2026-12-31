@@ -42,7 +42,7 @@ public sealed class DigitalEvidenceReference : AggregateRoot, IMultiTenant, IAge
     /// <summary>The system that holds it, a value of the agency's <c>DigitalEvidenceSystem</c> picklist.</summary>
     public string SystemCode { get; private set; } = string.Empty;
 
-    /// <summary>That system's id for it, as typed: it can hold anything, a person's name included, so no event or audit row repeats it.</summary>
+    /// <summary>That system's id for it, as typed: it can hold anything, a person's name included, so no event repeats it, and an audit entry only among its values (roadmap 1.4).</summary>
     public string ExternalId { get; private set; } = string.Empty;
 
     /// <summary>What it shows, a value of the agency's <c>DigitalEvidenceCategory</c> picklist.</summary>

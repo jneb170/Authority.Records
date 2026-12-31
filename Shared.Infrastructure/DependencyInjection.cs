@@ -84,6 +84,9 @@ public static class DependencyInjection
         // Protection, none configured by the host) and the protector that encrypts interface message content with it.
         services.AddSingleton<Security.FieldKeyRing>();
         services.AddSingleton<Modules.Records.Application.Abstractions.IFieldProtector, Security.FieldProtector>();
+        // Roadmap 1G.1 (D5, D17): what gives a lookup to the state's switch, for the one handler that may ask. The host adds LookupSweeper beside it.
+        services.AddSingleton<Lookups.LookupDesk>();
+        services.AddSingleton<Modules.Records.Application.Lookups.ILookupDesk>(sp => sp.GetRequiredService<Lookups.LookupDesk>());
         services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5))
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());

@@ -63,6 +63,7 @@ public sealed partial class RoleMembershipCoverageTests
         ["Modules.Records.Application/Configurations/ByRole/GetRoleSettingsQuery.cs"] = "Lists the agency's roles, default and own, retired ones too.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Sections.cs"] = "Finds the default role a file names.",
         ["Shared.Infrastructure/Identity/UserRoleStore.cs"] = "The order an account's stored roles are listed in.",
+        ["Shared.Infrastructure/Persistence/EditedRoleLookupGrant.cs"] = "Start-up, once: which default roles hold a lookup permission, for the agencies that edited one. An agency's own role follows no default.",
         ["Modules.Records.UI/Program.cs"] = "Start-up: makes the Identity roles.",
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: makes the Identity roles.",
     };

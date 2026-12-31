@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using System.Net;
 using Authority.Records.Testing;
 using System.Text.Json;
@@ -877,7 +878,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
     /// <summary>
     /// Post-MVP item 6, PR 1: a juvenile's custody has its own answers, parts and clocks; the list's filter finds the child whose
-    /// parent nobody has told, for those who may see a juvenile's records only; and no audit row holds a relative's name.
+    /// parent nobody has told, for those who may see a juvenile's records only; and no event or message of the audit log holds a relative's name (its old and new values do).
     /// </summary>
     [Fact]
     public async Task AJuvenilesCustody_HasItsOwnAnswersAndClocks_AndOnlyThoseWhoMaySeeItFindIt()
@@ -925,7 +926,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         Assert.All(await host.AuditRowsForAsync(account.UserId), r =>
         {
-            var row = $"{r.Message} {r.Payload}";
+            var row = $"{r.Message} {AuditLogValues.WithoutValues(r.Payload)}";
             Assert.False(r.AggregateId == id && row.Contains("Quillon", StringComparison.Ordinal), row);
             Assert.DoesNotContain("555-0142", row, StringComparison.Ordinal);
         });

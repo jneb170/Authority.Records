@@ -170,8 +170,8 @@ public sealed class CustomAgencyRoleTests : IDisposable
     public async Task A_custom_roles_grants_always_store_a_list_and_a_reset_stores_its_based_on_default()
     {
         await StoreAsync(AgencyA,
-            AgencyRole.CreateCustom(JurisdictionId, AgencyA, Reserve, "Reserve officer", null, RoleNames.Officer,
-                [Permissions.IncidentRead, $"{Permissions.IncidentWrite}@own"], RoleGrants.StoredDefaults(RoleNames.Officer)),
+            AgencyRole.CreateCustom(JurisdictionId, AgencyA, Reserve, "Reserve officer", null, RoleNames.Analyst,
+                [Permissions.IncidentRead, $"{Permissions.IncidentWrite}@own"], RoleGrants.StoredDefaults(RoleNames.Analyst)),
             AgencyRole.CreateCustom(JurisdictionId, AgencyA, "custom-000000000001", "Volunteer", null, null, [Permissions.IncidentRead], null));
         ActAs(RoleNames.Admin, AgencyA);
         var reserve = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == Reserve);
@@ -180,12 +180,13 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.True(version > reserve.Version);
         Assert.Equal(Permissions.IncidentRead, (await RowAsync(Reserve)).Permissions);
 
+        // Based on Analyst, whose default Admin holds all of, so it may give it back (not so of Officer since lookups, 1G.1 D6).
         // Reset gives it the default it is based on as that is now, stored as its own list: it does not follow it (R2, R8).
         await Send(new ResetAgencyRoleCommand(Reserve, version, true));
         var row = await RowAsync(Reserve);
         Assert.NotNull(row.Permissions);
-        Assert.True(RoleGrants.Held(row).OrderBy(g => g.Key).SequenceEqual(RoleGrants.Defaults(RoleNames.Officer).OrderBy(g => g.Key)));
-        Assert.Equal(string.Join(' ', RoleGrants.StoredDefaults(RoleNames.Officer).Order(StringComparer.Ordinal)), row.DefaultsSeen);
+        Assert.True(RoleGrants.Held(row).OrderBy(g => g.Key).SequenceEqual(RoleGrants.Defaults(RoleNames.Analyst).OrderBy(g => g.Key)));
+        Assert.Equal(string.Join(' ', RoleGrants.StoredDefaults(RoleNames.Analyst).Order(StringComparer.Ordinal)), row.DefaultsSeen);
 
         // A role made empty is based on no default: a reset leaves it holding nothing.
         var volunteer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == "custom-000000000001");

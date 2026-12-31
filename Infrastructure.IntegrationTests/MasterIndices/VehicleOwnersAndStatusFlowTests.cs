@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
@@ -381,7 +382,11 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var outbox = string.Join("\n", await db.OutboxMessages.Select(o => o.Content).ToListAsync());
-        var audit = string.Join("\n", await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Payload + " " + a.Message).ToListAsync());
+        // What was typed is among the values alone, in the recording agency's trail; the VIN is a code there too (1.4, "Old and new values").
+        var entries = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => new { a.AgencyId, a.Payload, a.Message }).ToListAsync();
+        var audit = string.Join("\n", entries.Select(a => AuditLogValues.WithoutValues(a.Payload) + " " + a.Message));
+        Assert.All(entries.Where(a => a.Payload.Contains("bay four")), a => Assert.Equal(AgencyA, a.AgencyId));
+        Assert.DoesNotContain(entries, a => a.Payload.Contains(Vin));
         Assert.DoesNotContain(await db.OutboxMessages.Select(o => o.Content).ToListAsync(),
             c => c.Contains("VehiclePerson") && c.Contains("Zebulon"));
         foreach (var secret in new[] { "bay four", Vin })

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Lookups;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
@@ -151,8 +152,12 @@ public interface ISessionStore
 /// a request and a background service never share one. Ending, locking, recording activity and re-authenticating are single
 /// conditional updates, so two processes, or two requests with the same cookie, cannot both end or lock one session, and a
 /// copy read from the cache never decides a lock alone (roadmap 1.5 PR 3a).
+/// <para>
+/// A session that ends, or works in another agency, takes with it the answers of the state system held for it (<paramref name="lookups"/>, roadmap 1G.1, D12): here, where every
+/// ending and every switch passes, and not at each of the places that ask for one.
+/// </para>
 /// </remarks>
-public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time) : ISessionStore
+public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time, LookupHold? lookups = null) : ISessionStore
 {
     /// <summary>How stale another process's view of a session may be (D1).</summary>
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(10);
@@ -265,6 +270,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
             .Where(s => s.Id == sessionId && s.EndedUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedUtc, now).SetProperty(x => x.EndReason, reason), cancellationToken);
         Changed(sessionId);
+        lookups?.DropSession(sessionId);
         return ended == 1;
     }
 
@@ -321,6 +327,8 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         open = expected is { } held ? open.Where(s => s.ActiveAgencyId == held) : open.Where(s => s.ActiveAgencyId == null);
         var updated = await open.ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, agencyId), cancellationToken);
         Changed(sessionId);
+        if (updated == 1)
+            lookups?.DropSession(sessionId, exceptIn: agencyId);
         return updated == 1;
     }
 
@@ -335,6 +343,8 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
             .Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null && s.ActiveAgencyId == stale)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, (Guid?)null), cancellationToken);
         Changed(sessionId);
+        if (cleared == 1)
+            lookups?.DropSession(sessionId);
         return cleared == 1;
     }
 

@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Evidence.DigitalEvidence;
@@ -319,7 +320,7 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task Each_change_row_names_the_incident_and_holds_no_id_hash_or_reason()
+    public async Task Each_change_row_names_the_incident_and_holds_no_hash_and_an_id_or_a_reason_only_among_its_values()
     {
         var incident = await ReportAsync();
         var reference = await AddAsync(incident, "AX-SECRET-77", sha256: Hash);
@@ -332,9 +333,12 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         {
             var text = r.Payload + r.Message;
             Assert.Contains(incident.ToString(), text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("AX-SECRET-77", text);
             Assert.DoesNotContain(Hash, text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("Jane Roe", text);
+            Assert.DoesNotContain("AX-SECRET-77", AuditLogValues.WithoutValues(r.Payload) + r.Message);
+            Assert.DoesNotContain("Jane Roe", AuditLogValues.WithoutValues(r.Payload) + r.Message);
         });
+        // The id and the reason are among the values, which take opening the incident and seeing any protected name.
+        Assert.Single(rows, r => r.Payload.Contains("\"AX-SECRET-77\"", StringComparison.Ordinal));
+        Assert.Single(rows, r => r.Payload.Contains("Typed for Jane Roe.", StringComparison.Ordinal));
     }
 }

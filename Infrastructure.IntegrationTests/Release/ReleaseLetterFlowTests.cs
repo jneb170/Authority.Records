@@ -4,6 +4,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Release.Letters;
@@ -698,7 +699,10 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         string[] typed = [RequesterName, RequesterContact, "Marigold", "Do you mean", "7019 0000", "Thistledown", "Foxglove"];
         Assert.All(audit.Where(a => a.RequestName?.Contains("ReleaseLetter", StringComparison.Ordinal) == true),
             a => Assert.DoesNotContain("Pseudovictim", a.Message + a.Payload));
-        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);
+        // It is among the old and new values alone, which are shown to who may open the request (1.4, "Old and new values"); where the letter was sent is not.
+        Assert.Contains(audit, a => a.Payload.Contains("The Thistledown ruling"));
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), [RequesterContact]);
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit.Select(a => new { a.Message, Payload = AuditLogValues.WithoutValues(a.Payload), a.RequestName, a.RecordType, a.ActionType })), typed);
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(
             await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync()), typed);
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(

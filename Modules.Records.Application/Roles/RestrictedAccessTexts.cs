@@ -14,6 +14,7 @@ internal static class RestrictedAccessTexts
     private const string Evidence = "Evidence custody";
     private const string Release = "Release copies";
     private const string Retention = "Destroying old records";
+    private const string Lookups = "State and national lookups";
 
     private static readonly IReadOnlyDictionary<string, (string Category, string Text)> Texts =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
@@ -46,6 +47,13 @@ internal static class RestrictedAccessTexts
             [Permissions.IncidentRecordsCheck] = ("Records' check of reports",
                 "Marks approved reports as checked by Records or sends them back, a duty kept apart from managing users."),
             [Permissions.NibrsSubmit] = ("The NIBRS submission", "Opens a file with the reported data of every record of the month, juvenile, sensitive and internal ones included."),
+            [Permissions.LookupRun] = (Lookups, "Asks the state and national criminal justice files about people and property, in the person's own name."),
+            [Permissions.LookupHistory] = (Lookups, "Asks for criminal history, the most closely held of the state and national files, once it is offered."),
+            [Permissions.LookupFile] = (Lookups, "Keeps an answer of the state and national files with a record."),
+            [Permissions.LookupAnswers] = (Lookups, "Opens answers of the state and national files that were kept with a record."),
+            [Permissions.LookupDisseminate] = (Lookups, "Prints answers of the state and national files and records who was given one."),
+            [Permissions.LookupAudit] = (Lookups, "Shows who asked about whom, when and why."),
+            [Permissions.LookupOperators] = (Lookups, "Decides who may ask the state and national files, a duty kept apart from managing users."),
             [Permissions.CallRemarks] = ("Dispatch remarks and callers", "Opens dispatch remarks, which can hold state and federal query results, and who called."),
         };
 

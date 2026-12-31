@@ -61,7 +61,8 @@ public sealed class DigitalEvidenceApiTests(ApiTestHost host) : IClassFixture<Ap
         var withdrawn = Assert.Single((await JsonAsync(await officer.GetAsync($"{Route(incident)}?includeWithdrawn=true"))).EnumerateArray());
         Assert.Equal(("Belongs to another report.", JsonValueKind.Null), (withdrawn.GetProperty("withdrawalReason").GetString(), withdrawn.GetProperty("link").ValueKind));
 
-        // Every access row names the incident, and none holds the recording's id, its hash or the reason.
+        // Every access row names the incident, and none says the recording's id, its hash or the reason, which only the old and new
+        // values hold (the hash not even there).
         var rows = await host.AuditRowsForAsync(account.UserId);
         foreach (var request in new[] { "AddDigitalEvidenceReferenceCommand", "WithdrawDigitalEvidenceReferenceCommand", "GetDigitalEvidenceReferencesQuery" })
         {
@@ -71,7 +72,9 @@ public sealed class DigitalEvidenceApiTests(ApiTestHost host) : IClassFixture<Ap
         }
         Assert.Equal(AuditOutcomes.Rejected, rows.Last(r => r.RequestName == "WithdrawDigitalEvidenceReferenceCommand").Outcome);
         foreach (var typed in new[] { "AX-2026-0001", Hash, "Belongs to another report." })
-            Assert.Equal(0, await host.AuditRowsContainingAsync(typed));
+            Assert.Equal(0, await host.AuditRowsSayingAsync(typed));
+        Assert.True(await host.AuditRowsContainingAsync("Belongs to another report.") > 0);
+        Assert.Equal(0, await host.AuditRowsContainingAsync(Hash));
     }
 
     [Theory]
