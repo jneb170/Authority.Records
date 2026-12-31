@@ -103,9 +103,11 @@ internal sealed partial class CourtOrderPrivateCopyPeople
 
     /// <summary>
     /// The people on a report now, by role and then by name: nothing says that somebody is missing, and the order they were put on it in does not either. A victim whose
-    /// name is withheld, or who has a pseudonym, is there as a victim alone, whatever else they are on the report.
+    /// name is withheld, or who has a pseudonym, is there as a victim alone, whatever else they are on the report. One whose name is withheld is one line however
+    /// many such roles they have: with no name to tie them together, two lines would read as two people.
     /// </summary>
-    public IReadOnlyList<PrivateCopyPerson> On(Guid recordId) => _onRecord[recordId].Distinct()
+    public IReadOnlyList<PrivateCopyPerson> On(Guid recordId) => _onRecord[recordId]
+        .DistinctBy(x => StandingOf(x.Person) == PrivateCopyStanding.Victim && IsVictimsRole(x.Role) ? (x.Person, null, VictimLabel) : x)
         .Select(x => StandingOf(x.Person) switch
         {
             PrivateCopyStanding.Subject or PrivateCopyStanding.Named when _names.GetValueOrDefault(x.Person) is { } name =>

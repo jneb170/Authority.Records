@@ -406,6 +406,20 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
     }
 
     [Fact]
+    public async Task A_protected_victim_with_two_such_roles_is_one_line_and_two_victims_are_two()
+    {
+        var r = await SceneAsync("11A");
+        var one = await AdultAsync("Harbinger", "Odalys");
+        await PutOnReportAsync(r.IncidentId, one, "Victim");
+        await PutOnReportAsync(r.IncidentId, one, "MissingPerson");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Thistlewood", "Maren"), "Victim");
+
+        var printed = await PrintedAsync(await SubjectOnAsync(r), CourtOrders.IncidentRecord, r.IncidentId);
+
+        Assert.Equal(["| Victim | ", "| Victim | "], printed.Split('\n').Where(l => l.StartsWith("| Victim", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task Where_somebody_left_out_lives_is_its_city_alone_on_the_paper_too()
     {
         var r = await SceneAsync();
