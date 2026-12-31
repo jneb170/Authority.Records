@@ -85,6 +85,9 @@ public sealed record PrintSealedRecordForInspectionCommand(Guid Id, Guid LineId)
 /// Of an open order: the lines whose record has sealed records linked to it that are not on this order, and how many. The print of such a line says nothing
 /// of them, so the custodian is told here. Where the court's order covers one, it goes on the order as a line of its own before the order is opened.
 /// </param>
+/// <param name="CopyLines">
+/// Of an open order whose copy goes to somebody who is not a criminal justice agency: how far each line that can be printed is from its copy. Empty for any other.
+/// </param>
 public sealed record CourtOrderInspectionDto(
     string InspectorKind,
     string InspectorKindLabel,
@@ -96,7 +99,8 @@ public sealed record CourtOrderInspectionDto(
     string? ReleasedTo,
     CourtOrderStepDto? Opened,
     IReadOnlyList<CourtOrderInspectionPrintDto> Prints,
-    IReadOnlyList<CourtOrderInspectionLeftOutDto> LeftOut);
+    IReadOnlyList<CourtOrderInspectionLeftOutDto> LeftOut,
+    IReadOnlyList<CourtOrderInspectionCopyLineDto> CopyLines);
 
 /// <summary>One print handed out under an inspection order, with what the order said when it was made.</summary>
 /// <param name="LineId">The line of the order whose record was printed.</param>
@@ -108,6 +112,17 @@ public sealed record CourtOrderInspectionPrintDto(
 
 /// <summary>How many sealed records linked to a line's record are not on the order, and so not on that line's print.</summary>
 public sealed record CourtOrderInspectionLeftOutDto(Guid LineId, int Records);
+
+/// <summary>What the copy of one line's record for somebody who is not a criminal justice agency waits for (<see cref="GetInspectionCopyReviewQuery"/>).</summary>
+/// <param name="IsPersonSaid">It was said whose record it is.</param>
+/// <param name="TextsWaiting">
+/// How many of its texts nobody has answered as they are now. Null while they cannot be listed: it is not said whose record every line is, the copy is refused, or the
+/// record is one the caller cannot open.
+/// </param>
+public sealed record CourtOrderInspectionCopyLineDto(Guid LineId, bool IsPersonSaid, int? TextsWaiting)
+{
+    public bool IsReady => IsPersonSaid && TextsWaiting == 0;
+}
 
 /// <summary>A kind of inspector an inspection order can name (B12).</summary>
 public sealed record CourtOrderInspectorKindDto(string Code, string Label, bool IsCriminalJustice);
@@ -241,7 +256,8 @@ internal static class CourtOrderInspections
 
     /// <summary>The order's page: whom it names and what was printed under it. Null for any other order.</summary>
     public static async Task<CourtOrderInspectionDto?> ReadAsync(
-        IApplicationDbContext db, CourtOrder order, DateOnly today, Func<DateTime?, Guid?, CourtOrderStepDto?> step, CancellationToken cancellationToken)
+        IApplicationDbContext db, CourtOrder order, DateOnly today, Func<DateTime?, Guid?, CourtOrderStepDto?> step, IReadOnlySet<Guid> readableLines,
+        TimeZoneInfo zone, CourtOrderSettings settings, CancellationToken cancellationToken)
     {
         if (!order.IsInspection || order.InspectorKind is not { } kindCode || order.InspectionEndsOn is not { } ends)
             return null;
@@ -263,7 +279,28 @@ internal static class CourtOrderInspections
                 p.Print.LineId, RecordOutputs.FormatNumber(p.Output.Year, p.Output.Number), p.Output.AtUtc, p.Output.ByUserId, Label(p.Print.InspectorKind),
                 p.Print.InspectorName, p.Print.Purpose, p.Print.EndsOn, p.Print.ReleasedTo)).ToList(),
             beside is null ? [] : order.ScopeLines.Where(l => beside.Contains(l.RecordId))
-                .Select(l => new CourtOrderInspectionLeftOutDto(l.Id, beside[l.RecordId].Count())).ToList());
+                .Select(l => new CourtOrderInspectionLeftOutDto(l.Id, beside[l.RecordId].Count())).ToList(),
+            order is { IsOpen: true, InspectionCopyIsPrivate: true } ? await CopyLinesAsync(db, order, readableLines, zone, settings, cancellationToken) : []);
+    }
+
+    /// <summary>How far each line is from its copy. The order's page is shown whatever stands in the way, so nothing here refuses it.</summary>
+    private static async Task<IReadOnlyList<CourtOrderInspectionCopyLineDto>> CopyLinesAsync(
+        IApplicationDbContext db, CourtOrder order, IReadOnlySet<Guid> readableLines, TimeZoneInfo zone, CourtOrderSettings settings, CancellationToken cancellationToken)
+    {
+        var lines = CourtOrderPrivateCopyPeople.LinesOf(order);
+        CourtOrderPrivateCopy? copy = null;
+        if (lines.Count > 0 && lines.All(l => l.PersonNameId is not null && readableLines.Contains(l.Id))
+            && await PrintCourtOrderReturnPackageHandler.DeletedAsync(db, db.Access, lines.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken) == 0)
+            try
+            {
+                copy = await CourtOrderPrivateCopy.ReadAsync(
+                    db, order, await CourtOrderPrivateCopyRecords.ReadAsync(db, db.Access, lines, zone, cancellationToken), settings, cancellationToken);
+            }
+            catch (DomainException)
+            {
+                // The review says why (GetInspectionCopyReviewQuery), to whoever may read the records whole.
+            }
+        return lines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).Select(l => new CourtOrderInspectionCopyLineDto(l.Id, l.PersonNameId is not null, copy?.WaitingOn(l.Id))).ToList();
     }
 }
 

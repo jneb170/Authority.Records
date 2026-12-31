@@ -628,7 +628,10 @@ public sealed class CourtOrderScopeLine
     /// <returns>False when the line kept nothing of any of these names.</returns>
     internal bool GiveUp(IReadOnlySet<Guid> names) => _nameFields.RemoveAll(f => names.Contains(f.NameId)) > 0;
 
-    /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
+    /// <summary>
+    /// Whose record it is: of a reduced order whose line keeps a record closed, so that a new arrest of the person can still be shown to a custodian; of an
+    /// inspection order, whom its copy is about (<see cref="CourtOrder.NamePersonOfInspectionLine"/>).
+    /// </summary>
     internal void KeepPerson(Guid nameId) => PersonNameId = nameId;
 
     /// <summary>The journal says that the line ended, and nobody has ended it again (<see cref="CourtOrder.NoteRetainedLineEndToRepeat"/>).</summary>
@@ -1803,8 +1806,9 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException(CourtOrders.SubstituteCode,
                 "This order removes the name record of whoever takes the person's place on a record. Pick another, or leave that name record out of the order.");
 
-        line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null,
-            instructionText, involvements, mistake);
+        // Whose record a line of an inspection order is was said by a step of its own (NamePersonOfInspectionLine), and stays said.
+        line.Decide(disposition, needsPerson ? personNameId : disposition == CourtOrders.Inspect ? line.PersonNameId : null, text,
+            disposition == CourtOrders.Retain ? retainClosed : null, instructionText, involvements, mistake);
     }
 
     /// <summary>

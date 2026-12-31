@@ -373,28 +373,11 @@ public sealed class IncidentReleaseBuilder(
             confirmations, protections.HasDeceased, protections.NamesOrders, withholdsUnseen);
     }
 
-    /// <summary>
-    /// The text with what the system withholds of it. In its plain stretches (<see cref="ReleaseElement.PlainStretches"/>) no word that is only part of
-    /// a name; and where a text has any, whole names are looked for between its commas, since "205 S Carroll, Denton, TX" does not name Carroll Denton.
-    /// </summary>
+    /// <summary>The text with what the system withholds of it (<see cref="ReleaseProtections.NamesIn"/>).</summary>
     private static ReleaseElement WithSpans(ReleaseElement element, string text, StateProfile state, ReleaseProtections protections,
         Func<string, ReleaseNameGivers> giversOf)
     {
-        var plain = element.PlainStretches;
-        ReleaseNameFinds Find(string part, IEnumerable<ProtectedTerm> terms) =>
-            ReleaseSpanFinder.FindNames(part, state, terms, protections.NamesOfOthers, protections.IsProtectedWord);
-        var names = Find(text, plain.Count == 0 ? protections.Names : protections.NameWords);
-        if (plain.Count > 0)
-        {
-            names = names.Where(span => !plain.Any(p => p.Start <= span.Start && span.End <= p.End));
-            var at = 0;
-            foreach (var part in text.Split(','))
-            {
-                names = names.With(Find(part, protections.WholeNames).Where(_ => true, by: at));
-                at += part.Length + 1;
-            }
-        }
-        names = names.Settled();
+        var names = protections.NamesIn(text, state, element.PlainStretches);
         var always = names.Theirs.Concat(names.Shared).Concat(ReleaseSpanFinder.Find(text, state, protections.TermsButNames, protections.Identifiers)).ToList();
         return element with
         {
@@ -658,7 +641,7 @@ public sealed class IncidentReleaseBuilder(
 /// element. Fails closed: when the incident cannot be read nothing is built, and an age that cannot be settled needs
 /// the clerk's confirmation.
 /// </summary>
-internal sealed class ReleaseProtections
+internal sealed partial class ReleaseProtections
 {
     // In order of strength. An order of nondisclosure is above a pseudonym: the copy says nothing of the person at all then, and
     // their pseudonym would.

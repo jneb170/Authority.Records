@@ -37,10 +37,10 @@ public sealed class CourtOrderTextReview
     /// <summary>New with every decision: whoever decides after somebody else says which decision they saw.</summary>
     public Guid Version { get; private set; }
 
-    /// <summary>One of <see cref="CourtOrderTexts.Decisions"/>.</summary>
+    /// <summary>One of <see cref="CourtOrderTexts.Decisions"/>, or for an inspection order one of <see cref="CourtOrderTexts.InspectionDecisions"/>.</summary>
     public string Decision { get; private set; } = string.Empty;
 
-    /// <summary>What is taken out, as <see cref="CourtOrderTexts.Write"/> writes it; empty unless the decision is to redact.</summary>
+    /// <summary>What is taken out, as <see cref="CourtOrderTexts.Write"/> writes it; empty unless the decision is about parts of the text.</summary>
     public string Spans { get; private set; } = string.Empty;
 
     /// <summary>The confirmed scope it was read against: a changed order or scope asks for every text again.</summary>
@@ -69,13 +69,13 @@ public sealed class CourtOrderTextReview
 
     /// <summary>Records the decision, in place of an earlier one.</summary>
     /// <param name="digest">Of the text as it is now (<see cref="TextDigest"/>).</param>
-    /// <param name="spans">For <see cref="CourtOrderTexts.Redact"/>: as <see cref="CourtOrderTexts.Normalize"/> gives them.</param>
+    /// <param name="spans">For a decision that takes marks (<see cref="CourtOrderTexts.TakesMarks"/>): as <see cref="CourtOrderTexts.Normalize"/> gives them.</param>
     public void Decide(
         Guid lineId, string decision, string digest, IReadOnlyList<CourtOrderTextSpan> spans, Guid scopeVersion, Guid byUserId, DateTime nowUtc)
     {
-        if (!CourtOrderTexts.Decisions.Contains(decision))
+        if (!CourtOrderTexts.Decisions.Contains(decision) && !CourtOrderTexts.InspectionDecisions.Contains(decision))
             throw new DomainException(CourtOrderTexts.InvalidCode, "Say what is to be done with the text.");
-        if (decision == CourtOrderTexts.Redact == (spans.Count == 0))
+        if (CourtOrderTexts.TakesMarks(decision) == (spans.Count == 0))
             throw new DomainException(CourtOrderTexts.InvalidCode, "Mark what is to be taken out of the text.");
         ArgumentException.ThrowIfNullOrWhiteSpace(digest);
         LineId = lineId;

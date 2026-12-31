@@ -156,6 +156,51 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
+    /// A custodian of records says whose record a line's is, or corrects it: the person whom a copy for somebody who is not a criminal justice agency is about, so
+    /// that it is known who on the record is another juvenile (B12). While the order is open, before it is opened and after: a court can release the records to
+    /// the petitioner later. The scope is the same one, and nobody is named in the event.
+    /// </summary>
+    /// <returns>
+    /// Whether it changed. What was answered of the order's texts was read with somebody else in mind then, or with nobody, and has to go, of its other lines too:
+    /// a text can be on more than one.
+    /// </returns>
+    public bool NamePersonOfInspectionLine(Guid lineId, Guid nameId)
+    {
+        EnsureInspection();
+        if (!IsOpen)
+            throw new DomainException("court-order.status", "The order is closed.");
+        if (nameId == Guid.Empty)
+            throw new DomainException(CourtOrders.PersonCode, "Say whose record it is.");
+        var line = Line(lineId);
+        if (line.IsEndedAsRemoved || line.IsPersonOut)
+            throw new DomainException(CourtOrders.PersonCode, "Another order took the person out of this record, or removed it. Nothing is printed of it.");
+        if (line.PersonNameId == nameId)
+            return false;
+        line.KeepPerson(nameId);
+        ClearProposedClose();
+        MarkContentChanged();
+        AddDomainEvent(Changed("whose record a line is about was said"));
+        return true;
+    }
+
+    /// <summary>
+    /// Refuses the review of what a copy for somebody who is not a criminal justice agency prints, unless this is an open order whose copy goes to such a person
+    /// (<see cref="InspectionCopyIsPrivate"/>). It can be done before the order is opened. An order on hold may be read for: nothing is printed by it.
+    /// </summary>
+    /// <param name="scopeVersion">The list of records the custodian was shown; null to only read.</param>
+    public void EnsureInspectionTextsCanBeReviewed(Guid? scopeVersion = null)
+    {
+        EnsureInspection();
+        if (!IsOpen)
+            throw new DomainException("court-order.status", "The order is closed.");
+        if (!InspectionCopyIsPrivate)
+            throw new DomainException(CourtOrders.InspectionCode,
+                "The records are printed whole for a criminal justice agency. Only a copy for anybody else is read through first.");
+        if (scopeVersion is { } shown)
+            EnsureScopeAsShown(shown);
+    }
+
+    /// <summary>
     /// A record was printed for the inspector: kept with what the order says now (<see cref="CourtOrderInspectionPrint"/>), in the save that logs the paper.
     /// It gives the order a new version, so that a correction, a close or a lift of the seal made at the same moment refuses one of the two.
     /// </summary>

@@ -640,7 +640,7 @@ public sealed class GetCourtOrderHandler(
                 && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
                 order.IsLiftToRepeat),
             kind?.ExemptHelp, custody.IsConfirmedByCustodianOf(order), custody.IsWaitedForBy(order), textsLeft,
-            await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
+            await CourtOrderInspections.ReadAsync(db, order, today, Step, readable, zones.GetTimeZone(agencyId), settings, cancellationToken),
             order.IsReduced, order.IsPersonForgotten,
             order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
                 .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method, l.IsOfEarlierReceipt)).ToList(),

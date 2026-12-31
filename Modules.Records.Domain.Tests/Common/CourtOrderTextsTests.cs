@@ -152,6 +152,27 @@ public sealed class CourtOrderTextsTests
     }
 
     [Fact]
+    public void What_a_copy_for_an_inspector_prints_is_said_in_answers_that_change_no_record()
+    {
+        Assert.Equal([CourtOrderTexts.PrintWhole, CourtOrderTexts.PrintMarked, CourtOrderTexts.PrintNone], CourtOrderTexts.InspectionDecisions);
+        // What carries an order out reads the others, and none of these may ever be taken for one.
+        Assert.Empty(CourtOrderTexts.InspectionDecisions.Intersect(CourtOrderTexts.Decisions));
+        Assert.All(CourtOrderTexts.InspectionDecisions, d => Assert.False(CourtOrderTexts.AnswersBesideSeal(d)));
+        Assert.Equal([CourtOrderTexts.Redact, CourtOrderTexts.PrintMarked],
+            CourtOrderTexts.Decisions.Concat(CourtOrderTexts.InspectionDecisions).Where(CourtOrderTexts.TakesMarks));
+
+        var review = new CourtOrderTextReview(Guid.NewGuid(), Guid.NewGuid(), "Incidents", Guid.NewGuid(), "Description");
+        void Decide(string decision, CourtOrderTextSpan[] spans) => review.Decide(review.LineId, decision, CourtOrderTexts.Digest(Text), spans, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+        Refused(() => Decide(CourtOrderTexts.PrintMarked, []));
+        Refused(() => Decide(CourtOrderTexts.PrintWhole, Spans((0, 2))));
+        Refused(() => Decide(CourtOrderTexts.PrintNone, Spans((0, 2))));
+        Decide(CourtOrderTexts.PrintMarked, Spans((0, 2)));
+        Assert.Equal((CourtOrderTexts.PrintMarked, CourtOrderTexts.Write(Spans((0, 2)))), (review.Decision, review.Spans));
+        Decide(CourtOrderTexts.PrintWhole, []);
+        Assert.Equal((CourtOrderTexts.PrintWhole, string.Empty), (review.Decision, review.Spans));
+    }
+
+    [Fact]
     public void Beside_a_seal_a_text_is_read_or_left_and_an_answer_carried_to_a_scope_its_own_review_opened_stands()
     {
         // Nothing that changes a text is said beside a seal (amendment B8), and a record still to join the order does not let it be carried out.

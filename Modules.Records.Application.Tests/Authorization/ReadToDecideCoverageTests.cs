@@ -328,6 +328,16 @@ public sealed class ReadToDecideCoverageTests
                 + "No value of them goes out."),
             ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
                 "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
+            // The copy of a sealed record for somebody who is not a criminal justice agency (1.20 PR 7c-2, B12): what is read here is told to a custodian of records alone,
+            // who finds the order and can open every record on it, and goes out of the agency only as said below.
+            ["CourtOrderRegister/CourtOrderPrivateCopyRecords.cs"] = (11,
+                "Which records are linked to those on the order, whoever may open them: how old everybody on them was, what the offenses were and whose they are, which "
+                + "decide who is left out of the paper or is there as a victim without a name; and the numbers of those records, withheld wherever a text says one. No value of a linked record goes out."),
+            ["CourtOrderRegister/CourtOrderPrivateCopyPeople.cs"] = (6,
+                "Who is, or was, on those records, and whom another order hides: who is left out, and the names, births, telephone numbers and addresses withheld in the texts. The names of "
+                + "whoever is left, adults on a record that the order lists, are what the paper gives, with the pseudonym of somebody who has one. And who is on a listed record now, for the "
+                + "custodian to say whose it is."),
+            ["Release/Copies/ReleaseProtections.ForPerson.cs"] = (0, "The street lines of whoever is left out of that copy: withheld in its texts, and which places are given as their city."),
             ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (8,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
                 + "is refused, with the count alone. And an arrest's primary incident: refused when the clerk cannot open it."),

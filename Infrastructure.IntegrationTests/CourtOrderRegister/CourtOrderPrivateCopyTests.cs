@@ -1,0 +1,634 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// The copy of a sealed record for a person who is not a criminal justice agency (roadmap 1.20 PR 7c-2; decision D19 and amendment B12 (2) of
+/// <c>Documents/specs/3.3-sealing-and-expunction.md</c>): who may be named on it, what is withheld in its texts, and a custodian's review of every text.
+/// </summary>
+public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
+{
+    private const string Inspector = "Calloway Thistlewood, petitioner";
+
+    /// <summary>The person whose record it is was fifteen.</summary>
+    private static readonly DateTime Born = new(DateTime.UtcNow.Year - 15, 1, 4);
+
+    private static DateTime Occurred => DateTime.UtcNow.Date.AddDays(-31).AddHours(18);
+
+    public CourtOrderPrivateCopyTests() => AsCustodian();
+
+    // ---- The scene ----
+
+    /// <summary>A juvenile arrested on a report of the offense, whose texts say nothing of anybody.</summary>
+    private async Task<Record> SceneAsync(string offense = "220")
+    {
+        var r = await ArrestAsync(born: Born);
+        await OfAsync(r.IncidentId, offense);
+        return r;
+    }
+
+    private async Task OfAsync(Guid incidentId, string offense, string description = "Entry through the back window.")
+    {
+        await PlantAsync("IncidentOffenses", ("IncidentId", incidentId), ("OffenseCode", offense));
+        await using var db = CreateDb();
+        await db.Incidents.Where(i => i.Id == incidentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, Occurred).SetProperty(i => i.Description, description));
+    }
+
+    private Task<long> TellArrestAsync(Guid arrestId, string content, string title = "Custody") =>
+        Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, title, content));
+
+    // ---- The order ----
+
+    private async Task<Guid> OrderAsync(CourtOrderInspectionInput inspection, params (string Type, Guid Id)[] records)
+    {
+        var orderId = (await Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, null,
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail, Inspection: inspection))).Id;
+        foreach (var (type, id) in records)
+        {
+            await SealAsync(type == CourtOrders.CaseRecord ? CourtOrders.IncidentRecord : type, type == CourtOrders.CaseRecord ? await ReportOfAsync(id) : id);
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Inspect));
+        }
+        return orderId;
+    }
+
+    private new Task<Guid> OrderAsync(params (string Type, Guid Id)[] records) =>
+        OrderAsync(new CourtOrderInspectionInput(CourtOrderKinds.TexasNamedPerson, Inspector, "Personal review", Today.AddDays(30)), records);
+
+    private async Task<Guid> ReportOfAsync(Guid caseId)
+    {
+        await using var db = CreateDb();
+        return await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId).Select(c => c.IncidentId).SingleAsync();
+    }
+
+    private Task<InspectionCopyReviewDto> ReviewAsync(Guid orderId) => Send(new GetInspectionCopyReviewQuery(orderId));
+
+    private async Task SayAsync(Guid orderId, Guid nameId)
+    {
+        foreach (var line in (await ReviewAsync(orderId)).Lines)
+            await Send(new NameInspectionLinePersonCommand(orderId, null, line.LineId, nameId));
+    }
+
+    /// <summary>An order on these records, all of them said to be this person's.</summary>
+    private async Task<Guid> SaidAsync(Guid nameId, params (string Type, Guid Id)[] records)
+    {
+        var orderId = await OrderAsync(records);
+        await SayAsync(orderId, nameId);
+        return orderId;
+    }
+
+    private static DecideInspectionCopyTextCommand Answer(
+        Guid orderId, InspectionCopyReviewDto review, InspectionCopyTextDto text, string decision, params CourtOrderTextSpan[] marks) =>
+        new(orderId, review.ScopeVersion, review.PersonNameId!.Value, text.ItemId, text.Digest, text.DecisionVersion, decision, marks);
+
+    /// <summary>Answers that every text which waits is printed whole, and gives the copy's texts as it prints them.</summary>
+    private async Task<IReadOnlyList<InspectionCopyTextDto>> AllWholeAsync(Guid orderId)
+    {
+        var review = await ReviewAsync(orderId);
+        Assert.Equal((null, null), (review.RefusalCode, review.Refusal));
+        foreach (var text in review.Texts.Where(t => t.Decision is null))
+            await Send(Answer(orderId, review, text, CourtOrderTexts.PrintWhole));
+        return (await ReviewAsync(orderId)).Texts;
+    }
+
+    /// <summary>What the copy of the arrest prints of the one narrative on it, answered as printed whole.</summary>
+    private async Task<string> PrintedAsync(Record r) =>
+        (await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId)))).Single(t => t.Field == "Content").AsPrinted!;
+
+    private static async Task<string> CodeAsync(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
+
+    /// <summary>What the second half of the copy is made of, as the paper will read it.</summary>
+    private async Task<CourtOrderPrivateCopy> CopyAsync(Guid orderId)
+    {
+        await using var db = CreateDb();
+        var order = await CourtOrderRules.FindAsync(db, orderId, CancellationToken.None);
+        var records = await CourtOrderPrivateCopyRecords.ReadAsync(db, db.Access, CourtOrderPrivateCopyPeople.LinesOf(order), TimeZoneInfo.Utc, CancellationToken.None);
+        return await CourtOrderPrivateCopy.ReadAsync(db, order, records, await CourtOrderSettings.ReadAsync(db, AgencyA, CancellationToken.None), CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyList<PrivateCopyPerson>> PeopleAsync(Record r) =>
+        (await CopyAsync(await SaidAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId)))).People.On(r.IncidentId);
+
+    private Task<Guid> AdultAsync(string last, string first, string? phone = null) => CreateNameAsync(last, first, new DateTime(1979, 9, 1), phone: phone);
+
+    private Task<Guid> ChildAsync(string last, string first, string? phone = null) => CreateNameAsync(last, first, Born.AddDays(90), phone: phone);
+
+    // ---- Whose record it is ----
+
+    [Fact]
+    public async Task Nothing_is_read_until_it_is_said_whose_record_it_is_and_only_somebody_on_it_can_be_said()
+    {
+        var r = await SceneAsync();
+        var witness = await AdultAsync("Vexley", "Orson");
+        await PutOnReportAsync(r.IncidentId, witness, "Witness");
+        await TellArrestAsync(r.ArrestId, "Transported without incident.");
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+
+        var before = await ReviewAsync(orderId);
+        Assert.Equal((CourtOrders.InspectionPersonCode, null, 0), (before.RefusalCode, before.PersonNameId, before.Texts.Count));
+        Assert.All(before.Lines, l => Assert.Equal((null, null), (l.PersonNameId, l.TextsWaiting)));
+        // An arrest is of whoever was arrested, and a report can be of anybody on it.
+        Assert.Equal([r.NameId], before.Lines[0].Choices.Select(p => p.NameId));
+        Assert.Equal(new[] { r.NameId, witness }.Order(), before.Lines[1].Choices.Select(p => p.NameId).Order());
+        Assert.All((await GetAsync(orderId)).Inspection!.CopyLines, l => Assert.Equal((false, null, false), (l.IsPersonSaid, l.TextsWaiting, l.IsReady)));
+
+        Assert.Equal(CourtOrders.InspectionPersonCode,
+            await CodeAsync(() => Send(new NameInspectionLinePersonCommand(orderId, null, before.Lines[0].LineId, witness))));
+
+        // Two lines of two people: what is the one's own is another juvenile's to the other.
+        await Send(new NameInspectionLinePersonCommand(orderId, before.Version, before.Lines[0].LineId, r.NameId));
+        await Send(new NameInspectionLinePersonCommand(orderId, null, before.Lines[1].LineId, witness));
+        var two = await ReviewAsync(orderId);
+        Assert.Equal((CourtOrders.InspectionPersonCode, 0), (two.RefusalCode, two.Texts.Count));
+        Assert.Contains("different people", two.Refusal, StringComparison.Ordinal);
+
+        await Send(new NameInspectionLinePersonCommand(orderId, null, before.Lines[1].LineId, r.NameId));
+        var said = await ReviewAsync(orderId);
+        Assert.Equal((null, (Guid?)r.NameId), (said.RefusalCode, said.PersonNameId));
+        Assert.Equal([2, 1], said.Lines.Select(l => l.TextsWaiting ?? -1));
+        Assert.Equal([(true, 2, false), (true, 1, false)], (await GetAsync(orderId)).Inspection!.CopyLines.Select(l => (l.IsPersonSaid, l.TextsWaiting ?? -1, l.IsReady)));
+        await AllWholeAsync(orderId);
+        Assert.All((await GetAsync(orderId)).Inspection!.CopyLines, l => Assert.True(l.IsReady));
+    }
+
+    [Fact]
+    public async Task The_paper_itself_is_refused_until_the_system_makes_it_though_everything_is_answered()
+    {
+        var r = await SceneAsync();
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        await AllWholeAsync(orderId);
+        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+
+        var line = (await GetAsync(orderId)).ScopeLines.Single().Id;
+        Assert.Equal(PrintSealedRecordForInspectionHandler.PrivateCopyCode, await CodeAsync(() => Send(new PrintSealedRecordForInspectionCommand(orderId, line))));
+    }
+
+    [Fact]
+    public async Task An_order_whose_copy_goes_to_a_criminal_justice_agency_or_that_is_closed_has_nothing_to_review()
+    {
+        var r = await SceneAsync();
+        var orderId = await OrderAsync(
+            new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Example County District Attorney", "Review", Today.AddDays(30)), (CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal(CourtOrders.InspectionCode, await CodeAsync(() => ReviewAsync(orderId)));
+        Assert.Empty((await GetAsync(orderId)).Inspection!.CopyLines);
+
+        // The court released the records to the petitioner later.
+        await Send(new SetCourtOrderInspectionCommand(orderId, null,
+            new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Example County District Attorney", "Review", Today.AddDays(30), Inspector)));
+        await SayAsync(orderId, r.NameId);
+        Assert.Equal(r.NameId, (await ReviewAsync(orderId)).PersonNameId);
+
+        await Send(new CloseCourtOrderInspectionCommand(orderId, null, "The court took it back."));
+        Assert.Equal("court-order.status", await CodeAsync(() => ReviewAsync(orderId)));
+        Assert.Empty((await GetAsync(orderId)).Inspection!.CopyLines);
+    }
+
+    // ---- The texts of each kind of record ----
+
+    [Fact]
+    public async Task Each_kind_of_record_has_its_typed_texts_and_one_on_two_records_is_read_once()
+    {
+        var r = await SceneAsync();
+        var place = await CreateLocationAsync("Juniper", "Austin");
+        var citationId = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationOffenseDetails", ("CitationId", citationId), ("OccurredAtText", "900 Larkspur Ln, Austin"), ("NarrativeOtherViolations", "No light on the bicycle."));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await using (var db = CreateDb())
+        {
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, place));
+            await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place));
+            await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.DispositionReason, "Nothing was left to do."));
+        }
+        await TellArrestAsync(r.ArrestId, "Transported without incident.");
+        await TellAsync(r.IncidentId, "First report", "The window was open.");
+
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId),
+            (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId));
+
+        var texts = await AllWholeAsync(orderId);
+        Assert.Equal(
+            [
+                ("Locations", "Address", "1 3", "100 Juniper, Austin"), ("Narratives", "Title", "1", "Custody"), ("Narratives", "Content", "1", "Transported without incident."),
+                ("CitationOffenseDetails", "OccurredAtText", "2", "900 Larkspur Ln, Austin"),
+                ("CitationOffenseDetails", "NarrativeOtherViolations", "2", "No light on the bicycle."), ("Citations", "Description", "2", "Speeding on Larkspur"),
+                ("Incidents", "Description", "3 4", "Entry through the back window."), ("Narratives", "Title", "3", "First report"), ("Narratives", "Content", "3", "The window was open."),
+                ("Cases", "DispositionReason", "4", "Nothing was left to do."),
+            ],
+            texts.Select(t => (t.Store, t.Field, string.Join(' ', t.Lines), t.AsPrinted!)));
+        Assert.All(texts, t => Assert.Empty(t.Withheld));
+    }
+
+    // ---- Who is named, and who is not ----
+
+    [Theory]
+    [InlineData("Suspect")]
+    [InlineData("Victim")]
+    [InlineData("Witness")]
+    [InlineData("ReportingParty")]
+    [InlineData("Arrestee")]
+    [InlineData("Involved")]
+    public async Task Any_other_juvenile_is_left_out_whatever_they_are_on_the_report(string role)
+    {
+        var r = await SceneAsync();
+        var child = await ChildAsync("Hollowbrook", "Wrenna", "5125550147");
+        await Send(new SaveNameAliasCommand(child, null, null, "Tamsworth", "Birdie", null));
+        await PutOnReportAsync(r.IncidentId, child, role);
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await TellArrestAsync(r.ArrestId, $"Marlowe Quillfeather ran with Wrenna Hollowbrook, called Birdie Tamsworth (born {Born.AddDays(90):MM/dd/yyyy}, 512-555-0147).");
+
+        var printed = await PrintedAsync(r);
+
+        Assert.StartsWith("Marlowe Quillfeather ran with ", printed, StringComparison.Ordinal);
+        Assert.All(new[] { "Wrenna", "Hollowbrook", "Birdie", "Tamsworth", $"{Born.AddDays(90):MM/dd/yyyy}", "0147", CourtOrderPrivateCopyPeople.VictimLabel },
+            word => Assert.DoesNotContain(word, printed, StringComparison.Ordinal));
+        Assert.Contains(CourtOrderTexts.Mark, printed, StringComparison.Ordinal);
+        Assert.Equal([new PrivateCopyPerson("Suspect", "Quillfeather, Marlowe")], await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task Somebody_whose_age_nobody_recorded_is_left_out_and_an_adult_is_there_by_role_and_name_alone()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Ambervale", "Linnet"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson", "5125550162"), "Witness");
+        await TellArrestAsync(r.ArrestId, "Linnet Ambervale called Orson Vexley, born 09/01/1979, at 512-555-0162.");
+
+        Assert.Equal($"{CourtOrderTexts.Mark} called Orson Vexley, born {CourtOrderTexts.Mark}, at {CourtOrderTexts.Mark}.", await PrintedAsync(r));
+        Assert.Equal([new PrivateCopyPerson("Witness", "Vexley, Orson")], await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task Somebody_known_only_from_the_linked_report_by_another_arrest_or_after_a_merge_is_withheld_too()
+    {
+        var r = await SceneAsync();
+        var child = await ChildAsync("Hollowbrook", "Wrenna");
+        await Send(new CreateArrestCommand(child, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-OTHER"));
+        var retired = await ChildAsync("Fenwhistle", "Tobias");
+        await PutOnReportAsync(r.IncidentId, retired, "Witness");
+        await MergeAsync(await ChildAsync("Dunmorrow", "Toby"), retired);
+        await TellArrestAsync(r.ArrestId, "Wrenna Hollowbrook and Tobias Fenwhistle, now Toby Dunmorrow, were let go. See AR-26-OTHER.");
+
+        var printed = await PrintedAsync(r);
+
+        Assert.All(new[] { "Wrenna", "Hollowbrook", "Tobias", "Fenwhistle", "Dunmorrow", "AR-26-OTHER" }, word => Assert.DoesNotContain(word, printed, StringComparison.Ordinal));
+        Assert.EndsWith($"were let go. See {CourtOrderTexts.Mark}.", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Whoever_leads_to_a_child_is_left_out_with_them()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("Hollowbrook", "Wrenna", "5125550147"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Hollowbrook", "Petra"), "Witness");          // the child's last name
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Larchmont", "Silas", "5125550147"), "Witness"); // the child's telephone number
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Larchmont", "Ottoline"), "Witness");         // whoever has that person's last name
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Ravensmoor", "Ines"), "ParentGuardian");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Witness");
+
+        Assert.Equal([new PrivateCopyPerson("Witness", "Vexley, Orson")], await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task A_relative_only_named_on_the_custody_record_is_withheld_in_a_text()
+    {
+        var r = await SceneAsync();
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", "Ravensmoor, Ines"), ("ReleasedToName", "Percival Dunmorrow"));
+        await TellArrestAsync(r.ArrestId, "Ines Ravensmoor was told, and Percival Dunmorrow came for them.");
+
+        Assert.Equal($"{CourtOrderTexts.Mark} was told, and {CourtOrderTexts.Mark} came for them.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("11A", "[Victim]")]     // rape
+    [InlineData("64A", "[Victim]")]     // trafficking
+    [InlineData("13C", "[Victim]")]     // intimidation, which stalking is reported under
+    [InlineData("90Z", "[Victim]")]     // all other offenses
+    [InlineData("13B", "[Victim]")]     // an assault that nobody said is no family violence
+    [InlineData("220", "Odalys Harbinger")]
+    [InlineData("23H", "Odalys Harbinger")]
+    public async Task A_victim_of_an_offense_whose_victims_the_law_protects_is_a_victim_and_no_name(string offense, string shown)
+    {
+        var r = await SceneAsync(offense);
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Witness");
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger spoke to Orson Vexley.");
+
+        Assert.Equal($"{shown} spoke to Orson Vexley.", await PrintedAsync(r));
+        var named = shown == "[Victim]" ? null : "Harbinger, Odalys";
+        Assert.Equal([named], (await PeopleAsync(r)).Where(p => p.Role == "Victim").Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task An_assault_is_family_violence_until_somebody_says_it_is_not()
+    {
+        var r = await SceneAsync("13A");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger was struck.");
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.FamilyViolenceAnswer, FamilyViolenceAnswers.No));
+
+        Assert.Equal("Odalys Harbinger was struck.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task A_pseudonym_stands_for_the_true_name_whatever_the_custodian_sees()
+    {
+        var r = await SceneAsync("11A");
+        var entry = await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        await Send(new RecordVictimPseudonymCommand(entry, "Jordan Pine", VictimPseudonyms.SexOffense, null, Today.AddDays(-20)));
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger spoke first.");
+
+        Assert.Equal("[Jordan Pine] spoke first.", await PrintedAsync(r));
+        Assert.Equal(["Jordan Pine"], (await PeopleAsync(r)).Where(p => p.Role == "Victim").Select(p => p.Name));
+
+        // Whoever is kept from the true name reads nothing for the copy, and is not told why.
+        var orderId = (await Send(new GetCourtOrdersQuery())).Items[0].Id;
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => ReviewAsync(orderId));
+        Assert.DoesNotContain("pseudonym", refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task No_copy_is_made_in_the_name_of_somebody_who_has_a_pseudonym_themselves()
+    {
+        var r = await SceneAsync("11A");
+        var entry = await PutOnReportAsync(r.IncidentId, r.NameId, "Victim");
+        await Send(new RecordVictimPseudonymCommand(entry, "Jordan Pine", VictimPseudonyms.SexOffense, null, Today.AddDays(-20)));
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+
+        var review = await ReviewAsync(orderId);
+        Assert.Equal((CourtOrders.InspectionProtectedCode, 0), (review.RefusalCode, review.Texts.Count));
+        Assert.Equal([(true, null)], (await GetAsync(orderId)).Inspection!.CopyLines.Select(l => (l.IsPersonSaid, l.TextsWaiting)));
+    }
+
+    public enum Closed
+    {
+        SealedArrest,
+        HeldArrest,
+        NondisclosedReport,
+        SealedElsewhere,
+    }
+
+    [Theory]
+    [InlineData(Closed.SealedArrest)]
+    [InlineData(Closed.HeldArrest)]
+    [InlineData(Closed.NondisclosedReport)]
+    [InlineData(Closed.SealedElsewhere)]
+    public async Task Whoever_another_order_hides_is_left_out(Closed closed)
+    {
+        var r = await SceneAsync();
+        var other = await AdultAsync("Vexley", "Orson");
+        await PutOnReportAsync(r.IncidentId, other, "Suspect");
+        await Send(new CreateArrestCommand(other, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-OTHER"));
+        await TellArrestAsync(r.ArrestId, "Orson Vexley was there.");
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == other).Select(a => a.Id).SingleAsync();
+        switch (closed)
+        {
+            case Closed.SealedArrest: await SealAsync(CourtOrders.ArrestRecord, arrestId); break;
+            case Closed.HeldArrest: await HoldForCourtOrderAsync(CourtOrders.ArrestRecord, arrestId); break;
+            case Closed.NondisclosedReport: await RestrictFromPublicAsync(CourtOrders.IncidentRecord, r.IncidentId, other); break;
+            case Closed.SealedElsewhere: // the last record that named them was sealed, and is gone
+                await using (var db = CreateDb())
+                {
+                    db.Add(RestrictedRecord.NameStillClosed(other, JurisdictionId, AgencyA, RecordRestrictions.Sealed, DateTime.UtcNow));
+                    await db.SaveChangesAsync();
+                }
+                break;
+        }
+
+        Assert.Equal($"{CourtOrderTexts.Mark} was there.", await PrintedAsync(r));
+        Assert.Empty(await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task A_report_under_an_order_of_nondisclosure_that_no_longer_says_of_whom_has_no_copy()
+    {
+        var r = await SceneAsync();
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, r.IncidentId, r.NameId);
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"UPDATE \"CourtOrderScopeLines\" SET \"PersonNameId\" = NULL WHERE \"RecordId\" = {r.IncidentId}");
+
+        var review = await ReviewAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId)));
+        Assert.Equal((CourtOrders.InspectionProtectedCode, 0), (review.RefusalCode, review.Texts.Count));
+    }
+
+    // ---- What else a text says ----
+
+    [Fact]
+    public async Task The_number_of_a_linked_record_is_withheld_unless_the_order_lists_it()
+    {
+        var r = await SceneAsync();
+        string report;
+        await using (var db = CreateDb())
+            report = await db.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.IncidentNum).SingleAsync();
+        await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await TellArrestAsync(r.ArrestId, $"Arrest AR-26-CO1 on report {report}, with citation CT-26-7C2.");
+
+        Assert.Equal($"Arrest AR-26-CO1 on report {CourtOrderTexts.Mark}, with citation {CourtOrderTexts.Mark}.", await PrintedAsync(r));
+
+        var both = await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
+        Assert.Equal($"Arrest AR-26-CO1 on report {report}, with citation {CourtOrderTexts.Mark}.", both.Single(t => t.Field == "Content").AsPrinted);
+    }
+
+    [Fact]
+    public async Task The_persons_own_name_and_birth_stay_and_their_numbers_do_not()
+    {
+        var r = await SceneAsync();
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.DriversLicenseNumber, "44120986"));
+        await TellArrestAsync(r.ArrestId, $"Marlowe Quillfeather, born {Born:MM/dd/yyyy}, license 44120986, SSN 512-44-8890, wrote to m.quill@example.org.");
+
+        Assert.Equal(
+            $"Marlowe Quillfeather, born {Born:MM/dd/yyyy}, license {CourtOrderTexts.Mark}, SSN {CourtOrderTexts.Mark}, wrote to {CourtOrderTexts.Mark}.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task A_place_where_somebody_left_out_lives_is_its_city_alone()
+    {
+        var r = await SceneAsync();
+        var home = await CreateLocationAsync("Juniper", "Austin");
+        var child = await ChildAsync("Hollowbrook", "Wrenna");
+        await PutOnReportAsync(r.IncidentId, child, "Witness");
+        await PlantAsync("NameAddresses", ("NameId", child), ("LocationId", home));
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, home));
+        await TellArrestAsync(r.ArrestId, "Found at 100 Juniper in the yard.");
+
+        var texts = await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
+
+        var place = texts.Single(t => t.Store == "Locations");
+        Assert.Equal((true, "Austin", "Austin"), (place.IsCityOnly, place.Text, place.AsPrinted));
+        Assert.Equal($"Found at {CourtOrderTexts.Mark} in the yard.", texts.Single(t => t.Lines.Contains(1) && t.Field == "Content").AsPrinted);
+    }
+
+    // ---- The answers ----
+
+    [Fact]
+    public async Task A_text_is_printed_whole_without_what_is_marked_or_not_at_all_and_the_record_never_changes()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("Hollowbrook", "Wrenna"), "Witness");
+        const string content = "Wrenna Hollowbrook, the tall one from the corner house, saw it.";
+        await TellArrestAsync(r.ArrestId, content);
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+
+        var review = await ReviewAsync(orderId);
+        var text = review.Texts.Single(t => t.Field == "Content");
+        Assert.Equal((content, null, null), (text.Text, text.Decision, text.AsPrinted));
+        Assert.Equal([(0, "Wrenna Hollowbrook".Length, null)], text.Withheld.Select(w => (w.Start, w.Length, w.Shown)));
+
+        await Send(Answer(orderId, review, text, CourtOrderTexts.PrintMarked, PlacesOf(content, "the tall one from the corner house").Single()));
+        var marked = (await ReviewAsync(orderId)).Texts.Single(t => t.Field == "Content");
+        Assert.Equal((CourtOrderTexts.PrintMarked, $"{CourtOrderTexts.Mark}, {CourtOrderTexts.Mark}, saw it.", (Guid?)UserA), (marked.Decision, marked.AsPrinted, marked.ReviewedByUserId));
+
+        await Send(Answer(orderId, review, marked, CourtOrderTexts.PrintNone));
+        var none = (await ReviewAsync(orderId)).Texts.Single(t => t.Field == "Content");
+        Assert.Equal((CourtOrderTexts.PrintNone, null, 0), (none.Decision, none.AsPrinted, none.Marked.Count));
+
+        await using var db = CreateDb();
+        Assert.Equal(content, await db.Narratives.Select(n => n.Content).SingleAsync());
+    }
+
+    [Fact]
+    public async Task An_answer_holds_for_the_text_that_was_read_and_for_whom_it_was_read()
+    {
+        var r = await SceneAsync();
+        var witness = await AdultAsync("Vexley", "Orson");
+        await PutOnReportAsync(r.IncidentId, witness, "Witness");
+        await TellAsync(r.IncidentId, "First report", "The window was open.");
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId));
+        var before = await ReviewAsync(orderId);
+        var text = before.Texts.Single(t => t.Field == "Content");
+        await AllWholeAsync(orderId);
+
+        // It changed: it waits again, and an answer about what it was is refused. So is one that nobody saw.
+        await using (var db = CreateDb())
+            await db.Narratives.ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, "The door was open."));
+        var changed = await ReviewAsync(orderId);
+        Assert.Equal(1, changed.Lines.Single().TextsWaiting);
+        Assert.Equal([(true, 1, false)], (await GetAsync(orderId)).Inspection!.CopyLines.Select(l => (l.IsPersonSaid, l.TextsWaiting ?? -1, l.IsReady)));
+        var now = changed.Texts.Single(t => t.Field == "Content");
+        Assert.Equal((null, null), (now.Decision, now.AsPrinted));
+        Assert.Equal(CourtOrderTexts.InvalidCode, await CodeAsync(() => Send(Answer(orderId, before, text with { DecisionVersion = now.DecisionVersion }, CourtOrderTexts.PrintWhole))));
+        Assert.Equal(CourtOrderTexts.InvalidCode, await CodeAsync(() => Send(Answer(orderId, before, now with { DecisionVersion = null }, CourtOrderTexts.PrintWhole))));
+        Assert.Equal(CourtOrderTexts.InvalidCode, await CodeAsync(() => Send(Answer(orderId, before, now with { ItemId = Guid.NewGuid() }, CourtOrderTexts.PrintWhole))));
+
+        // One that was added since waits too.
+        await AllWholeAsync(orderId);
+        await TellAsync(r.IncidentId, "Second report", "Nothing else was found.");
+        Assert.Equal(2, (await ReviewAsync(orderId)).Lines.Single().TextsWaiting);
+
+        // Corrected to somebody else, every answer is gone, and one made while the first was meant is refused.
+        await AllWholeAsync(orderId);
+        await SayAsync(orderId, witness);
+        var corrected = await ReviewAsync(orderId);
+        Assert.Equal((witness, 5), (corrected.PersonNameId, corrected.Lines.Single().TextsWaiting));
+        var first = corrected.Texts[0];
+        Assert.Null(first.DecisionVersion);
+        Assert.Equal(CourtOrderTexts.InvalidCode, await CodeAsync(() => Send(Answer(orderId, before, first, CourtOrderTexts.PrintWhole))));
+        // Said again, it is the same: nothing is asked for again.
+        await AllWholeAsync(orderId);
+        await SayAsync(orderId, witness);
+        Assert.Equal(0, (await ReviewAsync(orderId)).Lines.Single().TextsWaiting);
+    }
+
+    [Fact]
+    public async Task A_child_put_on_the_report_after_the_answer_is_withheld_all_the_same()
+    {
+        var r = await SceneAsync();
+        await TellArrestAsync(r.ArrestId, "Wrenna Hollowbrook saw it.");
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal("Wrenna Hollowbrook saw it.", (await AllWholeAsync(orderId)).Single(t => t.Field == "Content").AsPrinted);
+
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("Hollowbrook", "Wrenna"), "Witness");
+
+        var text = (await ReviewAsync(orderId)).Texts.Single(t => t.Field == "Content");
+        Assert.Equal((CourtOrderTexts.PrintWhole, $"{CourtOrderTexts.Mark} saw it."), (text.Decision, text.AsPrinted));
+    }
+
+    [Fact]
+    public async Task A_text_left_as_it_is_beside_another_seal_says_so_in_the_review()
+    {
+        var r = await SceneAsync();
+        await TellAsync(r.IncidentId, "First report", "The window was open.");
+        var other = await AdultAsync("Vexley", "Orson");
+        var arrested = await Send(new CreateArrestCommand(other, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-OTHER"));
+        Guid otherArrest;
+        await using (var db = CreateDb())
+            otherArrest = await db.Arrests.Where(a => a.RecordNumber == arrested).Select(a => a.Id).SingleAsync();
+        await SealedAsync((CourtOrders.ArrestRecord, otherArrest)); // answers for the report's texts that they are left as they are
+
+        var review = await ReviewAsync(await SaidAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId)));
+        Assert.True(review.Texts.Single(t => t.Field == "Content").LeftByAnotherOrder);
+        Assert.False((await ReviewAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId)))).Texts.Any(t => t.LeftByAnotherOrder));
+    }
+
+    // ---- Who reads it, and what the trail says ----
+
+    [Fact]
+    public async Task Nobody_but_a_custodian_learns_of_the_order_from_the_review()
+    {
+        var r = await SceneAsync();
+        await TellArrestAsync(r.ArrestId, "Transported without incident.");
+        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
+        var review = await ReviewAsync(orderId);
+        var text = review.Texts[0];
+
+        AsClerk();
+        async Task SameAsync(Func<Guid, Task> ask)
+        {
+            var (there, nowhere) = (await Assert.ThrowsAnyAsync<Exception>(() => ask(orderId)), await Assert.ThrowsAnyAsync<Exception>(() => ask(Guid.NewGuid())));
+            Assert.Equal((nowhere.GetType(), nowhere.Message), (there.GetType(), there.Message));
+        }
+        await SameAsync(id => ReviewAsync(id));
+        await SameAsync(id => Send(Answer(id, review, text, CourtOrderTexts.PrintWhole)));
+        await SameAsync(id => Send(new NameInspectionLinePersonCommand(id, null, review.Lines[0].LineId, r.NameId)));
+
+        // A custodian who lacks one of the reads of the whole record reads it for nobody.
+        ActAs(UserA, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.LocationRead])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ReviewAsync(orderId));
+    }
+
+    [Fact]
+    public async Task The_trail_names_the_order_alone_and_the_record_on_a_row_of_its_own()
+    {
+        var r = await SceneAsync();
+        await TellArrestAsync(r.ArrestId, "Transported without incident.");
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        DateTime before;
+        await using (var read = CreateDb())
+            before = await read.AuditLogReadModels.IgnoreQueryFilters().MaxAsync(a => a.OccurredOnUtc);
+
+        await SayAsync(orderId, r.NameId);
+        var review = await ReviewAsync(orderId);
+        await Send(Answer(orderId, review, review.Texts.Single(t => t.Field == "Content"), CourtOrderTexts.PrintMarked, new CourtOrderTextSpan(0, 11)));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Include(a => a.Subjects).Where(a => a.OccurredOnUtc > before).ToListAsync();
+        // Saying whose record it is changed the order, and has the order's own row of what changed.
+        string[] requests = [nameof(GetInspectionCopyReviewQuery), nameof(DecideInspectionCopyTextCommand)];
+        Assert.All(requests, name => Assert.Contains(rows, a => a.RequestName == name && a.Outcome == AuditOutcomes.Succeeded));
+        Assert.Contains(rows, a => a.AggregateId == orderId && (a.Message + a.Payload).Contains("whose record a line is about was said", StringComparison.Ordinal));
+        Assert.All(rows.Where(a => requests.Contains(a.RequestName)), a => Assert.Equal([orderId], Named(a)));
+        Assert.All(rows.Where(a => requests.Contains(a.RequestName) || a.AggregateId == orderId), a =>
+        {
+            Assert.All(new[] { r.ArrestId.ToString(), r.NameId.ToString(), review.Texts[0].ItemId.ToString(), review.Lines[0].LineId.ToString(), "Quillfeather", "Transported", "PrintMarked" },
+                word => Assert.DoesNotContain(word, a.Message + a.Payload, StringComparison.OrdinalIgnoreCase));
+        });
+        Assert.Contains(rows, a => Named(a).Contains(r.ArrestId) && !requests.Contains(a.RequestName));
+    }
+}
