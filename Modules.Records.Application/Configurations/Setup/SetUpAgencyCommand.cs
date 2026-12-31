@@ -10,7 +10,8 @@ namespace Modules.Records.Application.Configurations.Setup;
 
 /// <summary>
 /// Sets up a new agency in the caller's jurisdiction from the defaults (roadmap 1.26): its state, time zone, clock and
-/// number formats, checked against the chosen state's rules, then everything <see cref="AgencyDefaults"/> applies, and the
+/// number formats, checked against the chosen state's rules, then everything <see cref="AgencyDefaults"/> applies, the names of its
+/// default roles, those it starts with retired and its units (roadmap 1.3R PR 9, <see cref="AgencySetupStructure"/>), and the
 /// account of its first administrator when the request names one (roadmap 1.5 PR 9, <see cref="FirstAdministratorAccount"/>). Held
 /// by a jurisdiction admin only (<see cref="Permissions.AgencySetUp"/>).
 /// </summary>
@@ -21,6 +22,8 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// never created are read by nothing. The first administrator comes last. What can refuse them is checked before the first
 /// write, so a refusal leaves nothing half made; an account that fails all the same leaves the agency, and the result says so.
 /// </remarks>
+/// <param name="Roles">What to change about the default roles; null, or a role left out, keeps the code's.</param>
+/// <param name="Units">The units it starts with; null or empty for none, as an agency that does not organise access by unit needs none.</param>
 [RequiresPermission(Permissions.AgencySetUp)]
 [PrivilegedFunction]
 [Audited(AuditKind.Admin)]
@@ -33,7 +36,9 @@ public sealed record SetUpAgencyCommand(
     string? IncidentFormat = null,
     string? ArrestFormat = null,
     string? CitationFormat = null,
-    FirstAdministrator? Administrator = null)
+    FirstAdministrator? Administrator = null,
+    IReadOnlyList<SetupRole>? Roles = null,
+    IReadOnlyList<SetupUnit>? Units = null)
     : IRequest<AgencySetUpResult>
 {
     public const int MaxNameLength = 200;
@@ -44,13 +49,14 @@ public sealed record SetUpAgencyCommand(
 }
 
 /// <summary>The agency set up, and what setup wrote for it.</summary>
+/// <param name="Structure">The default roles it renamed and retired, and the units it created (roadmap 1.3R PR 9).</param>
 /// <param name="Administrator">
 /// The first administrator's account and its temporary password, answered here only (roadmap 1.5, D14); null when the request
 /// named none, or when the account could not be made.
 /// </param>
 /// <param name="AdministratorNotCreated">What to tell the user when the request named an administrator and there is no account they can sign in to; else null.</param>
 public sealed record AgencySetUpResult(
-    Guid AgencyId, string Name, string Code, AgencyDefaultsResult Defaults,
+    Guid AgencyId, string Name, string Code, AgencyDefaultsResult Defaults, AgencyStructureSetUp Structure,
     CreatedUserAccount? Administrator = null, string? AdministratorNotCreated = null) : IAuditSubjects
 {
     /// <summary>The account made, so setup's row names it as a create's does; none, and no such row, without one.</summary>
@@ -66,6 +72,7 @@ public sealed class SetUpAgencyCommandValidator : AbstractValidator<SetUpAgencyC
         RuleFor(c => c.Code).NotEmpty().WithMessage("Give the agency a short code, for example MPD.")
             .MaximumLength(SetUpAgencyCommand.MaxCodeLength)
             .Matches("^[A-Za-z0-9-]*$").WithMessage("The agency code holds letters, digits and hyphens only.");
+        SetupStructureRules.Apply(this);
         RuleFor(c => c.Administrator!).SetValidator(new FirstAdministratorValidator()).When(c => c.Administrator is not null);
     }
 }
@@ -75,7 +82,10 @@ public sealed class SetUpAgencyHandler(
     ITenantProvider tenantProvider,
     IAgencyDirectory agencies,
     IAgencyRolePermissions agencyRoles,
-    FirstAdministratorAccount firstAdministrator) : IRequestHandler<SetUpAgencyCommand, AgencySetUpResult>
+    IUserOrganization organization,
+    IUserAgencyRoles userRoles,
+    FirstAdministratorAccount firstAdministrator,
+    TimeProvider? time = null) : IRequestHandler<SetUpAgencyCommand, AgencySetUpResult>
 {
     public async Task<AgencySetUpResult> Handle(SetUpAgencyCommand request, CancellationToken cancellationToken)
     {
@@ -87,6 +97,12 @@ public sealed class SetUpAgencyHandler(
         await using var serialized = request.Administrator is null ? null : await firstAdministrator.EnterAsync(agencyId, cancellationToken);
 
         var failures = AgencyDefaults.Check(request.Choices, agencyId, agencyRoles);
+        // A setting's value follows the state, so only once the state is one.
+        if (!failures.Any(f => f.PropertyName == nameof(SetUpAgencyCommand.State)))
+            failures.AddRange(await AgencySetupStructure.RefusalsAsync(
+                dbContext, jurisdictionId, AgencyDefaults.StateOf(request.Choices), request.Roles,
+                // Asked of no agency: the standing roles, which the caller holds in the new one once it makes them a member.
+                userRoles.RolesOf(Guid.Empty, tenantProvider.GetUserId()), cancellationToken));
         if (await agencies.IsCodeInUseAsync(jurisdictionId, code, cancellationToken))
             failures.Add(new ValidationFailure(nameof(SetUpAgencyCommand.Code), $"Another agency of the jurisdiction already uses the code {code}."));
         // Only once nothing else is wrong: a setup refused anyway must not say whether an address has an account, since asking
@@ -96,12 +112,19 @@ public sealed class SetUpAgencyHandler(
         if (failures.Count > 0)
             throw new ValidationException(failures);
 
-        var defaults = await AgencyDefaults.ApplyAsync(dbContext, jurisdictionId, agencyId, request.Choices, newAgency: true, cancellationToken, name, code);
+        // Saved with the defaults, so there is never an agency with some of what it was set up with.
+        var structure = AgencySetupStructure.Add(
+            dbContext, jurisdictionId, agencyId, request.Roles, request.Units, (time ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        var defaults = await AgencyDefaults.ApplyAsync(
+            dbContext, jurisdictionId, agencyId, request.Choices, newAgency: true, cancellationToken, name, code, structure);
+        // The checks above read the agency while it had nothing: its roles, and its time zone and units, are read again from here on.
+        agencyRoles.Invalidate(agencyId);
+        organization.Invalidate(agencyId);
         await agencies.CreateAsync(agencyId, jurisdictionId, name, code, tenantProvider.GetUserId().ToString(), cancellationToken);
         if (request.Administrator is null)
-            return new AgencySetUpResult(agencyId, name, code, defaults);
+            return new AgencySetUpResult(agencyId, name, code, defaults, structure);
 
         var (account, notCreated) = await firstAdministrator.OpenAsync(agencyId, request.Administrator);
-        return new AgencySetUpResult(agencyId, name, code, defaults, account, notCreated);
+        return new AgencySetUpResult(agencyId, name, code, defaults, structure, account, notCreated);
     }
 }
