@@ -147,7 +147,6 @@ internal sealed class CourtOrderPrivateCopyPaper(
                     new("Issued", p.WallClock(citation.IssueDate, citation.IssuedAtZone, citation.IssuedAtTimeUnknown)),
                     new("Location", copy.PrintedPlace(id)),
                     new("Occurred at", Typed("OccurredAtText")),
-                    // Typed with the citation, unlike an arrest's officer, who is a user of the agency.
                     new("Officer", copy.Unread(citation.OfficerProfile is { } o ? ReportParts.Joined(", ", o.OfficerName, o.Title, o.BadgeOrIdentifier) : null)),
                     new("Court", label(citation.CourtId))),
                 Person(),
@@ -283,9 +282,12 @@ internal sealed class CourtOrderPrivateCopyPaper(
     private static ReportSection Charges(IReadOnlyList<RecordChargeDto> charges) => new(PrintSections.Charges, "Charges",
         [new ReportTable(["Charge", "Statute", "Level"], charges.Select(c => (IReadOnlyList<string?>)[c.OffenseName, c.StatuteLabel, c.LevelLabel]).ToList())]);
 
-    /// <summary>The user of the agency who answers for the record: their name and badge as they were when they were named on it.</summary>
-    private static string? Officer(IEnumerable<OfficerOfRecordDto> officers, string role) =>
-        officers.FirstOrDefault(o => o.Role == role) is { } officer ? OfficerOfRecord.Describe(officer.Name, officer.BadgeNumber, otherAgency: null) : null;
+    /// <summary>
+    /// The user of the agency who answers for the record: their name and badge as they were when they were named on it. Looked through as what is typed is: the name of
+    /// an account can be an e-mail address, and the officer can be somebody whose name the law withholds on one of the records.
+    /// </summary>
+    private string? Officer(IEnumerable<OfficerOfRecordDto> officers, string role) =>
+        officers.FirstOrDefault(o => o.Role == role) is { } officer ? copy.Unread(OfficerOfRecord.Describe(officer.Name, officer.BadgeNumber, otherAgency: null)) : null;
 
     private DateTime? OccurredOn(IncidentDto incident) =>
         incident.OccurredOn is { } on ? p.LocalDate(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : null;

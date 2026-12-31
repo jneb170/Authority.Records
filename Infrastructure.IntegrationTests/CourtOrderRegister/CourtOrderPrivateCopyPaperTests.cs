@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -274,6 +275,9 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
 
     private const int WordLength = 8;
 
+    /// <summary>A word of letters alone: a paper leaves out what has figures in it where a name goes.</summary>
+    private static string WordOf(int number) => $"Qz{string.Concat(number.ToString("D5", CultureInfo.InvariantCulture).Select(figure => (char)('a' + figure - '0')))}w";
+
     /// <summary>
     /// Not a column that somebody types words into: one that is too short for a word, one that says what a row is or what it belongs to, and the two code lists of the
     /// crime data that are read as such.
@@ -338,7 +342,7 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
             foreach (var row in await db.Database.SqlQueryRaw<long>($"SELECT rowid AS \"Value\" FROM \"{table}\"").ToListAsync())
             {
                 var of = table == "Names" ? people[(await db.Database.SqlQueryRaw<string>($"SELECT \"Id\" AS \"Value\" FROM \"Names\" WHERE rowid = {row}").ToListAsync())[0]] : table;
-                var typed = columns.Select((column, at) => (Column: column, Word: $"Qz{words.Count + at:D5}w")).ToList();
+                var typed = columns.Select((column, at) => (Column: column, Word: WordOf(words.Count + at))).ToList();
                 await db.Database.ExecuteSqlRawAsync($"UPDATE \"{table}\" SET {string.Join(", ", typed.Select(t => $"\"{t.Column}\" = '{t.Word}'"))} WHERE rowid = {row}");
                 words.AddRange(typed.Select(t => ($"{of}.{t.Column}", t.Word)));
             }
@@ -405,6 +409,38 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
         Assert.DoesNotContain("0162", printed, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// What was taken back says nothing any more of who was a suspect, a word is no number, and a relative called Parent has a family name: decided for the texts, and the
+    /// rows and the officer of the paper go by the same.
+    /// </summary>
+    [Fact]
+    public async Task The_paper_goes_by_what_stands_now_by_numbers_alone_and_by_every_family_name()
+    {
+        var r = await SceneAsync("11A");
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("VictimType", "I"));
+        var cleared = await AdultAsync("Harbinger", "Odalys");
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, await PutOnReportAsync(r.IncidentId, cleared, "Suspect")));
+        await PutOnReportAsync(r.IncidentId, cleared, "Deceased");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Suspect");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Parent", "Juniper"), "Suspect");
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", "Marie Parent"));
+        var citation = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationTexasDetails", ("CitationId", citation), ("DocketNumber", "Pending"));
+        await TellAsync(r.IncidentId, "Pending", "Pending: Odalys Harbinger, Marie Parent, Orson Vexley.");
+        await using (var db = CreateDb())
+            await db.OfficersOfRecord.Where(o => o.OwnerId == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(o => o.Name, "Juniper Parent"));
+        var orderId = await ReadyAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+
+        var (arrest, report) = (Lines(await PaperAsync(orderId, r.ArrestId)), Lines(await PaperAsync(orderId, r.IncidentId)));
+
+        Assert.Equal(["| Suspect | Quillfeather, Marlowe", "| Suspect | Vexley, Orson", "| Victim | "],
+            report.SkipWhile(l => l != "# Persons").Skip(2).TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal)));
+        Assert.Contains($"Pending: [Victim], {CourtOrderTexts.Mark}, Orson Vexley.", report);
+        Assert.Contains("## Narrative: Pending", report);
+        Assert.DoesNotContain(arrest.Concat(report), l => l.Contains("Parent", StringComparison.Ordinal) || l.Contains("Harbinger", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_protected_victim_with_two_such_roles_is_one_line_and_two_victims_are_two()
     {
@@ -417,6 +453,143 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
         var printed = await PrintedAsync(await SubjectOnAsync(r), CourtOrders.IncidentRecord, r.IncidentId);
 
         Assert.Equal(["| Victim | ", "| Victim | "], printed.Split('\n').Where(l => l.StartsWith("| Victim", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// The row of the people on the report is not a text that anybody reads through first, so what is printed there has to be safe by itself: a last name of somebody who is
+    /// left out can be in the name of somebody else, as a maiden name or as a note.
+    /// </summary>
+    [Theory]
+    [InlineData("Ines", "Hollowbrook")]
+    [InlineData("Ines", "Marie Hollowbrook-Vane")]
+    [InlineData("Ines Hollowbrook", null)]
+    [InlineData("Ines (mother of Wrenna Hollowbrook)", null)]
+    [InlineData("Ines, Hollowbrook\u2019s aunt", null)]
+    public async Task Somebody_whose_own_name_has_a_last_name_of_somebody_left_out_is_left_out_too(string first, string? middle)
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("Hollowbrook", "Wrenna"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await NamedAsync("Ambervale", first, middle), "Witness");
+        // Somebody with the child's last name for a first name is no relative for it.
+        await PutOnReportAsync(r.IncidentId, await NamedAsync("Vexley", "Hollowbrook", "Orson"), "Owner");
+        await TellAsync(r.IncidentId, "First report", $"{first} Ambervale came to the door, and Ines Ambervale left.");
+
+        var paper = await PrintedAsync(r.NameId, CourtOrders.IncidentRecord, r.IncidentId);
+
+        Assert.DoesNotContain("Ambervale", paper, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Wrenna", paper, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("| Owner | Vexley, Hollowbrook Orson", paper, StringComparison.Ordinal);
+        Assert.DoesNotContain("| Witness", paper, StringComparison.Ordinal);
+    }
+
+    /// <summary>Of a relative who was only typed every word can be a last name, but the Marie of "Anna Marie Reyes" is a middle name of many who are nothing to the child.</summary>
+    [Theory]
+    [InlineData("Marie", true)]
+    [InlineData("Ravensmoor", false)]
+    public async Task A_middle_name_leads_to_a_relative_who_was_only_typed_by_their_last_word_alone(string middle, bool isNamed)
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", "Anna Marie Ravensmoor (mother)"));
+        await PutOnReportAsync(r.IncidentId, await NamedAsync("Ambervale", "Ines", middle), "Witness");
+
+        Assert.Equal(isNamed, (await PrintedAsync(r.NameId, CourtOrders.IncidentRecord, r.IncidentId)).Contains($"| Witness | Ambervale, Ines {middle}", StringComparison.Ordinal));
+    }
+
+    /// <summary>What an officer typed beside a name is no name: it can say who a child is, or be a number that every text withholds.</summary>
+    [Fact]
+    public async Task A_note_or_a_number_typed_in_a_name_is_not_printed_with_it()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Ray [brother of Wrenna]"));
+        foreach (var (last, first, middle) in new[]
+                 {
+                     ("Ambervale", "Ines (mother of Wrenna)", null), ("Vexley", "Orson 214-555-0147", "J."), ("Okafor (214) 555-0148", "Juniper", "orla@example.com"),
+                     ("Larkin", "Rowan", "3rd"), ("(214) 555-0149", "Tobias", (string?)null), ("(unknown", "214-555-0150", null),
+                 })
+            await PutOnReportAsync(r.IncidentId, await NamedAsync(last, first, middle), "Witness");
+        await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Diner 24 (Main St)", null, nameType: NameTypes.Business), "Owner");
+
+        var orderId = await ReadyAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+
+        Assert.Equal(
+            [
+                "| Owner | Diner 24 (Main St)", "| Suspect | Quillfeather, Marlowe Ray", "| Witness | Ambervale, Ines", "| Witness | Larkin, Rowan 3rd",
+                "| Witness | Okafor, Juniper", "| Witness | Tobias", "| Witness | Vexley, Orson J.",
+            ],
+            Lines(await PaperAsync(orderId, r.IncidentId)).SkipWhile(l => l != "# Persons").Skip(2).TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal)));
+        Assert.Contains("Person: Quillfeather, Marlowe Ray", Lines(await PaperAsync(orderId, r.ArrestId)));
+    }
+
+    /// <summary>An agency's own word for a role can say whose relative somebody is, and so that a child is on the report. The roles every agency starts with say no such thing.</summary>
+    [Fact]
+    public async Task A_role_that_the_agency_added_is_not_named()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        var foster = await AdultAsync("Vexley", "Orson");
+        await PutOnReportAsync(r.IncidentId, foster, "Runaway");
+        await PutOnReportAsync(r.IncidentId, foster, "Passenger");
+        await PutOnReportAsync(r.IncidentId, foster, "Driver");
+        var victimId = await AdultAsync("Harbinger", "Odalys");
+        await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("NameId", victimId), ("VictimType", "I"));
+        await Send(new RecordVictimPseudonymCommand(await PutOnReportAsync(r.IncidentId, victimId, "Victim"), "Jordan Pine", VictimPseudonyms.SexOffense, null, Today.AddDays(-20)));
+        await PutOnReportAsync(r.IncidentId, victimId, "Passenger");
+        await using (var db = CreateDb())
+            foreach (var (role, added) in new[] { ("Runaway", "Foster parent"), ("Passenger", "Next of kin") })
+                await db.PicklistItems.Where(p => p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == role)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.Value, added.Replace(" ", "")).SetProperty(p => p.Label, added));
+
+        var paper = Lines(await PaperAsync(await ReadyAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId)), r.IncidentId));
+
+        Assert.Equal(
+            ["| Driver | Vexley, Orson", "| Person | Jordan Pine", "| Person | Vexley, Orson", "| Suspect | Quillfeather, Marlowe", "| Victim | Jordan Pine"],
+            paper.SkipWhile(l => l != "# Persons").Skip(2).TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(paper, l => l.Contains("Foster", StringComparison.OrdinalIgnoreCase) || l.Contains("Next of kin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The officer of an arrest or a report is named by their account's name, which can be an e-mail address, and can be somebody whose name is withheld in the narrative
+    /// below it. One who only shares a last name with somebody left out is named, as in a text.
+    /// </summary>
+    [Theory]
+    [InlineData("tamsin.okonkwo@example.gov", false)]
+    [InlineData("Odalys Harbinger", false)]
+    [InlineData("Tamsin Hollowbrook", true)]
+    [InlineData("Tamsin Okonkwo", true)]
+    public async Task An_officer_is_named_as_a_text_would_name_them(string name, bool isNamed)
+    {
+        var r = await SceneAsync("11A");
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("Hollowbrook", "Wrenna"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        await TellAsync(r.IncidentId, "First report", $"{name} took the statement.");
+        await using (var db = CreateDb())
+        {
+            db.Add(OfficerOfRecord.ForUser(await db.Incidents.SingleAsync(i => i.Id == r.IncidentId), OfficerOfRecordRoles.Reporting, UserA, name, "4417", 0, UserA, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            await db.OfficersOfRecord.Where(o => o.OwnerId == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(o => o.Name, name).SetProperty(o => o.BadgeNumber, "4417"));
+        }
+        var orderId = await ReadyAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+
+        var (arrest, report) = (Lines(await PaperAsync(orderId, r.ArrestId)), Lines(await PaperAsync(orderId, r.IncidentId)));
+
+        Assert.Equal(isNamed, arrest.Contains($"Arresting officer: {name} (#4417)"));
+        Assert.Equal(isNamed, report.Contains($"Reporting officer: {name} (#4417)"));
+        Assert.Equal(isNamed, arrest.Concat(report).Any(l => l.Contains(name, StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(isNamed, arrest.Concat(report).Any(l => l.Contains(" officer: ", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Somebody of age, with a name as an officer can have typed it.</summary>
+    private async Task<Guid> NamedAsync(string last, string first, string? middle)
+    {
+        var id = await AdultAsync(last, first);
+        await using var db = CreateDb();
+        await db.Names.Where(n => n.Id == id).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, middle));
+        return id;
     }
 
     [Fact]
@@ -569,6 +742,25 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
         var prints = (await GetAsync(orderId)).Inspection!.Prints;
         Assert.Equal(5, prints.Count);
         Assert.All(prints, p => Assert.Equal(Inspector, p.InspectorName));
+    }
+
+    /// <summary>Another order took the person out of the report, which stays sealed for somebody else (PR 10c). No text of it waits for an answer any more, and it is not theirs.</summary>
+    [Fact]
+    public async Task Nothing_is_printed_of_a_record_that_another_order_took_the_person_out_of()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Suspect");
+        await TellAsync(r.IncidentId, "First report", "Orson Vexley was there.");
+        var orderId = await ReadyAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE \"CourtOrderScopeLines\" SET \"PersonGone\" = {CourtOrders.PersonIsOut}, \"PersonNameId\" = NULL WHERE \"RecordId\" = {r.IncidentId} AND \"OrderId\" = {orderId}"));
+
+        Assert.Equal(CourtOrders.PersonCode, await CodeAsync(() => PaperAsync(orderId, r.IncidentId)));
+
+        await AssertNothingWasPrintedAsync();
+        Assert.Contains("Person: Quillfeather, Marlowe", Lines(await PaperAsync(orderId, r.ArrestId)));
     }
 
     [Fact]
