@@ -412,7 +412,7 @@ public static partial class AuditCriteria
     /// replacement (<c>[SSN:idt-…]</c>, <c>[PHONE]</c>) falls before it instead, so no token is ever kept in part, where no
     /// search could match it (1.4 PR 5b).
     /// </summary>
-    private static string CutBeforeToken(string scrubbed, int length)
+    internal static string CutBeforeToken(string scrubbed, int length)
     {
         if (scrubbed.Length <= length)
             return scrubbed;

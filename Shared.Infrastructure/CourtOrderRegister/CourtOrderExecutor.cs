@@ -89,6 +89,8 @@ public sealed class CourtOrderExecutor(
             ?? throw new InvalidOperationException("A court order is carried out on the records database's own context.");
         if (context.Database.CurrentTransaction is not null)
             throw new InvalidOperationException("A court order is carried out in a transaction of its own.");
+        // What it takes away, or puts back, is not written down again beside it.
+        context.KeepsNoValues = true;
         return (context, await context.Database.BeginTransactionAsync(cancellationToken));
     }
 }

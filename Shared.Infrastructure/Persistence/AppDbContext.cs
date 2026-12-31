@@ -19,6 +19,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Values;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
@@ -969,6 +970,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 .ToDictionary(x => x.Key, x => x.Last());
             var actorAgencyId = TryGetActorAgencyId();
             CustodyEntries? custodyEntries = null;
+            var changeRows = new List<(IDomainEvent Event, AuditLogReadModel Row)>();
 
             foreach (var domainEvent in domainEvents)
             {
@@ -997,7 +999,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 if (ofAnotherAgencysOrder)
                     rowsOfAnotherAgencysOrder.Add(changeRow);
                 AuditLogReadModels.Add(changeRow);
+                if (!ofAnotherAgencysOrder)
+                    changeRows.Add((domainEvent, changeRow));
             }
+
+            KeepValues(changeRows);
+        }
+        else
+        {
+            KeepValues([]);
         }
 
         // Roadmap 1.11 (D21): every custody event this save adds has its change row with its digest, or nothing is written. An
