@@ -229,7 +229,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host: met by
   the deploy that carries PR 5, since each deploy copies `deploy.sh` to the host before it runs (`deploy.yml`) and
   #750 merged first.
-- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-3 and PR 7c have been deployed (they can go out
+- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-4, PR 7c-1 and 7c-2, and PR 10a to 10e have been deployed (they can go out
   in one deploy): nothing puts a nondisclosure mark or a seal on a record before PR 11 gives carrying out a route, and the image a failed
   deploy rolls back to must close what they close. A deploy takes all of `master`, so PR 11's route (11a) and its demo orders (11c) are
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
@@ -385,7 +385,10 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d (built) |
-| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10; PR 6a to 7c (7b-4 apart) **deployed** in an earlier release |
+| [1.20-pr7c2](1.20-pr7c2.md) | the inspection copy for a person who is not a criminal justice agency | L | Opus `xhigh` |  | 1.20 PR 7c-1 (built); merged and deployed before PR 11 |
+| [1.20-pr7b4](1.20-pr7b4.md) | a retained record removed | M | Opus `xhigh` |  | 1.20 PR 4d, 7b-3 and 10 (built); merged and deployed before PR 11 |
+| [1.20-pr10d](1.20-pr10d.md) | the last server pieces before PR 11 | M, M | Opus `xhigh` | 10d, 10e | 7b-4; both merged and deployed before PR 11 |
+| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | XL | Opus `xhigh` (11a), `high` | 11a, 11c, 11b-1, 11b-2 | 1.20 PR 4 to 10e, 7b-4 and 7c-2 **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
 ### 1.20R Records retention and scheduled destruction
