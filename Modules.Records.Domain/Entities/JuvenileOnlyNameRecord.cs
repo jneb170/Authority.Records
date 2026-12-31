@@ -17,8 +17,8 @@ namespace Modules.Records.Domain.Entities;
 /// The rows hold the records rather than a flag on the name, so the rule can ask "can the user see one of them" with the
 /// same test as the records themselves, and so the row exists before the name's read-model row does (a name and its
 /// juvenile's arrest created in one save). A name whose closing record was disposed of, or destroyed by a court order, has a row
-/// on itself (<see cref="RestrictedRecord.NameStillClosed"/>, roadmap 1.17, D20; 1.20 PR 7b-4), which opens it to those of the agency who qualify for
-/// the marks the record carried.
+/// on itself (<see cref="RestrictedRecord.NameStillClosed"/>, roadmap 1.17, D20; 1.20 PR 7b-4), which opens it to a custodian of records of the
+/// agency where a court had sealed the record, and to nobody where it had not.
 /// </remarks>
 public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
 {
@@ -34,10 +34,13 @@ public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
     /// <summary>The record's jurisdiction.</summary>
     public Guid JurisdictionId { get; private set; }
 
-    /// <summary>The record's agency: only a user of this agency can see the record.</summary>
+    /// <summary>The record's agency: only a user of this agency can see the record. Of a name that stays closed by itself, its mark's.</summary>
     public Guid AgencyId { get; private set; }
 
-    /// <summary>True when the record is deleted: only a user who may see that type's deleted records can see it (D30).</summary>
+    /// <summary>
+    /// True when the record is deleted: only a user who may see that type's deleted records can see it (D30). Of a name that stays closed by itself, true when
+    /// nobody finds the name by this row, and false when a custodian of records does.
+    /// </summary>
     public bool RecordDeleted { get; private set; }
 
     public DateTime StampedAtUtc { get; private set; }
@@ -60,11 +63,12 @@ public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
         StampedAtUtc   = nowUtc;
     }
 
-    /// <summary>Records whether the record is deleted now.</summary>
-    public void SetRecordDeleted(bool deleted, DateTime nowUtc)
+    /// <summary>Records whether the record is deleted now, and whose it is: a record's agency never changes, a name's own mark can go to another's.</summary>
+    public void Set(Guid agencyId, bool deleted, DateTime nowUtc)
     {
-        if (deleted == RecordDeleted)
+        if (deleted == RecordDeleted && agencyId == AgencyId)
             return;
+        AgencyId      = agencyId;
         RecordDeleted = deleted;
         StampedAtUtc  = nowUtc;
     }

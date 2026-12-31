@@ -138,6 +138,49 @@ public sealed class CourtOrderNameStaysClosedTests : CourtOrderEndingHarness
         Assert.True(await FindsAsync(child.NameId, "Fennimore"));
     }
 
+    /// <summary>
+    /// What was not sealed never opens a name that a sealed record closes: by the mark that a destroyed juvenile's arrest leaves, whoever sees every juvenile's
+    /// records would find somebody whose one record left a court has sealed.
+    /// </summary>
+    [Fact]
+    public async Task A_mark_that_is_no_seal_opens_nothing_beside_a_record_that_is_sealed()
+    {
+        AsCustodian();
+        var child = await ArrestAsync("AR-26-JV2", "Fennimore", "Tobias", DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
+        await WithoutTextAsync(child.IncidentId);
+        await NewArrestAsync(child.NameId, "AR-26-JV3");
+        Guid other;
+        await using (var db = CreateDb())
+            other = await db.Arrests.IgnoreQueryFilters().Where(a => a.NameId == child.NameId && a.Id != child.ArrestId).Select(a => a.Id).SingleAsync();
+        await SealedAsync((CourtOrders.ArrestRecord, other));
+        Assert.Equal((true, true), await FindAsync(child.NameId, "Fennimore")); // by the arrest that is not sealed
+
+        await DestroyedAsync(child.ArrestId);
+
+        Assert.Equal(RecordRestrictions.Juvenile, await MarksOfAsync(child.NameId));
+        Assert.Equal((false, true), await FindAsync(child.NameId, "Fennimore"));
+    }
+
+    /// <summary>One mark stands for what two agencies had: a custodian of the one whose record was sealed finds the name by it, and nobody of the other.</summary>
+    [Fact]
+    public async Task The_mark_of_a_name_goes_to_the_agency_whose_sealed_record_was_destroyed()
+    {
+        var order = await RetainedAsync();
+        await using (var db = CreateDb())
+        {
+            db.Add(RestrictedRecord.NameStillClosed(order.Kept.NameId, JurisdictionId, AgencyB, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            db.Add(new JuvenileOnlyNameRecord(order.Kept.NameId, order.Kept.NameId, CourtOrders.NameRecord, JurisdictionId, AgencyB, recordDeleted: true, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        await DestroyedAsync(order.Kept.ArrestId);
+
+        Assert.Equal(RecordRestrictions.Juvenile | Sealed, await MarksOfAsync(order.Kept.NameId));
+        Assert.Equal((false, true), await FindAsync(order.Kept.NameId, "Harrowgate"));
+        ActAs(Guid.NewGuid(), AgencyB);
+        Assert.False(await FindsAsync(order.Kept.NameId, "Harrowgate"));
+    }
+
     [Fact]
     public async Task Nothing_is_left_of_a_name_record_that_is_on_the_order_too()
     {

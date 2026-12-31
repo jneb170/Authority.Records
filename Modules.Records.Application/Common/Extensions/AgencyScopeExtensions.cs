@@ -1003,7 +1003,7 @@ internal static class AgencyScopeExtensions
         var names = access.JuvenileOnlyNames!;
         var agencyId = access.AgencyId;
         var types = access.NameOpeningTypes.ToList();
-        var deleted = access.DeletedNameOpeningTypes.ToList();
+        var deleted = access.DeletedRestrictableTypesSeen.ToList();
         var restricted = access.RestrictedRecords!;
         var closing = access.NameClosingRestrictions;
         // Who is shown an expired contact in the retention queue sees who is on it.

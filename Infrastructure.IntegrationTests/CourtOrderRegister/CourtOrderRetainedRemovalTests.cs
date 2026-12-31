@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -526,6 +527,28 @@ public sealed class CourtOrderRetainedRemovalTests : CourtOrderEndingHarness
         Assert.Equal([], await LeftAsync());
         ActWith(NoCustodian.Except([Permissions.NameRead]).ToHashSet());
         Assert.Null(await LeftAsync());
+    }
+
+    /// <summary>A victim whose name is kept from the reader is not told by a name record's number either (1.19, D26): the page hides the line of such a report whole.</summary>
+    [Fact]
+    public async Task A_protected_victims_name_record_is_not_among_them_for_who_may_not_know_the_victim()
+    {
+        var record = await ArrestAsync("AR-26-NL5");
+        var victim = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        var entry = await PutOnReportAsync(record.IncidentId, victim, "Victim");
+        AsClerk();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await RemoveAsync(orderId, CourtOrders.IncidentRecord, record.IncidentId);
+        async Task<bool> IsToldAsync() => (await GetAsync(orderId)).NamesLeft!.Any(n => n.NameId == victim);
+        ActWith(NoCustodian.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        Assert.True(await IsToldAsync());
+
+        AsCustodian();
+        await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        AsClerk();
+        Assert.True(await IsToldAsync());
+        ActWith(NoCustodian.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        Assert.Equal([], (await GetAsync(orderId)).NamesLeft!);
     }
 
     /// <summary>Another arrest of somebody who has one, on no report.</summary>

@@ -726,7 +726,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().NameOpeningTypes];
 
     /// <summary>The record types whose deleted records the user may see (D30).</summary>
-    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedNameOpeningTypes];
+    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedRestrictableTypesSeen];
 
     /// <summary>The units whose place on a record's access list covers the user, read only when the name filter can use them.</summary>
     public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];

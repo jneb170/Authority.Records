@@ -55,6 +55,22 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
         Restrictions = (int)restrictions, ChangedAtUtc = nowUtc,
     };
 
+    /// <summary>
+    /// Closes a name that has a mark already for what another record that is gone closed it for as well. The mark is of the first agency whose sealed record it stands
+    /// for: a custodian of that agency alone finds the name by it, and one of an agency whose record was not sealed never does (roadmap 1.20 PR 7b-4).
+    /// </summary>
+    public void KeepNameClosed(Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc)
+    {
+        if (RecordType != CourtOrders.NameRecord)
+            throw new InvalidOperationException("Only a name record stays closed by itself.");
+        if (restrictions.HasFlag(RecordRestrictions.Sealed) && !Flags.HasFlag(RecordRestrictions.Sealed) && agencyId != AgencyId)
+        {
+            AgencyId     = agencyId;
+            ChangedAtUtc = nowUtc;
+        }
+        Set(Flags | restrictions, nowUtc);
+    }
+
     public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
     {
         if (!RestrictableRecordTypes.All.Contains(recordType))

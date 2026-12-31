@@ -54,7 +54,7 @@ the record types the user can read, deleted records only for those who may see t
 | 927-1096 | `WhereNameAllows` (927), `HiddenNamesAsync` (956), `NameAllows` (1001), `RecordSeen` (1025), `RecordInScope` (1031), `RecordUnexpired` (1037), `Unexpired` (1043: not an expired field contact, 1.17 D17), `InlineRecordSeen` (1058), `ReplaceParameter` (1093) | Names hidden because of the records they appear on (1.3 D15), or held for a court order (1.20 D29; `HeldNamesAsync`, 968, for whom they are held). |
 | 1110-1262 | `ReadToDecide` overloads (incident 1110, arrest 1116, citation 1122, field contact 1128, case 1137, court order 1147, name 1157, release copy 1165, pseudonym 1177, name involvement 1187, vehicle involvement 1197, property involvement 1207, vehicle 1216, location 1223, arrest and citation name snapshots 1227, 1233, warrant 1243, protection order 1252), `WhereVisibleTo` for `ReleaseCopy` (1258) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 1096-1106. |
 
-## `Modules.Records.Application/Abstractions/RecordAccess.cs` (787 lines)
+## `Modules.Records.Application/Abstractions/RecordAccess.cs` (785 lines)
 
 `public sealed class RecordAccess` (58): an immutable snapshot of what the signed-in user may see, built once per
 query from the user's permissions and scopes. Read the class comment (7-55) first.
@@ -67,8 +67,8 @@ query from the user's permissions and scopes. Read the class comment (7-55) firs
 | 368-379 | `WithRestrictionSources` | The context supplies the tables the check reads. |
 | 392-469 | `AgencyId`, `UserId`, `CanRead*`, `QualifiesForUnownedJuvenile` (433) and `CanSeeDeleted*` flags | One flag per record type (module on and permission held); a call about a child, which no unit owns, needs `restricted.juvenile` at any scope; the deleted flags need the type's delete permission as well (D30). |
 | **509-632** | **`For`** | **Builds the snapshot from `hasPermission`** (the only place the permission names map to the flags). |
-| 634-731 | `AllOf` (638), `CanReadOwner` (647), `CanSeeDeletedOwner` (666), owner-type lists, `NameOpeningTypes` (711), `DeletedRecordTypes` (717) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
-| 732-787 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
+| 634-729 | `AllOf` (638), `CanReadOwner` (647), `CanSeeDeletedOwner` (666), owner-type lists, `NameOpeningTypes` (712), `DeletedRecordTypes` (715) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
+| 731-785 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
 ## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,494 lines)
 

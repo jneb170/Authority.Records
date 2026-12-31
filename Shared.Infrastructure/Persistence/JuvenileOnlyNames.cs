@@ -123,7 +123,9 @@ internal static class JuvenileOnlyNames
             [
                 .. on.Select(r => new JuvenileOnlyNameRecord(member, r.RecordId, r.RecordType,
                     factsOf[r.RecordId].JurisdictionId, factsOf[r.RecordId].AgencyId, factsOf[r.RecordId].IsDeleted, now)),
-                .. byItself.Select(m => new JuvenileOnlyNameRecord(member, m.RecordId, m.RecordType, m.JurisdictionId, m.AgencyId, recordDeleted: true, now)),
+                // By the mark of a sealed record that is gone a custodian of its agency finds the name, as by the record (1.20 PR 7b-4). By any other nobody does.
+                .. byItself.Select(m => new JuvenileOnlyNameRecord(member, m.RecordId, m.RecordType, m.JurisdictionId, m.AgencyId,
+                    recordDeleted: !m.Flags.HasFlag(RecordRestrictions.Sealed), now)),
             ];
 
             foreach (var member in family)
@@ -135,7 +137,7 @@ internal static class JuvenileOnlyNames
                     db.Set<JuvenileOnlyNameRecord>().Remove(row);
                 foreach (var row in wanted)
                     if (have.TryGetValue(row.RecordId, out var there))
-                        there.SetRecordDeleted(row.RecordDeleted, now);
+                        there.Set(row.AgencyId, row.RecordDeleted, now);
                     else
                         db.Set<JuvenileOnlyNameRecord>().Add(row);
             }
@@ -162,7 +164,7 @@ internal static class JuvenileOnlyNames
                 if (mark is null)
                     db.Set<RestrictedRecord>().Add(mark = RestrictedRecord.NameStillClosed(member, by.JurisdictionId, by.AgencyId, by.Restrictions, now));
                 else
-                    mark.Set(mark.Flags | by.Restrictions, now);
+                    mark.KeepNameClosed(by.AgencyId, by.Restrictions, now);
             }
             if (mark is not null && (mark.Flags & ~held) != RecordRestrictions.None)
                 marks.Add(mark);
