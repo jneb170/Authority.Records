@@ -347,6 +347,7 @@ public sealed partial class CourtOrder
                 line.KeepPerson(person);
         }
         IsReduced = true;
+        ForgetRetentionOfThoseOut();
         // Whose person is where matters no more, but on a line about a record that stays: one kept closed (D16), or one that somebody was let look at.
         PersonStateToJournal &= CarriedOutAtUtc is not null && _scopeLines.Exists(l => l.PersonGone is not null);
         MarkContentChanged();

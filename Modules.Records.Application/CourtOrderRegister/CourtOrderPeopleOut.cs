@@ -66,9 +66,10 @@ public static class CourtOrderPeopleOut
                     isTheirs = gone.Contains(person);
                 else if (line.IsPersonOut)
                     isTheirs = false;
-                // The register no longer knows the person of such an order, or never did of one that was written again from the journal: it says nobody's name.
+                // The register no longer knows the person of such an order, or never did of one that was written again from the journal. Only what was typed on the line can
+                // still speak of them.
                 else if (other.SubjectName.Length == 0)
-                    isTheirs = false;
+                    isTheirs = line.HasTypedRetention ? null : false;
                 else
                 {
                     subject ??= await CourtOrderCandidateSearch.PersonAsync(db, access, other.JurisdictionId, other, cancellationToken, evenSealed: true);

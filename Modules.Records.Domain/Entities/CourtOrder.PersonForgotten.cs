@@ -109,6 +109,7 @@ public sealed partial class CourtOrder
         if (IsReduced)
         {
             ForgetAuthority();
+            ForgetRetentionOfThoseOut();
             return;
         }
         if (!HasNobodyLeft)
@@ -142,6 +143,16 @@ public sealed partial class CourtOrder
         PersonStateToJournal = true;
         ForgetLiftAuthority();
         MarkContentChanged();
+    }
+
+    /// <summary>
+    /// A record that an order let the agency keep stays on the order whole once it is reduced (D28), with what was typed of the retention. Not once a later order has taken
+    /// the person out of that record too.
+    /// </summary>
+    private void ForgetRetentionOfThoseOut()
+    {
+        if (IsReduced)
+            _scopeLines.FindAll(l => l.IsPersonOut && l.Disposition == CourtOrders.Retain).ForEach(l => l.ForgetRetention());
     }
 
     /// <summary>What was typed for a lift cites a court's paper about the person. Once it is confirmed nobody compares it any more, so it goes (D28).</summary>
@@ -195,6 +206,7 @@ public sealed partial class CourtOrder
         PersonStateSaidBy(said.JournalEntryId);
         if (!saysLess)
             return false;
+        ForgetRetentionOfThoseOut();
         MarkContentChanged();
         AddDomainEvent(Changed(KeptChanged));
         return true;

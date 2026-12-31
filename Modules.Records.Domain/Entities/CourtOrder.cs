@@ -598,6 +598,22 @@ public sealed class CourtOrderScopeLine
     /// <summary>The register forgets whom the order was about while the line's mark or seal stays (<see cref="CourtOrder.IsPersonForgotten"/>): what was typed goes.</summary>
     internal void ForgetTyped() => (Note, Instruction) = (null, null);
 
+    /// <summary>The line lets the agency keep its record, and something was typed of that: it can speak of whom the order was about.</summary>
+    public bool HasTypedRetention => Disposition == CourtOrders.Retain && (Note ?? Instruction ?? LiftCondition ?? EndAuthority) is not null;
+
+    /// <summary>
+    /// The register no longer knows whom the order was about, and nobody of theirs is on the record that the line let the agency keep: what was typed of the
+    /// retention goes, with what lifts it and what was typed when it ended, since each can name the person. The line keeps its record, that it is closed and the day
+    /// to look again; what is typed for an ending that waits stays until somebody has confirmed it.
+    /// </summary>
+    internal void ForgetRetention()
+    {
+        ForgetTyped();
+        LiftCondition = null;
+        if (EndedAtUtc is not null)
+            EndAuthority = null;
+    }
+
     /// <returns>False when the line kept nothing of any of these names.</returns>
     internal bool GiveUp(IReadOnlySet<Guid> names) => _nameFields.RemoveAll(f => names.Contains(f.NameId)) > 0;
 
