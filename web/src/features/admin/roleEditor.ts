@@ -15,7 +15,7 @@ export const scopeOrder = ['own', 'assigned', 'unit', 'division', 'agency'] as c
 export const adminRole = 'Admin';
 
 /** A role the agency made; any other is one of the default roles. */
-export const isCustom = (role: AgencyRole) => role.kind === 'Custom';
+export const isCustom = (role: Pick<AgencyRole, 'kind'>) => role.kind === 'Custom';
 /** A default role, or a role the agency made from one; a role made empty has none to compare it with. */
 export const hasDefault = (role: AgencyRole) => !isCustom(role) || role.basedOn !== null;
 
@@ -142,18 +142,17 @@ export interface Lost {
 
 /**
  * What a change takes from the role that the editor could not give back (R19, D37): taken away or narrowed, and not held by the
- * editor at that scope once it is saved. A permission they hold only through this very role is one of them. `holds` are the keys
- * of the editor's roles.
+ * editor at that scope once it is saved. A permission they hold only through this very role is one of them. Only what the editor holds
+ * for good counts (`heldForGood`, R13): a role they have until a date gives nothing back.
  */
 export function cannotGiveBack(
   catalog: readonly PermissionEntry[],
   roles: readonly AgencyRole[],
-  holds: readonly string[],
   role: AgencyRole,
   after: Grants,
 ): Lost[] {
   const saved = grantsOf(role.grants);
-  const held = roles.filter((r) => holds.includes(r.name) && !r.isRetired);
+  const held = roles.filter((r) => r.heldForGood && !r.isRetired);
   const now = held.map((r) => grantsOf(r.grants));
   const mine = held.map((r) => (r.name === role.name ? after : grantsOf(r.grants)));
   return catalog.flatMap((entry) => {

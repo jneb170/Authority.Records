@@ -96,7 +96,7 @@ describe('the new-role screen', () => {
     expect(mock.navigate).toHaveBeenCalledWith({
       to: '/admin/roles/$role',
       params: { role: 'custom-aaaaaaaaaaaa' },
-      state: { roleNotice: 'Front desk is made. Nobody holds it yet. The screen for giving it to people comes with a later update.' },
+      state: { roleNotice: 'Front desk is made. Nobody holds it yet. Give it to people on their pages in Personnel.' },
     });
     // Leaving for the role it made asks nothing.
     expect(mock.shouldBlock()).toBe(false);

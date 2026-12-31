@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
+using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Shared;
 
 namespace Modules.Records.UI.Tests.Navigation;
@@ -153,7 +154,7 @@ public sealed class NavMenuTests : IDisposable
     [Fact]
     public void A_React_screen_is_left_to_the_browser_and_the_page_shown_is_marked()
     {
-        _auth.SetPolicies(Permissions.AdminNameIndex, Permissions.AdminRoles);
+        _auth.SetPolicies(Permissions.AdminNameIndex, PermissionPolicyProvider.AnyOf(Permissions.AdminRoles, Permissions.AuditRead));
 
         var menu = Render(at: "/admin/nicknames");
 

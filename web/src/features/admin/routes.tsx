@@ -1,8 +1,9 @@
-// The administration screens of 1.3R: the agency's structure (units, shifts, personnel and a person's unit assignments)
-// on admin.org, and its modules, its roles (PR 6) and the settings of its roles (3.11 PR 11) on admin.roles (R23). Anyone else gets
-// "Page not found" (layout/areas.ts); the server refuses the requests itself. Each route takes a list of permissions, any one enough (`requireAnyOf`), so the person
-// screen, which PR 7 opens to admin.users and audit.read as well, needs no second guard. The selected unit and the
-// personnel list's inactive accounts are search parameters, so either can be bookmarked and restored with Back.
+// The administration screens of 1.3R: the agency's structure (units, shifts) on admin.org, and its modules, its roles (PR 6) and the
+// settings of its roles (3.11 PR 11) on admin.roles (R23). Whoever reviews access (audit.read; PR 7, question 11) reads the personnel,
+// a person and the roles, and changes nothing there; whoever manages users (admin.users) reaches a person from the Users screen. Not
+// admin.roles alone: who holds a role is on the role's screen. Anyone else gets "Page not found" (layout/areas.ts); the server refuses
+// the requests itself. Each route takes a list of permissions, any one enough (`requireAnyOf`), and the screen shows each part to its
+// own. The selected unit and the personnel list's filters are search parameters, so they can be bookmarked and restored with Back.
 import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Permissions } from '../../auth/permissions';
@@ -10,6 +11,7 @@ import { requireAnyOf } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { ModulesScreen } from './ModulesScreen';
 import { PersonnelScreen } from './PersonnelScreen';
+import { personnelSearch } from './personnelSearch';
 import { PersonScreen } from './PersonScreen';
 import { RoleNewScreen } from './RoleNewScreen';
 import { RoleScreen } from './RoleScreen';
@@ -20,7 +22,13 @@ import { UnitsScreen } from './UnitsScreen';
 
 type Guard = { context: { user: Parameters<typeof requireAnyOf>[0] } };
 const structure = ({ context }: Guard) => requireAnyOf(context.user, [Permissions.adminOrg]);
+const personnelGuard = ({ context }: Guard) =>
+  requireAnyOf(context.user, [Permissions.adminOrg, Permissions.auditRead]);
+const personGuard = ({ context }: Guard) =>
+  requireAnyOf(context.user, [Permissions.adminOrg, Permissions.adminUsers, Permissions.auditRead]);
 const rolesGuard = ({ context }: Guard) => requireAnyOf(context.user, [Permissions.adminRoles]);
+const rolesReadGuard = ({ context }: Guard) =>
+  requireAnyOf(context.user, [Permissions.adminRoles, Permissions.auditRead]);
 
 // A unit is addressed by its id; anything else is dropped rather than refused, and the screen shows no unit.
 export const unitsSearch = z.object({ unit: z.guid().optional().catch(undefined) });
@@ -43,24 +51,21 @@ const shifts = createRoute({
   component: ShiftsScreen,
 });
 
-// Inactive accounts are listed only when asked; anything but true is dropped.
-export const personnelSearch = z.object({ inactive: z.boolean().optional().catch(undefined) });
-
 const personnel = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/personnel',
-  beforeLoad: structure,
+  beforeLoad: personnelGuard,
   validateSearch: personnelSearch,
   component: function PersonnelRoute() {
-    const { inactive } = personnel.useSearch();
-    return <PersonnelScreen includeInactive={inactive === true} />;
+    const { inactive, unsaid } = personnel.useSearch();
+    return <PersonnelScreen includeInactive={inactive === true} onlyUnsaid={unsaid === true} />;
   },
 });
 
 const person = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/personnel/$userId',
-  beforeLoad: structure,
+  beforeLoad: personGuard,
   component: function PersonRoute() {
     const { userId } = person.useParams();
     return <PersonScreen key={userId} userId={userId} />;
@@ -77,7 +82,7 @@ const modules = createRoute({
 const roles = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/roles',
-  beforeLoad: rolesGuard,
+  beforeLoad: rolesReadGuard,
   component: RolesScreen,
 });
 
@@ -93,7 +98,7 @@ const roleNew = createRoute({
 const role = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/admin/roles/$role',
-  beforeLoad: rolesGuard,
+  beforeLoad: rolesReadGuard,
   component: function RoleRoute() {
     const { role: key } = role.useParams();
     return <RoleScreen key={key} roleKey={key} />;
