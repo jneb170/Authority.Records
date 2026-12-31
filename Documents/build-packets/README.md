@@ -430,6 +430,15 @@ Automatic acceptance (PRs 22 to 28) has a specification of its own, `Documents/s
 |---|---|---|---|---|---|
 | [1G.0-pr23](1G.0-pr23.md) | decisions, trial, stop and batches | L | Opus `xhigh` |  | 1G.0 PR 22, built, **deployed** in an earlier release; the owner's answer to question 7 for its batches |
 
+### 1G.1 State and national lookups
+
+Spec `Documents/specs/1G.1-state-and-national-lookups.md`; area map [state lookups](../area-maps/state-lookups.md). The packet covers PR 18a in its
+two parts; the first is built, and the packet goes with the second. PRs 18b and 19 have no packet yet: PR 18a's second part writes 18b's.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1G.1-pr18a](1G.1-pr18a.md) | asking, then the lookup log | L, M | Opus `xhigh` | the asking (built), the lookup log | the first part |
+
 ### 3.11 Customization layers
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
