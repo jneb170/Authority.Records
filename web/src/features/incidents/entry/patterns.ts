@@ -32,6 +32,23 @@ const pages: Record<string, EntryPattern> = {
     addedAfter:
       'Photographs and files, an arrest, evidence, a vehicle, and the victim’s choice of a pseudonym are added after the first save.',
   },
+  // Damage to anybody's property: where, when, whose, what was damaged and what it will cost.
+  Vandalism: {
+    narrativeHint: 'What was done and with what, any cameras, who you spoke to, and what you did.',
+    crime: 'Vandalism',
+    crimeName: 'vandalism',
+    whenLabels: { occurredOn: 'When it happened, or last seen fine', occurredTo: 'Found damaged' },
+    addedAfter:
+      'Photographs and files, a suspect’s vehicle, the damaged car’s own record and evidence are added after the first save.',
+  },
+  // A building entered to commit a crime in it: whether they got in and how, where, when, who, what was taken.
+  Burglary: {
+    narrativeHint: 'Where and how they got in, any alarm or cameras, who you spoke to, and what you did.',
+    crime: 'Burglary',
+    crimeName: 'a burglary',
+    whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
+    addedAfter: 'A suspect’s vehicle, a taken vehicle’s own record, files and evidence are added after the first save.',
+  },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
   // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.

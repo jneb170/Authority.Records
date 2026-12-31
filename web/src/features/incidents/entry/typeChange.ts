@@ -5,9 +5,12 @@ import type { components } from '../../../api/schema.gen';
 import type { IncidentNibrs } from '../nibrs/api';
 import type { EntryChoice } from './api';
 import {
+  asksTaken,
   attachedAhead,
   crimeOffenses,
   isPatternOffense,
+  isTheft,
+  itemGoesWith,
   noCrimeAnswers,
   whyNoOffense,
   type Crime,
@@ -35,14 +38,20 @@ export interface TypeChange {
   /** Why the new type fills in no offense, where it is one that would. */
   why: ReturnType<typeof whyNoOffense>;
   /**
-   * The report has stolen items and, once it is an assault, no offense that takes them: the loss goes with the theft, and the
+   * The report has stolen items and, once it is an assault or vandalism, no offense that takes them: the loss goes with the theft, and the
    * items stay on the report until somebody takes them off.
    */
   itemsWithNoOffense: boolean;
+  /** The report has a stolen item of a kind that neither the new type's theft nor another offense takes: a burglary's truck, on a theft. */
+  itemsOfAnotherKind: boolean;
+  /** The same of what was damaged: the report has damaged items and, once it is another crime, no vandalism (290). */
+  damageWithNoOffense: boolean;
 }
 
 /** A property segment's type of loss 7, Stolen. */
 const stolenLoss = '7';
+/** And 4, Destroyed, damaged or vandalized. */
+const damagedLoss = '4';
 
 /** The report's stolen items as the rules read them: by their kind alone, which answers "attached to the car" ahead. */
 const itemsOf = (nibrs: Pick<IncidentNibrs, 'property'>): StagedItem[] =>
@@ -108,6 +117,13 @@ export function typeChange(
   const said = (o: IncidentNibrs['offenses'][number]) => ({ id: o.id, code: o.offenseCode, name: o.offenseName });
   const named = (c: IncidentNibrs['charges'][number]) => ({ id: c.chargeId, name: c.offenseName });
   const keptOffenses = nibrs.offenses.filter((o) => !goes(o));
+  // An offense of no page here may take any kind of item: nothing is said of what it takes.
+  const mayTake = (offenseCode: string, item: StagedItem) =>
+    isTheft(offenseCode) || isPatternOffense(offenseCode, 'Burglary')
+      ? itemGoesWith(item.descriptionCode, [offenseCode])
+      : !isPatternOffense(offenseCode, 'Assault') && !isPatternOffense(offenseCode, 'Vandalism');
+  const after = [...codes, ...keptOffenses.map((o) => o.offenseCode)];
+  const damaged = (nibrs.property?.segments ?? []).some((s) => s.lossType === damagedLoss && s.descriptions.length > 0);
   return {
     removeOffenses: nibrs.offenses.filter(goes).map(said),
     removeCharges: removed.map(named),
@@ -117,7 +133,17 @@ export function typeChange(
     keptCharges: kept.map(named),
     why,
     itemsWithNoOffense:
-      crime === 'Assault' && items.length > 0 && keptOffenses.every((o) => isPatternOffense(o.offenseCode, crime)),
+      crime !== undefined &&
+      !asksTaken(crime) &&
+      items.length > 0 &&
+      keptOffenses.every((o) => isPatternOffense(o.offenseCode, crime)),
+    itemsOfAnotherKind:
+      asksTaken(crime) && codes.length > 0 && items.some((item) => !after.some((code) => mayTake(code, item))),
+    damageWithNoOffense:
+      crime !== undefined &&
+      crime !== 'Vandalism' &&
+      damaged &&
+      !keptOffenses.some((o) => isPatternOffense(o.offenseCode, 'Vandalism')),
   };
 }
 
