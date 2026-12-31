@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Entities;
@@ -61,6 +64,34 @@ public sealed class SetupStructureRulesTests
         Assert.Empty(RoleRefusals([.. RoleNames.Agency.Select(role => new SetupRole(role))]));
         var (field, message) = Assert.Single(RoleRefusals([.. Enumerable.Repeat(new SetupRole("Reserve", Retire: true), RoleNames.Agency.Count + 1)]));
         Assert.Equal(("Roles", $"Setup names each of the {RoleNames.Agency.Count} default roles at most once."), (field, message));
+    }
+
+    [Fact]
+    public void The_longest_setup_still_leaves_the_administrators_address_in_its_audit_row()
+    {
+        // Setup answers whether an address has an account, so a refusal must show which one was asked about.
+        var command = Plain with
+        {
+            Name = new string('é', SetUpAgencyCommand.MaxNameLength),
+            Administrator = new("Dana", "Rivera", "dana.rivera@example.gov", [.. RoleNames.Agency]),
+            Roles = [.. RoleNames.Agency.Select((role, i) => new SetupRole(role, Longest(AgencyRole.DisplayNameMaxLength, i)))],
+            Units = [.. Enumerable.Range(0, AgencySetupStructure.MaxUnits).Select(i =>
+                new SetupUnit(Longest(OrgUnit.NameMaxLength, i), Longest(OrgUnit.CodeMaxLength, i)))],
+        };
+        Assert.Empty(Refusals(command));
+
+        var criteria = JsonDocument.Parse(AuditCriteria.Serialize(command, new AddressTokenizer())).RootElement;
+
+        Assert.Equal("token of dana.rivera@example.gov", criteria.GetProperty("Administrator").GetProperty("Email").GetString());
+        Assert.Equal(AuditCriteria.Provided, criteria.GetProperty("Units").GetString());
+        Assert.Equal(RoleNames.Agency, criteria.GetProperty("Roles").EnumerateArray().Select(role => role.GetProperty("Role").GetString()!));
+
+        static string Longest(int length, int i) => $"{i:00}".PadRight(length, 'é');
+    }
+
+    private sealed class AddressTokenizer : IAuditIdentifierTokenizer
+    {
+        public string? Tokenize(AuditIdentifier identifier, string value) => $"token of {value}";
     }
 
     [Theory]

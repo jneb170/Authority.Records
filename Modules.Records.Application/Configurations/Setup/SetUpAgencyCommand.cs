@@ -23,7 +23,11 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// write, so a refusal leaves nothing half made; an account that fails all the same leaves the agency, and the result says so.
 /// </remarks>
 /// <param name="Roles">What to change about the default roles; null, or a role left out, keeps the code's.</param>
-/// <param name="Units">The units it starts with; null or empty for none, as an agency that does not organise access by unit needs none.</param>
+/// <param name="Units">
+/// The units it starts with; null or empty for none, as an agency that does not organise access by unit needs none. The request's audit row says
+/// only that some were given, and of a role not its name: each has a row of its own once made, and a row too long for its criteria would lose
+/// the first administrator's e-mail token, which is the trace of asking whether an address has an account.
+/// </param>
 [RequiresPermission(Permissions.AgencySetUp)]
 [PrivilegedFunction]
 [Audited(AuditKind.Admin)]
@@ -38,7 +42,7 @@ public sealed record SetUpAgencyCommand(
     string? CitationFormat = null,
     FirstAdministrator? Administrator = null,
     IReadOnlyList<SetupRole>? Roles = null,
-    IReadOnlyList<SetupUnit>? Units = null)
+    [property: AuditRedact(AuditMask.Omit)] IReadOnlyList<SetupUnit>? Units = null)
     : IRequest<AgencySetUpResult>
 {
     public const int MaxNameLength = 200;

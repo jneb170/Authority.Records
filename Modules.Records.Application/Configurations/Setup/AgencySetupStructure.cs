@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// <param name="Retire">Whether the agency starts with the role retired (R5): it grants nothing until reinstated on the Roles page.</param>
 public sealed record SetupRole(
     [property: AuditKeep] string Role,
-    [property: AuditRedact(AuditMask.FreeText)] string? Name = null,
+    [property: AuditRedact(AuditMask.Omit)] string? Name = null,
     bool Retire = false);
 
 /// <summary>A unit the new agency starts with, at the top of its structure (roadmap 1.3R PR 9, R22).</summary>
@@ -157,10 +157,10 @@ internal static class SetupStructureRules
     private static IEnumerable<ValidationFailure> Roles(IReadOnlyList<SetupRole> roles)
     {
         // More entries than there are roles name one twice: one answer, not one for each entry of a list of any length.
-        if (roles.Count > RoleNames.Agency.Count)
+        if (roles.Count > AgencyRoleNames.DefaultCount)
         {
             yield return new ValidationFailure(nameof(SetUpAgencyCommand.Roles),
-                $"Setup names each of the {RoleNames.Agency.Count} default roles at most once.");
+                $"Setup names each of the {AgencyRoleNames.DefaultCount} default roles at most once.");
             yield break;
         }
 
@@ -235,7 +235,7 @@ internal static class SetupStructureRules
     private static IEnumerable<ValidationFailure> Administrator(SetUpAgencyCommand command)
     {
         // A list too long to be right is refused as one (Roles), and not read here.
-        if (command.Administrator is not { Roles: { } given } || command.Roles is { Count: var count } && count > RoleNames.Agency.Count)
+        if (command.Administrator is not { Roles: { } given } || command.Roles is { Count: var count } && count > AgencyRoleNames.DefaultCount)
             yield break;
         var retired = (command.Roles ?? []).Where(r => r is { Retire: true } && r.Role != RoleNames.Admin && given.Contains(r.Role, StringComparer.Ordinal))
             .Select(r => AgencySetupStructure.NameOf(r) ?? RoleNames.DisplayName(r.Role))
