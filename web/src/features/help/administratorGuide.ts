@@ -1,6 +1,7 @@
 // The administrator guide (see guides.ts). Plain words, by task, in the order a new administrator meets them.
 // Labels of the classic pages (Agency Settings, Logs) are in “quotes”, not bold: the label test reads web/src only,
 // so check those by hand when such a page changes.
+import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
 
 export const administratorGuide: Guide = {
@@ -59,6 +60,8 @@ export const administratorGuide: Guide = {
       title: 'Set what a role can do',
       topic: 'access',
       menu: 'Roles',
+      // Whoever reviews access has the menu entry too, and only reads.
+      needs: [Permissions.adminRoles],
       words: 'permissions access rights new role',
       steps: [
         'Choose **Roles**, then the role.',
@@ -70,7 +73,7 @@ export const administratorGuide: Guide = {
       notes: [
         'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
         'You can give a role only permissions you hold yourself.',
-        '**New role** makes a role of your agency’s own, empty or as a copy (**Starts with**). It cannot be given to anyone yet.',
+        '**New role** makes a role of your agency’s own, empty or as a copy (**Starts with**). Give it to people on their pages in **Personnel**.',
         'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
       ],
     },
