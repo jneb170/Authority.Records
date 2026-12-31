@@ -34,20 +34,19 @@ public sealed partial class CourtOrder
     private static bool CanEndAsRemoved(CourtOrderScopeLine line) => !line.IsEndedAsRemoved && !CourtOrders.TakesAway(line.Disposition);
 
     /// <summary>
-    /// The name record of whom the line concerns, on a record that stays, is one of <paramref name="gone"/>. Not of a line that took the person out itself: its own
-    /// order's end empties it (D28). Nor of an order that is still open: whoever carries it out is told that the person is gone.
+    /// The name record of whom the line concerns, on a record that stays, is one of <paramref name="gone"/>: nobody is on that record under it any more.
     /// </summary>
     private bool NamesPersonOf(CourtOrderScopeLine line, IReadOnlyDictionary<(string, Guid), CourtOrderGoneRecord> gone) =>
-        line.PersonNameId is { } person && gone.ContainsKey((CourtOrders.NameRecord, person))
-        && (CarriedOutAtUtc is null ? !IsOpen : !CourtOrders.TakesAway(line.Disposition));
+        line.PersonNameId is { } person && gone.ContainsKey((CourtOrders.NameRecord, person)) && CanLosePerson(line);
 
     /// <summary>
     /// Another order removed records of the agency. Each line of this one that names such a record, and did not itself take a person out of it, ends as removed and is
     /// emptied: it keeps the record's type and internal id, which the carried-out journal is compared with, and what was done. So is a line of an order that
     /// ended without being carried out, of which nothing was done that could end. What was set aside of such a record goes. An order that is left with no record
     /// forgets its person as an order to destroy does (D28), at once where somebody had verified it, and otherwise when somebody does: the letter it still owes needs
-    /// the name and the court. A line whose own record stays, a shared report among them, loses the id of the person's name record when that is what went, and the
-    /// order goes on: it still marks or seals that record.
+    /// the name and the court. A line whose own record stays, a shared report among them, loses the person when their name record went, or when the later order took
+    /// them out of that record (<paramref name="people"/>), and the order goes on: it still marks or seals that record. Once none of its records has the person any
+    /// more, the register forgets whom it was about, by the same rule (PR 10c).
     /// </summary>
     /// <remarks>
     /// An open order that was not carried out keeps its lines: whoever carries it out is told that the record is gone, and takes the line off. So does one that the
@@ -55,49 +54,46 @@ public sealed partial class CourtOrder
     /// </remarks>
     /// <param name="keepsCourtReference">The agency keeps the court and the cause number of an order that is reduced.</param>
     /// <param name="byUserId">Who carried the other order out; null for the check after a restore. Only an inspection order that closes says so.</param>
+    /// <param name="people">The lines of this order on whose record, which stays, the other order's person was; null for the check after a restore, which goes by the journal.</param>
     /// <returns>Whether anything of the order changed.</returns>
-    public bool RecordsRemovedElsewhere(IReadOnlyCollection<CourtOrderGoneRecord> records, bool keepsCourtReference, Guid? byUserId, DateTime nowUtc)
+    public bool RecordsRemovedElsewhere(
+        IReadOnlyCollection<CourtOrderGoneRecord> records, bool keepsCourtReference, Guid? byUserId, DateTime nowUtc, IReadOnlyCollection<CourtOrderPersonOut>? people = null)
     {
         if (IsFinishedBySystem)
             return false;
         var gone = records.ToDictionary(r => (r.RecordType, r.RecordId));
-        var changed = _setAsides.RemoveAll(a => gone.ContainsKey((a.RecordType, a.RecordId))) > 0;
+        var removed = _setAsides.RemoveAll(a => gone.ContainsKey((a.RecordType, a.RecordId))) > 0;
+        var (lostPerson, inDoubt) = (false, false);
         foreach (var line in _scopeLines)
         {
             if (NamesPersonOf(line, gone))
-            {
-                line.ForgetPerson();
-                changed = true;
-            }
+                removed |= LosePerson(line, isCertain: true);
             if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record))
-                continue;
-            if (CarriedOutAtUtc is null)
-                changed |= !IsOpen && line.Empty();
+            {
+                if (people?.FirstOrDefault(p => p.LineId == line.Id) is not { } person || !LosePerson(line, person.IsCertain))
+                    continue;
+                lostPerson |= person.IsCertain;
+                inDoubt |= !person.IsCertain;
+            }
+            else if (CarriedOutAtUtc is null)
+            {
+                removed |= !IsOpen && line.Empty();
+                // Nothing was done of such an order that could end, so the line says that nobody is left on its record as one does whose record stays.
+                removed |= LosePerson(line, isCertain: true);
+            }
             else if (CanEndAsRemoved(line))
             {
                 line.EndAsRemoved(record.WasRestricted, record.WasSealed, nowUtc);
-                changed = true;
+                removed = true;
             }
         }
-        if (!changed)
-            return false;
+        // That somebody has to look is told to those alone who may be asked. The trail and the version are open to others, and would tell them that something happened to
+        // the person of this order, and when (D25).
+        if (!removed && !lostPerson)
+            return inDoubt;
         MarkContentChanged();
-        AddDomainEvent(Changed("a record it named was removed"));
-        if (IsReduced)
-        {
-            ForgetAuthority();
-            return true;
-        }
-        if (!HasNoRecordLeft)
-            return true;
-        // What was asked for can no longer be done, and what the journal says of a lift has no record to be done to.
-        if (!IsLifted)
-            Lift = null;
-        // There is nothing left to show (B12), as when the seal comes off the last record it lists.
-        if (IsInspection && Status == CourtOrders.CarriedOut)
-            CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
-        if (Status == CourtOrders.Verified)
-            Reduce(CourtOrderReduction.Of(keepsCourtReference));
+        AddDomainEvent(Changed(removed ? "a record it named was removed" : KeptChanged));
+        ForgetWhereNobodyIsLeft(keepsCourtReference, byUserId, nowUtc);
         return true;
     }
 }

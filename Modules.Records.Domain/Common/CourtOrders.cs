@@ -234,6 +234,17 @@ public static class CourtOrders
     /// <summary>The code of every refusal to change an order the register has reduced.</summary>
     public const string ReducedCode = "court-order.reduced";
 
+    // ---- What a later order did to the person on a record of an earlier one that stays (PR 10c). ----
+
+    /// <summary>The person is not on the line's record any more.</summary>
+    public const string PersonIsOut = "Out";
+
+    /// <summary>Somebody was taken out of the line's record who may be the person: somebody has to say.</summary>
+    public const string PersonInDoubt = "InDoubt";
+
+    /// <summary>What is asked about the person on a line's record cannot be answered as it stands.</summary>
+    public const string PersonCode = "court-order.person";
+
     /// <summary>The system is carrying the order out again after a restored backup.</summary>
     public const string WaitsForRestore = "Restore";
     /// <summary>A file of a removed record is not deleted yet.</summary>

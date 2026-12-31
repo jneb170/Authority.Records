@@ -305,6 +305,18 @@ public sealed class CourtOrderScopeLine
     /// <summary>Another order removed the record: the line says nothing any more but which kind of record it was, by its internal id (B11 (4)).</summary>
     public bool IsEndedAsRemoved => EndedAs == CourtOrders.EndedAsRemoved;
 
+    /// <summary>
+    /// What a later order did to the order's person on this record (PR 10c): <see cref="CourtOrders.PersonIsOut"/>, <see cref="CourtOrders.PersonInDoubt"/>, or
+    /// null while nothing is known to have changed. The record stays, and so does the line's mark or seal on it.
+    /// </summary>
+    public string? PersonGone { get; private set; }
+
+    /// <summary>The person the order is about is not on the record any more: a later order took them out of it, or their name record is gone.</summary>
+    public bool IsPersonOut => PersonGone == CourtOrders.PersonIsOut;
+
+    /// <summary>A later order took somebody out of the record who may be the person the order is about. Somebody has to look.</summary>
+    public bool IsPersonInDoubt => PersonGone == CourtOrders.PersonInDoubt;
+
     /// <summary>The carried-out journal says that the line ended, and a restored backup has it in force (B6).</summary>
     public bool IsEndToRepeat => EndedAtUtc is null && EndJournalEntryId is not null;
 
@@ -572,12 +584,22 @@ public sealed class CourtOrderScopeLine
     {
         Empty();
         TakeEndBack();
-        (EndedAs, EndedAtUtc, EndedByUserId) = (CourtOrders.EndedAsRemoved, nowUtc, null);
+        (EndedAs, EndedAtUtc, EndedByUserId, PersonGone) = (CourtOrders.EndedAsRemoved, nowUtc, null, null);
         (WasRestricted, WasSealed) = (WasRestricted || wasRestricted, WasSealed || wasSealed);
     }
 
-    /// <summary>The name record of the person the line concerns is gone, with another order, and the line's own record stays.</summary>
-    internal void ForgetPerson() => PersonNameId = null;
+    /// <summary>A later order took the person out of the line's record, or their name record is gone: the line says nothing of them any more.</summary>
+    internal void PersonOut() => (PersonGone, PersonNameId) = (CourtOrders.PersonIsOut, null);
+
+    internal void PersonDoubted() => PersonGone = CourtOrders.PersonInDoubt;
+
+    internal void PersonStillOn() => PersonGone = null;
+
+    /// <summary>The register forgets whom the order was about while the line's mark or seal stays (<see cref="CourtOrder.IsPersonForgotten"/>): what was typed goes.</summary>
+    internal void ForgetTyped() => (Note, Instruction) = (null, null);
+
+    /// <returns>False when the line kept nothing of any of these names.</returns>
+    internal bool GiveUp(IReadOnlySet<Guid> names) => _nameFields.RemoveAll(f => names.Contains(f.NameId)) > 0;
 
     /// <summary>The order is reduced and its line keeps a record closed: whose it is, so that a new arrest of the person can still be shown to a custodian.</summary>
     internal void KeepPerson(Guid nameId) => PersonNameId = nameId;
@@ -1519,7 +1541,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
 
     /// <inheritdoc />
-    public bool IsSavedSeparately(string column) => false;
+    /// <summary>
+    /// The journal's entry about the person moves no version by itself: where the order's own answer changed too, whoever changed it says so, and where somebody only
+    /// has to look, a new version would tell of that to those who are not asked (<see cref="RecordsRemovedElsewhere"/>).
+    /// </summary>
+    public bool IsSavedSeparately(string column) => column == nameof(PersonJournalEntryId);
 
     private CourtOrderKind Kind() =>
         CourtOrderKinds.FindAny(KindCode) ?? throw new DomainException("court-order.kind", "The order's kind is not known.");

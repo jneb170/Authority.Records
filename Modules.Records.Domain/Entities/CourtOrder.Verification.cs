@@ -103,7 +103,7 @@ public sealed partial class CourtOrder
     {
         get
         {
-            if (IsInspection || IsReduced)
+            if (IsInspection || IsReduced || IsPersonForgotten)
                 return [];
             switch (Status)
             {
@@ -188,6 +188,7 @@ public sealed partial class CourtOrder
         if (!CourtOrders.LetterKinds.Contains(kind))
             throw new DomainException(CourtOrders.LetterCode, $"Use one of: {string.Join(", ", CourtOrders.LetterKinds)}.");
         EnsureNotReduced();
+        EnsurePersonKnown();
         EnsureNotInspection("no letter is owed for it");
         EnsureNotFinishedBySystem();
         if (FilesAreLeft(filesWait))
@@ -216,6 +217,7 @@ public sealed partial class CourtOrder
     public void EnsureCertificatePossible(bool filesWait)
     {
         EnsureNotReduced();
+        EnsurePersonKnown();
         EnsureNotInspection("no certificate is made of it");
         EnsureNotFinishedBySystem();
         if (FilesAreLeft(filesWait))
@@ -291,6 +293,8 @@ public sealed partial class CourtOrder
             AddDomainEvent(Changed(Ended));
         if (CourtOrders.ForgetsPerson(Effect, Status) || HasNoRecordLeft)
             Reduce(reduction);
+        else
+            ForgetWhereNobodyIsLeft(reduction.KeepsCourtReference, byUserId, nowUtc);
     }
 
     /// <summary>
@@ -323,19 +327,12 @@ public sealed partial class CourtOrder
     /// </remarks>
     private void Reduce(CourtOrderReduction reduction)
     {
-        (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
-        if (!reduction.KeepsCourtReference)
-            (Court, CauseNumber) = (null, null);
-        (County, SignedOn, FinalOn, HearingOn, ReturnOnly) = (null, null, null, null, false);
+        ForgetSubject(reduction.KeepsCourtReference);
         ForgetAuthority();
-        (DueNote, ClosedNote) = (null, null);
-        ClearHold();
-        ClearProposedClose();
         // Of an order that marked its records, or let somebody look at them: only one that has no record left comes here.
         Lift?.Reduce();
         (InspectorName, InspectionPurpose, InspectionReleasedTo) = (null, null, null);
         _inspectionPrints.Clear();
-        _matters.Clear();
         _setAsides.RemoveAll(a => a.RecordType != CourtOrders.CaseRecord || !reduction.CasesLeft.Contains(a.RecordId));
         foreach (var left in _setAsides)
             left.Reduce();
@@ -343,11 +340,26 @@ public sealed partial class CourtOrder
         {
             if (line.Disposition != CourtOrders.Retain)
                 line.Reduce();
-            else if (line.KeepsClosed && reduction.RetainedPeople.TryGetValue(line.Id, out var person))
+            else if (line is { KeepsClosed: true, IsPersonOut: false } && reduction.RetainedPeople.TryGetValue(line.Id, out var person))
                 line.KeepPerson(person);
         }
         IsReduced = true;
+        // Whose person is where matters no more, but on a line about a record that stays: one kept closed (D16), or one that somebody was let look at.
+        PersonStateToJournal &= CarriedOutAtUtc is not null && _scopeLines.Exists(l => l.PersonGone is not null);
         MarkContentChanged();
+    }
+
+    /// <summary>Whom the order is about, the court's paper, and all that was typed about either: what every order loses whose person the register forgets.</summary>
+    private void ForgetSubject(bool keepsCourtReference)
+    {
+        (SubjectName, SubjectDateOfBirth) = (string.Empty, null);
+        if (!keepsCourtReference)
+            (Court, CauseNumber) = (null, null);
+        (County, SignedOn, FinalOn, HearingOn, ReturnOnly) = (null, null, null, null, false);
+        (DueNote, ClosedNote) = (null, null);
+        ClearHold();
+        ClearProposedClose();
+        _matters.Clear();
     }
 
     /// <summary>

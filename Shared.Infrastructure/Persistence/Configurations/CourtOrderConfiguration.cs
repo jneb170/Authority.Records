@@ -45,6 +45,7 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Ignore(x => x.IsFinishedBySystem);
         builder.Ignore(x => x.IsInspection);
         builder.Ignore(x => x.InspectionCopyIsPrivate);
+        builder.Ignore(x => x.PersonStateToJournal);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.
@@ -81,6 +82,8 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Property(x => x.EndAskedAs).HasMaxLength(20);
             l.Property(x => x.EndAuthority).HasMaxLength(CourtOrders.LiftAuthorityMaxLength);
             l.Property(x => x.EndedAs).HasMaxLength(20);
+            // What a later order did to the person on a record that stays (PR 10c).
+            l.Property(x => x.PersonGone).HasMaxLength(20);
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });

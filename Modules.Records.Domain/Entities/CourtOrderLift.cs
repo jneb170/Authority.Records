@@ -122,6 +122,7 @@ public sealed partial class CourtOrder
     {
         EnsureLiftCanBeConfirmed(byUserId, anotherUserRequired);
         Lift!.Confirm(byUserId, nowUtc, journalEntryId);
+        ForgetLiftAuthority();
         foreach (var line in _scopeLines)
             line.GiveBack();
         MarkContentChanged();
@@ -138,6 +139,7 @@ public sealed partial class CourtOrder
         if (Effect != CourtOrders.Restrict || CarriedOutAtUtc is null || IsLifted)
             throw new InvalidOperationException("The order is not one that can have been lifted since.");
         (Lift ??= new CourtOrderLift(Id)).Confirm(null, liftedAtUtc, journalEntryId);
+        ForgetLiftAuthority();
         MarkContentChanged();
         AddDomainEvent(Changed("lifted again after a restored backup"));
     }

@@ -6861,6 +6861,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<long>("Number")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("PersonForgottenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PersonJournalEntryId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ProposedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -18964,6 +18970,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.Property<Guid>("OrderId")
                                 .HasColumnType("uuid");
+
+                            b1.Property<string>("PersonGone")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
 
                             b1.Property<Guid?>("PersonNameId")
                                 .HasColumnType("uuid");
