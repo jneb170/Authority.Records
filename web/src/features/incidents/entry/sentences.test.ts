@@ -18,6 +18,7 @@ import {
   writtenPlace,
   writtenTime,
   type SentenceEntries,
+  type SentenceItem,
 } from './sentences';
 
 const laptop = { kind: 'Computer Hardware/Software', make: 'Dell', model: 'Latitude', color: 'black', value: '900' };
@@ -488,6 +489,21 @@ describe('the sentence of found property', () => {
     expect(foundPropertySentences(entries({ to, reportedBy: undefined, items: [laptop, bag] }))).toEqual([
       'A black Dell Latitude (computer hardware/software) and purses/handbags/wallets were found at 100 Main St, Plano on 12/23/2026 at 22:00.',
     ]);
+  });
+  it('speaks of one kind of thing the list words as several as several, and of one named thing as one', () => {
+    const said = (item: Partial<SentenceItem>) =>
+      foundPropertySentences(entries({ to: '', reportedBy: undefined, items: [{ ...bag, ...item }] }))[0]?.split(
+        ' at ',
+      )[0];
+    expect(said({ kind: 'Identity Documents', code: '65' })).toBe('Identity documents were found');
+    expect(said({ kind: 'Clothes/Furs', code: '06', color: 'brown' })).toBe('Brown clothes/furs were found');
+    expect(said({ kind: 'Money', code: '20' })).toBe('Money was found');
+    expect(said({ code: '25' })).toBe('A purse or wallet was found');
+    // Ends in an s, and is one all the same.
+    expect(said({ kind: 'Buses', code: '05' })).toBe('A bus was found');
+    expect(said({ kind: 'Portable Electronic Communications', code: '75', make: 'Apple' })).toBe(
+      'An Apple (portable electronic communications) was found',
+    );
   });
   it('waits for the item, the place and the time', () => {
     expect(foundPropertySentences(entries({ items: [] }))).toEqual([]);

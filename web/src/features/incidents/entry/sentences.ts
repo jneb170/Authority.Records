@@ -132,6 +132,13 @@ export function itemWords(item: SentenceItem): string {
   return `${withArticle(named)}${kind ? ` (${kind})` : ''}`;
 }
 
+/**
+ * "Was" or "were" of the items named. One item the list words as several ("identity documents", "credit/debit cards") takes "were",
+ * unless it is said as one thing ("an Apple iPhone (portable electronic communications)", "a bicycle").
+ */
+const wasOrWere = (items: readonly SentenceItem[]) =>
+  items.length > 1 || items.some((i) => /^(?!an? ).*s$/i.test(itemWords(i))) ? 'were' : 'was';
+
 const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
 
 /** The sum of the items that have a value, as "$1,250" ("$950.50" with cents), or undefined with fewer than two valued items. */
@@ -200,7 +207,7 @@ function takenSentence(
       speaker ? `${speaker} reported that ${nothing} ${where(place)}` : `Nothing was reported taken ${where(place)}`,
     ];
   const what = listed(items.map(itemWords));
-  const verb = items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(items);
   return [
     speaker
       ? `${speaker} reported that ${what} ${verb} taken ${where(place)}`
@@ -302,7 +309,7 @@ export function burglarySentences(e: SentenceEntries): string[] {
     e.anythingTaken === 'no'
       ? ['Nothing was reported taken.']
       : e.anythingTaken === 'yes' && e.items.length > 0
-        ? [`${upperFirst(listed(e.items.map(itemWords)))} ${e.items.length > 1 ? 'were' : 'was'} reported taken.`]
+        ? [`${upperFirst(listed(e.items.map(itemWords)))} ${wasOrWere(e.items)} reported taken.`]
         : [];
   return [
     speaker
@@ -321,7 +328,7 @@ export function vandalismSentences(e: SentenceEntries): string[] {
   const speaker = speakerOf(e);
   if (e.items.length === 0 || !place || !when) return suspectSentences(e);
   const what = listed(e.items.map(itemWords));
-  const verb = e.items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(e.items);
   const values = valuesOf(e.items);
   return [
     speaker
@@ -354,7 +361,7 @@ export function fraudSentences(e: SentenceEntries): string[] {
     ];
   const values = valuesOf(items);
   const what = `${listed(items.map(itemWords))}${items.length === 1 && values.length === 1 ? `, ${written(values)},` : ''}`;
-  const verb = items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(items);
   return [
     speaker
       ? `${speaker} reported that ${what} ${verb} taken ${how} ${when}.`
@@ -478,7 +485,7 @@ export function foundPropertySentences(e: SentenceEntries): string[] {
   const when = whenWords(e);
   if (e.items.length === 0 || !place || !when) return [];
   const what = listed(e.items.map(itemWords));
-  const found = `${what} ${e.items.length > 1 ? 'were' : 'was'} found at ${place} ${when}.`;
+  const found = `${what} ${wasOrWere(e.items)} found at ${place} ${when}.`;
   const speaker = speakerOf(e);
   return [speaker ? `${speaker} reported that ${found}` : upperFirst(found)];
 }

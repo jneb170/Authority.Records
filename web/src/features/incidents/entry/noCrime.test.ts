@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { articleOf } from './noCrime';
+import { entryPattern } from './patterns';
 
 const law = { adultAge: 18 };
 const typed = (dateOfBirth: string) => ({
@@ -29,5 +30,14 @@ describe('the article a missing person’s report is under', () => {
     expect(articleOf(law, [typed('2012-03-04'), onFile('1980-01-01')], '2026-12-31')).toBe('either');
     expect(articleOf(law, [typed('2012-03-04'), onFile()], '2026-12-31')).toBe('either');
     expect(articleOf(law, [typed('2012-03-04'), onFile('2010-01-01')], '2026-12-31')).toBe('child');
+  });
+});
+
+describe('the help of the second time', () => {
+  // The first may be left blank, and the server takes no second one without it: the page says so before the save does.
+  it.each(['MissingPerson', 'WelfareCheck'])('says where it goes with the first left blank: %s', (pattern) => {
+    const { whenLabels, whenHelps } = entryPattern(pattern) ?? {};
+    expect(whenHelps?.occurredOn).toContain('Leave it blank');
+    expect(whenHelps?.occurredTo).toContain(`With “${whenLabels?.occurredOn}” blank, it goes in the narrative`);
   });
 });

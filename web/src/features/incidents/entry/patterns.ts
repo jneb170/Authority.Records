@@ -99,7 +99,9 @@ const pages: Record<string, EntryPattern> = {
     whenLabels: { occurredOn: 'Last seen', occurredTo: 'Noticed missing' },
     whenHelps: {
       occurredOn: 'The last time anybody saw them, as near as it is known. Leave it blank where nobody can say.',
-      occurredTo: 'When somebody first knew that they were gone, if that was later.',
+      // The server takes no second time without the first (Incident.EnsureTimesInOrder).
+      occurredTo:
+        'When somebody first knew that they were gone, if that was later. With “Last seen” blank, it goes in the narrative instead.',
     },
     addedAfter:
       'A photograph and other files, a vehicle, and the rest of what is known of them, on their name record, are added after the first save. This page enters nobody in the state or national files.',
@@ -114,7 +116,7 @@ const pages: Record<string, EntryPattern> = {
     whenLabels: { occurredOn: 'When it was found', occurredTo: 'Until' },
     whenHelps: {
       occurredOn:
-        'When whoever found it did so. Where they phoned first, that is before “Reported on”: when you picked it up goes in the narrative.',
+        'When the finder came across it, which is before they reported it. When you picked it up goes in the narrative.',
       occurredTo: 'Only where it was found over a stretch of time. Leave it blank when it was found at one time.',
     },
     addedAfter: 'Taking it in, photographs and files, and a vehicle come after the first save.',
@@ -131,7 +133,8 @@ const pages: Record<string, EntryPattern> = {
     whenHelps: {
       occurredOn:
         'The last time anybody saw or heard from them, if whoever asked can say. Leave it blank otherwise. When you got there goes in the narrative.',
-      occurredTo: 'When somebody first became worried, if that is known. Leave it blank otherwise.',
+      occurredTo:
+        'When somebody first became worried, if that is known. With “Last heard from” blank, it goes in the narrative instead.',
     },
     offersViolence: true,
   },

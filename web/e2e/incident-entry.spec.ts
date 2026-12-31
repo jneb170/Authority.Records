@@ -551,8 +551,11 @@ test('found property entered by keyboard alone is saved in the role Found, with 
 
   const found = page.getByRole('region', { name: 'What was found' });
   await found.getByRole('button', { name: /Kind of item/ }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('listbox')).toBeVisible();
+  // The field stands open from the start, and its list does not open until it has been read.
+  await expect(async () => {
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await page.keyboard.type('Purses');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('listbox')).toHaveCount(0);
