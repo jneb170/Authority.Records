@@ -478,6 +478,32 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
         await using (var db = CreateDb())
             await db.Database.ExecuteSqlAsync($"UPDATE \"ArrestNameSnapshots\" SET \"DateOfBirth\" = NULL WHERE \"ArrestId\" = {unknown.ArrestId}");
         Assert.True(await SaysAsync(unknown));
+
+        // Of age by their name record, and a child by the age that was entered on the arrest for the crime report.
+        var said = await ArrestAsync("AR-26-SAID", "Marlfield", "Corwin");
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == said.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NibrsAge, "15"));
+        Assert.True(await SaysAsync(said));
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == said.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NibrsAge, "34"));
+        Assert.False(await SaysAsync(said));
+    }
+
+    [Fact]
+    public async Task A_line_with_a_number_of_something_that_goes_with_the_record_is_not_printed()
+    {
+        var r = await ArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        // The docket of another citation, which is not on the order: that of this one would stay.
+        await PlantAsync("CitationTexasDetails", ("CitationId", await CitationAsync(r.NameId, "CT-26-7C9", r.IncidentNumber)), ("DocketNumber", "MC-55123-J"));
+        await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("TagNumber", "E-26-551"));
+        await PlantAsync("CitationOffenseDetails", ("CitationId", citationId), ("ViolationSection", "545.351 (MC-55123-J)"), ("SpeedMph", 61), ("ZoneMph", 45));
+        await PlantAsync("CitationOfficerProfiles", ("CitationId", citationId), ("OfficerName", "Tamsin Okonkwo"), ("Title", "holds E-26-551"));
+
+        var printed = await PrintedAsync(r.NameId, CourtOrders.CitationRecord, citationId);
+
+        Assert.Contains("Zone: 45 mph", printed);
+        Assert.All(new[] { "MC-55123-J", "E-26-551", "545.351", "Okonkwo" }, gone => Assert.DoesNotContain(gone, printed));
     }
 
     // ---- When it is made, and when it is not ----

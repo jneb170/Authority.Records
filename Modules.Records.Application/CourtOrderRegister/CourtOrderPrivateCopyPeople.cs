@@ -58,14 +58,16 @@ internal sealed partial class CourtOrderPrivateCopyPeople
     private readonly ILookup<Guid, (Guid Person, string? Role, string Label)> _onRecord;
     private readonly IReadOnlyList<DateTime?> _births;
     private readonly ILookup<Guid, (DateTime? On, int? Low, int? High)> _subjectOn;
+    private readonly ILookup<Guid, string?> _subjectAges;
 
     private CourtOrderPrivateCopyPeople(
         Guid subject, ReleaseProtections protections, IReadOnlyDictionary<Guid, Guid> survivorOf, IReadOnlyDictionary<Guid, PrivateCopyStanding> standings,
         IReadOnlyDictionary<Guid, string> pseudonyms, IReadOnlyDictionary<Guid, ReleaseDecideReads.NameFacts> names,
-        ILookup<Guid, (Guid Person, string? Role, string Label)> onRecord, IReadOnlyList<DateTime?> births, ILookup<Guid, (DateTime? On, int? Low, int? High)> subjectOn)
+        ILookup<Guid, (Guid Person, string? Role, string Label)> onRecord, IReadOnlyList<DateTime?> births, ILookup<Guid, (DateTime? On, int? Low, int? High)> subjectOn,
+        ILookup<Guid, string?> subjectAges)
     {
         (Subject, Protections, _survivorOf, _standings, _pseudonyms, _names, _onRecord) = (subject, protections, survivorOf, standings, pseudonyms, names, onRecord);
-        (_births, _subjectOn) = (births, subjectOn);
+        (_births, _subjectOn, _subjectAges) = (births, subjectOn, subjectAges);
     }
 
     /// <summary>The name record of the person every line is about, after merges.</summary>
@@ -77,12 +79,14 @@ internal sealed partial class CourtOrderPrivateCopyPeople
     public DateTime? SubjectBirth => _names[Subject].DateOfBirth;
 
     /// <summary>
-    /// Whether the person was, or can have been, under <paramref name="age"/> on one of their own records, by every date of birth there is of them, and where there is none by
-    /// how old they looked on it. It marks the paper as a juvenile's, for them and for nobody else on the record.
+    /// Whether the person was, or can have been, under <paramref name="age"/> on one of their own records, by every date of birth there is of them and by the age that was
+    /// entered on it for the crime report, and where there is no birth by how old they looked on it. It marks the paper as a juvenile's, for them and for nobody else on the record.
     /// </summary>
     /// <param name="on">The days the record says it was. One that is not known settles nothing.</param>
     public bool SubjectMayBeUnder(int age, Guid recordId, IReadOnlyCollection<DateTime?> on)
     {
+        if (_subjectAges[recordId].Any(said => ExportJuveniles.ReportedAgeUnder(said, age)))
+            return true;
         var seen = _subjectOn[recordId].ToList();
         var days = on.Concat(seen.Where(x => x.On is not null).Select(x => x.On)).ToList();
         return _births.Any(b => b is not null) || seen.Count == 0
@@ -340,7 +344,8 @@ internal sealed partial class CourtOrderPrivateCopyPeople
 
         return new CourtOrderPrivateCopyPeople(subject, protections, survivorOf, standings, pseudonymOf, names,
             entries.Where(x => x.IsOn).ToLookup(x => x.OwnerId, x => (Person(x.NameId), RoleOf(x.RoleId), roles.GetValueOrDefault(x.RoleId)?.Label ?? "Person")),
-            facts[subject].Births, entries.Where(x => x.IsOn && Person(x.NameId) == subject).ToLookup(x => x.OwnerId, x => (x.InvolvedOn?.Date, x.EstimatedAgeLow, x.EstimatedAgeHigh)));
+            facts[subject].Births, entries.Where(x => x.IsOn && Person(x.NameId) == subject).ToLookup(x => x.OwnerId, x => (x.InvolvedOn?.Date, x.EstimatedAgeLow, x.EstimatedAgeHigh)),
+            records.AgesSaid.Where(x => Person(x.NameId) == subject).ToLookup(x => x.RecordId, x => x.Age));
     }
 
     /// <summary>The lines whose record can still be printed: another order can have removed one since, or taken the person out of it.</summary>
