@@ -10,6 +10,7 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Names;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -223,6 +224,10 @@ internal static class AuditLogQueryExecutor
         // mark, a victim's pseudonym on it, that it was deleted) says that there is one.
         var asIfNone = rows.Where(r => sealedRows.Contains(r.Id) && IsAskedBy(reader.UserId, r)).Select(r => r.Id).ToHashSet();
         sealedRows.ExceptWith(asIfNone);
+        // A name that sealed records alone are of is among them, by its own rows too, which show its number: of those, every name's are not shown alike.
+        bool OfASealedName(AuditLogReadModel row) => row.RecordType == AuditSubjects.Name
+            && (row.AggregateId == Guid.Empty ? named.Of.TryGetValue(row.Id, out var byNumber) && byNumber.Overlaps(sealedRecords) : sealedRecords.Contains(row.AggregateId));
+        var ofSealedNames = rows.Where(r => sealedRows.Contains(r.Id) && OfASealedName(r)).Select(r => r.Id).ToHashSet();
         named = named.Without(sealedRecords, asIfNone);
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
         sealedRows.UnionWith(await ListingSealedAsync(db, rows, reader, cancellationToken));
@@ -259,7 +264,7 @@ internal static class AuditLogQueryExecutor
             var pseudonym = !withheld && !aboutName && !restricted && pseudonymRows.Contains(x.Id);
             // Sealed (3.3 D25): before every other reason, since each of the others says something of the record. A search is, whichever of
             // the records it found is sealed, though it is a row about names too: it shows no name's number, so this says nothing of one.
-            var isSealed = (sealedRows.Contains(x.Id) && (!aboutName || AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType)))
+            var isSealed = (sealedRows.Contains(x.Id) && (!aboutName || AuditLogNameRows.FiledUnderWhatTheyFound.Contains(x.EventType) || ofSealedNames.Contains(x.Id)))
                 || finds[x.Id].Any(f => f.Sealed);
             var foundWithheld = !withheld && !aboutName && !restricted && !pseudonym && finds[x.Id].Any(f => f.TextWithheld);
             shown[x.Id] = new RowShown(linked && !isSealed, link, withheld, restricted, pseudonym, aboutName, isSealed, foundWithheld,
@@ -1089,7 +1094,8 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The sealed records, of any agency, that the rows on the page name (roadmap 1.20; 3.3 D25), for a reader who is not the custodian of
     /// records of that agency: a report, arrest or citation, or that of a part, as <see cref="NamedRecordsAsync"/> finds them, and its evidence:
-    /// an item taken in from one, whose rows tell its chain, a hold on either, and a request to dispose of such an item.
+    /// an item taken in from one, whose rows tell its chain, a hold on either, and a request to dispose of such an item. And a name that nothing
+    /// but sealed records closes to them (<see cref="NamesOnSealedRecords"/>): "restricted" would say so to whoever holds every other category.
     /// </summary>
     private static async Task<HashSet<Guid>> SealedAmongAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
@@ -1098,7 +1104,7 @@ internal static class AuditLogQueryExecutor
         if (access.SeesEverySeal || ids.Count == 0)
             return [];
         var closed = db.RestrictedRecords.SealsClosedTo(access);
-        if (!await closed.AnyAsync(cancellationToken))
+        if (!await db.RestrictedRecords.SealsClosedTo(access, orNames: true).AnyAsync(cancellationToken))
             return [];
         var evidence = await EvidenceAnyAgency(db).Where(i => ids.Contains(i.Id)).Select(i => new { i.Id, Report = i.OwnerId }).ToListAsync(cancellationToken);
         evidence.AddRange(await HoldsAnyAgency(db).Where(h => ids.Contains(h.Id) && h.OwnerId != null).Select(h => new { h.Id, Report = h.OwnerId!.Value })
@@ -1111,6 +1117,7 @@ internal static class AuditLogQueryExecutor
         ids.AddRange(evidence.Select(e => e.Report));
         var sealedRecords = await closed.Where(id => ids.Contains(id)).ToHashSetAsync(cancellationToken);
         sealedRecords.UnionWith(evidence.Where(e => sealedRecords.Contains(e.Report)).Select(e => e.Id).ToList());
+        sealedRecords.UnionWith(await NamesOnSealedRecords.ClosedToAsync(db, access, cancellationToken, ids));
         return sealedRecords;
     }
 
@@ -1143,6 +1150,7 @@ internal static class AuditLogQueryExecutor
             return [];
         var marked = marks.Select(m => m.RecordId!.Value).Distinct().ToList();
         var closed = await db.RestrictedRecords.SealsClosedTo(access).Where(id => marked.Contains(id)).ToHashSetAsync(cancellationToken);
+        closed.UnionWith(await NamesOnSealedRecords.ClosedToAsync(db, access, cancellationToken, marked));
         var (listed, asked) = (new HashSet<Guid>(), new HashSet<Guid>());
         foreach (var mark in marks.Where(m => closed.Contains(m.RecordId!.Value)))
         {
@@ -1245,7 +1253,10 @@ internal static class AuditLogQueryExecutor
             .Select(r => (r.Id, r.RecordType, Number: r.RecordNumber!.Value)).ToList();
         if (access.SeesEverySeal || reads.Count + ofNoAgency.Count == 0)
             return [];
-        var closed = await SealedNumbersAsync(db, await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken), cancellationToken);
+        var ids = await db.RestrictedRecords.SealsClosedTo(access).ToListAsync(cancellationToken);
+        if (reads.Count > 0)
+            ids.AddRange(await NamesOnSealedRecords.ClosedToAsync(db, access, cancellationToken));
+        var closed = await SealedNumbersAsync(db, ids, cancellationToken);
         return [.. FilteredByOneOf(closed, reads, access), .. NamingOneOf(closed, ofNoAgency)];
     }
 
@@ -1269,7 +1280,7 @@ internal static class AuditLogQueryExecutor
         var numbers = closed.ToLookup(c => c.Number);
         return reads.Where(r => r.UserId is null || r.UserId != reader.UserId)
             .Where(r => NumberFilteredBy(r.Payload) is { } by && numbers[by.Number].Any(c =>
-                (by.Type is null || by.Type == c.Type) && (r.AgencyId is null || r.AgencyId == c.AgencyId)))
+                (by.Type is null || by.Type == c.Type) && (r.AgencyId is null || c.AgencyId is null || r.AgencyId == c.AgencyId)))
             .Select(r => r.Id);
     }
 
@@ -1301,11 +1312,11 @@ internal static class AuditLogQueryExecutor
     /// <summary>What the content of a read of this log has where it was filtered by a record's number, up to the number.</summary>
     private const string NumberFilter = "\"" + nameof(AuditLogSearchRequest.RecordNumber) + "\":";
 
-    /// <summary>The number of a sealed record, which with its type is no other record's in any agency.</summary>
-    private sealed record SealedNumber(string Type, long Number, Guid AgencyId);
+    /// <summary>The number of a sealed record, which with its type is no other record's in any agency; of no agency for a name, which they share.</summary>
+    private sealed record SealedNumber(string Type, long Number, Guid? AgencyId);
 
     /// <summary>
-    /// The numbers of the sealed records <paramref name="ids"/>, whichever agency's they are. Past every filter: a seal closes each of them to
+    /// The numbers of the sealed records <paramref name="ids"/>, whichever agency's they are, and of the names among them. Past every filter: a seal closes each of them to
     /// the reader, and the super-user's viewer has no agency to read them in. They only decide which rows are a sealed record's.
     /// </summary>
     private static async Task<List<SealedNumber>> SealedNumbersAsync(IApplicationDbContext db, List<Guid> ids, CancellationToken cancellationToken)
@@ -1320,12 +1331,14 @@ internal static class AuditLogQueryExecutor
             .Select(c => new { c.RecordNumber, c.AgencyId }).ToListAsync(cancellationToken);
         var contacts = await db.FieldContacts.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(c => ids.Contains(c.Id))
             .Select(c => new { c.RecordNumber, c.AgencyId }).ToListAsync(cancellationToken);
+        var names = await db.Names.IgnoreQueryFilters(EveryFilter).AsNoTracking().Where(n => ids.Contains(n.Id)).Select(n => (long)n.RecordNumber).ToListAsync(cancellationToken);
         return
         [
             .. incidents.Select(i => new SealedNumber(RestrictableRecordTypes.Incident, i.RecordNumber, i.AgencyId)),
             .. arrests.Select(a => new SealedNumber(RestrictableRecordTypes.Arrest, a.RecordNumber, a.AgencyId)),
             .. citations.Select(c => new SealedNumber(RestrictableRecordTypes.Citation, c.RecordNumber, c.AgencyId)),
             .. contacts.Select(c => new SealedNumber(RestrictableRecordTypes.FieldContact, c.RecordNumber, c.AgencyId)),
+            .. names.Select(number => new SealedNumber(AuditSubjects.Name, number, null)),
         ];
     }
 
@@ -1345,6 +1358,7 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The sealed records closed to a reader (<see cref="AgencyScopeExtensions.SealsClosedTo"/>) as a row can name them, and what is theirs:
     /// their evidence, its holds, their releases, requests and prints, their cases and the filings on those, and the filings that name a sealed arrest.
+    /// With them the names that nothing but those records closes (<see cref="NamesOnSealedRecords"/>).
     /// </summary>
     /// <param name="Ids">Their ids.</param>
     /// <param name="Written">Their ids as a row's content has them, but a case's and a filing's, whose rows are stamped with its report.</param>
@@ -1353,8 +1367,11 @@ internal static class AuditLogQueryExecutor
     /// <param name="SayingNumber">The rows that say one of their numbers as <see cref="SayingSealedNumberAsync"/> has it, a search of no agency
     /// that found one by number with them.</param>
     /// <param name="Reader">The reader, whose own rows are not theirs to be told by (<see cref="AskedBy"/>).</param>
+    /// <param name="NameIds">The names among them, whose own rows do not stay where every name's are shown alike.</param>
+    /// <param name="NameNumbers">Their numbers.</param>
     private sealed record SealedNames(
-        List<Guid> Ids, List<string> Written, Guid AgencyId, ILookup<string, long> Numbers, List<Guid> SayingNumber, Guid Reader);
+        List<Guid> Ids, List<string> Written, Guid AgencyId, ILookup<string, long> Numbers, List<Guid> SayingNumber, Guid Reader,
+        List<Guid> NameIds, List<long> NameNumbers);
 
     /// <summary>
     /// <paramref name="query"/> without the rows about a sealed record: by its id, by the record they were stamped with when written
@@ -1369,7 +1386,7 @@ internal static class AuditLogQueryExecutor
     /// <para>
     /// A row about a name stays where the page shows every name's alike (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>): it says nothing there
     /// of what the detail was learned from, and one that a filter leaves out would say which name a sealed record told of. A search does not,
-    /// which the page shows with no name's number.
+    /// which the page shows with no name's number, nor the row of a name that only sealed records are of, which it shows as theirs.
     /// </para>
     /// </summary>
     private static IQueryable<AuditLogReadModel> WithoutSealed(
@@ -1395,6 +1412,7 @@ internal static class AuditLogQueryExecutor
         var (incidents, arrests) = (Of(RestrictableRecordTypes.Incident), Of(RestrictableRecordTypes.Arrest));
         var (citations, contacts) = (Of(RestrictableRecordTypes.Citation), Of(RestrictableRecordTypes.FieldContact));
         var (agencyId, sayingNumber) = (closed.AgencyId, closed.SayingNumber);
+        var (names, nameNumbers) = (closed.NameIds, closed.NameNumbers);
         // From the lists themselves, which are found by the record: each row's own would be asked for one row at a time.
         var searches = db.AuditLogReadModels.Where(TellsOfFinds).SelectMany(r => r.Subjects, (r, s) => new { r.AgencyId, Found = s })
             .Where(f => (f.Found.RecordId != null && ids.Contains(f.Found.RecordId.Value))
@@ -1413,13 +1431,15 @@ internal static class AuditLogQueryExecutor
                      || (x.RecordType == RestrictableRecordTypes.Arrest && arrests.Contains(x.RecordNumber.Value))
                      || (x.RecordType == RestrictableRecordTypes.Citation && citations.Contains(x.RecordNumber.Value))
                      || (x.RecordType == RestrictableRecordTypes.FieldContact && contacts.Contains(x.RecordNumber.Value))))
+            && (x.RecordType != AuditSubjects.Name || x.RecordNumber == null || !nameNumbers.Contains(x.RecordNumber.Value))
             && !searches.Contains(x.Id) && !lists.Contains(x.Id) && (x.CorrelationId == null || !requests.Contains(x.CorrelationId.Value))
             && !sayingNumber.Contains(x.Id);
         var stays = AskedBy(closed.Reader);
         if (pseudonyms.WithholdsNameRows)
         {
             var filedUnderAFind = AuditLogNameRows.FiledUnderWhatTheyFound;
-            stays = Either(stays, Both(AuditLogNameRows.AboutAName(db), x => !filedUnderAFind.Contains(x.EventType)));
+            stays = Either(stays, Both(AuditLogNameRows.AboutAName(db), x => !filedUnderAFind.Contains(x.EventType) && !names.Contains(x.AggregateId)
+                && (x.RecordType != AuditSubjects.Name || x.RecordNumber == null || !nameNumbers.Contains(x.RecordNumber.Value))));
         }
         return (stays, namesNone);
     }
@@ -1436,14 +1456,15 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// What names <paramref name="seals"/>, the sealed records closed to <paramref name="access"/>, and which of the rows they may see (<paramref name="visible"/>) say the number of
-    /// one; null when there is no such record, as there hardly ever is.
+    /// one; null when there is no such record and no name that one alone closed, as there hardly ever is.
     /// </summary>
     private static async Task<SealedNames?> SealedNamesAsync(
         IApplicationDbContext db, IQueryable<AuditLogReadModel> visible, List<Guid> seals, RecordAccess access, CancellationToken cancellationToken)
     {
-        if (seals.Count == 0)
+        var names = await NamesOnSealedRecords.ClosedToAsync(db, access, cancellationToken);
+        if (seals.Count + names.Count == 0)
             return null;
-        List<Guid> ids = [.. seals];
+        List<Guid> ids = [.. seals, .. names];
         var numbers = await SealedNumbersAsync(db, ids, cancellationToken);
         var asked = numbers.Select(n => n.Number).Distinct().ToList();
         // Those filtered by a number, nearly none of the reads of the log, and by whose is told from the text of each: to look for each sealed
@@ -1485,7 +1506,8 @@ internal static class AuditLogQueryExecutor
         ids.AddRange(filings);
         return new SealedNames(ids, written, access.AgencyId,
             numbers.Where(n => n.AgencyId == access.AgencyId).ToLookup(n => n.Type, n => n.Number),
-            [.. FilteredByOneOf(numbers, reads, access), .. NamingOneOf(numbers, naming.Select(n => (n.Id, n.RecordType, n.Number)))], access.UserId);
+            [.. FilteredByOneOf(numbers, reads, access), .. NamingOneOf(numbers, naming.Select(n => (n.Id, n.RecordType, n.Number)))], access.UserId,
+            [.. names], numbers.Where(n => n.Type == AuditSubjects.Name).Select(n => n.Number).ToList());
     }
 
     /// <param name="recordType">Only records of this type; null for every type.</param>

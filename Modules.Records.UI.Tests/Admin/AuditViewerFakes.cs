@@ -66,5 +66,6 @@ internal static class AuditStatuses
         [new AuditLogStatus("access:j:a", "the agency's access log", Guid.Empty, Guid.Empty, alerts.Length == 0,
             120, Checked.AddMinutes(-1), 118, Checked.AddHours(-6), Checked.AddDays(-2), null, [], [])],
         [new AuditSharedLogStatus("The jurisdiction's change log", true)],
-        alerts);
+        alerts,
+        ShowsEntryNumbers: true);
 }

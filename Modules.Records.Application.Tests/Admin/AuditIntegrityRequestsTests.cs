@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert;
 using Modules.Records.Application.Admin.Commands.VerifyAuditIntegrity;
@@ -47,7 +48,7 @@ public sealed class AuditIntegrityRequestsTests
         var own = Assert.Single(view.Logs);
         Assert.Equal(Own, own.ChainId);
         Assert.Empty(own.OpenBreaks);
-        Assert.Equal(3L, Assert.Single(own.AcknowledgedBreaks).Sequence);
+        Assert.Single(own.AcknowledgedBreaks);
         // An acknowledged break no longer counts against the log; its open alert does.
         Assert.False(own.Healthy);
         var alert = Assert.Single(view.Alerts);
@@ -75,10 +76,41 @@ public sealed class AuditIntegrityRequestsTests
         Assert.Null(Assert.Single(reader.Alerts).Detail);
         Assert.NotNull(log.AcknowledgedBreaks.Single().AcknowledgedUtc);
 
-        var manager = AuditStatusViews.For(scope, snapshot, managesAudit: true);
+        var manager = AuditStatusViews.For(scope, snapshot, new Reader(Permissions.AuditRead, Permissions.AuditManage));
         var managed = Assert.Single(manager.Logs);
         Assert.Equal(("A known exception, checked.", User), (managed.AcknowledgedBreaks.Single().AcknowledgedReason, managed.AcknowledgedBreaks.Single().AcknowledgedByUserId));
         Assert.Equal("Seen.", Assert.Single(manager.Alerts).Detail);
+    }
+
+    [Fact]
+    public void Only_a_custodian_of_records_is_told_how_many_entries_the_log_has()
+    {
+        AuditStatusView Shown(long entries, params string[] permissions) => AuditStatusViews.For(AuditIntegrityScope.Agency(Jurisdiction, Agency),
+            new AuditIntegritySnapshot(Now, 1,
+                [Chain(Own, Break(Own, entries - 1, acknowledged: true), Break(Own, entries)) with { SealedThrough = entries, VerifiedThrough = entries, PurgedThrough = 2 }], [], Now),
+            new Reader(permissions));
+
+        var custodian = Shown(40, Permissions.AuditRead, Permissions.RestrictedSealed);
+        var log = Assert.Single(custodian.Logs);
+        Assert.True(custodian.ShowsEntryNumbers);
+        Assert.Equal((40L, 40L, 2L, 40L, 39L), (log.SealedThrough, log.VerifiedThrough, log.PurgedThrough, log.OpenBreaks.Single().Sequence, log.AcknowledgedBreaks.Single().Sequence));
+
+        // Whoever holds everything else: an attempt that wrote two entries reads as one that wrote one, what the entries are of or not.
+        var everythingElse = Permissions.All.Except([Permissions.RestrictedSealed]).ToArray();
+        static string Text(AuditStatusView view) => System.Text.Json.JsonSerializer.Serialize(view);
+        static string WithoutIds(string text) => System.Text.RegularExpressions.Regex.Replace(text, "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "id");
+        Assert.Equal(WithoutIds(Text(Shown(41, everythingElse))), WithoutIds(Text(Shown(42, everythingElse))));
+        var other = Assert.Single(Shown(42, everythingElse).Logs);
+        Assert.Equal((null, null, null), (other.SealedThrough, other.VerifiedThrough, other.PurgedThrough));
+        Assert.All(other.OpenBreaks.Concat(other.AcknowledgedBreaks), b => Assert.Equal((null, null), (b.Sequence, b.ThroughSequence)));
+        Assert.NotNull(other.VerifiedUtc);
+    }
+
+    private sealed class Reader(params string[] permissions) : ICurrentUserContext
+    {
+        public Guid GetUserId() => User;
+        public bool IsInRole(string role) => false;
+        public bool HasPermission(string permission) => permissions.Contains(permission);
     }
 
     [Fact]
@@ -92,6 +124,8 @@ public sealed class AuditIntegrityRequestsTests
         var view = AuditStatusViews.For(AuditIntegrityScope.Everything, snapshot);
 
         Assert.Equal([Own, Others, Records], view.Logs.Select(l => l.ChainId));
+        Assert.True(view.ShowsEntryNumbers);
+        Assert.All(view.Logs, l => Assert.NotNull(l.SealedThrough));
         var own = view.Logs[0];
         Assert.True(Assert.Single(own.OpenBreaks).RecordAltered);
         Assert.Empty(own.AcknowledgedBreaks);
