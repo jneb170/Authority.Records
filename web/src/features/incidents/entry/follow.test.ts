@@ -96,6 +96,9 @@ describe('answersToFollow', () => {
       expect(answersToFollow(fraud({ property: stolen(code) }), nowhere)).toEqual(now);
     const besideTheft = [offense('o1', '26B', {}, '1'), offense('o2', '23A')];
     expect(answersToFollow(fraud({ offenses: besideTheft, property: stolen('09') }), nowhere)).toEqual([]);
+    // Nor beside a burglary: a card stolen from a house does not say that it was used.
+    const besideBurglary = [offense('o1', '26B', {}, '1'), offense('o2', '220')];
+    expect(answersToFollow(fraud({ offenses: besideBurglary, property: stolen('09') }), nowhere)).toEqual([]);
   });
 
   it('empties "not suspected of using" where a phone or a computer was the means', () => {
