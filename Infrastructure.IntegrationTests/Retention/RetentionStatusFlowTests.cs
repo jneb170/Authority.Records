@@ -433,6 +433,14 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
             await db.IncidentArrestLinks.Where(l => l.ArrestId == other).ExecuteUpdateAsync(s => s.SetProperty(l => l.ReportAsArrestee, true));
         Assert.Equal("PeriodEnded", (await OfIncidentAsync(uncleared)).Standing);
 
+        // A citation clears only once it has been issued.
+        var cited = await IncidentAsync(EightYears + 10, "13B");
+        var citation = await CitationAsync(EightYears + 10, OffenseLevel.MisdemeanorUnspecified, cited);
+        AssertKept(await OfIncidentAsync(cited));
+        await using (var db = CreateDb())
+            await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsIssued, true));
+        Assert.Equal("PeriodEnded", (await OfIncidentAsync(cited)).Standing);
+
         var exceptional = await IncidentAsync(EightYears + 10, "13B");
         await using (var db = CreateDb())
             await db.Incidents.Where(i => i.Id == exceptional).ExecuteUpdateAsync(s => s.SetProperty(i => i.ExceptionalClearance, "A"));
