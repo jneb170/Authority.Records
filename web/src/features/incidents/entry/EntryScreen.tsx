@@ -540,10 +540,10 @@ function EntryForm({
   const contextOf = (
     all: readonly StagedPerson[],
     premiseType = location.value ? place.data?.premiseTypeCode : undefined,
-    ofType = typeCharge,
+    noneFilled = noOffense,
   ): FillContext => ({
     placePremiseType: premiseType || undefined,
-    noOffense: noOffenseWith(ofType),
+    noOffense: noneFilled,
     reportsCargoTheft: settings.nibrsReportsCargoTheft === true,
     typeKind: type.kind,
     victimRefs: inRole(roleValues.victim, all).map((p) => p.ref),
@@ -742,7 +742,11 @@ function EntryForm({
                 ),
                 victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
               },
-              contextOf(with_.people ?? people, premiseType, keepsChargeWith(answers) ? putOn : undefined),
+              contextOf(
+                with_.people ?? people,
+                premiseType,
+                noOffenseWith(keepsChargeWith(answers) ? putOn : undefined),
+              ),
             ),
           }
         : undefined,
@@ -926,25 +930,32 @@ function EntryForm({
   };
 
   const vehicleDates = { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) };
-  const vehicleWrong = isVehicle && putsVehicle ? vehicleProblems(crimeAnswers, vehicleDates) : {};
-  const vehicleRole = isVehicle && putsVehicle ? missingVehicleRole(crimeAnswers, vehicleRoleIds) : undefined;
-  /** The vehicle holds any save while something of it is wrong, as an item does, and while the agency has no role for it. */
-  const heldByVehicle = () => {
+  const wrongOf = (a: CrimeAnswers) => (isVehicle && putsVehicle ? vehicleProblems(a, vehicleDates) : {});
+  const lacksRoleFor = (a: CrimeAnswers) =>
+    isVehicle && putsVehicle ? missingVehicleRole(a, vehicleRoleIds) : undefined;
+  const vehicleWrong = wrongOf(crimeAnswers);
+  const vehicleRole = lacksRoleFor(crimeAnswers);
+  /**
+   * The vehicle holds any save while something of it is wrong, as an item does, and while the agency has no role for it: the one on
+   * file that a question was answered with, too, which may be of another kind than the one typed.
+   */
+  const heldByVehicle = (a: CrimeAnswers) => {
+    const wrong = wrongOf(a);
+    const role = lacksRoleFor(a);
     setVehicleChecked(isVehicle);
     setVehicleRefused({});
-    if (Object.keys(vehicleWrong).length > 0) {
-      focusVehicle(vehicleWrong);
+    if (Object.keys(wrong).length > 0) {
+      focusVehicle(wrong);
       return true;
     }
-    setVehicleRoleHeld(vehicleRole !== undefined);
-    if (vehicleRole) focusWhenPresent(() => document.getElementById(vehicleRoleHoldId));
-    return vehicleRole !== undefined;
+    setVehicleRoleHeld(role !== undefined);
+    if (role) focusWhenPresent(() => document.getElementById(vehicleRoleHoldId));
+    return role !== undefined;
   };
 
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
     if (!crime) return false;
-    if (heldByVehicle()) return true;
     // Not one left from before "nothing was taken": the page says that it is not saved.
     const held = savesItems(crime, crimeAnswers) && holdsTypedItem(typingItem);
     setItemHeld(held);
@@ -981,6 +992,30 @@ function EntryForm({
     return false;
   };
 
+  /** What the questions were answered with goes on the page. */
+  const take = (answered: Answered) => {
+    const { people: joined, items, vehicle } = answered;
+    if (joined) {
+      setPeople(joined);
+      setCrimeAnswers((a) => ({
+        ...a,
+        ...joinedAssault(a, joined),
+        victimTypes: joinedVictimTypes(a.victimTypes, joined),
+      }));
+      violence.join(joined);
+    }
+    if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
+    if (items && crime) setCrimeAnswers((a) => withItems(crime, a, items));
+    if (vehicle)
+      setCrimeAnswers((a) => ({
+        ...a,
+        vehicleOnFile: vehicle.vehicleOnFile,
+        newVehicle: vehicle.newVehicle,
+        vehicleKind: vehicle.vehicleKind,
+      }));
+    if (answered.withoutType) setWithoutType(true);
+  };
+
   /** `answered`: what the questions of a refused save, or its refusal, were answered with, not on the page before this. */
   const save = (then: 'draft' | 'finish', answered: Answered = {}) =>
     handleSubmit(
@@ -997,6 +1032,14 @@ function EntryForm({
           context = contextOf(people, await premiseTypeOfPlace());
           inFlight.current = false;
           setBusy(undefined);
+        }
+        if (heldByVehicle(answered.vehicle ?? crimeAnswers)) {
+          // What holds it is said of the vehicle on the page, so the one answered is there first, and nothing is asked again.
+          if (answered.vehicle) {
+            take(answered);
+            setQuestions(undefined);
+          }
+          return;
         }
         if (heldByCrime(then, answered.items ?? savedItems, context)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
@@ -1019,28 +1062,7 @@ function EntryForm({
             : []),
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
-        const joined = answered.people;
-        if (joined) {
-          setPeople(joined);
-          setCrimeAnswers((a) => ({
-            ...a,
-            ...joinedAssault(a, joined),
-            victimTypes: joinedVictimTypes(a.victimTypes, joined),
-          }));
-          violence.join(joined);
-        }
-        if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
-        const { items } = answered;
-        if (items && crime) setCrimeAnswers((a) => withItems(crime, a, items));
-        const { vehicle } = answered;
-        if (vehicle)
-          setCrimeAnswers((a) => ({
-            ...a,
-            vehicleOnFile: vehicle.vehicleOnFile,
-            newVehicle: vehicle.newVehicle,
-            vehicleKind: vehicle.vehicleKind,
-          }));
-        if (answered.withoutType) setWithoutType(true);
+        take(answered);
         await send(then, answered);
       },
       () => setFailedSaves((n) => n + 1),

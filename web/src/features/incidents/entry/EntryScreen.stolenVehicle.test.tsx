@@ -502,6 +502,67 @@ describe('the question about a new vehicle', () => {
     expect(sent[1]?.offenses.map((o) => o.offenseCode)).toEqual(['240']);
   });
 
+  /** The same question, where the vehicle on file is of this kind. */
+  const duplicateOfKind = (vehicleTypeCode: string) => {
+    const asked = duplicate();
+    const [vehicle] = (asked.problem as unknown as { vehicles: { matches: Record<string, unknown>[] }[] }).vehicles;
+    Object.assign(vehicle?.matches[0] ?? {}, { vehicleTypeCode });
+    return asked;
+  };
+
+  it('fills in no offense where the vehicle on file takes the type’s charge off, and only one of another offense is left', async () => {
+    refusals = [duplicateOfKind('Trailer')];
+    mount();
+    await typeNew();
+    await kindOf('Automobile');
+    const charges = screen.queryByRole('button', { name: /Charges$/ });
+    if (charges) await user.click(charges);
+    await user.type(await screen.findByRole('combobox', { name: 'Add an offense' }), 'mis');
+    await user.click(await screen.findByRole('option', { name: /^Criminal mischief/ }));
+    await saveDraft();
+    await user.click(await screen.findByRole('button', { name: /^Use/ }));
+    await user.click(button(/^Save the report|^Save/));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]?.offenses.map((o) => o.offenseCode)).toEqual(['240']);
+    expect(sent[1]?.chargeIds).toEqual(['c-mischief']);
+    expect(sent[1]?.offenses).toEqual([]);
+  });
+
+  it('asks for the motor of the vehicle on file before the value typed is left out', async () => {
+    refusals = [duplicateOfKind('Other')];
+    mount();
+    await typeNew();
+    await kindOf('Automobile');
+    await choose('Did they take the vehicle?', 'Yes');
+    await user.type(screen.getByRole('textbox', { name: 'Value of the vehicle, in dollars' }), '900');
+    await saveDraft();
+    await user.click(await screen.findByRole('button', { name: /^Use/ }));
+    await user.click(button(/^Save the report|^Save/));
+    const motor = await screen.findByRole('radiogroup', { name: 'Does it drive on land by its own motor?' });
+    expect(motor).toHaveAccessibleDescription(/the value and where it was found are saved with it/);
+    await waitFor(() => expect(motor.contains(document.activeElement)).toBe(true));
+    expect(sent).toHaveLength(1);
+    await choose('Does it drive on land by its own motor?', 'No');
+    const body = await saveDraft(2);
+    expect(body.vehicles?.[0]).toMatchObject({ vehicleId: 'veh-9', roles: [{ roleId: 'id-VictimVehicle' }] });
+    expect(body.property?.[0]?.roles).toEqual([{ roleId: 'id-7', facts: { value: 900, isValueUnknown: false } }]);
+  });
+
+  it('holds the save where the agency has no role for the vehicle on file', async () => {
+    refusals = [duplicateOfKind('Trailer')];
+    roleLists = { VehicleInvolvementRole: [] };
+    mount();
+    await typeNew();
+    await kindOf('Automobile');
+    await choose('Did they take the vehicle?', 'Yes');
+    await saveDraft();
+    await user.click(await screen.findByRole('button', { name: /^Use/ }));
+    await user.click(button(/^Save the report|^Save/));
+    const held = await screen.findByText(/vehicle roles has none for a victim’s vehicle/);
+    await waitFor(() => expect(held).toHaveFocus());
+    expect(sent).toHaveLength(1);
+  });
+
   it('says that it is another vehicle and why, and why its VIN is right, where those are asked', async () => {
     refusals = [duplicate({ reasonRequired: true, vinWarnings: ['CHECK_DIGIT'] })];
     mount();
