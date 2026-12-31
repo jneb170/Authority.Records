@@ -57,6 +57,9 @@ internal sealed partial class CourtOrderRemoval(
     private bool _planned;
     private bool _deleted;
 
+    /// <summary>Which names the records that this changes or takes away closed to somebody, read before anything is deleted (PR 7b-4).</summary>
+    private IReadOnlyList<JuvenileOnlyNames.Closing> _closings = [];
+
     /// <summary>What the journal will say of the agency's other orders that this removal left with no record.</summary>
     private IReadOnlyList<CourtOrderReductionNote> _endings = [];
 
@@ -600,7 +603,8 @@ internal sealed partial class CourtOrderRemoval(
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
         var sealedOnes = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => records.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+            .Where(r => records.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord)
+            .Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
         return lines.Where(l => sealedOnes.Contains(l.RecordId) || (incidentOf.TryGetValue(l.RecordId, out var incident) && sealedOnes.Contains(incident)))
             .Select(l => l.Id).ToHashSet();
     }
@@ -637,6 +641,12 @@ internal sealed partial class CourtOrderRemoval(
             throw new InvalidOperationException("Only a plan with nothing in its way is carried out, and once.");
         _deleted = true;
         _numbers = await NumbersAsync(cancellationToken);
+        _closings = await JuvenileOnlyNames.ClosingsAsync(db,
+            [
+                .. _survivors.Incidents.Concat(_taken.Ids("Incidents")).Select(id => (RestrictableRecordTypes.Incident, id)),
+                .. _survivors.Arrests.Concat(_taken.Ids("Arrests")).Select(id => (RestrictableRecordTypes.Arrest, id)),
+                .. _survivors.Citations.Concat(_taken.Ids("Citations")).Select(id => (RestrictableRecordTypes.Citation, id)),
+            ], order.WereSealed, cancellationToken);
 
         // The database lets a typed word of a chain of custody change only in a transaction that says it carries out an order, and only to a text
         // with a redaction's mark (roadmap 1.11, D6; 1.20 PR 4d-2): said for the edits alone.
@@ -682,7 +692,9 @@ internal sealed partial class CourtOrderRemoval(
         await ForgetReviewsAsync(cancellationToken);
         var emptied = await EmptyAuditAsync(cancellationToken);
 
+        var names = _lines.Where(l => l.RecordType == CourtOrders.NameRecord).Select(l => l.Id).ToHashSet();
         var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
+            .Where(r => !(names.Contains(r.Line) && CourtOrderStoreRules.SaysForWhomANameIsClosed(r.Table)))
             .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))
             .GroupBy(x => x).ToDictionary(g => g.Key, g => (Found: g.Count(), Cleared: g.Count()));
         foreach (var (at, found) in _notCleared)
@@ -818,6 +830,15 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var id in _survivors.Citations)
             touched.Add(RestrictableRecordTypes.Citation, id, contributed: false);
         touched.NameIds.UnionWith(_survivors.Names);
+        // A name that a record closed which is gone, or which it is not on any more, stays closed by itself: destroying what a court had sealed, or a child's arrest,
+        // would otherwise show everybody whom it was of (PR 7b-4; as for a field contact, roadmap 1.17 D20). A live record that does not close the name opens it.
+        foreach (var closing in await JuvenileOnlyNames.EndedAsync(db, _closings, cancellationToken))
+            foreach (var name in closing.Keep.Where(id => !_taken.Has("Names", id)))
+            {
+                touched.NameIds.Add(name);
+                touched.ClosedByDisposed[name] = (closing.JurisdictionId, closing.AgencyId,
+                    closing.Restrictions | (touched.ClosedByDisposed.TryGetValue(name, out var also) ? also.Restrictions : RecordRestrictions.None));
+            }
         if (touched.Any)
             await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken, countOnly: true);
     }

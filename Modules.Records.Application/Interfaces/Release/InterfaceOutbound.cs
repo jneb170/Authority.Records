@@ -61,10 +61,11 @@ public static class InterfaceOutbound
     /// is left out. Few enough at a time that their ids fit in one query.
     /// </summary>
     /// <param name="records">Each record, and what of it the connection was handed before.</param>
+    /// <param name="told">For a report that a person reads: the facts as that person may be told them (<see cref="InterfaceReleaseReading.AsToldTo"/>). Never for what is sent.</param>
     internal static async Task<IReadOnlyDictionary<Guid, InterfacePrepared>> PrepareAsync(
         IApplicationDbContext db, ICaseAssigneeDirectory agencies, InterfaceConnection connection, IInterfaceConnector connector,
         InterfaceMessageType messageType, ArrestForBookingConditions conditions, IReadOnlyDictionary<Guid, InterfaceHandedOver> records,
-        CancellationToken cancellationToken, IReadOnlySet<string>? heldBackFields = null)
+        CancellationToken cancellationToken, IReadOnlySet<string>? heldBackFields = null, Func<InterfaceReleaseFacts, InterfaceReleaseFacts>? told = null)
     {
         RequireArrestForBooking(connector, messageType);
         using var system = SystemAccess.Begin();
@@ -80,8 +81,9 @@ public static class InterfaceOutbound
                     voided[id] = cancelled;
 
         var prepared = new Dictionary<Guid, InterfacePrepared>();
-        foreach (var state in await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, records.Keys.ToList(), cancellationToken))
+        foreach (var stands in await ArrestForBookingReader.StatesAsync(db, settings, connection.AgencyId, records.Keys.ToList(), cancellationToken))
         {
+            var state = told is null ? stands : stands with { Facts = told(stands.Facts) };
             var id = state.Facts.RecordId;
             if (await OfAsync(state, sources.GetValueOrDefault(id), voided.GetValueOrDefault(id), records[id]) is { } made)
                 prepared[id] = made;

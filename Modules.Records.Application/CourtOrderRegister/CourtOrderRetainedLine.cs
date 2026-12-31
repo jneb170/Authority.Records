@@ -76,7 +76,10 @@ public sealed record SetCourtOrderRetainedLineReviewCommand(Guid Id, Guid? Expec
 /// Asks for the end of a retained line (D16): what lifts the retention came about, so the record goes back into ordinary use. Nothing changes until a second
 /// custodian of records confirms it (<see cref="ConfirmCourtOrderRetainedLineEndCommand"/>, D32). Asked again while one waits, it takes that one's place.
 /// </summary>
-/// <param name="EndAs">Lifted. Removed is refused by name until a retained record can be removed from here (PR 7b-4).</param>
+/// <param name="EndAs">
+/// Lifted. Removed is refused by name: a record that has to go is destroyed by an order of its own, logged from the line (<see cref="LogCourtOrderCommand"/>, PR 7b-4),
+/// and the line ends when that one is carried out.
+/// </param>
 /// <param name="Authority">What brings the ending about: the new arrest or charge, or the later order. It can tell of the person, so the trail leaves it out.</param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -100,8 +103,9 @@ public sealed record ConfirmCourtOrderRetainedLineEndCommand(Guid Id, Guid Versi
 
 /// <summary>
 /// What waits for a custodian of records on the records the agency keeps closed (B3 (3)): the lines whose day to look again has come, those whose end is
-/// asked for and waits for its second person, those whose end a restored backup lost (B6), and those whose person a new arrest or citation matches, as
-/// the order's own search matches (D8). Nobody else is shown it. The row names the orders, and no record (D21).
+/// asked for and waits for its second person, those whose end a restored backup lost (B6), those whose person a new arrest or citation matches, as
+/// the order's own search matches (D8), and those that an order to destroy the record waits for, or whose person a later order took out of it (PR 7b-4). Nobody
+/// else is shown it. The row names the orders, and no record (D21).
 /// </summary>
 [RequiresPermission(Permissions.RestrictedSealed)]
 [Audited(AuditKind.List)]
@@ -116,8 +120,11 @@ public sealed record GetCourtOrderRetainedLinesQuery : IRequest<IReadOnlyList<Co
 /// How many arrests and citations the order's search finds now that nobody decided on: entered since, and matching its person. Of an order that is reduced, those of
 /// the person whose record is kept closed that were entered since it was carried out, one that was set aside before the order was verified among them.
 /// </param>
+/// <param name="PersonOut">A later order took the person out of the record, which stays closed for nobody: a custodian ends the line as lifted.</param>
+/// <param name="Removal">The order logged from the line to destroy its record, until it is carried out; null when none waits.</param>
 public sealed record CourtOrderRetainedLineItemDto(
-    Guid OrderId, string Number, Guid LineId, int Line, DateOnly? ReviewOn, bool ReviewDue, bool EndWaits, bool EndToRepeat, int NewMatches) : IAuditSubject
+    Guid OrderId, string Number, Guid LineId, int Line, DateOnly? ReviewOn, bool ReviewDue, bool EndWaits, bool EndToRepeat, int NewMatches,
+    bool PersonOut = false, CourtOrderRemovalWaitingDto? Removal = null) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.CourtOrder, OrderId);
 }
@@ -174,7 +181,7 @@ internal static class CourtOrderRetainedLines
         CancellationToken cancellationToken)
     {
         if (currentUser.IsDemoUser)
-            throw new DomainException(CourtOrderRules.DemoCode, "A retained record cannot be given back in the demo: every visitor shares its records.");
+            throw new DomainException(CourtOrderRules.DemoCode, "What becomes of a retained record cannot be decided in the demo: every visitor shares its records.");
         CourtOrderRules.RequireAgency(tenant);
         var access = db.Access;
         if (access.SealedRecordsHidden)
@@ -187,6 +194,61 @@ internal static class CourtOrderRetainedLines
         await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, lineId, cancellationToken);
         return order;
     }
+
+    /// <summary>
+    /// The refusals of an order logged to destroy the record of the line <paramref name="lineId"/> (PR 7b-4): the demo's, that the agency has no custodian of records, and
+    /// for anybody who is none, or cannot open the record, the words of an order that is not there, whether or not there is such a line. For a custodian then what
+    /// the line itself says against it (<see cref="CourtOrder.EnsureRetainedLineCanBeRemoved"/>), and that another order to destroy the record waits already.
+    /// Nothing is written on the line's order: whoever else reads that one finds it as it was.
+    /// </summary>
+    public static async Task RequireRemovableAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, IRecordsCustodians custodians, ITenantProvider tenant, Guid lineId, CancellationToken cancellationToken)
+    {
+        var orderId = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => o.ScopeLines.Any(l => l.Id == lineId)).Select(o => o.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        var order = await FindAsync(db, currentUser, custodians, tenant, orderId, lineId, cancellationToken);
+        order.EnsureRetainedLineCanBeRemoved(lineId);
+        await RequireNoRemovalWaitsAsync(db, lineId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses the end of a line as lifted, or another order to destroy its record, while one logged from it is not carried out: the paper that order is worked
+    /// by says that the record goes. Only a custodian of records gets this far, and the words name no number all the same.
+    /// </summary>
+    public static async Task RequireNoRemovalWaitsAsync(IApplicationDbContext db, Guid lineId, CancellationToken cancellationToken)
+    {
+        if ((await RemovalsWaitingAsync(db, db.Access, [lineId], cancellationToken)).Count > 0)
+            throw new DomainException("court-order.status", "An order to destroy this record, logged from this line, is not carried out yet. Carry it out or withdraw it first.");
+    }
+
+    /// <summary>By line, the order logged from it to destroy its record that is still open and not carried out: the first, where two were logged at the same moment.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, CourtOrderRemovalWaitingDto>> RemovalsWaitingAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> lineIds, CancellationToken cancellationToken)
+    {
+        if (lineIds.Count == 0)
+            return new Dictionary<Guid, CourtOrderRemovalWaitingDto>();
+        var open = CourtOrders.OpenStatuses;
+        var waiting = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access)
+            .Where(o => o.OfRetainedLineId != null && lineIds.Contains(o.OfRetainedLineId.Value) && o.CarriedOutAtUtc == null && open.Contains(o.Status))
+            .OrderBy(o => o.Year).ThenBy(o => o.Number)
+            .Select(o => new { o.Id, o.Year, o.Number, LineId = o.OfRetainedLineId!.Value }).ToListAsync(cancellationToken);
+        return waiting.GroupBy(o => o.LineId).ToDictionary(g => g.Key, g => new CourtOrderRemovalWaitingDto(g.First().Id, CourtOrders.FormatNumber(g.First().Year, g.First().Number)));
+    }
+
+    /// <summary>The line that <paramref name="order"/> was logged from to destroy its record, with its order where the register still has it.</summary>
+    public static async Task<CourtOrderOfRetainedLineDto?> LineOfAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        if (order.OfRetainedLineId is not { } lineId)
+            return null;
+        var first = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access).FirstOrDefaultAsync(o => o.ScopeLines.Any(l => l.Id == lineId), cancellationToken);
+        return first is null
+            ? new CourtOrderOfRetainedLineDto(lineId, null, null, null)
+            : new CourtOrderOfRetainedLineDto(lineId, first.Id, first.DisplayNumber, InPlace(first).FindIndex(l => l.Id == lineId) + 1);
+    }
+
+    /// <summary>The lines of <paramref name="order"/> in their places on its page.</summary>
+    public static List<CourtOrderScopeLine> InPlace(CourtOrder order) => order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
 
     /// <summary>
     /// Refuses the end of a report's line while the line of one of its cases keeps that case closed. A case has no mark of its own: it is closed by its
@@ -224,7 +286,12 @@ public sealed class EndCourtOrderRetainedLineHandler(
     {
         var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
         order.EnsureRetainedLineVersion(request.ExpectedVersion);
-        await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
+        // Ended as removed is refused in its own words, whatever waits.
+        if (request.EndAs != CourtOrders.EndedAsRemoved)
+        {
+            await CourtOrderRetainedLines.RequireNoRemovalWaitsAsync(db, request.LineId, cancellationToken);
+            await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
+        }
         order.AskRetainedLineEnd(request.LineId, request.EndAs, request.Authority, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -259,6 +326,8 @@ public sealed class ConfirmCourtOrderRetainedLineEndHandler(
         order.EnsureRetainedLineVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.EnsureRetainedLineEndCanBeConfirmed(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser);
+        // An end is not asked for beside an order to destroy the record, nor such an order logged beside an end: this holds where both came at the same moment.
+        await CourtOrderRetainedLines.RequireNoRemovalWaitsAsync(db, request.LineId, cancellationToken);
         await CourtOrderRetainedLines.RequireCasesEndedAsync(db, order, request.LineId, cancellationToken);
 
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
@@ -307,11 +376,13 @@ public sealed class GetCourtOrderRetainedLinesHandler(IApplicationDbContext db, 
             .Where(o => o.CarriedOutAtUtc != null
                         && o.ScopeLines.Any(l => l.Disposition == CourtOrders.Retain && l.RetainClosed == true && l.DoneAtUtc != null && l.EndedAtUtc == null))
             .OrderBy(o => o.Year).ThenBy(o => o.Number).ToListAsync(cancellationToken);
+        var removals = await CourtOrderRetainedLines.RemovalsWaitingAsync(
+            db, access, orders.SelectMany(o => o.ScopeLines).Where(l => l.KeepsClosed).Select(l => l.Id).ToList(), cancellationToken);
         var items = new List<CourtOrderRetainedLineItemDto>();
         foreach (var order in orders)
         {
             var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-            var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+            var lines = CourtOrderRetainedLines.InPlace(order);
             // The order's own search, as it stands now (D8): an arrest or a citation that nobody decided on was entered since the order was carried out, since
             // none was undecided then. It matches the order's person, whose record every closed line of the order is. A reduced order has nobody to search for.
             var found = order.IsReduced
@@ -321,9 +392,11 @@ public sealed class GetCourtOrderRetainedLinesHandler(IApplicationDbContext db, 
             foreach (var line in lines.Where(l => l.KeepsClosed && readable.Contains(l.Id)))
             {
                 var due = line.ReviewOn is { } on && on <= today;
-                if (due || line.EndAskedAtUtc is not null || line.IsEndToRepeat || found > 0)
+                var removal = removals.GetValueOrDefault(line.Id);
+                if (due || line.EndAskedAtUtc is not null || line.IsEndToRepeat || found > 0 || line.IsPersonOut || removal is not null)
                     items.Add(new CourtOrderRetainedLineItemDto(
-                        order.Id, order.DisplayNumber, line.Id, lines.IndexOf(line) + 1, line.ReviewOn, due, line.EndAskedAtUtc is not null, line.IsEndToRepeat, found));
+                        order.Id, order.DisplayNumber, line.Id, lines.IndexOf(line) + 1, line.ReviewOn, due, line.EndAskedAtUtc is not null, line.IsEndToRepeat, found,
+                        line.IsPersonOut, removal));
             }
         }
         return items;

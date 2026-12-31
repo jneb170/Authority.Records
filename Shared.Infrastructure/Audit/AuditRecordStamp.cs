@@ -158,7 +158,7 @@ internal static class AuditRecordStamp
         var marked = new List<Guid>();
         foreach (var some in ids.Chunk(IdsPerQuery))
             marked.AddRange(await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-                .Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && some.Contains(r.RecordId))
+                .Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord && some.Contains(r.RecordId))
                 .Select(r => r.RecordId).ToListAsync(cancellationToken));
         if (marked.Count > 0)
             db.AddRange(row.MarkSealed(marked));

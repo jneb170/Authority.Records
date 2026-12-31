@@ -722,8 +722,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The active agency: only its records can show a juvenile-only name to the user.</summary>
     public Guid NameVisibilityAgencyId => NameVisibilityOff ? Guid.Empty : VisibilityAccess().AgencyId;
 
-    /// <summary>The record types the user can read, of which a juvenile-only name's record must be one.</summary>
-    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableRestrictableTypes];
+    /// <summary>The record types the user can read, of which a juvenile-only name's record must be one, and the name itself (<see cref="RecordAccess.NameOpeningTypes"/>).</summary>
+    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().NameOpeningTypes];
 
     /// <summary>The record types whose deleted records the user may see (D30).</summary>
     public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedRestrictableTypesSeen];

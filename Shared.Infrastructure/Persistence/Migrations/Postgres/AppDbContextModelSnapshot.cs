@@ -6861,6 +6861,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<long>("Number")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("OfRetainedLineId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("PersonForgottenAtUtc")
                         .HasColumnType("timestamp with time zone");
 

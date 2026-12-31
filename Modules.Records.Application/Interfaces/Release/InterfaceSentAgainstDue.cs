@@ -197,6 +197,8 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             .Where(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId && s.MessageTypeKey == type.Key
                         && s.RecordType == RestrictableRecordTypes.Arrest && page.Contains(s.RecordId))
             .ToDictionaryAsync(s => s.RecordId, cancellationToken);
+        // On the facts as the reader may be told them: an order that only a custodian of records finds would show by the arrest it holds back (1.20 PR 7b-4).
+        var access = db.Access;
         var prepared = new Dictionary<Guid, InterfacePrepared>();
         IReadOnlyList<Guid> toRead = page;
         for (var time = 0; time < Rereads && toRead.Count > 0; time++)
@@ -206,7 +208,7 @@ public sealed class GetInterfaceSentAgainstDueHandler(
             foreach (var (id, made) in await InterfaceOutbound.PrepareAsync(
                          db, agencies, connection, connector, type, ArrestForBookingConditions.Of(rule),
                          toRead.ToDictionary(id => id, id => states.TryGetValue(id, out var s) ? InterfaceHandedOver.Of(s) : InterfaceHandedOver.Nothing),
-                         cancellationToken, rule.HeldBackFields))
+                         cancellationToken, rule.HeldBackFields, facts => InterfaceReleaseReading.AsToldTo(access, facts)))
                 prepared[id] = made;
             toRead = prepared.Where(p => p.Value.ChangedMeanwhile).Select(p => p.Key).ToList();
         }
@@ -225,7 +227,6 @@ public sealed class GetInterfaceSentAgainstDueHandler(
                 otherDigest.Add((id, state));
         var differs = otherDigest.Select(d => d.Id).ToHashSet();
         var kept = await KeptAsync(connection.AgencyId, otherDigest.Select(d => d.State), cancellationToken);
-        var access = db.Access;
 
         foreach (var id in page)
         {

@@ -319,7 +319,8 @@ internal sealed class EvidenceHoldViews(
     /// report or its case (<see cref="CourtOrderRules.ReadableLinesAsync"/>, the one rule of what the page shows): a report with a victim whose name is kept from
     /// them, an arrest that lists such a victim, a line that was carried out on either, or one that names a person to somebody who reads no name records. Named
     /// beside the order, the hold would say what the page does not: that the order has a line on the report, whose own page then says by elimination whom the
-    /// pseudonym stands for. A report the reader may not see is told as "a related report" (D24), unless a victim's name is kept from them on it.
+    /// pseudonym stands for. A report the reader may not see is told as "a related report" (D24), unless a victim's name is kept from them on it. An order the
+    /// reader does not find at all, such as one to destroy a record that was kept closed (1.20 PR 7b-4), is told of on no report, seen or not.
     /// </summary>
     /// <param name="visibleReports">The reports of <paramref name="facts"/> that the reader may see.</param>
     private static async Task<IReadOnlySet<(Guid OrderId, Guid SourceId)>> OrderedUnsaidAsync(
@@ -345,7 +346,8 @@ internal sealed class EvidenceHoldViews(
                 db, db.Access, lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
             said.UnionWith(lines.Select(l => (order.Id, reportOf.GetValueOrDefault(l.RecordId, l.RecordId))));
         }
-        unsaid.UnionWith(ordered.Where(o => withheld.Contains(o.SourceId) || (visibleReports.Contains(o.SourceId) && !said.Contains((o.OrderId, o.SourceId))))
+        unsaid.UnionWith(ordered.Where(o => withheld.Contains(o.SourceId) || !orders.ContainsKey(o.OrderId)
+                                            || (visibleReports.Contains(o.SourceId) && !said.Contains((o.OrderId, o.SourceId))))
             .Select(o => (o.OrderId, o.SourceId)));
         return unsaid;
     }

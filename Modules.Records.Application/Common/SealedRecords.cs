@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Common;
 /// </summary>
 public static class SealedRecords
 {
-    /// <summary>Their ids, of every type and agency.</summary>
+    /// <summary>Their ids, of every type and agency. A name that stays closed by a mark of its own is no sealed record (roadmap 1.20 PR 7b-4).</summary>
     public static IQueryable<Guid> Ids(IApplicationDbContext db) =>
-        db.RestrictedRecords.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId);
+        db.RestrictedRecords.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord)
+            .Select(r => r.RecordId);
 }

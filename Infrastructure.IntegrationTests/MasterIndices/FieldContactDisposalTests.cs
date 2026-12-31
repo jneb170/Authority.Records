@@ -625,8 +625,10 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
     /// A name that another closed record says something of too is closed to the same people as before, whichever of the two is disposed of first: to
     /// whoever may see the one record and not the other as well.
     /// </summary>
-    [Fact]
-    public async Task A_name_on_two_closed_contacts_stays_closed_to_who_sees_only_the_other()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_on_two_closed_contacts_stays_closed_to_who_sees_only_the_other(bool informantFirst)
     {
         var name = await CreateNameAsync("Sample", "Twice");
         var (complaint, informant) = (await CreateAsync(Named(name)), await CreateAsync(Named(name)));
@@ -645,7 +647,7 @@ public sealed class FieldContactDisposalTests : FieldContactDisposalHarness
         }
         Assert.False((await SeenAsync()).SensitiveAlone);
 
-        foreach (var contact in new[] { complaint, informant })
+        foreach (var contact in informantFirst ? new[] { informant, complaint } : [complaint, informant])
         {
             As(Clerk);
             ActWith(With(RoleNames.Records, Permissions.RestrictedInternal, Permissions.RestrictedSensitive));

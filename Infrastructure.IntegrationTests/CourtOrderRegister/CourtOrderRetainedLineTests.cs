@@ -204,7 +204,7 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         AsClerk();
         Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order))).Code);
         AsCustodian();
-        // A retained record is not removed from here yet (PR 7b-4).
+        // A retained record is not removed from here: that takes an order of its own (PR 7b-4).
         Assert.Equal(CourtOrders.RetainedLineCode, (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order, CourtOrders.EndedAsRemoved))).Code);
         await AskEndAsync(order);
         var version = Guid.Parse((await GetAsync(order.OrderId)).Version);
