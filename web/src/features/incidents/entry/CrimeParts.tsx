@@ -19,6 +19,7 @@ import {
   asksPremises,
   asksTaken,
   attachedAhead,
+  biasAskedOf,
   biasKey,
   cargoAsked,
   codes,
@@ -50,6 +51,7 @@ import {
 } from './fills';
 import { asksCircumstances, asksWeaponAndInjury, holdsAssault, notAskedOf } from './assault';
 import { holdsBurglary } from './burglary';
+import { activityId, foundTitleId, holdsFound } from './found';
 import { hasNoValue, isPaperOrNumber, kindsOfFraud, type KindOfFraud } from './fraud';
 import { whatTheyDidId } from './AssaultParts';
 import { premisesId } from './BurglaryParts';
@@ -144,7 +146,19 @@ const outcomeAskedBy: Record<Exclude<Crime, 'Assault'>, string> = {
   Vandalism: 'List what was damaged, above.',
   Fraud: 'Answer “Did they get the money or the goods?” above.',
   StolenVehicle: 'Answer “Did they take the vehicle?” above.',
+  DrugsOrWeapon: 'List what was found, above.',
 };
+
+/** The question about who did it, and who it is asked of: whoever had what was found, or whoever did it. */
+const didItLabels = {
+  asks: 'Do we know who did it?',
+  nobody: 'Nobody saw anyone',
+};
+const hadItLabels = {
+  asks: 'Do we know who had it?',
+  nobody: 'Nobody was there, and nobody was seen',
+};
+export const whoLabels = (crime: Crime) => (crime === 'DrugsOrWeapon' ? hadItLabels : didItLabels);
 
 /** Property losses (data element 14), as the block names them. */
 const stolenLoss = '7';
@@ -683,6 +697,7 @@ const kindQuestions: Partial<Record<Crime, { id: string; asks: string }>> = {
   Assault: { id: whatTheyDidId, asks: 'What did they do?' },
   Fraud: { id: kindOfFraudId, asks: 'What kind of fraud?' },
   StolenVehicle: { id: ownMotorId, asks: ownMotorQuestion },
+  DrugsOrWeapon: { id: foundTitleId, asks: 'What was found' },
 };
 
 /** The question that holds the save, by the field that asks it: after a bias "Yes" that is the kind of bias. */
@@ -698,6 +713,8 @@ export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: Cr
       return forceId;
     case 'premises':
       return premisesId;
+    case 'activity':
+      return activityId(question.offenseCode);
     case 'victimType':
       return victimTypeId(question.personRef);
     case 'bias':
@@ -812,16 +829,18 @@ export function StateBlock({
               </strong>{' '}
               {mark('offense')}
               <span className={own.quiet}>
-                {crime === 'VehicleBurglary'
-                  ? ' Follows “Was it attached to the car?”.'
-                  : crime === 'StolenVehicle' && answers.vehicleKind !== 'Other' && code !== vehicleTheft
-                    ? ' Follows “Kind of vehicle”: the state report counts one of this kind as a theft, and no motor vehicle.'
-                    : ctx.typeKind ||
-                        crime === 'Burglary' ||
-                        crime === 'Vandalism' ||
-                        (crime === 'StolenVehicle' && answers.vehicleKind !== 'Other')
-                      ? ' Follows from the type.'
-                      : ` Follows “${kindQuestion}”.`}
+                {crime === 'DrugsOrWeapon'
+                  ? ' Follows “What was found”.'
+                  : crime === 'VehicleBurglary'
+                    ? ' Follows “Was it attached to the car?”.'
+                    : crime === 'StolenVehicle' && answers.vehicleKind !== 'Other' && code !== vehicleTheft
+                      ? ' Follows “Kind of vehicle”: the state report counts one of this kind as a theft, and no motor vehicle.'
+                      : ctx.typeKind ||
+                          crime === 'Burglary' ||
+                          crime === 'Vandalism' ||
+                          (crime === 'StolenVehicle' && answers.vehicleKind !== 'Other')
+                        ? ' Follows from the type.'
+                        : ` Follows “${kindQuestion}”.`}
               </span>
             </Dd>
           </div>
@@ -839,7 +858,13 @@ export function StateBlock({
             <dt>Offense</dt>
             <Dd standIn>
               {why === 'kind' ? (
-                <span className={own.quiet}>Answer “{kindQuestion}” above.</span>
+                <span className={own.quiet}>
+                  {crime === 'DrugsOrWeapon'
+                    ? listsItems
+                      ? 'List what was found, above: each kind is an offense of its own.'
+                      : 'Your roles don’t let you list what was found. Choose the offense in the report’s NIBRS part once it is saved.'
+                    : `Answer “${kindQuestion}” above.`}
+                </span>
               ) : (
                 <>
                   <strong>None filled in.</strong>{' '}
@@ -852,10 +877,13 @@ export function StateBlock({
               )}
               {crime !== 'Assault' &&
                 why !== 'kind' &&
-                (answersAboutOffense(answers) || (crime === 'Burglary' && holdsBurglary(answers))) && (
+                (answersAboutOffense(answers) ||
+                  (crime === 'Burglary' && holdsBurglary(answers)) ||
+                  (crime === 'DrugsOrWeapon' && holdsFound(answers))) && (
                   <span className={own.stateLine}>
-                    What you answered about the offense ({crime === 'Burglary' && 'how they got in, '}the kind of place,
-                    bias and the rest) is not saved while it is so. It is back when{' '}
+                    What you answered about the offense ({crime === 'Burglary' && 'how they got in, '}
+                    {crime === 'DrugsOrWeapon' && 'what they were doing with it, '}the kind of place, bias and the rest)
+                    is not saved while it is so. It is back when{' '}
                     {why === 'force' || why === 'permission' ? 'that answer changes' : 'the charge is taken off'}.
                   </span>
                 )}
@@ -1011,6 +1039,7 @@ export function StateBlock({
                 )}
               </Dd>
             </div>
+            {crime === 'DrugsOrWeapon' && <FoundLines state={state} lists={lists} isFilled={isFilled} />}
             {asksPremises(crime, answers, ctx) && (
               <div>
                 <dt>Rooms or units entered</dt>
@@ -1028,7 +1057,17 @@ export function StateBlock({
             <div>
               <dt>Victim</dt>
               <Dd>
-                {ctx.victimRefs.length === 0 ? (
+                {crime === 'DrugsOrWeapon' ? (
+                  <>
+                    <strong>{words(lists?.victimType, codes.society)}</strong> {mark('25')}
+                    <span className={own.quiet}>
+                      {' '}
+                      Every offense here is against society, so nobody on the page is its victim.
+                      {ctx.victimRefs.length > 0 &&
+                        ' The role Victim under Who stays on the report, and is not in this answer.'}
+                    </span>
+                  </>
+                ) : ctx.victimRefs.length === 0 ? (
                   <span className={own.quiet}>
                     {addsPeople ? 'Nobody yet: give the victim the role Victim under Who.' : nobodyWithoutRole}
                   </span>
@@ -1110,7 +1149,7 @@ export function StateBlock({
             ) : (
               <span className={own.quiet}>
                 {answers.whoDidIt === ''
-                  ? 'Answer “Do we know who did it?” above.'
+                  ? `Answer “${whoLabels(crime).asks}” above.`
                   : !addsPeople
                     ? nobodyWithoutRole
                     : suspectsNoPerson
@@ -1175,7 +1214,7 @@ export function StateBlock({
           ))}
         </fieldset>
       )}
-      {offenseCodes.map((code) => {
+      {biasAskedOf(crime, offenseCodes).map((code) => {
         const bias = answers.bias[biasKey(crime, code)] ?? noBiasAnswer;
         const isHeld = held.some((q) => q.ask === 'bias' && q.offenseCode === code);
         return (
@@ -1183,9 +1222,11 @@ export function StateBlock({
             <ChoiceField
               id={biasQuestionId(code)}
               label={
-                offenseCodes.length === 1
-                  ? 'Any sign the victim was chosen out of bias?'
-                  : `Any sign the victim was chosen out of bias? (${offenseName(code)})`
+                crime === 'DrugsOrWeapon'
+                  ? 'Any sign that this was done out of bias?'
+                  : offenseCodes.length === 1
+                    ? 'Any sign the victim was chosen out of bias?'
+                    : `Any sign the victim was chosen out of bias? (${offenseName(code)})`
               }
               options={[
                 { id: 'no', label: 'No' },
@@ -1216,6 +1257,51 @@ export function StateBlock({
         );
       })}
     </div>
+  );
+}
+
+/** What was found, for the state report: the weapon of 520, and what they were doing with it, for each offense. */
+function FoundLines({
+  state,
+  lists,
+  isFilled,
+}: Pick<StateBlockProps, 'state' | 'lists'> & { isFilled: (answer: string) => boolean }) {
+  const said = (list: NibrsCodeList | undefined, codes: readonly string[]) =>
+    codes.map((code) => words(list, code)).join(', ');
+  const weapons = state.offenses.flatMap((o) => (o.details.weapons ?? []).map((w) => w.code));
+  return (
+    <>
+      <div>
+        <dt>What they were doing</dt>
+        <Dd>
+          {state.offenses.map((o) => {
+            const activities = o.details.criminalActivities ?? [];
+            return (
+              <span key={o.ref} className={own.stateLine}>
+                {state.offenses.length > 1 && <span className={own.quiet}>{o.offenseCode}: </span>}
+                {activities.length > 0 ? (
+                  <>
+                    <strong>{said(lists?.criminalActivity, activities)}</strong>{' '}
+                    <span className={own.quiet}>your answer</span>
+                  </>
+                ) : (
+                  <span className={own.quiet}>Answer what they were doing with it, above.</span>
+                )}
+              </span>
+            );
+          })}
+        </Dd>
+      </div>
+      {weapons.length > 0 && (
+        <div>
+          <dt>Weapon</dt>
+          <Dd>
+            <strong>{said(lists?.weaponForce, weapons)}</strong>{' '}
+            {isFilled('13') && <span className={own.filled}>filled in, check it</span>}
+          </Dd>
+        </div>
+      )}
+    </>
   );
 }
 

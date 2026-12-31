@@ -13,6 +13,7 @@ import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
 import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
 import type { StagedItem, StateAnswers } from './fills';
+import { foundRoleId, type FoundRoleIds } from './found';
 import type { VehicleParts, VehicleQuestion } from './stolenVehicle';
 import { violenceRequest, type ViolencePart } from './violence';
 
@@ -123,6 +124,8 @@ export interface CrimePart {
   lossRoleId: string | undefined;
   /** And its role for a recovered one (loss type 5), which an item already got back is put on in as well. */
   recoveredRoleId?: string | undefined;
+  /** And of what was found, which is nobody's loss: each thing goes on in the role of its kind (`foundRoleId`). */
+  foundRoles?: FoundRoleIds | undefined;
   /** A stolen vehicle's page: the vehicle, and the item that stands for its loss. */
   vehicle?: VehicleParts | undefined;
   state: StateAnswers;
@@ -167,7 +170,21 @@ const itemRequest = (
   lossRoleId: string,
   recoveredRoleId: string | undefined,
 ): components['schemas']['StartReportItemRequest'] => {
-  const facts = { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null };
+  const { drug } = item;
+  const facts = {
+    value: wholeDollars(item.value),
+    // The state takes no value of a drug, so none is said to be unknown.
+    isValueUnknown: wholeDollars(item.value) === null && !drug,
+    ...(drug && {
+      drugLines: [
+        {
+          drugTypeId: drug.typeId,
+          quantity: drug.amount.trim() === '' ? null : Number(drug.amount),
+          measurementId: drug.measurementId,
+        },
+      ],
+    }),
+  };
   const roles = [
     { roleId: lossRoleId, facts },
     ...(item.recoveredOn && recoveredRoleId ? [{ roleId: recoveredRoleId, involvedOn: item.recoveredOn, facts }] : []),
@@ -227,7 +244,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const added = page.charges.map((c) => c.id).filter((id) => id !== typeCharge?.id);
   const narrative = narrativeToSave(page);
   const crime = page.crime;
-  const lossRoleId = crime?.lossRoleId;
+  const roleOf = (i: StagedItem) => (crime?.foundRoles ? foundRoleId(i, crime.foundRoles) : crime?.lossRoleId);
   return {
     startKey: page.startKey,
     entryTypeId: page.withoutType ? null : page.type.id,
@@ -273,7 +290,10 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
     ...(crime && {
       property: [
-        ...(lossRoleId ? crime.items.map((i) => itemRequest(i, lossRoleId, crime.recoveredRoleId)) : []),
+        ...crime.items.flatMap((i) => {
+          const roleId = roleOf(i);
+          return roleId ? [itemRequest(i, roleId, crime.recoveredRoleId)] : [];
+        }),
         ...(crime.vehicle?.property ?? []),
       ],
       // Only a page with a vehicle has the key, so the body of any other, and its digest, stay as they were.
@@ -675,6 +695,8 @@ const whoIs = (p: StagedPerson) => {
 const whichItem = (i: StagedItem) => {
   const label = itemLabel(i);
   if (i.propertyItemId) return i.recordNumber === undefined ? label : `${label} (#${i.recordNumber})`;
+  // What a drug or a weapon is says it all: no value is asked of either.
+  if (i.drug || i.weapon) return label;
   const value = wholeDollars(i.value);
   const apart = [value === null ? 'value not known' : `$${value.toLocaleString('en-US')}`];
   if (label !== i.descriptionLabel) apart.unshift(i.descriptionLabel);
@@ -712,6 +734,7 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
     ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
     ['weapon or force', ofOffenses((o) => o.details.weapons?.map((w) => w.code), '13')],
+    ['what they were doing with it', ofOffenses((o) => o.details.criminalActivities ?? [])],
     ['how they got in', ofOffenses((o) => o.details.methodOfEntry, '11')],
     ['rooms or units entered', ofOffenses((o) => o.details.premisesEntered)],
     ['property', ofOffenses((o) => o.propertyLoss)],

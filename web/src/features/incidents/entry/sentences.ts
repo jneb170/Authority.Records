@@ -6,6 +6,7 @@
 import type { Location } from '../../../api/lookups';
 import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
+import { drugInWords, isSeveral, weaponWords, type FoundWords } from './found';
 import { fraudWords, type FraudAnswers } from './fraud';
 import type { VehicleWords } from './stolenVehicle';
 
@@ -58,6 +59,8 @@ export interface SentenceEntries {
   /** A burglary's: whether they got in, and how. */
   gotIn?: '' | 'yes' | 'no';
   methodOfEntry?: MethodOfEntry;
+  /** What was found: drugs, drug equipment and weapons. */
+  found?: readonly FoundWords[];
   /** A fraud's: what kind it was. */
   kindOfFraud?: FraudAnswers['kindOfFraud'];
   /** A stolen vehicle's: the vehicle, whether they took it, and the day and the place it was found, if it was. */
@@ -389,6 +392,43 @@ export function stolenVehicleSentences(e: SentenceEntries): string[] {
   ];
 }
 
+/**
+ * The sentences of drugs or a weapon found, in order: the drugs and their equipment, with whom, where and when; then the weapons. Who had
+ * them is said by name only where the officer said so and one or more are named; the place and the time once. Nothing of what it was
+ * for, whose it was or how it was found: those are the officer's own words.
+ */
+export function foundSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  const found = e.found ?? [];
+  if (found.length === 0 || !place || !when) return suspectSentences(e);
+  const weapons = found.flatMap((f) => (f.kind === 'weapon' ? [f] : []));
+  const drugs = found.flatMap((f) => (f.kind === 'drug' ? [f] : []));
+  const hasEquipment = found.some((f) => f.kind === 'equipment');
+  const named = e.whoDidIt === 'known' ? e.suspects.filter((s) => !s.unidentified) : [];
+  const who =
+    named.length === 0
+      ? ''
+      : ` with ${named.some((s) => s.withheld) ? (named.length > 1 ? 'the suspects' : 'the suspect') : listed(named.map((s) => s.label))}`;
+  const sentence = (what: readonly string[], several: boolean, where: string) =>
+    `${upperFirst(listed(what))} ${what.length > 1 || several ? 'were' : 'was'} found${who}${where}.`;
+  const at = ` at ${place} ${when}`;
+  const first = [...drugs.map(drugInWords), ...(hasEquipment ? ['drug equipment'] : [])];
+  const second = weapons.map((w) => {
+    const named_ = [w.make, w.model]
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .join(' ');
+    return named_ ? `${withArticle(named_)} (${weaponWords(w.code)})` : withArticle(weaponWords(w.code));
+  });
+  return [
+    ...(first.length > 0 ? [sentence(first, drugs.some(isSeveral), at)] : []),
+    ...(second.length > 0 ? [sentence(second, false, first.length > 0 ? '' : at)] : []),
+    // Who had it is said above; "named as the suspect" would say it twice.
+    ...(named.length > 0 ? [] : suspectSentences(e)),
+  ];
+}
+
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
@@ -398,6 +438,7 @@ export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   Burglary: burglarySentences,
   Fraud: fraudSentences,
   StolenVehicle: stolenVehicleSentences,
+  DrugsOrWeapon: foundSentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */

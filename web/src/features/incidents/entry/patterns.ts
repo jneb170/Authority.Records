@@ -68,6 +68,16 @@ const pages: Record<string, EntryPattern> = {
     addedAfter:
       'The stolen status on the vehicle’s own record, statements and other files are added after the first save. This page enters nothing in the state or national files.',
   },
+  // Drugs, drug equipment or a weapon that was found: what, who had it, when and where. The arrest and the evidence come with the save.
+  DrugsOrWeapon: {
+    narrativeHint:
+      'Why you were there and why you searched, where each thing was, what was said, any field test, and what you did.',
+    crime: 'DrugsOrWeapon',
+    crimeName: 'a drug or weapon offense',
+    whenLabels: { occurredOn: 'When it was found', occurredTo: 'Until' },
+    addedAfter:
+      'The arrest and taking the evidence in come after the first save, and so do a vehicle, files, and any other offense on the same stop, such as a theft or an assault.',
+  },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
   // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.

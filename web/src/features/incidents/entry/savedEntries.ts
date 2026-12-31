@@ -19,6 +19,7 @@ import {
   type WhoDidIt,
 } from './fills';
 import { vehicleTypeLabel } from '../../vehicles/display';
+import { foundDescriptions, foundRoleValues, type FoundWords } from './found';
 import { kindOfFraudOffense } from './fraud';
 import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
 import {
@@ -84,6 +85,32 @@ export function savedPerson(p: ReportPerson): SentencePerson {
   };
 }
 
+/**
+ * What a draft holds as found: each seized drug with its amount, seized drug equipment, and the weapons its 520 names. The state's
+ * answer says what kind each weapon is, which the item, "Firearms", does not.
+ */
+const foundOf = (property: readonly ReportProperty[], offenses: IncidentNibrs['offenses']): FoundWords[] => {
+  const seized = property.filter((i) => i.roleValue === foundRoleValues.seized);
+  return [
+    ...seized
+      .filter((i) => i.propertyDescriptionCode === foundDescriptions.drug)
+      .flatMap((i) => i.drugLines)
+      .map((l) => ({
+        kind: 'drug' as const,
+        typeCode: l.drugTypeCode,
+        measurementCode: l.measurementCode,
+        amount: l.quantity === null ? '' : String(l.quantity),
+      })),
+    ...(seized.some((i) => i.propertyDescriptionCode === foundDescriptions.equipment)
+      ? [{ kind: 'equipment' as const }]
+      : []),
+    ...offenses
+      .filter((o) => o.offenseCode === '520')
+      .flatMap((o) => o.details.weapons ?? [])
+      .map((w) => ({ kind: 'weapon' as const, code: w.code, make: '', model: '' })),
+  ];
+};
+
 /** A crime pattern's sentences from a saved draft, or '' where it holds nothing to say. */
 export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, clock: string | undefined): string {
   const { incident, nibrs, place } = draft;
@@ -143,6 +170,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       })),
       whoDidIt,
       gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
+      found: crime === 'DrugsOrWeapon' ? foundOf(draft.property, nibrs.offenses) : [],
       kindOfFraud: crime === 'Fraud' ? kindOfFraudOffense(thefts[0]?.offenseCode ?? '') : '',
       vehicle: vehicle && itemAsVehicle(vehicle),
       // An attempt has no item, and what they tried to take is on the report in a role: its sentence is the officer's to write.

@@ -38,6 +38,35 @@ const draft = (over: object = {}) =>
 const sentences = (over: object = {}) => savedSentences('VehicleBurglary', draft(over), 'America/Chicago', '24h');
 
 describe('the sentences of a saved draft', () => {
+  it('of drugs or a weapon say the seized drugs, the equipment and the weapons of 520, and nothing found otherwise', () => {
+    const drug = (roleValue: string, quantity: number | null, measurementCode: string) =>
+      item({
+        roleValue,
+        propertyDescriptionCode: '10',
+        drugLines: [{ drugTypeCode: 'E', quantity, measurementCode }],
+      } as unknown as Partial<ReportProperty>);
+    const over = {
+      persons: [person('Suspect', {}, 'Lee', 'Fox')],
+      property: [
+        drug('6', 2.5, 'GM'),
+        drug('5', 9, 'GM'),
+        item({ roleValue: '6', propertyDescriptionCode: '11' }),
+        item({ roleValue: 'EVIDENCE', propertyDescriptionCode: '13' }),
+      ],
+      nibrs: {
+        offenses: [
+          { offenseCode: '35A', propertyLoss: null, details: {} },
+          { offenseCode: '520', propertyLoss: null, details: { weapons: [{ code: '12', automatic: false }] } },
+        ],
+        offenders: [{ isUnknown: false }],
+      },
+    };
+    const said = savedSentences('DrugsOrWeapon', draft(over), 'America/Chicago', '24h');
+    expect(said).toContain('2.5 grams of marijuana and drug equipment were found with Lee Fox at 100 Main St');
+    expect(said).toContain('A handgun was found with Lee Fox.');
+    expect(said).not.toContain('9 grams');
+  });
+
   it('are those the entry page made, by the agency’s clock, with no serial number', () => {
     expect(sentences()).toBe(
       'Ana Rivera reported that a black Dell Latitude (computer hardware/software) was taken from a vehicle parked at 100 Main St between 12/23/2026 at 20:00 and 12/24/2026 at 07:30. No suspect was seen.',

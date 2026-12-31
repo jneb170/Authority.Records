@@ -27,8 +27,8 @@ const stolenLoss = '7';
 /** Robbery: what it took says no more than a theft's about how anybody got into a building. */
 const robbery = '120';
 
-/** The two offenses of one theft from a car: the only ones a page puts on together. */
-const ofOneCar = (offenseCode: string) => isPatternOffense(offenseCode, 'VehicleBurglary');
+/** The offenses a page puts on together, with one victim for all: the two of a theft from a car, and those of what was found. */
+const putTogether = ['VehicleBurglary', 'DrugsOrWeapon'] as const;
 
 const isFraud = (offenseCode: string) => isPatternOffense(offenseCode, 'Fraud');
 
@@ -79,7 +79,7 @@ export function answersToFollow(
   rules: OffenseRules = [],
 ): AnswerToFollow[] {
   const listed = nibrs.filledAnswers?.answers ?? [];
-  const patternCodes = nibrs.offenses.map((o) => o.offenseCode).filter(ofOneCar);
+  const reported = nibrs.offenses.map((o) => o.offenseCode);
   const wanted: AnswerToFollow[] = [];
   const follow = (answer: string, entryId: string | null, now: string | null, value: string | null) => {
     if (!same(now, value)) wanted.push({ answer, entryId, value });
@@ -115,10 +115,11 @@ export function answersToFollow(
       }
     }
     if (victim && entryId && answer === '24') {
-      // As on the entry page: a victim of this theft is the victim of both its offenses.
+      // As on the entry page: a victim of this theft is the victim of both its offenses, and society of all that was found.
       const now = victim.details.offenseCodes ?? [];
-      if (now.some(ofOneCar)) {
-        const missing = patternCodes.filter((code) => !now.includes(code));
+      const pattern = putTogether.find((crime) => now.some((code) => isPatternOffense(code, crime)));
+      if (pattern) {
+        const missing = reported.filter((code) => isPatternOffense(code, pattern) && !now.includes(code));
         follow(answer, entryId, now.join(','), [...now, ...missing].join(','));
       }
     }

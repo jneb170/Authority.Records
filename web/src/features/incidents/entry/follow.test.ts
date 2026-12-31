@@ -187,6 +187,22 @@ describe('answersToFollow', () => {
     expect(answersToFollow(hurt('13C'), nowhere)).toEqual([]);
   });
 
+  it('connects society, filled in, to each offense of what was found, and to no other', () => {
+    const found = (victims: object, listed: Listed) =>
+      draft({
+        offenses: [offense('o1', '35A'), offense('o2', '520'), offense('o3', '23F')],
+        victims: [{ id: 'v1', sequenceLabel: '001', details: victims }],
+        administrative: { cargoTheft: false, usesCargoTheft: true },
+        filledAnswers: { answers: listed },
+      });
+    const society = { offenseCodes: ['35A'], victimType: 'S' };
+    expect(answersToFollow(found(society, on('v1', '24', '25')), nowhere)).toEqual([
+      { answer: '24', entryId: 'v1', value: '35A,520' },
+    ]);
+    // Its offenses are the officer's own once they changed them.
+    expect(answersToFollow(found(society, on('v1', '25')), nowhere)).toEqual([]);
+  });
+
   it('takes the cargo answer off with the last offense that asks it', () => {
     const administrative = { cargoTheft: false, usesCargoTheft: false };
     expect(answersToFollow(draft({ administrative }), nowhere)).toEqual([{ answer: '2A', entryId: null, value: null }]);

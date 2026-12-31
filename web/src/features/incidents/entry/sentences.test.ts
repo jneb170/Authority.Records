@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assaultSentences,
   burglarySentences,
+  foundSentences,
   fraudSentences,
   stolenVehicleSentences,
   vehicleInWords,
@@ -386,5 +387,37 @@ describe('a vehicle in a sentence', () => {
     );
     expect(vehicleInWords({ ...none, kind: 'Farm Equipment' })).toBe('a piece of farm equipment');
     expect(vehicleInWords({ ...none, make: 'Deere', kind: 'Farm Equipment' })).toBe('a Deere');
+  });
+});
+
+describe('the sentences of drugs or a weapon found', () => {
+  const marijuana = { kind: 'drug', typeCode: 'E', measurementCode: 'GM', amount: '2.5' } as const;
+  const heroin = { kind: 'drug', typeCode: 'D', measurementCode: 'XX', amount: '' } as const;
+  const pistol = { kind: 'weapon', code: '12', make: 'Glock', model: '19' } as const;
+  const lee = { label: 'Lee Fox' };
+  const found = (with_: Partial<SentenceEntries> = {}) =>
+    foundSentences(entries({ reportedBy: undefined, to: '', whoDidIt: 'known', suspects: [lee], ...with_ }));
+  const at = ' at 100 Main St, Plano on 12/23/2026 at 22:00.';
+
+  it('say what was found, with whom, where and when, and the weapon after the drugs', () => {
+    expect(found({ found: [marijuana] })).toEqual([`2.5 grams of marijuana were found with Lee Fox${at}`]);
+    expect(found({ found: [heroin] })).toEqual([`Heroin was found with Lee Fox${at}`]);
+    expect(found({ found: [pistol, heroin, { kind: 'equipment' }] })).toEqual([
+      `Heroin and drug equipment were found with Lee Fox${at}`,
+      'A Glock 19 (handgun) was found with Lee Fox.',
+    ]);
+    expect(found({ found: [{ ...pistol, make: '', model: '' }] })).toEqual([`A handgun was found with Lee Fox${at}`]);
+  });
+  it('name nobody who is withheld, not known or not the officer’s answer', () => {
+    expect(found({ found: [heroin], suspects: [{ label: 'Name withheld', withheld: true }] })).toEqual([
+      `Heroin was found with the suspect${at}`,
+    ]);
+    expect(found({ found: [heroin], whoDidIt: '' })[0]).toBe(`Heroin was found${at}`);
+    expect(found({ found: [heroin], suspects: [], whoDidIt: 'nobody' })[0]).toBe(`Heroin was found${at}`);
+  });
+  it('write none without something found, a place or a time', () => {
+    expect(found({ found: [], suspects: [], whoDidIt: '' })).toEqual([]);
+    expect(found({ found: [heroin], place: undefined, suspects: [], whoDidIt: '' })).toEqual([]);
+    expect(found({ found: [heroin], from: '', suspects: [], whoDidIt: '' })).toEqual([]);
   });
 });
