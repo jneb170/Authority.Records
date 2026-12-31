@@ -1,5 +1,6 @@
 // What the entry page fills in for the state report (roadmap 4.13, entry by type, E12 to E16, "Vehicle burglary", "Theft",
-// "Vandalism" and, with assault.ts and burglary.ts, "Assault or family violence" and "Burglary"), apart from the page so each rule has a test. Every answer here writes a field
+// "Vandalism" and, with assault.ts, burglary.ts, fraud.ts and stolenVehicle.ts, "Assault or family violence", "Burglary", "Fraud or identity theft" and "Stolen vehicle"),
+// apart from the page so each rule has a test. Every answer here writes a field
 // the report already has; the page lists as "filled in" only what these rules chose, and never an answer the officer gave. Bias
 // and family violence are not here: they are asked and never filled in (E15), and so are a person's age, sex and race, a
 // robbery, the circumstances of an aggravated assault, and what kind of victim an organization is.
@@ -14,14 +15,20 @@ import {
   type AssaultAnswers,
 } from './assault';
 import { countsPremises, methodOf, noBurglaryAnswers, type BurglaryAnswers } from './burglary';
+import { fraudOf, kindsOfFraud, noFraudAnswers, type FraudAnswers } from './fraud';
+import { noVehicleAnswers, vehicleOffenses, vehicleTheft, type VehicleAnswers } from './stolenVehicle';
 
 /** The patterns of a crime that have a page, by the server's name for each. */
-export type Crime = 'VehicleBurglary' | 'Theft' | 'Assault' | 'Vandalism' | 'Burglary';
+export type Crime = 'VehicleBurglary' | 'Theft' | 'Assault' | 'Vandalism' | 'Burglary' | 'Fraud' | 'StolenVehicle';
 
-/** The crimes that ask what was taken: an assault does not, and vandalism asks what was damaged. */
-export type TakingCrime = Exclude<Crime, 'Assault' | 'Vandalism'>;
-export const asksTaken = (crime: Crime | undefined): crime is TakingCrime =>
-  crime !== undefined && crime !== 'Assault' && crime !== 'Vandalism';
+/** The crimes that list items: an assault has none, and a stolen vehicle's page has the vehicle and nothing else. */
+export type ListingCrime = Exclude<Crime, 'Assault' | 'StolenVehicle'>;
+export const listsItems = (crime: Crime | undefined): crime is ListingCrime =>
+  crime !== undefined && crime !== 'Assault' && crime !== 'StolenVehicle';
+
+/** Those that ask what was taken: vandalism asks what was damaged. */
+export type TakingCrime = Exclude<ListingCrime, 'Vandalism'>;
+export const asksTaken = (crime: Crime | undefined): crime is TakingCrime => listsItems(crime) && crime !== 'Vandalism';
 
 export type FillKind = 'FromType' | 'FromEntries' | 'Usual';
 
@@ -44,11 +51,20 @@ export const fillTable = [
   // One offense each, by the type alone. A theft inside a burglary is no second offense, a vehicle taken in one among it.
   { id: 'burglary-type', answer: 'offense', kind: 'FromType', values: ['220'] },
   { id: 'vandalism-type', answer: 'offense', kind: 'FromType', values: ['290'] },
+  // A fraud's one offense, as a theft's: of the type's kind, or of the answer to "What kind of fraud?".
+  // prettier-ignore
+  { id: 'fraud-type', answer: 'offense', kind: 'FromType', values: ['26A', '26B', '26C', '26D', '26E', '26F', '26G'] },
+  // prettier-ignore
+  { id: 'fraud-kind', answer: 'offense', kind: 'FromEntries', values: ['26A', '26B', '26C', '26D', '26E', '26F', '26G'] },
+  // A stolen vehicle's: 240 by the type, 23H for a kind that is no motor vehicle, and either by the answer about its motor.
+  { id: 'vehicle-type', answer: 'offense', kind: 'FromType', values: ['240'] },
+  { id: 'vehicle-kind', answer: 'offense', kind: 'FromEntries', values: ['240', '23H'] },
   { id: 'attempted', answer: '7', kind: 'FromEntries', values: ['A', 'C'] },
   // These from "Kind of place"; or the chosen place's own premise type, which is any code of the same list.
   { id: 'place', answer: '9', kind: 'FromEntries', values: ['13', '18', '20'] },
   { id: 'place-store', answer: '9', kind: 'FromEntries', values: ['07', '08', '12', '24'] },
   { id: 'place-building', answer: '9', kind: 'FromEntries', values: ['05', '14', '19'] },
+  { id: 'place-online', answer: '9', kind: 'FromEntries', values: ['58'] },
   { id: 'entry-method', answer: '11', kind: 'FromEntries', values: ['F', 'N'] },
   { id: 'nothing-taken', answer: '14', kind: 'FromEntries', values: ['1'] },
   { id: 'victim-offenses', answer: '24', kind: 'FromEntries', values: ['23F', '23G'] },
@@ -56,6 +72,9 @@ export const fillTable = [
   { id: 'victim-assault', answer: '24', kind: 'FromEntries', values: ['13A', '13B', '13C'] },
   { id: 'victim-burglary', answer: '24', kind: 'FromEntries', values: ['220'] },
   { id: 'victim-vandalism', answer: '24', kind: 'FromEntries', values: ['290'] },
+  // prettier-ignore
+  { id: 'victim-fraud', answer: '24', kind: 'FromEntries', values: ['26A', '26B', '26C', '26D', '26E', '26F', '26G'] },
+  { id: 'victim-vehicle', answer: '24', kind: 'FromEntries', values: ['240', '23H'] },
   // The page's plain words for each are in assault.ts. Several codes go in one value, joined with commas.
   { id: 'weapon', answer: '13', kind: 'FromEntries', values: ['99', '40', '85', '20', '12', '30', '35'] },
   { id: 'injury', answer: '33', kind: 'FromEntries', values: ['N', 'M', 'B', 'L', 'I', 'U', 'T', 'G', 'O'] },
@@ -83,12 +102,15 @@ export const codes = {
   biasNone: '88',
   biasUnknown: '99',
   otherOrUnknownPlace: '25',
+  /** "Online": the internet itself was the place. */
+  cyberspace: '58',
   /** Property description 38, Vehicle Parts/Accessories: the nearest there is to "attached to the car". */
   vehicleParts: '38',
 } as const;
 
 /** The offenses of these pages that ask about cargo theft (data element 2A). */
-const cargoTheftOffenses: readonly string[] = ['220', '23D', '23F', '23H'];
+// prettier-ignore
+const cargoTheftOffenses: readonly string[] = ['220', '23D', '23F', '23H', '240', '26A', '26B', '26C', '26E', '26F', '26G'];
 export const asksCargoTheft = (offenseCode: string) => cargoTheftOffenses.includes(offenseCode);
 
 /** "What kind of theft?": each kind is one offense, by the server's name for it, the commonest first. */
@@ -114,8 +136,13 @@ const offensesOf: Record<Crime, readonly string[]> = {
   Assault: [...new Set(kindsOfAssault.map((k) => k.offense))],
   Vandalism: [codes.vandalism],
   Burglary: [codes.burglary],
+  Fraud: kindsOfFraud.map((k) => k.offense),
+  StolenVehicle: [vehicleTheft, '23H'],
 };
 export const isPatternOffense = (offenseCode: string, crime: Crime) => offensesOf[crime].includes(offenseCode);
+/** The offenses a page's items are held to: of what it files now, or, before a kind was said, of any it could file. */
+export const itemOffenses = (crime: Crime, offenseCodes: readonly string[]) =>
+  offenseCodes.length > 0 ? offenseCodes : offensesOf[crime];
 /** Whether it is a theft of any kind, one from a car among them. */
 export const isTheft = (offenseCode: string) => isPatternOffense(offenseCode, 'Theft');
 
@@ -148,6 +175,8 @@ const notTakenIn: Readonly<Record<string, readonly string[]>> = {
   '220': structures,
   // Anything can be damaged: a car, a home, a shop's window.
   '290': [],
+  // And anything can be got by a lie, a car or a home among it: the state's table refuses nothing to a fraud.
+  ...Object.fromEntries(kindsOfFraud.map((k) => [k.offense, []])),
 };
 /** Whether an item of that kind goes with one of these offenses; with none of them known, as in any theft. */
 export const itemGoesWith = (descriptionCode: string, offenseCodes: readonly string[] = []) =>
@@ -163,6 +192,7 @@ export const kindsOfPlace = [
   { id: 'street', label: 'Street', locationType: '13' },
   { id: 'parkingLot', label: 'Parking lot or garage', locationType: '18' },
   { id: 'home', label: 'Home or driveway', locationType: '20' },
+  { id: 'online', label: 'Online', locationType: '58' },
   { id: 'departmentStore', label: 'Department or discount store', locationType: '08' },
   { id: 'grocery', label: 'Grocery store', locationType: '12' },
   { id: 'convenienceStore', label: 'Convenience store', locationType: '07' },
@@ -175,25 +205,56 @@ export const kindsOfPlace = [
 export type KindOfPlace = '' | (typeof kindsOfPlace)[number]['id'];
 const storeTypes: readonly string[] = ['07', '08', '12', '24'];
 const buildingTypes: readonly string[] = ['05', '14', '19'];
+/** Where a fraud is: online, or where the victim was when they were lied to. */
+const fraudPlaces: readonly KindOfPlace[] = ['home', 'online', 'office', 'specialtyStore'];
+/** Of the offenses of these pages, those the state takes at "Online" (error 205): a threat, damage and a fraud. */
+const onlineOffenses: readonly string[] = ['13C', '290', '26A', '26B', '26C', '26D', '26E', '26F', '26G'];
+/** Those done with a phone, a computer or an account whoever did it: by wire or phone, and by breaking into one. */
+const computerOffenses: readonly string[] = ['26E', '26G'];
+/**
+ * Whether a phone or computer was used to do it (data element 8, C), as its offense or "Online" says. The usual answer, that nobody
+ * seen is suspected of using anything, would then be wrong: the question is asked, and never answered for the officer.
+ */
+export const usedComputer = (offenseCode: string, locationType: string | null | undefined) =>
+  computerOffenses.includes(offenseCode) || locationType === codes.cyberspace;
+
+/**
+ * Whether the state report takes that kind of place for these offenses. "Online" said of a fraud is not filed on the theft the report
+ * is changed to: the kind of place is asked again.
+ */
+export const takesPlace = (locationType: string | undefined, offenseCodes: readonly string[]) =>
+  locationType !== codes.cyberspace || offenseCodes.some((code) => onlineOffenses.includes(code));
 /** Where a burglary is: a building, so no street and no parking lot. */
 const buildings: readonly KindOfPlace[] = ['home', 'office', 'convenienceStore', 'specialtyStore', 'hotel', 'storage'];
 const stores: readonly KindOfPlace[] = ['departmentStore', 'grocery', 'convenienceStore', 'specialtyStore'];
 
 /**
- * The choices a page offers: a shop's for what was taken from a shop, buildings for a burglary, else a home, a street and a
- * parking lot. One answered already stays among them, so an answer that is saved is always seen, also after the type or the
- * kind of theft was changed. A garage or a shed at a home is the home (location type 20), and its driveway is no building.
+ * The choices a page offers: a shop's for what was taken from a shop, buildings for a burglary, "Online" among a fraud's, else a
+ * home, a street and a parking lot. One answered already stays among them, so an answer that is saved is always seen, also after the
+ * type or the kind of theft was changed; "Online" does not stay where the state does not take it. A garage or a shed at a home is the home (location type 20), and its driveway is no building.
  */
-export const placesOffered = (offenseCodes: readonly string[], chosen: KindOfPlace) => {
-  const burglary = offenseCodes.includes(codes.burglary);
+export const placesOffered = (crime: Crime, offenseCodes: readonly string[], chosen: KindOfPlace) => {
+  const burglary = crime === 'Burglary';
+  const fraud = crime === 'Fraud';
   const offered = burglary
     ? buildings
-    : offenseCodes.includes('23C')
-      ? stores
-      : (['street', 'parkingLot', 'home'] as readonly KindOfPlace[]);
+    : fraud
+      ? fraudPlaces
+      : offenseCodes.includes('23C')
+        ? stores
+        : (['street', 'parkingLot', 'home'] as readonly KindOfPlace[]);
   return kindsOfPlace
-    .filter((k) => offered.includes(k.id) || k.id === 'other' || k.id === chosen)
-    .map((k) => (burglary && k.id === 'home' ? { ...k, label: 'Home, or its garage or shed' } : k));
+    .filter(
+      (k) =>
+        offered.includes(k.id) ||
+        k.id === 'other' ||
+        (k.id === chosen && takesPlace(k.locationType, itemOffenses(crime, offenseCodes))),
+    )
+    .map((k) =>
+      k.id !== 'home' || !(burglary || fraud)
+        ? k
+        : { ...k, label: burglary ? 'Home, or its garage or shed' : 'The victim’s home' },
+    );
 };
 
 export type WhoDidIt = '' | 'known' | 'seen' | 'nobody';
@@ -257,7 +318,7 @@ export interface OwnAnswers {
  * What a crime's page holds beyond when, where and who. The same for every pattern, so an answer the officer gave is kept
  * when they change the type (E10): each page asks its own of them, and files nothing it does not ask.
  */
-export interface CrimeAnswers extends AssaultAnswers, BurglaryAnswers {
+export interface CrimeAnswers extends AssaultAnswers, BurglaryAnswers, FraudAnswers, VehicleAnswers {
   /** "What kind of theft?", where the type has not chosen one. */
   kindOfTheft: '' | KindOfTheft;
   /** "Was any force or threat used, or did the victim resist?" */
@@ -281,6 +342,8 @@ export interface CrimeAnswers extends AssaultAnswers, BurglaryAnswers {
 export const noCrimeAnswers: CrimeAnswers = {
   ...noAssaultAnswers,
   ...noBurglaryAnswers,
+  ...noFraudAnswers,
+  ...noVehicleAnswers,
   kindOfTheft: '',
   force: '',
   victimTypes: {},
@@ -312,6 +375,12 @@ export const takenAnswer = (
 export const savesItems = (crime: Crime, a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn'>) =>
   crime === 'Vandalism' || (asksTaken(crime) && takenAnswer(crime, a) === 'yes');
 
+/** Whether the page was told that nothing was got away with: of a stolen vehicle, that nobody took it. */
+export const nobodyGotAnything = (
+  crime: Crime | undefined,
+  a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn' | 'tookVehicle'>,
+) => (crime === 'StolenVehicle' ? a.tookVehicle === 'no' : asksTaken(crime) && takenAnswer(crime, a) === 'no');
+
 /** The items the one save puts on the report. */
 export const itemsSaved = (
   crime: Crime,
@@ -319,20 +388,20 @@ export const itemsSaved = (
 ): readonly StagedItem[] => (savesItems(crime, a) ? itemsHeld(crime, a) : []);
 
 /**
- * Whether anything of a theft is answered that an assault and vandalism do not ask, and so do not save: the kind, the force, what
- * was taken, the cargo answer or, on an assault, attempted or completed. What is the same question on both, such as the kind of
- * place, is not.
+ * Whether anything of a theft is answered that an assault, vandalism and a stolen vehicle do not ask, and so do not save: the kind,
+ * what was taken, the force and the cargo answer but on a stolen vehicle, which has both, or, on an assault, attempted or completed.
+ * What is the same question on both, such as the kind of place, is not.
  */
 export const holdsTheft = (
   a: Pick<CrimeAnswers, 'kindOfTheft' | 'force' | 'anythingTaken' | 'items' | 'own'>,
   crime: Exclude<Crime, TakingCrime>,
 ): boolean =>
   a.kindOfTheft !== '' ||
-  a.force !== '' ||
+  (crime !== 'StolenVehicle' && a.force !== '') ||
   a.anythingTaken !== '' ||
   a.items.length > 0 ||
   (crime === 'Assault' && 'attempted' in a.own) ||
-  'cargoTheft' in a.own;
+  (crime !== 'StolenVehicle' && 'cargoTheft' in a.own);
 
 /** What the rest of the page says, as far as the rules read it. */
 export interface FillContext {
@@ -348,7 +417,7 @@ export interface FillContext {
   suspectRefs: readonly string[];
   /** Every charge on the page is of another offense (`chargeIsOutside`): no offense is filled in, nor what hangs on one (E3). */
   noOffense?: boolean | undefined;
-  /** The kind of theft, or of assault, the type chose ahead. */
+  /** The kind of theft, of assault or of fraud the type chose ahead. */
   typeKind?: string | null | undefined;
 }
 
@@ -411,7 +480,10 @@ export function assaultOffenses(a: Pick<CrimeAnswers, 'whatTheyDid'>, ctx: Pick<
   return kind ? [kind.offense] : [];
 }
 
-type OffenseAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'anythingTaken' | 'items'>;
+type OffenseAnswers = Pick<
+  CrimeAnswers,
+  'kindOfTheft' | 'kindOfFraud' | 'whatTheyDid' | 'anythingTaken' | 'items' | 'vehicleKind' | 'ownMotor'
+>;
 
 /** The offenses the page is about, whether or not it may file them (`whyNoOffense`). */
 export const crimeOffenses = (crime: Crime, a: OffenseAnswers, ctx: Pick<FillContext, 'typeKind'>): string[] => {
@@ -426,30 +498,64 @@ export const crimeOffenses = (crime: Crime, a: OffenseAnswers, ctx: Pick<FillCon
       return [codes.vandalism];
     case 'Burglary':
       return [codes.burglary];
+    case 'Fraud': {
+      const kind = fraudOf(a, ctx.typeKind);
+      return kind ? [kind.offense] : [];
+    }
+    case 'StolenVehicle':
+      return vehicleOffenses(a);
   }
 };
 
 /**
  * Whether the page asks about force or a threat: what tells these thefts from a robbery. Once answered it stays in view, also
- * where the kind of theft or the type is corrected afterwards: a Yes makes any of them a robbery, and is never dropped unsaid.
- * An assault does not ask it, since force is what an assault is, nor does vandalism: what was taken is on neither page.
+ * where the kind of theft or the type is corrected afterwards: a Yes means a robbery on any of them, and is never dropped unsaid.
+ * An assault does not ask it, since force is what an assault is, nor does vandalism: what was taken is on neither page. A stolen
+ * vehicle's page asks it once somebody was there: a vehicle taken from a person by force is a robbery (120) and no 240.
  */
-export const asksForce = (crime: Crime, offenseCodes: readonly string[], force: CrimeAnswers['force']) =>
-  asksTaken(crime) &&
-  (force !== '' || (crime === 'Theft' && offenseCodes.some((code) => besideRobbery.includes(code))));
+export const asksForce = (
+  crime: Crime,
+  offenseCodes: readonly string[],
+  force: CrimeAnswers['force'],
+  whoDidIt: WhoDidIt = '',
+) =>
+  crime === 'StolenVehicle'
+    ? force !== '' || whoDidIt === 'known' || whoDidIt === 'seen'
+    : asksTaken(crime) &&
+      (force !== '' || (crime === 'Theft' && offenseCodes.some((code) => besideRobbery.includes(code))));
 
 /**
- * Why the page fills in no offense, or undefined where it fills one in: a charge of another offense (E3), a theft or an assault
- * whose kind nobody has said, or force or a threat, which makes it a robbery. That one is never filled in.
+ * Whether the page asks if whoever took the vehicle was ever allowed to use it: of somebody known. With a Yes the manual counts no
+ * vehicle theft (it may be embezzlement, 270, or no crime of Group A), so no offense is filled in.
+ */
+export const asksPermission = (crime: Crime | undefined, a: Pick<CrimeAnswers, 'whoDidIt'>) =>
+  crime === 'StolenVehicle' && a.whoDidIt === 'known';
+
+/**
+ * Whether a robbery belongs beside what the page files (ruled 31 December 2026): force or a threat against somebody, in a burglary.
+ * They are two offenses, and one victim may have both (error 478 names no such pair), so the burglary is filed. The robbery is never
+ * filled in: the page says that it is owed, and what it needs.
+ */
+export const robberyBeside = (crime: Crime | undefined, a: Pick<CrimeAnswers, 'force'>) =>
+  crime === 'Burglary' && a.force === 'yes';
+
+/**
+ * Why the page fills in no offense, or undefined where it fills one in: a charge of another offense (E3), a theft, an assault or a
+ * fraud whose kind nobody has said, a stolen vehicle whose motor nobody has said, force or a threat, which makes a theft a robbery, or a
+ * vehicle taken by somebody who once had permission. Neither of these two is ever filled in.
  */
 export function whyNoOffense(
   crime: Crime,
-  a: OffenseAnswers & Pick<CrimeAnswers, 'force'>,
+  a: OffenseAnswers & Pick<CrimeAnswers, 'force' | 'whoDidIt' | 'hadPermission'>,
   ctx: Pick<FillContext, 'typeKind' | 'noOffense'>,
-): 'charge' | 'kind' | 'force' | undefined {
+): 'charge' | 'kind' | 'force' | 'permission' | undefined {
   const offenseCodes = crimeOffenses(crime, a, ctx);
+  // Before the kind: with either of these two, no kind of vehicle makes it an offense of this page.
+  const vehicle = crime === 'StolenVehicle';
+  if (vehicle && a.force === 'yes') return 'force';
+  if (asksPermission(crime, a) && a.hadPermission === 'yes') return 'permission';
   if (offenseCodes.length === 0) return 'kind';
-  if (a.force === 'yes' && asksTaken(crime)) return 'force';
+  if (a.force === 'yes' && asksTaken(crime) && !robberyBeside(crime, a)) return 'force';
   return ctx.noOffense ? 'charge' : undefined;
 }
 
@@ -459,6 +565,8 @@ const oneOffense: Partial<Record<Crime, string>> = {
   Assault: 'assault',
   Vandalism: 'vandalism',
   Burglary: 'burglary',
+  Fraud: 'fraud',
+  StolenVehicle: 'stolenVehicle',
 };
 
 /** Where the bias answer of an offense is kept. */
@@ -485,32 +593,40 @@ export function answersAfterChange(a: CrimeAnswers, to: Crime | undefined): Crim
 }
 
 /**
- * The location type the page fills in: the place's own, else the choice of "Kind of place". With "Other" the officer
+ * The location type the page fills in: the place's own, else the choice of "Kind of place". "Online" goes before the place's own: the
+ * report still has the place, where the victim lives say, and it is not where a fraud on the internet was. With "Other" the officer
  * chooses the code itself from the full list, so it is their answer and nothing is filled in (never 25 by itself).
  */
 export function filledLocationType(
   a: Pick<CrimeAnswers, 'kindOfPlace'>,
   ctx: Pick<FillContext, 'placePremiseType'>,
+  offenseCodes: readonly string[],
 ): string | undefined {
-  if (ctx.placePremiseType) return ctx.placePremiseType;
-  return kindsOfPlace.find((k) => k.id === a.kindOfPlace)?.locationType;
+  const said = kindsOfPlace.find((k) => k.id === a.kindOfPlace)?.locationType;
+  const chosen = takesPlace(said, offenseCodes) ? said : undefined;
+  return chosen === codes.cyberspace ? chosen : ctx.placePremiseType || chosen;
 }
+
+/** Whether the officer's own location type stands: not one these offenses do not take, given before the type was changed. */
+const ownLocationType = (a: Pick<CrimeAnswers, 'own'>, offenseCodes: readonly string[]) =>
+  'locationType' in a.own && takesPlace(a.own.locationType, offenseCodes);
 
 /** The location type as the state report gets it: the officer's own, else what the page fills in, else the one chosen under "Other". */
 export const locationTypeOf = (
   a: Pick<CrimeAnswers, 'kindOfPlace' | 'otherLocationType' | 'own'>,
   ctx: Pick<FillContext, 'placePremiseType'>,
+  offenseCodes: readonly string[],
 ): string | undefined =>
-  'locationType' in a.own
+  ownLocationType(a, offenseCodes)
     ? a.own.locationType
-    : (filledLocationType(a, ctx) ?? (a.kindOfPlace === 'other' ? a.otherLocationType : undefined));
+    : (filledLocationType(a, ctx, offenseCodes) ?? (a.kindOfPlace === 'other' ? a.otherLocationType : undefined));
 
 /** Whether the page asks how many rooms or units: of a burglary, at a kind of place where the state counts them. */
 export const asksPremises = (
   crime: Crime | undefined,
   a: Pick<CrimeAnswers, 'kindOfPlace' | 'otherLocationType' | 'own'>,
   ctx: Pick<FillContext, 'placePremiseType'>,
-) => crime === 'Burglary' && countsPremises(locationTypeOf(a, ctx));
+) => crime === 'Burglary' && countsPremises(locationTypeOf(a, ctx, [codes.burglary]));
 
 /** Attempted or completed, as the page fills it in: every assault is completed, and so is damage that is listed. */
 function filledAttempted(crime: Crime, a: CrimeAnswers): string | undefined {
@@ -522,6 +638,8 @@ function filledAttempted(crime: Crime, a: CrimeAnswers): string | undefined {
       return a.damaged.length > 0 ? codes.completed : undefined;
     case 'Burglary':
       return said[a.gotIn];
+    case 'StolenVehicle':
+      return said[a.tookVehicle];
     default:
       return said[a.anythingTaken];
   }
@@ -536,10 +654,21 @@ const biasCodes = (bias: BiasAnswer | undefined): string[] =>
         ? [...bias.kinds]
         : [];
 
+const placeRule = (locationType: string): FillRule =>
+  locationType === codes.cyberspace
+    ? 'place-online'
+    : storeTypes.includes(locationType)
+      ? 'place-store'
+      : buildingTypes.includes(locationType)
+        ? 'place-building'
+        : 'place';
+
 const victimRules = {
   Assault: 'victim-assault',
   Burglary: 'victim-burglary',
   Vandalism: 'victim-vandalism',
+  Fraud: 'victim-fraud',
+  StolenVehicle: 'victim-vehicle',
 } as const;
 
 /**
@@ -556,6 +685,12 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
     if (crime === 'Vandalism') return { rule: 'vandalism-type', kind: 'FromType' };
     if (crime === 'Theft')
       return ctx.typeKind ? { rule: 'theft-type', kind: 'FromType' } : { rule: 'theft-kind', kind: 'FromEntries' };
+    if (crime === 'Fraud')
+      return ctx.typeKind ? { rule: 'fraud-type', kind: 'FromType' } : { rule: 'fraud-kind', kind: 'FromEntries' };
+    if (crime === 'StolenVehicle')
+      return offenseCodes.includes(vehicleTheft) && a.vehicleKind !== 'Other'
+        ? { rule: 'vehicle-type', kind: 'FromType' }
+        : { rule: 'vehicle-kind', kind: 'FromEntries' };
     return a.anythingTaken === 'yes' && a.items.length > 0
       ? { rule: 'offense-items', kind: 'FromEntries' }
       : { rule: 'offense-type', kind: 'FromType' };
@@ -567,12 +702,13 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
   const attempted = attemptedIsOwn ? a.own.attempted : attemptedFilled;
   const usesWeapons = isAssault && asksWeaponAndInjury(offenseCodes);
   const weapons = usesWeapons ? weaponCodes(a) : [];
-  const placeFilled = filledLocationType(a, ctx);
-  const locationType = locationTypeOf(a, ctx);
+  const placeFilled = filledLocationType(a, ctx, offenseCodes);
+  const locationType = locationTypeOf(a, ctx, offenseCodes);
   const method = crime === 'Burglary' ? methodOf(a) : '';
   const premises = asksPremises(crime, a, ctx) ? Number(a.premisesEntered) : 0;
   const nobody = a.whoDidIt === 'nobody';
-  const usingFilled = nobody && !('suspectedOfUsing' in a.own);
+  const usingFilled =
+    nobody && !('suspectedOfUsing' in a.own) && !offenseCodes.some((code) => usedComputer(code, locationType));
   const using = usingFilled ? [codes.notUsing] : [...(a.own.suspectedOfUsing ?? [])];
 
   const offenses = offenseCodes.map((code) => {
@@ -585,13 +721,9 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
     // One picked from the state's full list makes the whole answer the officer's.
     if (weapons.length > 0 && !a.otherWeapon)
       filled.push({ rule: 'weapon', answer: '13', ref, value: weapons.join(','), kind: 'FromEntries' });
-    if (placeFilled && !('locationType' in a.own))
+    if (placeFilled && !ownLocationType(a, offenseCodes))
       filled.push({
-        rule: storeTypes.includes(placeFilled)
-          ? 'place-store'
-          : buildingTypes.includes(placeFilled)
-            ? 'place-building'
-            : 'place',
+        rule: placeRule(placeFilled),
         answer: '9',
         ref,
         value: placeFilled,
@@ -603,9 +735,7 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
     // goes with an attempt alone (error 081), so it is not filled in beside another answer the officer chose; on a burglary it
     // goes with a completed one too, where they got in and took nothing.
     const nothingTaken =
-      asksTaken(crime) &&
-      takenAnswer(crime, a) === 'no' &&
-      (crime === 'Burglary' || !attempted || attempted === codes.attempted);
+      nobodyGotAnything(crime, a) && (crime === 'Burglary' || !attempted || attempted === codes.attempted);
     if (nothingTaken)
       filled.push({ rule: 'nothing-taken', answer: '14', ref, value: codes.lossNone, kind: 'FromEntries' });
     return {
@@ -707,6 +837,7 @@ export type OpenQuestion =
   | { ask: 'familyViolence' }
   | { ask: 'kind' }
   | { ask: 'force' }
+  | { ask: 'permission' }
   | { ask: 'premises' }
   | { ask: 'victimType'; personRef: string }
   | { ask: 'bias'; offenseCode: string };
@@ -714,11 +845,13 @@ export type OpenQuestion =
 /** The questions not answered yet, in the page's order. With a charge of another offense, or a robbery, none hangs on an offense. */
 export function openQuestions(crime: Crime, a: CrimeAnswers, ctx: FillContext): OpenQuestion[] {
   const why = whyNoOffense(crime, a, ctx);
+  const permission = asksPermission(crime, a) && a.hadPermission === '' ? [{ ask: 'permission' } as const] : [];
   if (why === 'kind') return [{ ask: 'kind' }];
   if (why) return [];
   const offenseCodes = crimeOffenses(crime, a, ctx);
   return [
-    ...(a.force === '' && asksForce(crime, offenseCodes, a.force) ? [{ ask: 'force' } as const] : []),
+    ...permission,
+    ...(a.force === '' && asksForce(crime, offenseCodes, a.force, a.whoDidIt) ? [{ ask: 'force' } as const] : []),
     ...(asksPremises(crime, a, ctx) && a.premisesEntered === '' ? [{ ask: 'premises' } as const] : []),
     ...ctx.victimRefs
       .filter((ref) => crime !== 'Assault' && ctx.organizationRefs?.includes(ref) && !a.victimTypes[ref])

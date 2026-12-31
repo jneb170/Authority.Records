@@ -15646,6 +15646,12 @@
       },
       "EntryTypeChoicesDto": {
         "properties": {
+          "identityTheftReportLaw": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "patterns": {
             "items": {
               "$ref": "#/components/schemas/EntryPatternDto"
@@ -15661,7 +15667,8 @@
         },
         "required": [
           "types",
-          "patterns"
+          "patterns",
+          "identityTheftReportLaw"
         ],
         "type": "object"
       },

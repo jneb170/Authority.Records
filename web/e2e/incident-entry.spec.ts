@@ -450,6 +450,79 @@ test('a burglary entered by keyboard alone files how they got in, with a truck t
   noErrors();
 });
 
+test('a stolen vehicle entered by keyboard alone is typed once, and is the item that names it on the report', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('stolen');
+  await page.getByRole('link', { name: /^Stolen vehicle/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Stolen vehicle/ })).toBeVisible();
+
+  // Its plate is looked up first; one that is not on file goes into the new vehicle, so it is typed once.
+  const plate = `E${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  const vehicle = page.getByRole('region', { name: 'The vehicle' });
+  await vehicle.getByRole('combobox', { name: 'Vehicle in the index' }).focus();
+  await page.keyboard.type(plate);
+  await expect(page.getByText('No vehicle found. Try another way to find it.')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await vehicle.getByRole('button', { name: 'Enter it as a new vehicle' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(vehicle.getByRole('textbox', { name: 'License plate' })).toBeFocused();
+  await expect(vehicle.getByRole('textbox', { name: 'License plate' })).toHaveValue(plate);
+  // Opened by the keyboard and answered by typing the first letters.
+  const pick = async (field: RegExp, typed: string) => {
+    await vehicle.getByRole('button', { name: field }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.keyboard.type(typed);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+  };
+  await pick(/State of the plate/, 'TX');
+  await pick(/Kind of vehicle/, 'Truck');
+  await vehicle.getByRole('textbox', { name: 'Year' }).focus();
+  await page.keyboard.type('2019');
+  const press = async (question: string | RegExp, option: string | RegExp) => {
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
+    await page.keyboard.press('Space');
+  };
+  await press('Did they take the vehicle?', 'Yes');
+  await vehicle.getByRole('textbox', { name: 'Value of the vehicle, in dollars' }).focus();
+  await page.keyboard.type('24000');
+  await fillDateTime(page, 'Last seen', aMinute(4));
+  await press('Do we know who did it?', 'We know who');
+  await press(/ever have permission to use it/, 'No');
+  await press(/Was any force or threat used/, 'No');
+  await press(/chosen out of bias/, 'No');
+  await expect(stateReport(page)).toContainText('Motor Vehicle Theft (240)');
+  await expect(stateReport(page)).toContainText('The vehicle, stolen (7)');
+  await keepsLayoutRules(page, 'the stolen vehicle page');
+
+  await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Glass was on the ground where it had stood.');
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  expect(saves).toEqual([201]);
+  // Neither the page's address nor what the browser keeps holds the plate.
+  expect(page.url()).not.toContain(plate);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(plate);
+  const state = await nibrsOf(page);
+  expect(state.offenses).toMatchObject([
+    { offenseCode: '240', details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
+  ]);
+  expect(state.property?.segments).toMatchObject([{ lossType: '7', stolenVehicles: 1 }]);
+  noErrors();
+});
+
 test('an assault with family violence entered by keyboard alone goes in one save, and family violence is never answered for the officer', async ({
   page,
 }) => {
@@ -842,6 +915,101 @@ test.describe('on a phone', () => {
     const state = await nibrsOf(page);
     expect(state.offenses).toMatchObject([{ offenseCode: '290', details: { attemptedCompleted: 'C' } }]);
     expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['4']);
+    noErrors();
+  });
+
+  test('a stolen trailer fits a phone, found again, and is a theft that counts no stolen vehicle', async ({ page }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Stolen vehicle/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Stolen vehicle/ })).toBeVisible();
+    const vehicle = page.getByRole('region', { name: 'The vehicle' });
+    await vehicle.getByRole('button', { name: 'Enter it as a new vehicle' }).tap();
+    await vehicle.getByRole('button', { name: /Kind of vehicle/ }).tap();
+    const trailer = page.getByRole('option', { name: /^Trailer/ });
+    await standsStill(trailer);
+    await trailer.tap();
+    // The makes run to thousands. Low on the page the list opens upwards, behind the header: the page must stay where it is, or the
+    // list closes and what was typed goes with it.
+    const make = vehicle.getByRole('combobox', { name: 'Make' });
+    await make.evaluate((box) => window.scrollBy(0, box.getBoundingClientRect().top - 450));
+    await make.tap();
+    await page.keyboard.type('ford');
+    await expect(make).toHaveValue('ford');
+    const ford = page.getByRole('option', { name: 'FORD (ALSO SEE' });
+    await standsStill(ford);
+    await ford.tap();
+    await expect(make).toHaveValue(/^FORD/);
+    await chooseIn('Did they take the vehicle?', 'Yes');
+    await chooseIn('Has it been found?', 'Yes');
+    await vehicle.getByLabel(/^Date it was found/).fill('2026-01-02');
+    await fillDateTime(page, 'Last seen', aMinute(5));
+    await chooseIn('Do we know who did it?', 'Nobody saw anyone');
+    await keepsLayoutRules(page, 'the stolen vehicle page on a phone');
+    expect(await fits()).toBe(true);
+    await expect(stateReport(page)).toContainText('All Other Larceny (23H)');
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    const state = await nibrsOf(page);
+    expect(state.offenses).toMatchObject([{ offenseCode: '23H', details: { attemptedCompleted: 'C' } }]);
+    expect(state.property?.segments?.map((segment) => segment.lossType).sort()).toEqual(['5', '7']);
+    // The trailer itself is on the report too, in a role.
+    await expect(page.getByRole('region', { name: 'Vehicles' }).first()).toContainText('Victim Vehicle');
+    noErrors();
+  });
+
+  test('a fraud fits a phone, online, with the money and the card that was used', async ({ page }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Fraud or identity theft/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Fraud or identity theft/ })).toBeVisible();
+    await chooseIn('What kind of fraud?', 'A card or a cash machine');
+    // The demo's agency is in Texas, whose law says what such a report holds.
+    await expect(
+      page.getByText(/what the investigation found \(Code of Criminal Procedure art\. 2A\.201\)/),
+    ).toBeVisible();
+    await fillDateTime(page, 'When it happened, or began', aMinute(3));
+    await chooseIn('Kind of place', 'Online');
+    await chooseIn('Do we know who did it?', 'Nobody saw anyone');
+    await chooseIn(/chosen out of bias/, 'No');
+    await chooseIn('Did they get the money or the goods?', 'Yes');
+    const lost = page.getByRole('region', { name: 'What was lost' });
+    const kind = lost.getByRole('button', { name: /Kind of item/ });
+    await kind.tap();
+    await page.getByRole('option', { name: /^Credit/ }).tap();
+    await expect(lost.getByRole('textbox')).toHaveCount(0);
+    await lost.getByRole('button', { name: 'Add the item' }).tap();
+    await lost.getByRole('button', { name: 'Another item' }).tap();
+    await kind.tap();
+    await page.getByRole('option', { name: /^Money/ }).tap();
+    await lost.getByRole('textbox', { name: 'How much, in dollars' }).fill('450');
+    await keepsLayoutRules(page, 'the fraud page on a phone');
+    await lost.getByRole('button', { name: 'Add the item' }).tap();
+    await expect(stateReport(page)).toContainText('Completed (C)');
+    expect(await fits()).toBe(true);
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    const state = await nibrsOf(page);
+    expect(state.offenses).toMatchObject([
+      { offenseCode: '26B', details: { attemptedCompleted: 'C', locationType: '58' } },
+    ]);
+    expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['7']);
     noErrors();
   });
 

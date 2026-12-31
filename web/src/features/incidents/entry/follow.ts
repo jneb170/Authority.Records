@@ -6,7 +6,8 @@
 import type { components } from '../../../api/schema.gen';
 import { meaningOf } from '../nibrs/forms';
 import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
-import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith } from './fills';
+import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith, usedComputer } from './fills';
+import { vehicleTheft } from './stolenVehicle';
 
 export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
 export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
@@ -23,37 +24,44 @@ export type OffenseRules = readonly Pick<NibrsCodeLists['offenses'][number], 'co
 
 /** A property segment's type of loss 7, Stolen: items somebody took. */
 const stolenLoss = '7';
-/** Motor vehicle theft. */
-const vehicleTheft = '240';
 /** Robbery: what it took says no more than a theft's about how anybody got into a building. */
 const robbery = '120';
 
 /** The two offenses of one theft from a car: the only ones a page puts on together. */
 const ofOneCar = (offenseCode: string) => isPatternOffense(offenseCode, 'VehicleBurglary');
 
+const isFraud = (offenseCode: string) => isPatternOffense(offenseCode, 'Fraud');
+
 /** The offenses that turn from attempted to completed by an item on the report as taken. */
-const takesItems = (offenseCode: string) => isTheft(offenseCode) || offenseCode === codes.burglary;
+const takesItems = (offenseCode: string) =>
+  isTheft(offenseCode) || offenseCode === codes.burglary || offenseCode === vehicleTheft || isFraud(offenseCode);
 
 /**
  * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
  * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is. So with any item beside a
  * theft that can hold it, or beside a robbery, which can hold them all, a carjacked vehicle among them: something taken from
- * the yard does not say that they got into the house.
+ * the yard does not say that they got into the house. And so with a fraud, beside a burglary
+ * too: a card stolen with a purse, or from a house, does not say that it was used. A vehicle theft takes a motor vehicle and nothing
+ * else, and none beside a robbery.
  */
 const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
     (s) =>
       s.lossType === stolenLoss &&
-      s.descriptions.some(
-        (d) =>
-          itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
-          !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
-          !(
-            offenseCode === codes.burglary &&
-            nibrs.offenses.some(
-              (o) => o.offenseCode === robbery || (isTheft(o.offenseCode) && itemGoesWith(d.code, [o.offenseCode])),
-            )
-          ),
+      s.descriptions.some((d) =>
+        offenseCode === vehicleTheft
+          ? isMotorVehicle(d.code) && !nibrs.offenses.some((o) => o.offenseCode === robbery)
+          : itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
+            !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
+            !(
+              (offenseCode === codes.burglary || isFraud(offenseCode)) &&
+              nibrs.offenses.some(
+                (o) =>
+                  o.offenseCode === robbery ||
+                  ((isTheft(o.offenseCode) || (isFraud(offenseCode) && o.offenseCode === codes.burglary)) &&
+                    itemGoesWith(d.code, [o.offenseCode])),
+              )
+            ),
       ),
   );
 
@@ -91,11 +99,16 @@ export function answersToFollow(
       const taken = takesItems(offense.offenseCode) && itemsTaken(nibrs, offense.offenseCode);
       if (answer === '7' && taken) follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
       if (answer === '14' && taken) follow(answer, entryId, offense.propertyLoss ?? null, null);
-      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16): with anybody else, it is asked.
-      if (answer === '8' && !nibrs.offenders.some((o) => o.isUnknown))
+      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16) and no phone or computer was the means: else it is asked.
+      if (
+        answer === '8' &&
+        (!nibrs.offenders.some((o) => o.isUnknown) || usedComputer(offense.offenseCode, now.locationType))
+      )
         follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
       if (answer === '9') {
         const kind = now.locationType ?? null;
+        // "Online" is how it was done, and not the report's place: no place takes it over.
+        if (kind === codes.cyberspace) continue;
         if (place.premiseType) follow(answer, entryId, kind, place.premiseType);
         // It came from a place the report had before. One the officer gave as "Kind of place" is the report's and stays.
         else if (kind && place.kindsBefore?.includes(kind)) follow(answer, entryId, kind, null);
@@ -134,7 +147,9 @@ export function followedText(
         case '7':
           return `${meaningOf(lists.attemptedCompleted, offense?.details.attemptedCompleted).toLowerCase() || 'attempted or completed'} is now ${meaningOf(lists.attemptedCompleted, a.value).toLowerCase()}`;
         case '8':
-          return 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
+          return offense && usedComputer(offense.offenseCode, offense.details.locationType)
+            ? 'what the offender is suspected of using is no longer answered, since a phone or computer was used to do it'
+            : 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
         case '9':
           return a.value
             ? `the kind of place is now ${meaningOf(lists.locationType, a.value)}`

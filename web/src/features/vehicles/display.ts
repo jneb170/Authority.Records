@@ -10,7 +10,7 @@ type Described = {
 };
 
 /** NCIC's note to whoever looks a make up, "FORD (ALSO SEE ENGLISH FRENCH GERMAN AND ITALIAN FORD)", is not part of its name. */
-const makeName = (label: string) => label.replace(/\s*\((?:also )?see [^)]*\)$/i, '');
+export const makeName = (label: string) => label.replace(/\s*\((?:also )?see [^)]*\)$/i, '');
 
 /** "2019 Toyota Camry", "Toyota", or "Vehicle" when nothing describes it. */
 export function vehicleTitle(v: Described): string {
