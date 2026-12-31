@@ -7,6 +7,7 @@ import {
   mostInjuries,
   mostWeapons,
   noAssaultAnswers,
+  notAskedOf,
   pairKey,
   waysKnown,
   weaponsAsked,
@@ -184,6 +185,32 @@ describe('how the victim knows them', () => {
     expect(joined.known[pairKey('v3', 's1')]).toBe('FR');
     expect(joined.injuries.v1).toEqual(['M']);
     expect(joinedAssault(a, [{ ref: 'v1' }])).toBe(a);
+    // An answer taken back is none: it does not hold the other entry's out.
+    const back = { ...a, known: { ...a.known, [pairKey('v1', 's1')]: '' }, injuries: { ...a.injuries, v1: [] } };
+    const over = joinedAssault(back, [{ ref: 'v1', joined: ['v2'] }]);
+    expect([over.known[pairKey('v1', 's1')], over.injuries.v1]).toEqual(['SE', ['M']]);
+  });
+});
+
+describe('what an assault does not ask of what was answered', () => {
+  const a: AssaultAnswers = {
+    ...noAssaultAnswers,
+    injuries: { v1: ['M'], v2: [] },
+    otherWeapon: '50',
+    circumstances: { v1: ['01'] },
+  };
+  it('is the injury and the weapon on a threat, and what led to it on all but an aggravated assault', () => {
+    expect(notAskedOf(a, ['13A'], ['v1'])).toEqual([]);
+    expect(notAskedOf(a, ['13B'], ['v1'])).toEqual(['what led to it']);
+    expect(notAskedOf(a, ['13C'], ['v1'])).toEqual([
+      'whether somebody was hurt',
+      'the weapon or force',
+      'what led to it',
+    ]);
+  });
+  it('is nothing of somebody no longer on the page, and nothing that was not answered', () => {
+    expect(notAskedOf({ ...a, otherWeapon: '' }, ['13C'], ['v2', 'v3'])).toEqual([]);
+    expect(notAskedOf(noAssaultAnswers, ['13C'], ['v1'])).toEqual([]);
   });
 });
 

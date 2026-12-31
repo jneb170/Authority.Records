@@ -127,6 +127,25 @@ export const holdsAssault = (a: AssaultAnswers) =>
   Object.values(a.known).some(Boolean) ||
   [...Object.values(a.injuries), ...Object.values(a.circumstances)].some((codes) => codes.length > 0);
 
+/**
+ * The answers about the victims on the page that these offenses do not ask, in the page's words: a threat takes no injury and
+ * no weapon, and only an aggravated assault takes what led to it. They stay on the page and are not saved, which it says.
+ */
+export function notAskedOf(
+  a: AssaultAnswers,
+  offenseCodes: readonly string[],
+  victimRefs: readonly string[],
+): string[] {
+  const holds = (of: Readonly<Record<string, readonly string[]>>) =>
+    victimRefs.some((ref) => (of[ref]?.length ?? 0) > 0);
+  const takesHarm = asksWeaponAndInjury(offenseCodes);
+  return [
+    ...(!takesHarm && holds(a.injuries) ? ['whether somebody was hurt'] : []),
+    ...(!takesHarm && weaponCodes(a).length > 0 ? ['the weapon or force'] : []),
+    ...(!asksCircumstances(offenseCodes) && holds(a.circumstances) ? ['what led to it'] : []),
+  ];
+}
+
 export const pairKey = (victimRef: string, suspectRef: string) => `${victimRef} ${suspectRef}`;
 
 /** What the victim is to that suspect, as a code of 35; undefined while nobody has said. */
@@ -158,9 +177,13 @@ export function joinedAssault(
   const into = new Map(people.flatMap((p) => (p.joined ?? []).map((ref) => [ref, p.ref] as const)));
   if (into.size === 0) return a;
   const now = (ref: string) => into.get(ref) ?? ref;
-  const moved = <T>(all: Readonly<Record<string, T>>, keyOf: (key: string) => string) => {
+  // One taken back is no answer: an empty choice, or a list with every box taken off again.
+  const moved = <T extends string | readonly string[]>(
+    all: Readonly<Record<string, T>>,
+    keyOf: (key: string) => string,
+  ) => {
     const next: Record<string, T> = { ...all };
-    for (const [key, value] of Object.entries(all)) if (!(keyOf(key) in all)) next[keyOf(key)] = value;
+    for (const [key, value] of Object.entries(all)) if (!next[keyOf(key)]?.length) next[keyOf(key)] = value;
     return next;
   };
   const pair = (key: string) => key.split(' ').map(now).join(' ');

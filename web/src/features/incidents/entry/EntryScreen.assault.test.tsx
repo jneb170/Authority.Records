@@ -3,7 +3,7 @@
 // own field, the note beside a simple assault, and the section one press away on a theft.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -158,12 +158,15 @@ vi.mock('../../../api/client', async (original) => ({
 }));
 const { EntryScreen } = await import('./EntryScreen');
 
-const mount = (typeId: string) =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const mount = (typeId: string) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
       <EntryScreen typeId={typeId} />
     </QueryClientProvider>,
   );
+  return Object.assign(client, { container });
+};
 const user = userEvent.setup();
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const choose = async (question: string | RegExp, option: string | RegExp) =>
@@ -339,6 +342,43 @@ describe('the assault page', () => {
     expect(unsaved()).not.toBeInTheDocument();
   });
 
+  it('says which answers a threat does not take, and has them back when the answer is corrected again', async () => {
+    mount('t1');
+    await addBoth();
+    await choose('What did they do?', /^Used or showed a weapon/);
+    await tick(/^Was .*Rivera.* hurt\?/, /^Minor injury/);
+    await tick('Was a weapon or force used?', /^Hands, fists/);
+    await tick('What led to it?', 'Argument (01)');
+    const unsaved = () => block().queryByText(/^Your answers about /);
+    expect(unsaved()).not.toBeInTheDocument();
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
+    expect(unsaved()).toHaveTextContent('Your answers about what led to it: the state report does not ask them');
+    // The same of a type that is a threat by itself, whose page has no part for what they did.
+    await changeTo('Terroristic threat');
+    expect(unsaved()).toHaveTextContent(
+      'Your answers about whether somebody was hurt, the weapon or force and what led to it:',
+    );
+    await changeTo('Assault');
+    await choose('What did they do?', /^Used or showed a weapon/);
+    expect(unsaved()).not.toBeInTheDocument();
+    expect((await saveDraft()).victims[0]?.details).toMatchObject({ injuries: ['M'], circumstances: ['01'] });
+  });
+
+  it('still waits for family violence after a second read of the question failed', async () => {
+    const client = mount('t1');
+    await screen.findByRole('radiogroup', { name: familyViolence });
+    readAsks = () => {
+      throw new ApiProblem(503, { status: 503, title: 'No' });
+    };
+    await act(() => client.refetchQueries({ queryKey: ['family-violence', 'for-entry'] }));
+    expect(client.getQueryState(['family-violence', 'for-entry'])?.status).toBe('error');
+    await user.click(button('Save and submit'));
+    expect(await screen.findByRole('radiogroup', { name: familyViolence })).toHaveAccessibleDescription(
+      /Answer this before the report is submitted/,
+    );
+    expect(sent).toHaveLength(0);
+  });
+
   it('warns under a “no” about a victim’s answers, also where no notice lists them any more', async () => {
     mount('t1');
     await choose(familyViolence, /^Yes/);
@@ -377,6 +417,47 @@ describe('the assault page', () => {
     await choose(familyViolence, 'No');
     expect(screen.getByRole('textbox', { name: 'What you saw and did' })).not.toHaveAccessibleDescription(/military/);
     expect(document.body.textContent).not.toMatch(/art\. \d|Penal Code|PC 22/);
+  });
+});
+
+describe('a theft changed to an assault', () => {
+  const kept = /What you answered about a theft, and what was taken, is kept on this page/;
+  const toAssault = async () => {
+    await changeTo('Assault');
+    await screen.findByRole('radiogroup', { name: 'What did they do?' });
+  };
+
+  it('says that an item half typed in is not saved', async () => {
+    mount('t3');
+    await choose('Did they get away with anything?', 'Yes');
+    await user.type(await screen.findByRole('textbox', { name: 'Make' }), 'Trek');
+    await toAssault();
+    expect(screen.getByText(kept)).toBeInTheDocument();
+  });
+
+  it('says so of the answer about force, and says nothing where nothing of a theft was answered', async () => {
+    mount('t3');
+    await screen.findByRole('radiogroup', { name: 'What kind of theft?' });
+    await toAssault();
+    expect(screen.queryByText(kept)).not.toBeInTheDocument();
+    await changeTo('Theft');
+    await choose('What kind of theft?', 'From a pocket');
+    await choose(/^Was any force or threat used/, 'Yes');
+    await toAssault();
+    expect(screen.getByText(kept)).toBeInTheDocument();
+  });
+
+  it('leaves no way to call an assault attempted, also where that list stood open', async () => {
+    mount('t3');
+    await choose('What kind of theft?', 'From a pocket');
+    await choose('Did they get away with anything?', 'Yes');
+    await user.click(block().getByRole('button', { name: /^Change\s*attempted or completed/ }));
+    const select = () => block().queryByRole('button', { name: /Attempted or completed$/ });
+    expect(select()).toBeInTheDocument();
+    await toAssault();
+    await choose('What did they do?', /^Hit, pushed or grabbed/);
+    expect(block().getByText(/Every assault is completed/)).toBeInTheDocument();
+    expect(select()).not.toBeInTheDocument();
   });
 });
 

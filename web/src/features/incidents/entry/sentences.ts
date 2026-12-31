@@ -62,7 +62,8 @@ export function writtenPlace(place: Pick<Location, 'kind' | 'streetLine' | 'stre
   return line ? { line } : { line, withheld: true };
 }
 
-const listed = (parts: readonly string[]) =>
+/** "a, b and c". */
+export const listed = (parts: readonly string[]) =>
   parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

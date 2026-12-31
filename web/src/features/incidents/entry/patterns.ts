@@ -44,4 +44,7 @@ const pages: Record<string, EntryPattern> = {
   },
 };
 
+/** The patterns that have a page, by the server's name for each. */
+export const patternsWithPage: readonly string[] = Object.keys(pages);
+
 export const entryPattern = (pattern: string): EntryPattern | undefined => pages[pattern];

@@ -3,6 +3,8 @@
 // picker has tests of its own (components/ChargePicker.test.tsx): here a button stands in for it and hands over a charge.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { patternLabel } from '../../components/entryWords';
+import { patternsWithPage } from '../incidents/entry/patterns';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -240,6 +242,9 @@ describe('the Entry types page', () => {
 
     expect(screen.getByText(/3 of 4 on; at most 40 can be on at once/)).toBeInTheDocument();
     expect(screen.getByText('Officers start new reports from this list')).toBeInTheDocument();
+    // Every pattern whose page is built, by its own list.
+    for (const pattern of patternsWithPage)
+      expect(screen.getByText(/opens a page of its own/)).toHaveTextContent(`“${patternLabel(pattern)}”`);
     // Nothing is deleted: off is the end state.
     expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);

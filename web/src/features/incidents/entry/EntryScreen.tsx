@@ -87,6 +87,7 @@ import {
   chargeIsOutside,
   crimeOffenses,
   crimeState,
+  holdsTheft,
   noCrimeAnswers,
   openQuestions,
   placesOffered,
@@ -1022,9 +1023,10 @@ function EntryForm({
           <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
         </div>
       )}
-      {isAssault && crimeAnswers.items.length > 0 && (
+      {isAssault && (holdsTheft(crimeAnswers) || holdsTypedItem(typingItem)) && (
         <p className={own.quiet}>
-          What you entered as taken is kept on this page, and is not saved with this type of report.
+          What you answered about a theft, and what was taken, is kept on this page, and is not saved with this type of
+          report.
         </p>
       )}
       {taking && holdsAssault(crimeAnswers) && (

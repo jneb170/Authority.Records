@@ -13,6 +13,7 @@ import {
   victimOf,
   type FamilyViolence,
   type TypedSection,
+  type TypedVictim,
 } from '../familyViolence';
 import { relationshipOf, simpleAssault, type AssaultAnswers } from './assault';
 
@@ -144,6 +145,19 @@ export function holdSection(held: HeldSection, people: readonly Listable[], next
   };
 }
 
+/** One person's answers with those of a duplicate of them, question by question: an answer of their own stays. */
+const withAnswersOf = (own: TypedVictim, other: TypedVictim): TypedVictim => ({
+  // What goes with an answer goes together: a time or a reason with its notice, the photographs with their injury.
+  ...(own.notice
+    ? { notice: own.notice, noticeGivenAt: own.noticeGivenAt, noticeNotGiven: own.noticeNotGiven }
+    : { notice: other.notice, noticeGivenAt: other.noticeGivenAt, noticeNotGiven: other.noticeNotGiven }),
+  ...(own.injury
+    ? { injury: own.injury, injuriesPhotographed: own.injuriesPhotographed }
+    : { injury: other.injury, injuriesPhotographed: other.injuriesPhotographed }),
+  breathingImpeded: own.breathingImpeded || other.breathingImpeded,
+  lethality: own.lethality || other.lethality,
+});
+
 /**
  * The section with an entry that went into another one, as the same record on file: what was said of it is said of that one.
  * Somebody is off the list only where every entry of theirs was taken off it, so unticking a duplicate takes nobody off.
@@ -160,7 +174,10 @@ export function joinedSection(
   const into = new Map(folds.flatMap((f) => f.joined.map((ref) => [ref, f.into] as const)));
   const now = (ref: string) => into.get(ref) ?? ref;
   const victims = { ...held.victims };
-  for (const [ref, said] of Object.entries(held.victims)) if (!(now(ref) in held.victims)) victims[now(ref)] = said;
+  for (const [ref, said] of Object.entries(held.victims)) {
+    const to = now(ref);
+    if (to !== ref) victims[to] = victims[to] ? withAnswersOf(victims[to], said) : said;
+  }
   const folding = new Set(folds.flatMap((f) => [f.into, ...f.joined]));
   return {
     ...held,

@@ -68,7 +68,8 @@ export function useViolenceSection({
   return {
     held,
     asks,
-    loadError,
+    /** Only where there is nothing to ask from: a read again that failed leaves the question standing, and it is asked. */
+    loadError: asks ? null : loadError,
     typed,
     errors,
     refused,

@@ -35,9 +35,10 @@ import {
   type StagedItem,
   type StateAnswers,
 } from './fills';
-import { asksCircumstances, asksWeaponAndInjury, holdsAssault } from './assault';
+import { asksCircumstances, asksWeaponAndInjury, holdsAssault, notAskedOf } from './assault';
 import { whatTheyDidId } from './AssaultParts';
 import { familyViolenceQuestionId } from './ViolencePart';
+import { listed as listedWords } from './sentences';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
@@ -685,7 +686,7 @@ export function StateBlock({
                 ) : (
                   crime !== 'Assault' && <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
                 )}
-                {open === 'attempted' && (
+                {crime !== 'Assault' && open === 'attempted' && (
                   <SelectField
                     label="Attempted or completed"
                     options={options(lists?.attemptedCompleted)}
@@ -791,6 +792,7 @@ export function StateBlock({
             state={state}
             lists={lists}
             victimLabels={victimLabels}
+            notAsked={notAskedOf(answers, offenseCodes, ctx.victimRefs)}
             isFilled={(answer, ref) => state.filled.some((f) => f.answer === answer && f.ref === ref)}
           />
         )}
@@ -933,8 +935,11 @@ function AssaultLines({
   state,
   lists,
   victimLabels,
+  notAsked,
   isFilled,
 }: Pick<StateBlockProps, 'state' | 'lists' | 'victimLabels'> & {
+  /** What was answered that this assault does not ask (`notAskedOf`). */
+  notAsked: readonly string[];
   isFilled: (answer: string, ref: string | null | undefined) => boolean;
 }) {
   const offenseCodes = state.offenses.map((o) => o.offenseCode);
@@ -1044,6 +1049,17 @@ function AssaultLines({
               : `Not answered yet for ${open.map((o) => `suspect ${numberOf(o.ref)}`).join(' and ')}.`;
           },
         )}
+      {notAsked.length > 0 && (
+        <div>
+          <dt>Not saved</dt>
+          <Dd standIn>
+            <span className={own.quiet}>
+              Your answers about {listedWords(notAsked)}: the state report does not ask them of this offense. They are
+              kept on this page.
+            </span>
+          </Dd>
+        </div>
+      )}
     </>
   );
 }

@@ -99,6 +99,30 @@ describe('who the section can list', () => {
     expect(joinedSection(held, [{ ref: 'p1' }])).toBe(held);
   });
 
+  it('joins a duplicate’s answers question by question, and keeps the entry’s own where both have one', () => {
+    const time = { value: '2026-12-24T09:10' };
+    const one = withVictim(answered('Yes'), 'p1', { injury: 'Visible', breathingImpeded: 'no' });
+    const both = withVictim(one, 'p3', {
+      notice: 'yes',
+      noticeGivenAt: time,
+      injury: 'Reported',
+      injuriesPhotographed: 'yes',
+      breathingImpeded: 'yes',
+      lethality: 'High',
+    });
+    const joined = joinedSection({ ...answered('Yes'), ...both }, [{ ref: 'p1', joined: ['p3'] }]);
+    expect(joined.victims.p1).toEqual({
+      notice: 'yes',
+      noticeGivenAt: time,
+      noticeNotGiven: '',
+      injury: 'Visible',
+      // Of the other entry's injury, so it does not go with this one's.
+      injuriesPhotographed: '',
+      breathingImpeded: 'no',
+      lethality: 'High',
+    });
+  });
+
   it('takes nobody off the list for a duplicate that was unticked, and keeps off whom every entry took off', () => {
     const people = [{ ref: 'p1', joined: ['p3'] }];
     const onList = (takenOff: string[]) =>

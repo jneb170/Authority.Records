@@ -250,6 +250,20 @@ export const noCrimeAnswers: CrimeAnswers = {
   own: {},
 };
 
+/**
+ * Whether anything of a theft is answered that an assault does not ask, and so does not save: the kind, the force, what was
+ * taken, attempted or completed, or the cargo answer. What is the same question on both, such as the kind of place, is not.
+ */
+export const holdsTheft = (
+  a: Pick<CrimeAnswers, 'kindOfTheft' | 'force' | 'anythingTaken' | 'items' | 'own'>,
+): boolean =>
+  a.kindOfTheft !== '' ||
+  a.force !== '' ||
+  a.anythingTaken !== '' ||
+  a.items.length > 0 ||
+  'attempted' in a.own ||
+  'cargoTheft' in a.own;
+
 /** What the rest of the page says, as far as the rules read it. */
 export interface FillContext {
   /** The chosen place's own premise type, which goes before the page's question. */
