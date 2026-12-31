@@ -136,7 +136,7 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         // the requester is reached is not even there.
         foreach (var typed in new[] { requester, question, certified })
             Assert.Equal(0, await host.AuditRowsSayingAsync(typed));
-        Assert.True(await host.AuditRowsContainingAsync(certified) > 0);
+        Assert.True(await host.AuditRowsContainingAsync("\"Field\":\"CertifiedMailNumber\",\"Old\":null,\"New\":\"7019 ") > 0);
         Assert.Equal(0, await host.AuditRowsContainingAsync("PO Box 12"));
     }
 

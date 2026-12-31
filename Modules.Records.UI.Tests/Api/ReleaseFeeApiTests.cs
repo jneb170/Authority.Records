@@ -109,7 +109,8 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Single(rows, r => r.RequestName == "ExportReleasePaymentsCommand" && r.Outcome == AuditOutcomes.Succeeded && r.AggregateId == id);
         foreach (var typed in new[] { requester, payer, reason, note, "Read them here" })
             Assert.Equal(0, await host.AuditRowsSayingAsync(typed));
-        Assert.True(await host.AuditRowsContainingAsync(reason) > 0);
+        // Without its random end, which can read as a phone number and is a code then.
+        Assert.True(await host.AuditRowsContainingAsync("\"New\":\"For the safety meeting ") > 0);
     }
 
     [Fact]

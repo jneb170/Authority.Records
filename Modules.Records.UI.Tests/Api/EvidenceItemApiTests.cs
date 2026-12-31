@@ -307,7 +307,7 @@ public sealed partial class EvidenceItemApiTests(ApiTestHost host) : IClassFixtu
         // Notes are in an audit row only as the new value of the change that wrote them.
         var noted = Assert.Single(await host.AuditRowsForAsync(agency.TechAccount.UserId),
             r => (r.Message + r.Payload).Contains("On the top shelf", StringComparison.Ordinal));
-        Assert.Contains("{\"Field\":\"Notes\",\"Old\":null,\"New\":\"On the top shelf\"}", noted.Payload);
+        Assert.Contains("{\"Field\":\"Notes\",\"Old\":\"Kept dry\",\"New\":\"On the top shelf\"}", noted.Payload);
         Assert.DoesNotContain("On the top shelf", noted.Message + AuditLogValues.WithoutValues(noted.Payload));
 
         // Checked out to the investigator, who receives it in their own session; the technician cannot receive it for them.

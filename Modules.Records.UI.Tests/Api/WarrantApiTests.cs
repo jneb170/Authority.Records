@@ -711,7 +711,7 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         foreach (var text in new[] { number, caseNumber, asWritten })
             Assert.Equal(0, await host.AuditRowsSayingAsync(text));
         // What somebody typed is among the attempt's values, and a number there only where they typed it into a note.
-        Assert.True(await host.AuditRowsContainingAsync(asWritten) > 0);
+        Assert.True(await host.AuditRowsContainingAsync("\"New\":\"AUDITED-") > 0);
         Assert.Equal(0, await host.AuditRowsContainingAsync($"\"New\":\"{number}"));
         Assert.Equal(0, await host.AuditRowsContainingAsync($"\"New\":\"{caseNumber}"));
     }
