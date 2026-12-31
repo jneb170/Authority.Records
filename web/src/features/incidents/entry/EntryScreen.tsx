@@ -104,6 +104,15 @@ import {
   type VehicleProblems,
 } from './stolenVehicle';
 import { PermissionQuestion, VehiclePart, foundPlaceId, vehicleName } from './VehiclePart';
+import { MissingPersonReminder } from './MissingPersonReminder';
+import {
+  checkedOnRole,
+  foundFirst,
+  foundItemRole,
+  missingRoleValues,
+  noCrimeRoles,
+  type MissingPersonEntryLaw,
+} from './noCrime';
 import { DonePart, HowTheyKnow, asksWhatWasDone } from './AssaultParts';
 import { EntryPart as BurglaryEntry, PremisesPart } from './BurglaryParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
@@ -131,7 +140,9 @@ import {
   codes,
   crimeOffenses,
   crimeState,
+  holdsCrime,
   holdsTheft,
+  isStructure,
   itemGoesWith,
   itemOffenses,
   itemsHeld,
@@ -145,16 +156,16 @@ import {
   takesPlace,
   whoDidItChoices,
   withItems,
-  type Crime,
   type CrimeAnswers,
   type FillContext,
+  type ItemsOf,
   type KindOfPlace,
   type OpenQuestion,
   type StagedItem,
   type WhoDidIt,
 } from './fills';
 import { entryPattern, type EntryPattern } from './patterns';
-import { crimeSentences, sentencesText, writtenDate, writtenPlace, writtenTime } from './sentences';
+import { crimeSentences, noCrimeSentences, sentencesText, writtenDate, writtenPlace, writtenTime } from './sentences';
 import { Questions, type VehicleAnswer } from './Questions';
 import {
   answerLost,
@@ -282,6 +293,7 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
       type={type}
       pattern={pattern}
       identityTheftLaw={choices.data?.identityTheftReportLaw ?? undefined}
+      missingPersonLaw={choices.data?.missingPersonEntryLaw ?? undefined}
       types={(choices.data?.types ?? []).filter((t) => entryPattern(t.pattern))}
       // The address keeps the type the page was opened with: another one there would open the page anew, with nothing on it.
       onChangeType={setOpened}
@@ -298,8 +310,8 @@ interface LinkedName {
   detailsNotKept: string[];
 }
 
-/** What the arrest and the evidence are to a report of drugs or a weapon: each its own record, made from the saved report. */
-type NextStep = 'arrest' | 'evidence';
+/** What the arrest and the evidence are to a report of drugs or a weapon, and taking it in to one of found property: made from the saved report. */
+type NextStep = 'arrest' | 'evidence' | 'found';
 
 /** A save that has something to say before the officer goes on to the report. */
 type Saved =
@@ -334,6 +346,8 @@ type Saved =
 /** Where the focus goes when a save ends in a message: they stand above fields that may be out of sight. */
 const problemId = `${formId}-problem`;
 const savedId = `${formId}-saved`;
+/** The line that says that nobody on the page is missing yet, or that nothing is listed as found. */
+const subjectHoldId = `${formId}-no-subject`;
 /** The line that says why the items hold the save. */
 const itemRoleHoldId = `${formId}-stolen-role`;
 /** And why the vehicle does. */
@@ -367,6 +381,7 @@ function EntryForm({
   pattern,
   types,
   identityTheftLaw,
+  missingPersonLaw,
   onChangeType,
   settings,
   call,
@@ -377,6 +392,8 @@ function EntryForm({
   types: readonly EntryChoice[];
   /** The article of the agency's state on what a report of identity theft says, where one is on file. */
   identityTheftLaw: string | undefined;
+  /** And its articles on a missing person's name being entered in the state and national files. */
+  missingPersonLaw: MissingPersonEntryLaw | undefined;
   onChangeType: (type: EntryChoice) => void;
   settings: AgencySettings;
   call: Call | undefined;
@@ -422,11 +439,16 @@ function EntryForm({
   const [notTheSameReportAs, setNotTheSameReportAs] = useState<string[]>([]);
 
   // A crime pattern's own entries (fills.ts): asked on this page, and sent with the one save.
-  const { crime } = pattern;
+  const { crime, noCrime } = pattern;
   const isCrime = crime !== undefined;
+  const isMissing = noCrime === 'MissingPerson';
+  const isProperty = noCrime === 'FoundProperty';
+  /** Whose items the page lists, if it lists any: a crime's, or those of found property. */
+  const itemsOf: ItemsOf | undefined = isProperty ? noCrime : crime;
+  const hasRoles = isCrime || noCrime !== undefined;
   const [crimeAnswers, setCrimeAnswers] = useState<CrimeAnswers>(noCrimeAnswers);
   // One item half typed on each list: what somebody took is never what was damaged after a change of type.
-  const [typingItems, setTypingItems] = useState<{ taken?: TypedItem | undefined; damaged?: TypedItem | undefined }>(
+  const [typingItems, setTypingItems] = useState<Partial<Record<'taken' | 'damaged' | 'found', TypedItem | undefined>>>(
     {},
   );
   const [itemHeld, setItemHeld] = useState(false);
@@ -437,13 +459,19 @@ function EntryForm({
   const isAssault = crime === 'Assault';
   const isVandalism = crime === 'Vandalism';
   const isFoundPage = crime === 'DrugsOrWeapon';
-  const itemList = isVandalism ? 'damaged' : 'taken';
+  const itemList = isVandalism ? 'damaged' : isProperty ? 'found' : 'taken';
   const typingItem = typingItems[itemList];
   const [heldQuestions, setHeldQuestions] = useState<readonly OpenQuestion[]>([]);
   const [narrativeError, setNarrativeError] = useState<string>();
-  const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
-  const itemKinds = useQuery({ ...picklistQuery(PropertyPicklists.description), enabled: isCrime && writesItems });
-  const itemRoles = useQuery({ ...picklistQuery(PropertyPicklists.role), enabled: isCrime && writesItems });
+  const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: hasRoles });
+  const itemKinds = useQuery({
+    ...picklistQuery(PropertyPicklists.description),
+    enabled: itemsOf !== undefined && writesItems,
+  });
+  const itemRoles = useQuery({
+    ...picklistQuery(PropertyPicklists.role),
+    enabled: itemsOf !== undefined && writesItems,
+  });
   const drugTypes = useQuery({
     ...picklistQuery(PropertyPicklists.drugType),
     enabled: isFoundPage && writesItems,
@@ -472,11 +500,16 @@ function EntryForm({
     const id = roleId(value);
     return id ? of.filter((p) => p.roleIds.includes(id)) : [];
   };
-  // The family violence section (E15): asked first on an assault, one press away on the other crimes' pages.
-  const violence = useViolenceSection({ isAsked: isCrime, people, roles: personRoles.data ?? [], settings });
+  const missingRoleIds = missingRoleValues.map(roleId).filter((id): id is string => id !== undefined);
+  const missingPeople = people.filter((p) => p.roleIds.some((id) => missingRoleIds.includes(id)));
+  // "Save and submit" was pressed with nobody on the page as missing, or with nothing listed as found.
+  const [subjectHeld, setSubjectHeld] = useState(false);
+  // The family violence section (E15): asked first on an assault, one press away on the other crimes' pages and on a welfare check.
+  const mayAskViolence = isCrime || pattern.offersViolence === true;
+  const violence = useViolenceSection({ isAsked: mayAskViolence, people, roles: personRoles.data ?? [], settings });
   const [violenceOpened, setViolenceOpened] = useState(false);
   const itemRoleId = (value: string) => itemRoles.data?.find((r) => r.isActive && r.value === value)?.id;
-  const lossRoleId = itemRoleId(isVandalism ? LossTypes.damaged : LossTypes.stolen);
+  const lossRoleId = itemRoleId(isProperty ? foundItemRole : isVandalism ? LossTypes.damaged : LossTypes.stolen);
   const recoveredRoleId = itemRoleId(LossTypes.recovered);
   const foundRoles: FoundRoleIds = {
     seized: itemRoleId(foundRoleValues.seized),
@@ -531,7 +564,7 @@ function EntryForm({
   };
   // And so with a question about an item taken off, or of a page where nothing was taken after all.
   const changeCrime = (next: CrimeAnswers) => {
-    const held = (ref: string) => crime !== undefined && itemsSaved(crime, next).some((i) => i.ref === ref);
+    const held = (ref: string) => itemsOf !== undefined && itemsSaved(itemsOf, next).some((i) => i.ref === ref);
     if (questions?.items.some((q) => [q.ref, ...q.sameAs.map((s) => s.ref)].some((ref) => !held(ref))))
       setQuestions(undefined);
     setCrimeAnswers(next);
@@ -604,10 +637,10 @@ function EntryForm({
   const violenceShown = isAssault
     ? asksMore(violence)
     : violence.held.answer !== '' ||
-      (isCrime &&
-        (violenceOpened || signsOfViolence(crimeAnswers, violence.asks, fillContext.victimRefs, offenderRefs)));
+      (mayAskViolence && violenceOpened) ||
+      (isCrime && signsOfViolence(crimeAnswers, violence.asks, fillContext.victimRefs, offenderRefs));
   // An assault and a stolen vehicle ask nothing of what else was taken or damaged: what another type was told of it stays on the page, and is not saved.
-  const listing = listsItems(crime) ? crime : undefined;
+  const listing = isProperty ? 'FoundProperty' : listsItems(crime) ? crime : undefined;
   const foundAt = useQuery({
     ...locationQuery(crimeAnswers.foundLocationId ?? ''),
     enabled: isVehicle && isFound(crimeAnswers) && Boolean(crimeAnswers.foundLocationId),
@@ -618,7 +651,7 @@ function EntryForm({
         vehicleTypeNames.data?.find((t) => t.value === crimeAnswers.vehicleKind)?.label,
       )
     : '';
-  const savedItems = crime ? itemsSaved(crime, crimeAnswers) : [];
+  const savedItems = itemsOf ? itemsSaved(itemsOf, crimeAnswers) : [];
   /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered, or as found. */
   const lacksRole = (items: readonly StagedItem[]) =>
     isFoundPage
@@ -629,28 +662,27 @@ function EntryForm({
   // never after the officer's first keystroke (E18, rule 6).
   const sentences = useMemo(() => {
     // Somebody who may not write the narrative is not shown it, so nothing is made for them either.
-    if (!crime || !type.sentencesStartNarrative || !writesParts) return '';
+    const sentencesOf = crime ? crimeSentences[crime] : noCrime && noCrimeSentences[noCrime];
+    if (!sentencesOf || !type.sentencesStartNarrative || !writesParts) return '';
     const of = (value: string) => {
       const id = personRoles.data?.find((r) => r.isActive && r.value === value)?.id;
       return id ? people.filter((p) => p.roleIds.includes(id)) : [];
     };
+    const named = (all: readonly StagedPerson[]) =>
+      all.map((p) => ({ label: writtenName(p), unidentified: p.unidentified !== undefined }));
     return sentencesText(
-      crimeSentences[crime]({
+      sentencesOf({
+        missing: named(people.filter((p) => missingRoleValues.some((value) => of(value).includes(p)))),
+        involved: named(of(checkedOnRole)),
         reportedBy: of(roleValues.reportedBy).map((p) => ({ label: writtenName(p) }))[0],
-        victims: of(roleValues.victim).map((p) => ({
-          label: writtenName(p),
-          unidentified: p.unidentified !== undefined,
-        })),
-        suspects: of(roleValues.suspect).map((p) => ({
-          label: writtenName(p),
-          unidentified: p.unidentified !== undefined,
-        })),
+        victims: named(of(roleValues.victim)),
+        suspects: named(of(roleValues.suspect)),
         place: location.value && place.data ? writtenPlace(place.data) : undefined,
         from: writtenTime(values.occurredOn, settings.timeDisplayFormat),
         to: writtenTime(values.occurredTo, settings.timeDisplayFormat),
         anythingTaken: crimeAnswers.anythingTaken,
         // Field by field: an item's serial number is on the page and never in a sentence (E18, rule 5).
-        items: itemsHeld(crime, crimeAnswers).map((i) => ({
+        items: (itemsOf ? itemsHeld(itemsOf, crimeAnswers) : []).map((i) => ({
           kind: i.descriptionLabel,
           code: i.descriptionCode,
           make: i.make,
@@ -682,6 +714,8 @@ function EntryForm({
     );
   }, [
     crime,
+    noCrime,
+    itemsOf,
     type.kind,
     type.sentencesStartNarrative,
     writesParts,
@@ -721,6 +755,7 @@ function EntryForm({
     holdsTyped(typing) ||
     holdsTypedItem(typingItems.taken) ||
     holdsTypedItem(typingItems.damaged) ||
+    holdsTypedItem(typingItems.found) ||
     holdsTypedFound(typingFound) ||
     crimeAnswers !== noCrimeAnswers ||
     holdsSection(violence.held) ||
@@ -764,6 +799,8 @@ function EntryForm({
       callId: call?.id,
       values: form.getValues(),
       reportedOnTouched:
+        // The reminder counted from the time on the page, so the report says that one and not the later minute of the save.
+        (isMissing && missingPersonLaw !== undefined && !call) ||
         form.getValues('reportedOn') !== initialValues.reportedOn ||
         form.getValues('reportedOnChoice') !== initialValues.reportedOnChoice,
       people: with_.people ?? people,
@@ -800,6 +837,8 @@ function EntryForm({
             ),
           }
         : undefined,
+      foundProperty: isProperty ? { items: with_.items ?? savedItems, roleId: lossRoleId } : undefined,
+      missingRoleIds,
       familyViolence: violence.partOf(with_.people ?? people),
     };
   };
@@ -908,12 +947,11 @@ function EntryForm({
    * `inReview`: a report waiting for review takes no arrest until it is decided (LinkedRecordsSections.tsx, `linkRefusal`).
    */
   const nextSteps = (sent: EntryPage, inReview: boolean): NextStep[] => {
+    const takesIn = hasPermission(user, Permissions.evidenceIntake) && hasPermission(user, Permissions.picklistRead);
+    if (isProperty) return takesIn && (sent.foundProperty?.items.length ?? 0) > 0 ? ['found'] : [];
     if (!isFoundPage) return [];
     const arrest = !inReview && crimeAnswers.whoDidIt === 'known' && hasPermission(user, Permissions.arrestWrite);
-    const evidence =
-      (sent.crime?.items.length ?? 0) > 0 &&
-      hasPermission(user, Permissions.evidenceIntake) &&
-      hasPermission(user, Permissions.picklistRead);
+    const evidence = takesIn && (sent.crime?.items.length ?? 0) > 0;
     return [...(arrest ? (['arrest'] as const) : []), ...(evidence ? (['evidence'] as const) : [])];
   };
 
@@ -1021,13 +1059,25 @@ function EntryForm({
     return role !== undefined;
   };
 
-  /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
-  const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
-    if (!crime) return false;
+  /** What a page of no crime is about has to be on it before it is submitted: who is missing, or what was found. A draft waits for neither. */
+  const heldByNoCrime = () => {
+    // Somebody whose roles put no people, or no property, on a report cannot say it here: their report is not held for it. Both the
+    // search of the names on file and the fields of a new person need the names to be readable.
+    const lacks =
+      (isMissing && writesParts && hasPermission(user, Permissions.nameRead) && missingPeople.length === 0) ||
+      (isProperty && writesItems && savedItems.length === 0);
+    setSubjectHeld(lacks);
+    if (lacks) focusWhenPresent(() => document.getElementById(subjectHoldId));
+    return lacks;
+  };
+
+  /** What the page of a crime, or of one of the patterns of no crime, holds the save for: an item typed in and not added, and items with no role to take. */
+  const heldByPattern = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
+    if (!crime && !noCrime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
     const held = isFoundPage
       ? holdsTypedFound(typingFound)
-      : savesItems(crime, crimeAnswers) && holdsTypedItem(typingItem);
+      : itemsOf !== undefined && savesItems(itemsOf, crimeAnswers) && holdsTypedItem(typingItem);
     setItemHeld(held);
     if (held) {
       focusWhenPresent(() => document.getElementById(isFoundPage ? foundHoldId : itemHoldId));
@@ -1041,16 +1091,19 @@ function EntryForm({
       return true;
     }
     if (then === 'draft') return false;
+    if (heldByNoCrime()) return true;
     // Asked and never filled in (E15): the submit waits for the answer, a draft does not.
     const unanswered: OpenQuestion[] = [
       // Not where the question could not be read: the report asks it once it is saved.
       ...(isAssault && violence.held.answer === '' && !violence.loadError ? [{ ask: 'familyViolence' } as const] : []),
       // Somebody whose roles put no property on a report cannot say what was found here: their report is not held for it.
-      ...openQuestions(crime, crimeAnswers, context).filter((q) => !(isFoundPage && !writesItems && q.ask === 'kind')),
+      ...(crime ? openQuestions(crime, crimeAnswers, context) : []).filter(
+        (q) => !(isFoundPage && !writesItems && q.ask === 'kind'),
+      ),
     ];
     setHeldQuestions(unanswered);
     const [first] = unanswered;
-    if (first) {
+    if (first && crime) {
       focusWhenPresent(() => document.getElementById(openQuestionId(first, crime, crimeAnswers)));
       return true;
     }
@@ -1076,7 +1129,7 @@ function EntryForm({
       violence.join(joined);
     }
     if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
-    if (items && crime) setCrimeAnswers((a) => withItems(crime, a, items));
+    if (items && itemsOf) setCrimeAnswers((a) => withItems(itemsOf, a, items));
     if (vehicle)
       setCrimeAnswers((a) => ({
         ...a,
@@ -1112,7 +1165,7 @@ function EntryForm({
           }
           return;
         }
-        if (heldByCrime(then, answered.items ?? savedItems, context)) return;
+        if (heldByPattern(then, answered.items ?? savedItems, context)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
           const what = (p: StagedPerson) => (p.organization ? 'business' : 'person');
@@ -1150,8 +1203,9 @@ function EntryForm({
     setProblem(undefined);
     setWithoutType(false);
     setHeldQuestions([]);
-    // It speaks of the item typed on the list of the type before.
+    // They speak of the item typed on the list of the type before, and of nobody being missing.
     setItemHeld(false);
+    setSubjectHeld(false);
     setVehicleChecked(false);
     setVehicleRefused({});
     // It speaks of the sentences of the type before.
@@ -1177,17 +1231,22 @@ function EntryForm({
   const finishLabel = settings.incidentReviewOn === false ? 'Save and open' : 'Save and submit';
   // Only a person is the victim of an assault, and nobody is the victim of drugs or a weapon: society is.
   const takesBusinesses = isCrime && !isAssault && !isFoundPage;
-  const quickRoles = [
-    { label: 'Victim, and reported it', values: [roleValues.victim, roleValues.reportedBy], personOnly: true },
-    { label: 'Victim', values: [roleValues.victim], personOnly: false },
-    { label: 'Reported it', values: [roleValues.reportedBy], personOnly: true },
-    { label: 'Suspect', values: [roleValues.suspect], personOnly: true },
-  ]
-    .map((q) => ({ ...q, roleIds: q.values.map(roleId).filter((id): id is string => id !== undefined) }))
-    .filter((q, at) => q.roleIds.length === [2, 1, 1, 1][at])
-    .filter((q) => !isFoundPage || !q.values.some((v) => v === roleValues.victim))
-    // Who had it comes first there.
-    .sort((a, b) => (isFoundPage ? Number(b.label === 'Suspect') - Number(a.label === 'Suspect') : 0));
+  const quickRoles = noCrime
+    ? // Every role of one, or none of it: a list without one of them does not offer it.
+      noCrimeRoles[noCrime]
+        .map((q) => ({ ...q, personOnly: true, roleIds: q.values.map(roleId).filter((id) => id !== undefined) }))
+        .filter((q) => q.roleIds.length === q.values.length)
+    : [
+        { label: 'Victim, and reported it', values: [roleValues.victim, roleValues.reportedBy], personOnly: true },
+        { label: 'Victim', values: [roleValues.victim], personOnly: false },
+        { label: 'Reported it', values: [roleValues.reportedBy], personOnly: true },
+        { label: 'Suspect', values: [roleValues.suspect], personOnly: true },
+      ]
+        .map((q) => ({ ...q, roleIds: q.values.map(roleId).filter((id): id is string => id !== undefined) }))
+        .filter((q, at) => q.roleIds.length === [2, 1, 1, 1][at])
+        .filter((q) => !isFoundPage || !q.values.some((v) => v === roleValues.victim))
+        // Who had it comes first there.
+        .sort((a, b) => (isFoundPage ? Number(b.label === 'Suspect') - Number(a.label === 'Suspect') : 0));
   const cells: SummaryCell[] = [
     values.description.trim()
       ? { label: 'What', lines: [values.description.trim()] }
@@ -1266,7 +1325,7 @@ function EntryForm({
     </div>
   );
 
-  const offersViolence = isCrime && !isAssault && !violenceShown;
+  const offersViolence = mayAskViolence && !isAssault && !violenceShown;
   // The parts in the order each page asks them. Keyed in one list, so that a change of type moves them and what is typed in
   // one stays, a person half typed in under Who among it.
   const whatPart = (
@@ -1363,8 +1422,11 @@ function EntryForm({
           What you answered about an assault is kept on this page, and is not saved with this type of report.
         </p>
       )}
+      {!isProperty && (crimeAnswers.foundProperty.length > 0 || holdsTypedItem(typingItems.found)) && (
+        <p className={own.quiet}>The found property is kept on this page, and is not saved with this type of report.</p>
+      )}
       {!crime &&
-        (crimeAnswers !== noCrimeAnswers ||
+        (holdsCrime(crimeAnswers) ||
           holdsTypedItem(typingItems.taken) ||
           holdsTypedItem(typingItems.damaged) ||
           holdsTypedFound(typingFound)) && (
@@ -1378,7 +1440,7 @@ function EntryForm({
   const whenPart = (
     <section key="when" className={styles.card} aria-labelledby="entry-when-title">
       <h2 id="entry-when-title" className={styles.cardTitle} tabIndex={-1}>
-        When and where
+        {pattern.whenTitle ?? 'When and where'}
       </h2>
       {partProblem('place')}
       <div className={styles.grid2}>
@@ -1392,6 +1454,7 @@ function EntryForm({
             zone={zone}
             ambiguousLocalTime={settings.ambiguousLocalTime}
             labels={pattern.whenLabels}
+            helps={pattern.whenHelps}
           />
         </div>
         <LocationPicker
@@ -1482,9 +1545,16 @@ function EntryForm({
     ),
     <section key="who" className={styles.card} aria-labelledby="entry-who-title" hidden={!writesParts && !isCrime}>
       <h2 id="entry-who-title" className={styles.cardTitle} tabIndex={-1}>
-        Who
+        {pattern.whoTitle ?? 'Who'}
       </h2>
       {partProblem('people')}
+      {isMissing && subjectHeld && missingPeople.length === 0 && (
+        <p id={subjectHoldId} tabIndex={-1} className={own.entryError}>
+          {missingRoleIds.length > 0
+            ? 'Not submitted yet: say who is missing. Add them here and press “Missing” or “Runaway”.'
+            : 'Not submitted yet: the agency’s list of roles has none for a missing person, or it could not be read. Save as draft, and say who is missing on the report.'}
+        </p>
+      )}
       {writesParts && (
         <WhoPart
           people={people}
@@ -1499,7 +1569,8 @@ function EntryForm({
             if (!next) setTypingHeld(false);
           }}
           typingHeld={typingHeld}
-          quickRoles={isCrime ? quickRoles : undefined}
+          quickRoles={hasRoles ? quickRoles : undefined}
+          describedRoleIds={isMissing ? missingRoleIds : undefined}
           takesBusinesses={takesBusinesses}
         />
       )}
@@ -1562,12 +1633,25 @@ function EntryForm({
       {itemRoleHeld && lacksRole(savedItems) && (
         <p id={itemRoleHoldId} tabIndex={-1} className={own.entryError}>
           Nothing is saved yet: the agency’s list of property roles has none for{' '}
-          {lossRoleId ? 'a recovered' : isVandalism ? 'a damaged' : 'a stolen'} item, or it could not be read. Take the
-          items off, save, and add them on the report.
+          {isProperty ? 'a found' : lossRoleId ? 'a recovered' : isVandalism ? 'a damaged' : 'a stolen'} item, or it
+          could not be read. Take the items off, {isProperty ? 'save as draft' : 'save'}, and add them on the report.
         </p>
       )}
       {(itemKinds.error ?? itemRoles.error) && (
         <ProblemMessage error={itemKinds.error ?? itemRoles.error} action="Could not load the lists for an item" />
+      )}
+      {isProperty &&
+        !(hasPermission(user, Permissions.evidenceIntake) && hasPermission(user, Permissions.picklistRead)) && (
+          <p className={own.quiet}>
+            Your roles don’t let you take property in. Somebody who may takes it in from the saved report.
+          </p>
+        )}
+      {isProperty && subjectHeld && savedItems.length === 0 && (
+        <p id={subjectHoldId} tabIndex={-1} className={own.entryError}>
+          {lossRoleId && !itemKinds.error
+            ? 'Not submitted yet: add what was found.'
+            : 'Not submitted yet: nothing can be listed as found here, since a list it needs is missing or could not be read. Save as draft, and add what was found on the report.'}
+        </p>
       )}
       <TakenPart
         // What is wrong with an item typed on one list is never said of the other's.
@@ -1580,7 +1664,7 @@ function EntryForm({
         offenseCodes={offenseCodes}
         // Nothing damaged is got back.
         recovery={
-          recoveredRoleId && !isVandalism
+          recoveredRoleId && !isVandalism && !isProperty
             ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) }
             : undefined
         }
@@ -1699,11 +1783,26 @@ function EntryForm({
       <ViolenceRest violence={violence} settings={settings} hasQuestion={!isAssault} />
     </section>
   );
+  const reminder = isMissing && missingPersonLaw && (
+    <MissingPersonReminder
+      key="reminder"
+      law={missingPersonLaw}
+      missing={missingPeople}
+      receivedLocal={values.reportedOn}
+      receivedIso={instantIso(values.reportedOn, values.reportedOnChoice, zone, settings)}
+      zone={zone}
+      clock={settings.timeDisplayFormat}
+    />
+  );
   const parts = isAssault
     ? [whatPart, ...whoPart, donePart, whenPart, violenceCard]
     : isFoundPage
       ? [whatPart, foundPart, ...whoPart, whenPart, violenceCard]
-      : [vehiclePart, whatPart, whenPart, ...whoPart, itemsPart, violenceCard];
+      : isProperty
+        ? [whatPart, itemsPart, whenPart, ...whoPart, violenceCard]
+        : noCrime
+          ? [reminder, whatPart, ...whoPart, whenPart, violenceCard]
+          : [vehiclePart, whatPart, whenPart, ...whoPart, itemsPart, violenceCard];
 
   return (
     <>
@@ -2127,9 +2226,17 @@ function withVehicleAnswer(a: CrimeAnswers, answer: VehicleAnswer): CrimeAnswers
 /** The kinds of item a page offers, a fraud's commonest first. */
 function itemsOffered<T extends { value: string; isActive: boolean }>(
   kinds: readonly T[],
-  crime: Crime,
+  crime: Exclude<ItemsOf, 'Assault'>,
   offenseCodes: readonly string[],
 ): T[] {
+  if (crime === 'FoundProperty') {
+    // A car goes on the report under Vehicles, nobody hands in a building, and an identity with no paper is nothing that is found.
+    const found = kinds.filter(
+      (d) => d.isActive && !isMotorVehicle(d.value) && !isStructure(d.value) && d.value !== '66',
+    );
+    const first = foundFirst.flatMap((code) => found.filter((d) => d.value === code));
+    return [...first, ...found.filter((d) => !first.includes(d))];
+  }
   const offered = kinds.filter((d) => d.isActive && itemGoesWith(d.value, itemOffenses(crime, offenseCodes)));
   if (crime !== 'Fraud') return offered;
   const first = lostFirst.flatMap((code) => offered.filter((d) => d.value === code));
@@ -2266,6 +2373,11 @@ function SavedMessage({ saved, finish }: { saved: Saved; finish: string }) {
         {saved.next.includes('evidence') && (
           <Link to="/incidents/$incidentId" params={{ incidentId: incident.id }} search={{}} hash="sec-property">
             Take the evidence in
+          </Link>
+        )}
+        {saved.next.includes('found') && (
+          <Link to="/incidents/$incidentId" params={{ incidentId: incident.id }} search={{}} hash="sec-property">
+            Take it in
           </Link>
         )}
       </p>

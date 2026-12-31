@@ -68,7 +68,7 @@ const burglary = type({
   charges: [charge('c-car', 'Burglary of vehicle', '23F')],
 });
 const information = type({ id: 't4', name: 'Other information report', group: 'NoCrime', pattern: 'Information' });
-const foundProperty = type({ id: 't5', name: 'Found property', pattern: 'FoundProperty' });
+const unbuilt = type({ id: 't5', name: 'Something new', pattern: 'SomethingNew' });
 
 const item = (value: string, label: string) => ({ id: `id-${value}`, value, label, isActive: true });
 const picklists: Record<string, unknown[]> = {
@@ -130,7 +130,7 @@ vi.mock('../../../api/client', async (original) => ({
   api: {
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
       if (path === '/api/v1/entry-types/for-entry')
-        return answer({ types: [theft, shoplifting, burglary, foundProperty, information] });
+        return answer({ types: [theft, shoplifting, burglary, unbuilt, information] });
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path === '/api/v1/incidents/{id}') return answer(saved);
       if (path.startsWith('/api/v1/picklists')) return answer(picklists[init?.params?.path?.type ?? ''] ?? []);
@@ -415,7 +415,7 @@ describe('"Change type" on the entry page', () => {
 
     await user.click(button('Change type'));
     const dialog = within(await screen.findByRole('dialog', { name: 'Change type' }));
-    expect(dialog.queryByRole('button', { name: /Found property/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /Something new/ })).not.toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: /^Theft/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 

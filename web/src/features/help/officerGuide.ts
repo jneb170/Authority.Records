@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary**, **Theft**, **Burglary**, **Stolen vehicle**, **Vandalism**, **Drugs or weapon found**, **Fraud or identity theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report a stolen vehicle”, “Report vandalism”, “Report drugs or a weapon”, “Report a fraud or identity theft” and “Report an assault”.',
+        '**Vehicle burglary**, **Theft**, **Burglary**, **Stolen vehicle**, **Vandalism**, **Drugs or weapon found**, **Fraud or identity theft**, **Assault or family violence**, **Missing person**, **Found property** and **Welfare check** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report a stolen vehicle”, “Report vandalism”, “Report drugs or a weapon”, “Report a fraud or identity theft”, “Report an assault”, “Report a missing person”, “Report found property” and “Report a welfare check”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -306,6 +306,67 @@ export const officerGuide: Guide = {
       notes: [
         'After the save, choose **Add the arrest** or **Take the evidence in** to go on. A report sent for review takes an arrest once its review is decided.',
         'Another offense on the same stop, such as an assault, is added in the NIBRS part after the first save. So is a drug that was not seized.',
+      ],
+    },
+    {
+      id: 'report-a-missing-person',
+      title: 'Report a missing person',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'missing child runaway adult senior dementia last seen NCIC TCIC clearinghouse AMBER two hours 2 hours',
+      intro:
+        'One page holds the whole report. It enters nobody in the state or national files: make that entry in your state’s system, as you do today.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Missing person**.',
+        'In Texas, the top of the page shows the time two hours after the report was received, and what the law asks by then. It counts from **Reported on**: change that if the call came in earlier.',
+        'Under **Who is missing, and who reported it**, add the person and choose **Missing** or **Runaway**. Then type their **Description and clothing at the time**.',
+        'Add whoever reported it, and choose **Reported it** or **Parent or guardian, and reported it**.',
+        'Enter **Last seen**, and choose the **Location** where they were last seen.',
+        'Add what you did to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'The card is a reminder only: the time limit is the law’s. Nothing on the page, or on the report, says whether the entry or a notice was made.',
+        'A photograph, a vehicle, and height, weight, hair and eyes on the name record are added after the first save.',
+      ],
+    },
+    {
+      id: 'report-found-property',
+      title: 'Report found property',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'found wallet purse phone bicycle keys money lost and found turned in handed in',
+      intro: 'One page holds what was found, where and when, and who found it. It is not a crime report.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Found property**.',
+        'Under **What was found**, choose the **Kind of item** and fill in what you know. Choose **Add the item**. List a wallet and the money in it as two items.',
+        'Enter **When it was found**, and choose the **Location**.',
+        'If the finder gave a name, add them under **Who found it** and choose **Reported it**.',
+        'Add what you did to find the owner to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'After the save, choose **Take it in** to put the item in evidence and property storage. If you do not see it, somebody who may take property in does that from the report.',
+        'Never type a full account or card number.',
+      ],
+    },
+    {
+      id: 'report-a-welfare-check',
+      title: 'Report a welfare check',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'check on somebody wellbeing well-being concern elderly neighbor',
+      intro: 'One page holds who was checked on, who asked, and where and when.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Welfare check**.',
+        'Add who you checked on and choose **Checked on**. Add who asked and choose **Asked for the check**.',
+        'If whoever asked can say, enter **Last heard from**. Choose the **Location**. **Reported on** is when the check was asked for: change it if the call came in earlier.',
+        'Say when you got there, how you found them and how it ended in the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'If you found family violence, choose the button for it on the page and answer its questions.',
+        'If you found a crime, use **Change type**: what you typed stays.',
       ],
     },
     {
