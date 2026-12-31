@@ -3,6 +3,7 @@ using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Domain.Retention;
 
 namespace Modules.Records.Domain.Common;
 
@@ -200,6 +201,28 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public bool HasEvidenceRules => EvidenceRetentionFloors.Count > 0 || EvidenceDispositionLaw is not null
         || EvidenceSeizureBases.Count > 0 || RecordsEvidencePawnshopFlag;
+
+    /// <summary>
+    /// The schedule the state issues for local governments' records, as far as it is on file (roadmap 1.20R, D7 and D8). An agency in a state
+    /// that issues one keeps every record whose period has not been read into the system; elsewhere its own adopted schedule is the authority.
+    /// </summary>
+    public StateRecordsSchedule RecordsSchedule => IsTexas ? StateRecordsSchedule.Texas : StateRecordsSchedule.None;
+
+    /// <summary>
+    /// How grave an offense of <paramref name="level"/> is for the retention of the reports it is on (roadmap 1.20R, D4). In the Texas
+    /// vocabulary (<see cref="HasTexasOffenseLevels"/>) by degree and class; elsewhere a felony or a misdemeanor. A charge with no level, and a
+    /// level that isn't this state's, is the gravest, so a gap in the data keeps the record.
+    /// </summary>
+    public RetentionBand RetentionBand(OffenseLevel? level) => level switch
+    {
+        OffenseLevel.MisdemeanorUnspecified => Retention.RetentionBand.D,
+        _ when !HasTexasOffenseLevels => Retention.RetentionBand.A,
+        OffenseLevel.SecondDegreeFelony => Retention.RetentionBand.B,
+        OffenseLevel.ThirdDegreeFelony or OffenseLevel.StateJailFelony => Retention.RetentionBand.C,
+        OffenseLevel.ClassAMisdemeanor or OffenseLevel.ClassBMisdemeanor => Retention.RetentionBand.D,
+        OffenseLevel.ClassCMisdemeanor => Retention.RetentionBand.E,
+        _ => Retention.RetentionBand.A,
+    };
 
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;

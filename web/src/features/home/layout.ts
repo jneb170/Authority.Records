@@ -52,6 +52,7 @@ export const standardRoles: Readonly<Record<string, HomeLayout>> = {
   Records: { areas: ['records'], newButtons: 'none', numbers: 'none' },
   RecordsSupervisor: { areas: ['records'], newButtons: 'none', numbers: 'none' },
   CustodianOfRecords: { areas: [], newButtons: 'none', numbers: 'none' },
+  RecordsManagementOfficer: { areas: [], newButtons: 'none', numbers: 'none' },
   EvidenceTechnician: { areas: [], newButtons: 'none', numbers: 'none' },
   Command: { areas: [], newButtons: 'none', numbers: 'full' },
   Analyst: { areas: [], newButtons: 'none', numbers: 'full' },

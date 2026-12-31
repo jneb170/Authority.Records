@@ -4,6 +4,7 @@ using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.Retention;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -83,6 +84,17 @@ public sealed class AgencySettings
     /// <summary>The states the agency left whose evidence rules still apply.</summary>
     internal IReadOnlyList<FormerState> FormerStates =>
         FormerState.Read(StoredValue(ConfigurationKeys.EvidenceFormerStates)).Where(s => s.UntilUtc > ReadAtUtc).ToList();
+
+    /// <summary>
+    /// The records schedules that bind the agency (roadmap 1.20R, D6 and D7): its state's, and for 30 days that of each state it left while
+    /// its own schedule let anything go.
+    /// </summary>
+    internal IReadOnlyList<StateRecordsSchedule> RecordsSchedules =>
+        [State.RecordsSchedule, .. RetentionFormerStates.Where(s => s.Code != State.Code).Select(s => new StateProfile(s.Code).RecordsSchedule)];
+
+    /// <summary>The states the agency left whose records schedule still applies.</summary>
+    internal IReadOnlyList<FormerState> RetentionFormerStates =>
+        FormerState.Read(StoredValue(ConfigurationKeys.RetentionFormerStates)).Where(s => s.UntilUtc > ReadAtUtc).ToList();
 
     /// <summary>The change of the setting that has not taken effect yet, or null.</summary>
     internal WaitingChange? Waiting(string key)

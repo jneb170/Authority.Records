@@ -248,6 +248,9 @@ public sealed class RecordVisibilityCoverageTests
         // The active items whose days count from a record that a court order is to take away, whoever may see them (1.20 PR 4d-1): what goes out is which of
         // the order's own records it is, never the item or the day, and the order is refused.
         ["Evidence/Holds/EvidenceEligibility.cs"] = 1,
+        // Whether the property room took in anything of a report family, whoever may see it (roadmap 1.20R, D31): yes or no. Yes keeps the family,
+        // which reads as kept with no reason.
+        ["Retention/RetentionFacts.cs"] = 1,
         // The items on a disposition request (1.11 PR 5a, D14), whoever may see them: which of them the caller sees decides what they are told
         // and may do (EvidenceDispositionAccess), and an item they do not see is counted, never named. And the open requests a case officer
         // may sign, by the ids of the request and the item.

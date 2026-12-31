@@ -735,6 +735,37 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void An_import_takes_retention_approve_for_the_records_schedule_and_for_leaving_a_state_while_it_lets_records_go()
+    {
+        const string key = ConfigurationKeys.RecordsRetentionRulesIncidents;
+        const string rules = "E=5y|PS-1";
+        var (holder, without) = (new Holding(Permissions.AdminConfig, Permissions.RetentionApprove), new Holding(Permissions.AdminConfig));
+        var oklahoma = (ConfigurationKeys.AgencyState, "OK");
+        var document = Document((key, rules));
+        Assert.Equal(ImportRowKind.Skipped, Row(Plan(document, Stored(oklahoma), user: without), key).Kind);
+        Assert.Equal(ImportRowKind.Add, Row(Plan(document, Stored(oklahoma), user: holder), key).Kind);
+        // Texas's schedules are not on file, so only Keep can be stored there.
+        var texas = Row(Plan(document, Stored(), user: holder), key);
+        Assert.Equal(ImportRowKind.Refused, texas.Kind);
+        Assert.Contains("is not on file", texas.Reason);
+
+        var toKansas = Document((ConfigurationKeys.AgencyState, "KS"));
+        ImportRow State(Holding user, params (string, string)[] stored) =>
+            Row(Plan(toKansas, Stored([oklahoma, .. stored]), changeStateAndTimeZone: true, user), ConfigurationKeys.AgencyState);
+        var refused = State(without, (key, rules));
+        Assert.Equal((ImportRowKind.Refused, Modules.Records.Application.Retention.RetentionStateChange.Refusal), (refused.Kind, refused.Reason));
+        Assert.NotEqual(ImportRowKind.Refused, State(holder, (key, rules)).Kind);
+        // A period that still waits would let records go too; an agency that keeps everything moves as before.
+        Assert.Equal(ImportRowKind.Refused, State(without, (ConfigurationKeys.RecordsRetentionRulesIncidentsPending, new WaitingChange(rules, DateTime.UtcNow.AddDays(10)).ToString())).Kind);
+        Assert.NotEqual(ImportRowKind.Refused, State(without).Kind);
+
+        // What the application keeps beside them is nobody's to import.
+        foreach (var (system, value) in new[]
+                 { (ConfigurationKeys.RecordsRetentionRulesIncidentsPending, "2020-01-01T00:00:00Z " + rules), (ConfigurationKeys.RetentionFormerStates, "OK 2020-01-01T00:00:00Z") })
+            Assert.Equal(ImportRowKind.Skipped, Row(Plan(Document((system, value)), Stored(oklahoma), user: holder), system).Kind);
+    }
+
+    [Fact]
     public void Rules_under_the_floor_of_the_state_the_agency_moves_to_are_refused()
     {
         var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);

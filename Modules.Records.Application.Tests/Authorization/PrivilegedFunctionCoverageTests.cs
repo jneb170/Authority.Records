@@ -106,6 +106,11 @@ public sealed class PrivilegedFunctionCoverageTests
             [
                 ConfigurationKeys.NondisclosureAccess, ConfigurationKeys.OrganizationScope, ConfigurationKeys.PasswordMaxAgeDays,
                 ConfigurationKeys.PasswordMinimumLength, ConfigurationKeys.PrivilegedReauthenticationMinutes,
+                // How long records are kept (roadmap 1.20R, D8): what lets them be destroyed.
+                ConfigurationKeys.RecordsRetentionRulesArrests, ConfigurationKeys.RecordsRetentionRulesCitations,
+                ConfigurationKeys.RecordsRetentionRulesIncidents, ConfigurationKeys.RecordsRetentionRulesOther,
+                ConfigurationKeys.RetentionApproval, ConfigurationKeys.RetentionHoldReviewMonths, ConfigurationKeys.RetentionOffenseBands,
+                ConfigurationKeys.RetentionReviewDays,
                 ConfigurationKeys.RoleOrder, ConfigurationKeys.SessionAbsoluteLimitHours, ConfigurationKeys.SessionIdleLockMinutes,
                 ConfigurationKeys.UserAdminRestrictedMode,
             ],

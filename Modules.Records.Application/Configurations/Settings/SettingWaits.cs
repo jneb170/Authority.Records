@@ -29,7 +29,8 @@ public sealed record WaitingChange(string? Value, DateTime TakesEffectAtUtc)
 
 /// <summary>
 /// A state the agency left while it held evidence (roadmap 1.11, D27; owner, 9 December 2026): its evidence rules apply beside the new
-/// state's until <paramref name="UntilUtc"/>. One of <see cref="ConfigurationKeys.EvidenceFormerStates"/>.
+/// state's until <paramref name="UntilUtc"/>. One of <see cref="ConfigurationKeys.EvidenceFormerStates"/>, or, for the state's records
+/// schedule, of <see cref="ConfigurationKeys.RetentionFormerStates"/> (roadmap 1.20R, D6).
 /// </summary>
 public sealed record FormerState(string Code, DateTime UntilUtc)
 {
@@ -45,6 +46,31 @@ public sealed record FormerState(string Code, DateTime UntilUtc)
         .Where(p => p.Length == 2 && UsStates.Normalize(p[0]) == p[0] && WaitTime.Find(p[1]) is not null)
         .Select(p => new FormerState(p[0], WaitTime.Find(p[1])!.Value))
         .ToList();
+
+    /// <summary>
+    /// The former states once the agency moves to <paramref name="to"/>: <paramref name="before"/>, whose time has not run out, and the state
+    /// it leaves where that has rules of its own (<paramref name="leftHasRules"/>). A state it comes back to is no former one.
+    /// </summary>
+    internal static string? After(IEnumerable<FormerState> before, AgencySettings settings, bool leftHasRules, StateProfile to)
+    {
+        var former = before.Where(s => s.Code != settings.State.Code && s.Code != to.Code);
+        if (leftHasRules)
+            former = former.Append(new FormerState(settings.State.Code, settings.ReadAtUtc + SettingWaits.Wait));
+        return Write(former);
+    }
+
+    /// <summary>Writes <paramref name="states"/> under <paramref name="key"/>, for the caller to save with the state itself.</summary>
+    internal static async Task KeepAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string? states, bool imported,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.AgencyConfigurations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(c => c.AgencyId == agencyId && c.Key == key)
+            .OrderBy(c => c.IsDeleted)
+            .ToListAsync(cancellationToken);
+        SettingWaits.Put(db, jurisdictionId, agencyId, userId, key, states, rows, imported);
+    }
 }
 
 /// <summary>How a time is written inside a setting's value: a UTC instant to the second.</summary>
@@ -62,8 +88,8 @@ internal static class WaitTime
 
 /// <summary>
 /// The wait on a setting whose loosening does not take effect at once (roadmap 1.11, D27; <see cref="SettingDefinition.Loosening"/>):
-/// how long evidence is kept, who witnesses its intake and what class it takes. One person with the right to change them could
-/// otherwise make evidence disposable and dispose of it the same afternoon.
+/// how long evidence is kept, who witnesses its intake and what class it takes, and how long records are kept (roadmap 1.20R, D6). One
+/// person with the right to change them could otherwise make evidence disposable and dispose of it the same afternoon.
 /// <para>
 /// The setting's own row always holds the value in use, and the change waits in the setting named by
 /// <see cref="LooseningWait.WaitingKey"/>. <see cref="AgencySettings"/> reads the change in place of the row once its time has come, so
@@ -73,7 +99,7 @@ internal static class WaitTime
 /// </summary>
 public static class SettingWaits
 {
-    /// <summary>How long a loosening waits, and how long a state's evidence rules outlast the agency's leaving it (D27).</summary>
+    /// <summary>How long a loosening waits, and how long a state's evidence rules and records schedule outlast the agency's leaving it (D27).</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromDays(30);
 
     /// <summary>The settings whose loosening waits, the categories' classes last: what loosens them is judged by the others.</summary>

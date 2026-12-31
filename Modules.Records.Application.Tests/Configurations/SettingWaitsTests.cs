@@ -1,7 +1,9 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Retention;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.Retention;
 
 namespace Modules.Records.Application.Tests.Configurations;
 
@@ -100,7 +102,10 @@ public sealed class SettingWaitsTests
     public void Each_setting_that_waits_has_a_companion_of_its_own_that_only_the_application_writes()
     {
         // The categories' classes last: they are judged by the other two (PlanTogether).
-        Assert.Equal([Witness, Rules, ConfigurationKeys.EvidenceDispositionSignOffs, ConfigurationKeys.EvidenceDestructionWitness, Classes],
+        Assert.Equal([Witness, Rules, ConfigurationKeys.EvidenceDispositionSignOffs, ConfigurationKeys.EvidenceDestructionWitness,
+                ConfigurationKeys.RecordsRetentionRulesIncidents, ConfigurationKeys.RecordsRetentionRulesArrests, ConfigurationKeys.RecordsRetentionRulesCitations,
+                ConfigurationKeys.RecordsRetentionRulesOther, ConfigurationKeys.RetentionOffenseBands, ConfigurationKeys.RetentionApproval,
+                ConfigurationKeys.RetentionReviewDays, Classes],
             SettingWaits.Delayed.Select(d => d.Key));
         foreach (var definition in SettingWaits.Delayed)
         {
@@ -255,6 +260,94 @@ public sealed class SettingWaitsTests
         Assert.Contains("38.43", definition.LegalBasisFor!(StateProfile.Texas));
         Assert.Null(definition.LegalBasisFor(new StateProfile("OK")));
         Assert.DoesNotContain("Texas", definition.Description);
+    }
+
+    // ---- The records schedule (roadmap 1.20R, D5 to D8) ----
+
+    private const string Reports = ConfigurationKeys.RecordsRetentionRulesIncidents;
+    private const string ReportsPending = ConfigurationKeys.RecordsRetentionRulesIncidentsPending;
+    private static readonly (string, string) Oklahoma = (ConfigurationKeys.AgencyState, "OK");
+
+    private static string ReportRules(string value) => SettingsCatalog.Get(Reports).Canonical(value)!;
+
+    [Fact]
+    public void Records_are_kept_until_the_agency_says_otherwise_and_the_first_period_waits_thirty_days()
+    {
+        foreach (var set in RetentionRuleSet.All)
+            Assert.True(RetentionRuleSet.KeepsEverything(set.FromSetting(Stored(Now, Oklahoma).Effective(set.Key))), set.Key);
+
+        var first = Plan(Reports, "E=5y|PS-1", Oklahoma);
+        Assert.Equal((ReportRules("E=5y|PS-1"), Now.AddDays(30)), (first.Waiting!.Value, first.Waiting.TakesEffectAtUtc));
+        Assert.True(RetentionRuleSet.KeepsEverything(RetentionRuleSet.Incidents.FromSetting(first.Own)));
+        var waits = Stored(Later.AddSeconds(-1), Oklahoma, (ReportsPending, first.Waiting.ToString()));
+        Assert.Equal(RetentionRuleSet.Incidents.DefaultValue, waits.Effective(Reports));
+        Assert.Equal(ReportRules("E=5y|PS-1"), Stored(Later, Oklahoma, (ReportsPending, first.Waiting.ToString())).Effective(Reports));
+    }
+
+    [Fact]
+    public void A_longer_period_applies_at_once_and_a_change_both_ways_keeps_the_stricter_of_each_band_until_its_time()
+    {
+        var longer = Plan(Reports, "E=9y|PS-1", Oklahoma, (Reports, ReportRules("E=5y|PS-1")));
+        Assert.Equal((ReportRules("E=9y|PS-1"), null), (longer.Own, longer.Waiting));
+
+        // No longer waiting for the prosecution's end is looser, though the years are more.
+        var looser = Plan(Reports, "E=9y|PS-1|WithoutConclusion", Oklahoma, (Reports, ReportRules("E=5y|PS-1")));
+        Assert.Equal(ReportRules("E=9y|PS-1"), looser.Own);
+        Assert.Equal(ReportRules("E=9y|PS-1|WithoutConclusion"), looser.Waiting!.Value);
+
+        var both = Plan(Reports, "D=8y|PS-1,E=3y|PS-1,N=Keep", Oklahoma, (Reports, ReportRules("D=6y|PS-1,E=5y|PS-1,N=1y|PS-1")));
+        Assert.Equal(ReportRules("D=8y|PS-1,E=5y|PS-1"), both.Own);
+        Assert.Equal(ReportRules("D=8y|PS-1,E=3y|PS-1"), both.Waiting!.Value);
+    }
+
+    [Fact]
+    public void An_offense_band_an_approver_and_the_days_to_look_wait_only_when_they_let_records_go_sooner()
+    {
+        var lesser = Plan(ConfigurationKeys.RetentionOffenseBands, "E=23C", Oklahoma);
+        Assert.Null(lesser.Own); // nothing stored: the default stands until then
+        Assert.Equal("E=23C", lesser.Waiting!.Value);
+        var graver = Plan(ConfigurationKeys.RetentionOffenseBands, "C=23C", Oklahoma, (ConfigurationKeys.RetentionOffenseBands, "E=23C"));
+        Assert.Equal(("C=23C", null), (graver.Own, graver.Waiting));
+
+        Assert.Equal("SameUserMayApprove", Plan(ConfigurationKeys.RetentionApproval, "SameUserMayApprove", Oklahoma).Waiting!.Value);
+        Assert.Null(Plan(ConfigurationKeys.RetentionApproval, "AnotherUser", Oklahoma, (ConfigurationKeys.RetentionApproval, "SameUserMayApprove")).Waiting);
+
+        Assert.Equal("7", Plan(ConfigurationKeys.RetentionReviewDays, "7", Oklahoma).Waiting!.Value);
+        Assert.Null(Plan(ConfigurationKeys.RetentionReviewDays, "60", Oklahoma).Waiting);
+        // A hold's review date releases nothing, so its longest time is no loosening either way.
+        Assert.Null(SettingsCatalog.Get(ConfigurationKeys.RetentionHoldReviewMonths).Loosening);
+    }
+
+    [Fact]
+    public void In_Texas_only_keep_can_be_stored_until_its_schedules_are_on_file_and_a_rule_stored_elsewhere_reads_as_keep()
+    {
+        var definition = SettingsCatalog.Get(Reports);
+        var texas = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new NoRoles());
+        Assert.Contains("is not on file", definition.Validate("E=5y|PS-1", texas));
+        Assert.Contains("is not on file", definition.Validate("E=100y|PS-1|NotOnStateSchedule", texas));
+        Assert.Null(definition.Validate(RetentionRuleSet.Incidents.DefaultValue, texas));
+        Assert.Null(definition.Validate("E=5y|PS-1", texas with { State = new StateProfile("OK") }));
+
+        Assert.Equal(RetentionRuleSet.Incidents.DefaultValue, definition.Resolve(ReportRules("E=5y|PS-1"), StateProfile.Texas));
+        Assert.Equal(ReportRules("E=5y|PS-1"), definition.Resolve(ReportRules("E=5y|PS-1"), new StateProfile("OK")));
+        Assert.Contains("Texas", definition.LegalBasisFor!(StateProfile.Texas));
+        Assert.Null(definition.LegalBasisFor(new StateProfile("OK")));
+        foreach (var setting in SettingsCatalog.All.Where(d => d.Area == SettingAreas.RecordsRetention))
+        {
+            Assert.DoesNotContain("Texas", setting.Description);
+            Assert.Equal(Permissions.RetentionApprove, setting.Permission);
+        }
+    }
+
+    [Fact]
+    public void A_state_the_agency_left_keeps_its_records_schedule_until_its_time()
+    {
+        (string, string)[] rows = [Oklahoma, (ConfigurationKeys.RetentionFormerStates, "TX 2027-01-21T15:04:05Z"), (Reports, ReportRules("E=5y|PS-1"))];
+        var before = Stored(Later.AddSeconds(-1), rows);
+        Assert.Equal([StateProfile.Texas.RecordsSchedule, new StateProfile("OK").RecordsSchedule], before.RecordsSchedules.OrderByDescending(s => s.IsIssued));
+        Assert.True(AgencyRetention.Of(before).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).IsKeep);
+        var after = Stored(Later, rows);
+        Assert.Equal(5, AgencyRetention.Of(after).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).Years);
     }
 
     private sealed class NoRoles : IAgencyRolePermissions

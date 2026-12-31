@@ -1113,6 +1113,75 @@ public static class ConfigurationKeys
     public const string DefaultCourtOrderKeepsCourtReference = "Off";
 
     /// <summary>
+    /// How long the agency keeps its incident reports, each with its case, arrests and citations (roadmap 1.20R, D5): a rule for each band
+    /// of offenses, as <c>A=Keep,B=25y|item</c> (<c>RetentionRuleSet</c>). Every default is <c>Keep</c>. Never under the state's records
+    /// schedule (<c>StateProfile.RecordsSchedule</c>). Changed with <c>retention.approve</c> as well as <c>admin.config</c>, as is every
+    /// setting of the area.
+    /// </summary>
+    public const string RecordsRetentionRulesIncidents = "RecordsRetentionRulesIncidents";
+
+    /// <summary>As <see cref="RecordsRetentionRulesIncidents"/>, for arrests linked to no incident.</summary>
+    public const string RecordsRetentionRulesArrests = "RecordsRetentionRulesArrests";
+
+    /// <summary>As <see cref="RecordsRetentionRulesIncidents"/>, for citations linked to no incident.</summary>
+    public const string RecordsRetentionRulesCitations = "RecordsRetentionRulesCitations";
+
+    /// <summary>As <see cref="RecordsRetentionRulesIncidents"/>, for what is no report, by series: <c>IndexEntry=Keep</c>.</summary>
+    public const string RecordsRetentionRulesOther = "RecordsRetentionRulesOther";
+
+    /// <summary>
+    /// The band of each NIBRS Group A offense code, for the retention of the incidents that carry it (roadmap 1.20R, D4):
+    /// <c>D=13B 13C,E=23C</c>, or <c>None</c> (<c>RetentionOffenseBands</c>). A code in no band is in the gravest.
+    /// </summary>
+    public const string RetentionOffenseBands = "RetentionOffenseBands";
+
+    /// <summary>
+    /// Who may approve a batch of records for destruction (roadmap 1.20R): <c>AnotherUser</c> (the default: not the person who proposed it)
+    /// or <c>SameUserMayApprove</c>, for a records unit of one (<c>RetentionApprovals</c>).
+    /// </summary>
+    public const string RetentionApproval = "RetentionApproval";
+
+    /// <summary>Whole days between the approval of a batch and the first day it may be carried out (roadmap 1.20R): 0 to 90, default 14.</summary>
+    public const string RetentionReviewDays = "RetentionReviewDays";
+
+    public const int DefaultRetentionReviewDays = 14;
+
+    /// <summary>
+    /// The most months ahead a hold's review date may be (roadmap 1.20R, D10): 1 to 60, default 12. A review date that has passed releases
+    /// nothing.
+    /// </summary>
+    public const string RetentionHoldReviewMonths = "RetentionHoldReviewMonths";
+
+    public const int DefaultRetentionHoldReviewMonths = 12;
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RecordsRetentionRulesIncidents"/> (roadmap 1.20R, D6).</summary>
+    public const string RecordsRetentionRulesIncidentsPending = "RecordsRetentionRulesIncidentsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RecordsRetentionRulesArrests"/>.</summary>
+    public const string RecordsRetentionRulesArrestsPending = "RecordsRetentionRulesArrestsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RecordsRetentionRulesCitations"/>.</summary>
+    public const string RecordsRetentionRulesCitationsPending = "RecordsRetentionRulesCitationsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RecordsRetentionRulesOther"/>.</summary>
+    public const string RecordsRetentionRulesOtherPending = "RecordsRetentionRulesOtherPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RetentionOffenseBands"/>.</summary>
+    public const string RetentionOffenseBandsPending = "RetentionOffenseBandsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RetentionApproval"/>.</summary>
+    public const string RetentionApprovalPending = "RetentionApprovalPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="RetentionReviewDays"/>.</summary>
+    public const string RetentionReviewDaysPending = "RetentionReviewDaysPending";
+
+    /// <summary>
+    /// The states the agency left while its records schedule let anything go, each with the time that state's schedule stops applying, 30
+    /// days after the change (roadmap 1.20R, D6), written as <see cref="EvidenceFormerStates"/> is. Written by the settings commands alone.
+    /// </summary>
+    public const string RetentionFormerStates = "RetentionFormerStates";
+
+    /// <summary>
     /// The agency's wording of a letter to the court about an order (3.3 D10). Unset means the state's text
     /// (<see cref="StateProfile.DefaultCourtOrderLetterText"/>), and none where no law asks for the letter. At most
     /// <see cref="MaxCourtOrderLetterLength"/> characters. The certificate has no wording of its own to set.
