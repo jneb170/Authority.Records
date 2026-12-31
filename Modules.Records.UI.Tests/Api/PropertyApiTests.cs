@@ -759,6 +759,50 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, laptop.GetProperty("vehicle").ValueKind);
     }
 
+    // The report's copy of a vehicle item holds the record's codes; the words come with it, for the sentences of a narrative.
+    [Theory]
+    [InlineData("TOYT", "BLU", null, "TOYOTA", "BLUE")]
+    [InlineData("TOYT", "BLU", "WHI", "TOYOTA", "BLUE over WHITE")]
+    [InlineData("ZZZZ", "ZZZ", null, null, null)]
+    [InlineData(null, null, null, null, null)]
+    public async Task AReportsVehicleItem_CarriesItsMakeAndColorInWords(string? make, string? color, string? second, string? makeWord, string? colorWord)
+    {
+        var agency = Guid.NewGuid();
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var vehicle = await host.AddVehicleAsync(agency, "1HGCM82633A004352", makeCode: make, primaryColorCode: color, secondaryColorCode: second);
+        var item = (await JsonAsync(await client.PostAsync("/api/v1/property", Truck(vehicle)), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var incident = await CreateIncidentAsync(client);
+        await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen }),
+            HttpStatusCode.Created);
+
+        var copy = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
+
+        var words = copy.GetProperty("vehicleWords");
+        Assert.Equal(makeWord, words.GetProperty("make").GetString());
+        Assert.Equal(colorWord, words.GetProperty("color").GetString());
+    }
+
+    [Fact]
+    public async Task AVehicleWithNoColor_LeavesTheItemsOwnAsTyped()
+    {
+        var agency = Guid.NewGuid();
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var vehicle = await host.AddVehicleAsync(agency, "1HGCM82633A004352");
+        var item = (await JsonAsync(await client.PostAsync("/api/v1/property", new
+        {
+            details = new { propertyDescriptionCode = "37", isIdentifiable = true, serialNumberState = "Unknown", color = "Black", vehicleId = vehicle },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var incident = await CreateIncidentAsync(client);
+        await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen }),
+            HttpStatusCode.Created);
+
+        var copy = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
+
+        Assert.Equal("Black", copy.GetProperty("vehicleWords").GetProperty("color").GetString());
+    }
+
     [Fact]
     public async Task AVehicleOutOfReach_Is422_AndTheVehiclesFactsOnTheItem_Are400OnTheirFields()
     {
@@ -855,6 +899,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, copy.GetProperty("serialNumberAsMarked").ValueKind);
         Assert.Equal(JsonValueKind.Null, copy.GetProperty("make").ValueKind);
         Assert.DoesNotContain(vin, copy.GetRawText());
+        Assert.Equal(JsonValueKind.Null, copy.GetProperty("vehicleWords").ValueKind);
 
         var refused = await Problem.ReadAsync(await reader.SaveAsync($"/api/v1/property/{item}", Truck(null, make: "Honda")),
             HttpStatusCode.UnprocessableEntity);

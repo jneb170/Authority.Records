@@ -5,6 +5,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -96,7 +98,19 @@ public sealed record ReportPropertyDto(
     /// incident has moved on, as it does when a victim's pseudonym is withdrawn (<c>IncidentEntryVersions</c>).
     /// </summary>
     public Guid? IncidentVersion { get; init; }
+
+    /// <summary>
+    /// For an item copied from a vehicle record, whose <see cref="Make"/> and <see cref="Color"/> are its codes: their words.
+    /// Null for every other item, and for a caller who may not read the vehicle index.
+    /// </summary>
+    public ReportPropertyVehicleWordsDto? VehicleWords { get; init; }
 }
+
+/// <summary>
+/// A vehicle's make and colour in words ("TOYOTA", "BLUE over WHITE"), as the report's vehicles label them; each null where
+/// the record holds none or holds a code nothing names.
+/// </summary>
+public sealed record ReportPropertyVehicleWordsDto(string? Make, string? Color);
 
 public sealed record ReportPropertyDrugLineDto(
     Guid DrugTypeId, string DrugTypeCode, decimal? Quantity, Guid MeasurementId, string MeasurementCode);
@@ -104,11 +118,13 @@ public sealed record ReportPropertyDrugLineDto(
 public sealed class GetReportPropertyHandler : IRequestHandler<GetReportPropertyQuery, IReadOnlyList<ReportPropertyDto>?>
 {
     private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
 
-    public GetReportPropertyHandler(IApplicationDbContext dbContext, ICurrentUserContext currentUser)
+    public GetReportPropertyHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
         _currentUser = currentUser;
     }
 
@@ -147,6 +163,20 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
             .Where(p => roleIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => new { p.Value, p.Label }, cancellationToken);
 
+        // A copy taken from a vehicle record holds codes: their words, by the lookup the report's vehicles use.
+        var vehicleCodes = involvements.Select(x => x.Snapshot)
+            .Where(c => c is { TakenFromVehicle: true } && canReadVehicles)
+            .SelectMany(c => ColorCodes(c!.Color).Select(code => (PicklistTypes.VehicleColor, (string?)code))
+                .Append((PicklistTypes.VehicleMake, c!.Make)));
+        var label = await VehicleRules.LabelsAsync(_dbContext, _tenantProvider, vehicleCodes, cancellationToken);
+        ReportPropertyVehicleWordsDto Words(string? make, string? color)
+        {
+            var colors = ColorCodes(color).Select(code => label(PicklistTypes.VehicleColor, code)).OfType<string>().ToList();
+            // A vehicle with no colour leaves the item's own, typed in words: anything but codes is kept as it is.
+            var typed = ColorCodes(color).All(code => code.Length == 3 && code.All(char.IsAsciiLetterUpper)) ? null : color;
+            return new(label(PicklistTypes.VehicleMake, make), colors.Count == 0 ? typed : string.Join(" over ", colors));
+        }
+
         var rows = involvements
             .OrderBy(x => x.ItemNumber).ThenBy(x => roles.GetValueOrDefault(x.RoleId)?.Label).ThenBy(x => x.SequenceNumber)
             .Select(x =>
@@ -173,6 +203,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                     withheld)
                 {
                     IncidentVersion = incidentVersion,
+                    VehicleWords = copy?.TakenFromVehicle == true && canReadVehicles ? Words(copy.Make, copy.Color) : null,
                 };
             })
             .ToList();
@@ -208,4 +239,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                 : screened with { OwnerPseudonym = owner.PseudonymShown };
         }).ToList();
     }
+
+    /// <summary>A vehicle copy's colour is one code, or two joined by a slash (two-tone, the first one first).</summary>
+    private static string[] ColorCodes(string? color) => color?.Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
 }

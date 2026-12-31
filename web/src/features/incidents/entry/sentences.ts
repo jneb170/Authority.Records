@@ -115,6 +115,8 @@ export function itemWords(item: SentenceItem): string {
     .filter(Boolean)
     .join(' ');
   if (!named) return one ? withArticle(one) : kind;
+  // A color alone does not say what it is: "a blue automobile", not "a blue (automobile)".
+  if (one && !item.make.trim() && !item.model.trim()) return withArticle(`${named} ${one}`);
   return `${withArticle(named)}${kind ? ` (${kind})` : ''}`;
 }
 
