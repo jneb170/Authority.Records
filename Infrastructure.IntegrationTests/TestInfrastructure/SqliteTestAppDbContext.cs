@@ -32,9 +32,10 @@ public sealed class SqliteTestAppDbContext : AppDbContext
         Modules.Records.Application.Abstractions.IRecordAccessContext? recordAccess = null,
         Modules.Records.Application.Abstractions.IUserOrganization? organization = null,
         Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Maintenance.ApplicationMaintenanceOptions>? maintenanceOptions = null,
-        Shared.Infrastructure.Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
+        Shared.Infrastructure.Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null,
+        Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenizer? identifierTokenizer = null)
         : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess,
-            organization: organization, maintenanceOptions: maintenanceOptions, custodyKeys: custodyKeys)
+            organization: organization, maintenanceOptions: maintenanceOptions, identifierTokenizer: identifierTokenizer, custodyKeys: custodyKeys)
     {
     }
 

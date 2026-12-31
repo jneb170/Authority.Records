@@ -102,13 +102,15 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         foreach (var hidden in new[] { requester, payer, reason })
             Assert.DoesNotContain(hidden, csv, StringComparison.Ordinal);
 
-        // The trail holds the amounts, and nothing the clerk typed.
+        // The trail's entries say the amounts, and nothing the clerk typed, which is among their old and new values alone.
         var rows = await host.AuditRowsForAsync(clerkAccount.UserId);
         Assert.Contains(rows, r => r.Message == $"Records request {number}: deposit asked for: $60.00, statement C1.");
         Assert.Contains(rows, r => r.Message == $"Records request {number}: charge waived or reduced: $120.00 to $50.00, statement C2.");
         Assert.Single(rows, r => r.RequestName == "ExportReleasePaymentsCommand" && r.Outcome == AuditOutcomes.Succeeded && r.AggregateId == id);
-        foreach (var secret in new[] { requester, payer, reason, note, "Read them here" })
-            Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
+        foreach (var typed in new[] { requester, payer, reason, note, "Read them here" })
+            Assert.Equal(0, await host.AuditRowsSayingAsync(typed));
+        // Without its random end, which can read as a phone number and is a code then.
+        Assert.True(await host.AuditRowsContainingAsync("\"New\":\"For the safety meeting ") > 0);
     }
 
     [Fact]

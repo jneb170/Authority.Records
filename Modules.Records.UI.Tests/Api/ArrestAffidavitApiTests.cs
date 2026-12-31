@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 using UglyToad.PdfPig;
@@ -98,10 +99,10 @@ public sealed class ArrestAffidavitApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal(1, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/custody"))).GetProperty("swornAffidavit").GetProperty("number").GetInt32());
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/narratives"))).EnumerateArray());
 
-        // The name of whoever gave the oath is in no audit row of a request.
+        // The name of whoever gave the oath is in no audit row of a request, and in a change row only among its values.
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Contains(rows, r => r.RequestName == "MarkArrestAffidavitSwornCommand" && r.AggregateId == id);
-        Assert.DoesNotContain(rows, r => (r.Payload ?? "").Contains("Whitfield", StringComparison.Ordinal) || (r.Message ?? "").Contains("Whitfield", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, r => AuditLogValues.WithoutValues(r.Payload ?? "").Contains("Whitfield", StringComparison.Ordinal) || (r.Message ?? "").Contains("Whitfield", StringComparison.Ordinal));
     }
 
     [Fact]

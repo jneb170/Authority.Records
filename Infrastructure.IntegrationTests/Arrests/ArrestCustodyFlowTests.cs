@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -130,7 +131,7 @@ public sealed class ArrestCustodyFlowTests : ArrestCustodyHarness
     }
 
     [Fact]
-    public async Task The_audit_log_tells_where_the_person_went_before_and_now_and_never_their_country()
+    public async Task The_audit_log_tells_where_the_person_went_before_and_now_and_their_country_only_among_the_values()
     {
         var arrestId = await ArrestAsync();
         var country = await RoleAsync(PicklistTypes.Country, "MX");
@@ -148,7 +149,9 @@ public sealed class ArrestCustodyFlowTests : ArrestCustodyHarness
                 "Custody record changed: Probable cause affidavit.",
             ],
             rows.Where(r => r.ActionType == "CustodyUpdated").Select(r => r.Message));
-        Assert.All(rows, r => Assert.DoesNotContain(country.ToString(), $"{r.Message} {r.Payload}", StringComparison.OrdinalIgnoreCase));
+        Assert.All(rows, r => Assert.DoesNotContain(country.ToString(), $"{r.Message} {AuditLogValues.WithoutValues(r.Payload)}", StringComparison.OrdinalIgnoreCase));
+        // It is among the old and new values, which take opening the arrest.
+        Assert.Contains(country.ToString(), rows.First(r => r.Message.Contains("Nationality", StringComparison.Ordinal)).Payload, StringComparison.OrdinalIgnoreCase);
         var outbox = await db.OutboxMessages.IgnoreQueryFilters().AsNoTracking().Select(m => m.Content).Where(m => m.Contains("CustodyId")).ToListAsync();
         Assert.Equal(3, outbox.Count);
         Assert.All(outbox, m => Assert.DoesNotContain(country.ToString(), m, StringComparison.OrdinalIgnoreCase));

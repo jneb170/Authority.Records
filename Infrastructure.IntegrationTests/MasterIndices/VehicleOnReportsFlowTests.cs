@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.DTOs;
@@ -495,9 +496,13 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
         Assert.NotEmpty(payloads);
         var audit = await db.AuditLogReadModels.Where(a => a.AggregateId == entry).Select(a => a.Payload).ToListAsync();
         Assert.NotEmpty(audit);
-        payloads.AddRange(audit.Where(a => a is not null)!);
         // Every audit row of the test, the requests' own (their criteria) included.
-        payloads.AddRange(await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Payload + " " + a.Message).ToListAsync());
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => new { a.Payload, a.Message }).ToListAsync();
+        // The plate and the VIN are nowhere; what was typed is among the old and new values, which take opening the report.
+        Assert.All(rows, r => Assert.DoesNotContain("ABC1234", r.Payload + r.Message));
+        Assert.All(rows, r => Assert.DoesNotContain("1HGCM82633A004352", r.Payload + r.Message));
+        Assert.Contains(audit, a => a.Contains("Crumpled blue fender", StringComparison.Ordinal) && a.Contains("Cracked windscreen", StringComparison.Ordinal));
+        payloads.AddRange(rows.Select(r => AuditLogValues.WithoutValues(r.Payload) + " " + r.Message));
         Assert.All(payloads, p =>
         {
             Assert.DoesNotContain("fender", p);

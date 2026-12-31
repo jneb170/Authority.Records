@@ -38,6 +38,12 @@ internal sealed partial class CourtOrderRemoval
     private readonly List<(Guid Line, CourtOrderJournalText Text)> _textsJournaled = [];
 
     /// <summary>
+    /// Every row that was asked for its texts, with its line, and the records they are parts of: one whose text was cleared has none to read, and what it said
+    /// is in the trail (<see cref="AuditTombstoneRequest.Asked"/>).
+    /// </summary>
+    private readonly Dictionary<Guid, Guid> _asked = [];
+
+    /// <summary>
     /// The rows that stay and change otherwise than by a pointer emptied, with the records they belong to: a text redacted, or a person taken
     /// out. Their earlier events carry what is taken away.
     /// </summary>
@@ -222,11 +228,12 @@ internal sealed partial class CourtOrderRemoval
                 .Where(n => n.Table == CourtOrderGather.EvidenceRequests && !_taken.Has(n.Table, n.Id)).ToList(),
             _taken, Holds, cancellationToken);
 
-        foreach (var name in held.Tables.Order(StringComparer.Ordinal).ToList())
+        foreach (var row in held.Tables.SelectMany(name => held.In(name).Values))
+            if (row.Id is { } asked)
+                _asked.TryAdd(asked, row.Line);
+        foreach (var name in held.Tables.Where(CourtOrderTrail.HoldsReadTexts).Order(StringComparer.Ordinal).ToList())
         {
             var store = CourtOrderStoreCatalog.Find(name)!;
-            if (store.FreeText.Length == 0 || name.StartsWith("Nibrs", StringComparison.Ordinal))
-                continue;
             var table = _tables[name];
             var columns = store.FreeText.SelectMany(table.Columns).Distinct().ToList();
             foreach (var row in await _tables.SelectAsync(table, table.KeyColumns[0], held.Ids(name), columns, cancellationToken, forUpdate: hold))

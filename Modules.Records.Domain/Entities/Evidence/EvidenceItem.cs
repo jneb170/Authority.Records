@@ -109,7 +109,7 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     public decimal? GrossWeight { get; private set; }
     public string? WeightUnit { get; private set; }
 
-    /// <summary>Editable, up to <see cref="NotesMaxLength"/>; never in an event or an audit row.</summary>
+    /// <summary>Editable, up to <see cref="NotesMaxLength"/>; never in an event. An audit entry has them only among its old and new values (roadmap 1.4).</summary>
     public string? Notes { get; private set; }
 
     public Guid SubmittedByUserId { get; private set; }

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Restrictions;
@@ -111,15 +112,15 @@ public sealed class EvidenceHoldApiTests(ApiTestHost host) : IClassFixture<ApiTe
             && h.GetProperty("holdId").GetGuid() == onItem);
         Assert.Equal(("Lifted", "12-2"), (lifted.GetProperty("lift").GetProperty("kind").GetString(), lifted.GetProperty("lift").GetProperty("reference").GetString()));
 
-        // The access rows name the item, the report and the hold, and nothing typed.
+        // The access rows name the item, the report and the hold, and nothing typed; a change row has that only among its values.
         var rows = await host.AuditRowsForAsync(agency.CommanderAccount.UserId);
         Assert.Contains(agency.Incident, (await host.AuditSubjectsAsync(rows.First(r => r.RequestName == "GetEvidenceHoldsQuery").Id)).Select(s => s.RecordId));
         Assert.Equal(["Lifted", "Placed"], rows.Where(r => r.RecordType == AuditSubjects.EvidenceHold && r.RequestName is null
                 && r.Payload!.Contains(onItem.ToString(), StringComparison.Ordinal))
             .Select(r => r.ActionType).Order(StringComparer.Ordinal));
         Assert.Contains(rows, r => r.RequestName == "LiftEvidenceHoldCommand" && r.Outcome == AuditOutcomes.Rejected && r.AggregateId == onItem);
-        Assert.All(rows, r => Assert.DoesNotContain("County Court", r.Message + r.Payload, StringComparison.Ordinal));
-        Assert.All(rows, r => Assert.DoesNotContain("appeal", r.Message + r.Payload, StringComparison.Ordinal));
+        Assert.All(rows, r => Assert.DoesNotContain("County Court", r.Message + AuditLogValues.WithoutValues(r.Payload ?? ""), StringComparison.Ordinal));
+        Assert.All(rows, r => Assert.DoesNotContain("appeal", r.Message + AuditLogValues.WithoutValues(r.Payload ?? ""), StringComparison.Ordinal));
     }
 
     [Fact]

@@ -142,7 +142,7 @@ internal static partial class AuditLogEntryFactory
     /// The tokenizer of a caller that has none (a test building a row by hand): a scrubbed run is then written as [SSN] or
     /// [PHONE]. <c>AppDbContext</c> passes the host's, so the rows it saves carry the run's token (PR 5b).
     /// </summary>
-    private static readonly IAuditIdentifierTokenizer NoKey = new NoAuditIdentifierTokenizer();
+    internal static readonly IAuditIdentifierTokenizer NoKey = new NoAuditIdentifierTokenizer();
 
     /// <summary>
     /// The text a user typed into a change, such as the reason for a void, a reopen, an amendment, a lock take-over, an

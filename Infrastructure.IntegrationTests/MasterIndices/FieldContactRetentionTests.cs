@@ -4,6 +4,7 @@ using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -42,6 +43,27 @@ public sealed class FieldContactRetentionTests : FieldContactRetentionHarness
     {
         base.ConfigureServices(services);
         services.AddSingleton<IAuditWriter>(_audit);
+    }
+
+    /// <summary>Why a contact is kept is for who manages retention, in the audit log's values as in the contact's view (D19).</summary>
+    [Fact]
+    public async Task The_reason_of_a_hold_in_the_audit_logs_values_is_for_who_manages_retention()
+    {
+        var (contact, _, _, _, _) = await ContactAsync();
+        ItIs(LastDay);
+        As(Clerk);
+        ActWith(With(RoleNames.Records, Permissions.AuditRead, Permissions.FieldContactManage));
+        await HoldAsync(contact.Id, LastDay.AddDays(30), "Quillfeather appeal");
+
+        Assert.Contains("Quillfeather", await ValuesAsync());
+        ActWith(With(RoleNames.Command));
+        Assert.Null((await ViewAsync(contact.Id))!.Retention);
+        Assert.DoesNotContain("Quillfeather", await ValuesAsync());
+
+        // The values alone: the event's own text has said the reason to every reader of the log since before values were kept.
+        async Task<string> ValuesAsync() =>
+            string.Concat((await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200, FromUtc = DateTime.UtcNow.AddYears(-10), ToUtc = DateTime.UtcNow.AddYears(10) })))
+                .Items.Select(r => r.Payload.IndexOf("\"Changes\":[", StringComparison.Ordinal) is var at and >= 0 ? r.Payload[at..] : ""));
     }
 
     // ---- Expired: nowhere but the retention queue ----

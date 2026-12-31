@@ -1,3 +1,4 @@
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -582,7 +583,10 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         Assert.NotEmpty(payloads);
         var audit = await db.AuditLogReadModels.Where(a => a.AggregateId == stolen).Select(a => a.Payload).ToListAsync();
         Assert.NotEmpty(audit);
-        payloads.AddRange(audit.Where(a => a is not null)!);
+        Assert.All(audit, a => Assert.DoesNotContain("C02XK1234", a));
+        // The remarks are among the old and new values, which take opening the report.
+        Assert.Contains(audit, a => a.Contains("Taken from the blue backpack", StringComparison.Ordinal) && a.Contains("Left in the red car", StringComparison.Ordinal));
+        payloads.AddRange(audit.Select(AuditLogValues.WithoutValues));
         Assert.All(payloads, p =>
         {
             Assert.DoesNotContain("backpack", p);

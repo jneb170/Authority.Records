@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -303,8 +304,11 @@ public sealed partial class EvidenceItemApiTests(ApiTestHost host) : IClassFixtu
         var stale = await Problem.ReadAsync(await agency.Tech.PutAsync($"/api/v1/evidence/{id}/notes", new { notes = "Bottom", expectedVersion = version }),
             HttpStatusCode.Conflict);
         Assert.Equal("concurrency", Problem.Code(stale));
-        // Notes are never in an audit row.
-        Assert.Equal(0, await host.AuditRowsContainingAsync("On the top shelf"));
+        // Notes are in an audit row only as the new value of the change that wrote them.
+        var noted = Assert.Single(await host.AuditRowsForAsync(agency.TechAccount.UserId),
+            r => (r.Message + r.Payload).Contains("On the top shelf", StringComparison.Ordinal));
+        Assert.Contains("{\"Field\":\"Notes\",\"Old\":\"Kept dry\",\"New\":\"On the top shelf\"}", noted.Payload);
+        Assert.DoesNotContain("On the top shelf", noted.Message + AuditLogValues.WithoutValues(noted.Payload));
 
         // Checked out to the investigator, who receives it in their own session; the technician cannot receive it for them.
         var checkout = await JsonAsync(await agency.Tech.PostAsync("/api/v1/evidence/custody-events",

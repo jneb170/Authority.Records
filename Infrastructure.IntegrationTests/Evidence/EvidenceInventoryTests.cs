@@ -5,6 +5,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Locations;
@@ -887,7 +888,7 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     }
 
     /// <summary>The change rows of a count say what was counted and how much was found, and hold no tag and no typed reason.</summary>
-    public async Task Each_change_row_names_the_count_and_holds_no_tag_or_reason()
+    public async Task Each_change_row_names_the_count_and_holds_no_tag_and_a_reason_only_among_its_values()
     {
         var room = await RoomAsync();
         await ItemAsync("EV-7001", room.Vault);
@@ -909,11 +910,12 @@ public abstract class EvidenceInventoryScenarios : IDisposable
             rows.Select(r => r.Message).Order(StringComparer.Ordinal));
         Assert.All(rows, r =>
         {
-            var text = r.Payload + r.Message;
-            Assert.DoesNotContain("EV-7001", text);
-            Assert.DoesNotContain("FOREIGN-77", text);
-            Assert.DoesNotContain("Fire alarm", text);
+            Assert.DoesNotContain("EV-7001", r.Payload + r.Message);
+            Assert.DoesNotContain("FOREIGN-77", r.Payload + r.Message);
+            Assert.DoesNotContain("Fire alarm", AuditLogValues.WithoutValues(r.Payload) + r.Message);
         });
+        // Why it was cancelled is among the values, which take opening the count.
+        Assert.Contains("\"Fire alarm\"", rows.Single(r => r.ActionType == "Cancelled").Payload, StringComparison.Ordinal);
     }
 
     // ---- Reading what was saved ----
@@ -978,7 +980,7 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [Fact] public Task A_location_being_counted_does_not_move() => _scenarios.A_location_being_counted_does_not_move();
     [Fact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios.A_line_a_closed_count_and_what_a_count_is_never_change();
-    [Fact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios.Each_change_row_names_the_count_and_holds_no_tag_or_reason();
+    [Fact] public Task Each_change_row_names_the_count_and_holds_no_tag_and_a_reason_only_among_its_values() => _scenarios.Each_change_row_names_the_count_and_holds_no_tag_and_a_reason_only_among_its_values();
 
     public void Dispose()
     {
@@ -1030,7 +1032,7 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios!.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [PostgresFact] public Task A_location_being_counted_does_not_move() => _scenarios!.A_location_being_counted_does_not_move();
     [PostgresFact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios!.A_line_a_closed_count_and_what_a_count_is_never_change();
-    [PostgresFact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios!.Each_change_row_names_the_count_and_holds_no_tag_or_reason();
+    [PostgresFact] public Task Each_change_row_names_the_count_and_holds_no_tag_and_a_reason_only_among_its_values() => _scenarios!.Each_change_row_names_the_count_and_holds_no_tag_and_a_reason_only_among_its_values();
     [PostgresFact] public Task The_triggers_refuse_changing_deleting_or_truncating_lines_and_deleting_or_truncating_counts() => _scenarios!.The_triggers_refuse_changing_deleting_or_truncating_lines_and_deleting_or_truncating_counts();
 
     public void Dispose()

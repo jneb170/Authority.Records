@@ -19,6 +19,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Values;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
@@ -969,6 +970,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 .ToDictionary(x => x.Key, x => x.Last());
             var actorAgencyId = TryGetActorAgencyId();
             CustodyEntries? custodyEntries = null;
+            var changeRows = new List<(IDomainEvent Event, AuditLogReadModel Row)>();
 
             foreach (var domainEvent in domainEvents)
             {
@@ -997,7 +999,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 if (ofAnotherAgencysOrder)
                     rowsOfAnotherAgencysOrder.Add(changeRow);
                 AuditLogReadModels.Add(changeRow);
+                if (!ofAnotherAgencysOrder)
+                    changeRows.Add((domainEvent, changeRow));
             }
+
+            KeepValues(changeRows);
+        }
+        else
+        {
+            KeepValues([]);
         }
 
         // Roadmap 1.11 (D21): every custody event this save adds has its change row with its digest, or nothing is written. An
@@ -1406,7 +1416,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             if (entry.State != EntityState.Added || entry.Entity.Category != AuditCategories.Change)
                 continue;
 
-            any = true;
+            // An entry that holds values alone does not say what was asked, so the request's own entry is written beside it.
+            any |= entry.Entity.EventType != RecordValueCapture.EntryEventType;
             if (scope is not null && withoutOrigin.Contains(entry.Entity))
                 entry.Entity.StampOrigin(scope.CorrelationId, AuditSources.System, clientAddress: null, sessionId: null);
             else if (scope is not null)

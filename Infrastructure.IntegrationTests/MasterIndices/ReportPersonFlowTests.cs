@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -224,7 +225,7 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task TheDescriptionAndTheSsn_StayOutOfTheOutboxAndTheAuditTrail()
+    public async Task TheDescriptionAndTheSsn_StayOutOfTheOutbox_AndOfTheAuditTrailButForTheDescriptionAmongItsValues()
     {
         var (_, _, victim, id) = await VictimOnIncidentAsync();
 
@@ -233,10 +234,13 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var outbox = await db.OutboxMessages.Select(o => o.Content).ToListAsync();
-        var audit = await db.AuditLogReadModels.Select(a => a.Payload + " " + a.Message).ToListAsync();
-        foreach (var text in outbox.Concat(audit))
-        {
+        var audit = await db.AuditLogReadModels.Select(a => new { a.Payload, a.Message }).ToListAsync();
+        // The description is in the entry of its change alone, among the old and new values, which take opening the report. The SSN is nowhere.
+        Assert.Single(audit, a => a.Payload.Contains("Tattoo of a lion", StringComparison.Ordinal));
+        foreach (var text in outbox.Concat(audit.Select(a => AuditLogValues.WithoutValues(a.Payload) + " " + a.Message)))
             Assert.DoesNotContain("lion", text);
+        foreach (var text in outbox.Concat(audit.Select(a => a.Payload + " " + a.Message)))
+        {
             Assert.DoesNotContain("234-56-7891", text);
             Assert.DoesNotContain("234567891", text);
             Assert.DoesNotContain("512-555-0100", text);

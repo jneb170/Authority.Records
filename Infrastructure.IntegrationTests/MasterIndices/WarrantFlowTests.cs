@@ -360,8 +360,12 @@ public sealed class WarrantFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var outbox = await db.OutboxMessages.Where(o => o.AggregateId == created.Id).Select(o => o.Content).ToListAsync();
-        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
-            .Where(a => a.AggregateId == created.Id).Select(a => a.Message + " " + a.Payload).ToListAsync();
+        var rowsOfIt = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == created.Id).Select(a => new { a.Message, a.Payload }).ToListAsync();
+        // What was typed is among the values alone, which are shown to who may read the warrant (1.4, "Old and new values"); its number is a code there too.
+        Assert.Contains(rowsOfIt, r => r.Payload.Contains("Lives on Elm"));
+        Assert.All(rowsOfIt, r => Assert.DoesNotContain(WarrantNumber, r.Payload));
+        var audit = rowsOfIt.Select(r => r.Message + " " + AuditLogValues.WithoutValues(r.Payload)).ToList();
 
         Assert.NotEmpty(outbox);
         Assert.Contains(audit, a => a.Contains("Warrant sealed"));
@@ -744,8 +748,14 @@ public sealed class WarrantFlowTests : MasterIndexHarness
             .ToListAsync();
         Assert.Contains(rows, r => r.AggregateId == open.Id && r.Message == "Warrant closing entry recorded: cancelled, duplicate.");
         Assert.Contains(rows, r => r.AggregateId == sealedOne.Id && r.Message == "Warrant service recorded: arrested.");
-        Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("Elm"));
-        Assert.DoesNotContain(rows, r => r.AggregateId == sealedOne.Id && (r.Payload ?? "").Contains(arrest.ToString()));
+        Assert.DoesNotContain(rows, r => (r.Message + AuditLogValues.WithoutValues(r.Payload)).Contains("Elm"));
+        Assert.DoesNotContain(rows, r => r.AggregateId == sealedOne.Id && AuditLogValues.WithoutValues(r.Payload).Contains(arrest.ToString()));
+
+        // The values name the arrest, and are shown to nobody who may not read the sealed warrant: one who finds the entry by its person or its day included.
+        Assert.Contains(rows, r => r.AggregateId == sealedOne.Id && r.Payload.Contains(arrest.ToString()));
+        ActWith(null);
+        Assert.All((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()))).Items.Where(r => r.AggregateId == sealedOne.Id),
+            r => Assert.DoesNotContain(arrest.ToString(), r.Payload));
     }
 
     [Fact]

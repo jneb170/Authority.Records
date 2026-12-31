@@ -36,6 +36,8 @@
     <Compile Include="..\Modules.Records.Application.Tests\Roles\AgencyDays.cs" Link="TestInfrastructure\AgencyDays.cs" />
     <!-- Read-model rows for tests that set a row up without its record, shared with the application tests. -->
     <Compile Include="..\Modules.Records.Application.Tests\ReadModels\ReadModelRows.cs" Link="TestInfrastructure\ReadModelRows.cs" />
+    <!-- Every field the audit log keeps old and new values of, and how (AuditValueCoverageTests). -->
+    <None Update="Audit/AuditValueFields.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Printing;
@@ -129,7 +130,7 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
     }
 
     [Fact]
-    public async Task The_audit_trail_says_which_parts_changed_and_never_what_they_say()
+    public async Task The_audit_trail_says_which_parts_changed_and_what_they_say_only_in_the_values()
     {
         var (incidentId, victim) = await AnsweredAsync();
 
@@ -137,9 +138,11 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
         var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.ActionType == "FamilyViolenceUpdated");
         Assert.Equal((incidentId, "Family violence section changed: answers, notice to the victim, victims."),
             (row.AggregateId, row.Message));
-        var said = $"{row.Message} {row.Payload}";
+        var said = $"{row.Message} {AuditLogValues.WithoutValues(row.Payload)}";
         foreach (var answer in new[] { "Yes", "Visible", "Unknown", "breath", "Officer", victim.ToString() })
             Assert.DoesNotContain(answer, said, StringComparison.OrdinalIgnoreCase);
+        // The answers are among the old and new values beside it, for who may read the section (1.4, "Old and new values").
+        Assert.Contains("\"Yes\"", row.Payload);
 
         // A save that recorded nothing has an entry of its own request (D5, D10): it names the incident and leaves the section out.
         await SaveAsync(incidentId, Input(await ReadAsync(incidentId)));
@@ -178,6 +181,9 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
         Assert.Empty(shown.Victims);
         Assert.Equal([other], shown.People.Select(p => p.InvolvementId));
         Assert.DoesNotContain(shown.Points, p => p.InvolvementId == victim);
+        // Nor in the audit log, where the change of their injury names nobody: it is about somebody whose record is closed.
+        async Task<string> LoggedAsync() => string.Join('\n', (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(ActionType: "FamilyViolenceUpdated")))).Items.Select(r => r.Payload));
+        Assert.DoesNotContain("Serious", await LoggedAsync());
         // Nor told that a victim with a family relationship is missing here, which would say that there is one.
         Assert.DoesNotContain(FamilyViolencePoints.Unlisted, CodesOf(shown));
         var saved = await SaveAsync(incidentId, Input(shown) with { ChildrenPresent = false, Victims = [new(other, NoticeNotGiven: "Other")] });
@@ -196,6 +202,9 @@ public sealed class FamilyViolenceProtectionTests : FamilyViolenceHarness
 
         // Whoever may see them finds them as they were recorded, beside an answer under which nothing is said of a mandatory order.
         ActWith(Everything);
+        var log = await LoggedAsync();
+        Assert.Contains("\"New\":\"Serious\"", log);
+        Assert.DoesNotContain("\"About\"", log);
         var found = await ReadAsync(incidentId);
         Assert.Equal(("No", false), (found.Answer, found.OrderMandatory));
         var kept = Assert.Single(found.Victims);

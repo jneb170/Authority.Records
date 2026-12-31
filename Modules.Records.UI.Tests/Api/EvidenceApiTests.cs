@@ -330,7 +330,9 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             new { code = "ANNEX-N", name = "North annex", kind = Facility, isTemporary = false, sortOrder = 0, address = "78 Unusual Annex Road",
                 expectedVersion = VersionOf(locations, facility) }));
 
-        Assert.Equal(0, await host.AuditRowsContainingAsync("Unusual Annex Road"));
+        Assert.Equal(0, await host.AuditRowsSayingAsync("Unusual Annex Road"));
+        // It is among the change's old and new values, for who may see the locations.
+        Assert.Equal(1, await host.AuditRowsContainingAsync("\"Old\":\"77 Unusual Annex Road\",\"New\":\"78 Unusual Annex Road\""));
         Assert.True(await host.AuditRowsContainingAsync("Evidence location ANNEX (Facility) created.") >= 1);
         Assert.True(await host.AuditRowsContainingAsync("Evidence location ANNEX-N (Facility) updated (code, name, address), was ANNEX.") >= 1);
     }

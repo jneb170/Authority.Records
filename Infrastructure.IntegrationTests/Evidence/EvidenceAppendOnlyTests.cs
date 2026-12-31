@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Domain.Abstractions;
@@ -364,7 +365,9 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             string[] typed = ["Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "S-1", "place", "Rowe", "AR-55", "LABREF-77",
                 "Paper log", "cabinet", "smoke"];
             IdentifierLeakAssert.NotInText(r.Message ?? "", typed);
-            IdentifierLeakAssert.NotInText(r.Payload ?? "", typed);
+            // The item's own notes and who holds it are among its old and new values, for who may open it; what was typed on an act, and a person's number, are not.
+            IdentifierLeakAssert.NotInText(AuditLogValues.WithoutValues(r.Payload ?? ""), typed);
+            IdentifierLeakAssert.NotInText(r.Payload ?? "", ["QL-9", "TM-3", "AR-55", "LABREF-77", "Paper log", "cabinet"]);
         });
     }
 
