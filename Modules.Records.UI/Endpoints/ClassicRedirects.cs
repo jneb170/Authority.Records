@@ -119,8 +119,9 @@ public static class ClassicRedirects
             [Permissions.CaseRead, Permissions.IncidentRead]),
         // The Users page (B1), with its admin.users policy; it read no query parameter, so none is passed on.
         new("/admin/users", "/app/admin/users", [Permissions.AdminUsers]),
-        // The Roles page (1.3R PR 6), with its admin.roles policy; it read no query parameter.
-        new("/admin/roles", "/app/admin/roles", [Permissions.AdminRoles]),
+        // The Roles page (1.3R PR 6); it read no query parameter. Its admin.roles policy, or audit.read, whose holder reads the
+        // React screens and changes nothing on them (1.3R PR 7).
+        new("/admin/roles", "/app/admin/roles", [PermissionPolicyProvider.AnyOf(Permissions.AdminRoles, Permissions.AuditRead)]),
         // The Relationships pages (B3), each with its page's policy; the name and location pages named none. The React
         // screen is found by the record's number. The nested arrest and citation addresses carried the incident's number
         // too, which the screen does not need: their refusals still name both, as the pages' did.

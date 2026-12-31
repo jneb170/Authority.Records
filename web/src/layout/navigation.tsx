@@ -313,7 +313,8 @@ export const navigation: NavSection[] = [
     group: administration,
     entries: [
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
-      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], to: '/admin/roles' },
+      // Read-only to whoever reviews access (1.3R PR 7).
+      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles, Permissions.auditRead], to: '/admin/roles' },
       // What the agency gives the people of each role, and the roles' order (roadmap 3.11 PR 11): React only, beside the Roles
       // screens (1.3R PR 6), whose list links to it.
       {
@@ -323,10 +324,10 @@ export const navigation: NavSection[] = [
         to: '/admin/roles/settings',
         neverLanding: true,
       },
-      // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
+      // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23); whoever reviews access reads its people.
       { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
       { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },
-      { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg], to: '/admin/personnel' },
+      { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg, Permissions.auditRead], to: '/admin/personnel' },
     ],
   },
   {

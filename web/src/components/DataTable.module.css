@@ -269,7 +269,9 @@
   text-align: right;
 }
 
-.wrapper[data-layout='cards'] .phone-hidden {
+.wrapper[data-layout='cards'] .phone-hidden,
+/* A label with nothing after it tells nobody anything: a line the row has no value for is left out of its card. */
+.wrapper[data-layout='cards'] .phone-detail:has(> .cellValue:empty) {
   display: none;
 }
 

@@ -1,6 +1,7 @@
 // The administrator guide (see guides.ts). Plain words, by task, in the order a new administrator meets them.
 // Labels of the classic pages (Agency Settings, Logs) are in “quotes”, not bold: the label test reads web/src only,
 // so check those by hand when such a page changes.
+import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
 
 export const administratorGuide: Guide = {
@@ -47,7 +48,7 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Users**, open the person, clear **Active** and choose **Save**. Do this on their last day. It signs them out and keeps their name on their records.',
         'Open the person again. If they kept narrative templates of their own, choose **Delete their templates**, then **Delete**. They are deleted without being shown to you.',
-        'Choose **Personnel**, tick **Include inactive accounts**, open the person, and end each open unit assignment with **End**.',
+        'Choose **Personnel**, tick **Include inactive accounts** and open the person. End each open unit assignment with **End**, and each role they have for dates with **Revoke now**, or with **Cancel** if it has not started.',
       ],
       notes: [
         'If they may come back to writing reports, leave their templates.',
@@ -59,6 +60,8 @@ export const administratorGuide: Guide = {
       title: 'Set what a role can do',
       topic: 'access',
       menu: 'Roles',
+      // Whoever reviews access has the menu entry too, and only reads.
+      needs: [Permissions.adminRoles],
       words: 'permissions access rights new role',
       steps: [
         'Choose **Roles**, then the role.',
@@ -70,8 +73,27 @@ export const administratorGuide: Guide = {
       notes: [
         'A permission marked **Always kept** cannot be removed, so someone can always manage users and roles.',
         'You can give a role only permissions you hold yourself.',
-        '**New role** makes a role of your agency’s own, empty or as a copy (**Starts with**). It cannot be given to anyone yet.',
+        '**New role** makes a role of your agency’s own, empty or as a copy (**Starts with**). Give it to people on their pages in **Personnel**.',
         'Some permissions open restricted records. Read each one before you tick it, and give it only to people whose work needs it.',
+      ],
+    },
+    {
+      id: 'give-a-role-for-some-days',
+      title: 'Give someone a role for some days',
+      topic: 'access',
+      menu: 'Personnel',
+      // Whoever sets up units has the menu entry too, and changes nobody's roles.
+      needs: [Permissions.adminUsers],
+      words: 'acting temporary cover sergeant dates until assign revoke agency personnel vendor contractor',
+      steps: [
+        'Choose **Personnel** and open the person. If your menu has no **Personnel**, open them in **Users** and follow the link to their page.',
+        'Under **Roles**, choose **Give a role**. Pick the **Role**, its **First day** and, if it should stop by itself, its **Last day**. Read the line under them, then choose **Give the role**.',
+        'To stop it earlier, choose **End sooner** beside the role, or **Set last day** where it has none. To take it away at once, choose **Revoke now**, or **Cancel** if it has not started.',
+      ],
+      notes: [
+        'A role given from today signs the person out, and so does revoking one: they sign in again. A role that starts or stops by its date signs nobody out.',
+        'Under **Agency personnel**, say once whether the person works for your agency. **Personnel** can list everyone it is not said for yet.',
+        'You cannot change your own roles.',
       ],
     },
     {
