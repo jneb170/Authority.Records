@@ -2442,9 +2442,10 @@ public static class SettingsCatalog
         {
             Key = ConfigurationKeys.RetentionReviewDays,
             Area = SettingAreas.RecordsRetention,
-            Title = "Days between approval and destruction",
-            Description = "How many days after its approval records may first be destroyed, so that anybody who knows a reason to keep them can " +
-                          "say so. A longer wait applies at once; a shorter one, 30 days after the change. Needs retention.approve as well.",
+            Title = "Days to look before a destruction is approved",
+            Description = "How many days after records are proposed for destruction before the proposal may be approved, so that anybody who " +
+                          "knows a reason to keep them can say so. A longer wait applies at once; a shorter one, 30 days after the change. " +
+                          "Needs retention.approve as well.",
             Kind = SettingKind.WholeNumber,
             Minimum = 0,
             Maximum = 90,
@@ -3415,7 +3416,7 @@ public static class SettingsCatalog
         WaitingSetting(ConfigurationKeys.RecordsRetentionRulesOtherPending, "How long unused index entries are kept, the change that waits"),
         WaitingSetting(ConfigurationKeys.RetentionOffenseBandsPending, "Retention band of each offense, the change that waits"),
         WaitingSetting(ConfigurationKeys.RetentionApprovalPending, "Who may approve a destruction of records, the change that waits"),
-        WaitingSetting(ConfigurationKeys.RetentionReviewDaysPending, "Days between approval and destruction, the change that waits"),
+        WaitingSetting(ConfigurationKeys.RetentionReviewDaysPending, "Days to look before a destruction is approved, the change that waits"),
         new()
         {
             Key = ConfigurationKeys.RetentionFormerStates,

@@ -215,12 +215,18 @@ public static class SettingWaits
         return moves;
     }
 
-    /// <summary>Why a loosening of the setting to <paramref name="value"/> cannot be stored, or null: the time it waits for takes room too.</summary>
+    /// <summary>
+    /// Why a loosening of the setting to <paramref name="value"/> cannot be stored, or null: the time it waits for takes room too, and
+    /// the stricter mix that applies meanwhile can be longer than both values it is made of (roadmap 1.20R, D6).
+    /// </summary>
     internal static string? Refusal(SettingDefinition definition, Move move) =>
         move.Waiting is { } waiting && waiting.ToString().Length > ConfigurationKeys.MaxValueLength
             ? $"{definition.Title} can be at most {ConfigurationKeys.MaxValueLength - WaitTime.Write(default).Length - 1} characters when the change " +
               $"loosens it, because the change waits {Wait.Days} days and is stored with the day it takes effect."
-            : null;
+            : move.Own is { Length: > ConfigurationKeys.MaxValueLength }
+                ? $"{definition.Title} can't be saved like this: for the {Wait.Days} days the change waits, the stricter of the old and the new " +
+                  $"value applies, and written out that is longer than {ConfigurationKeys.MaxValueLength} characters. Use shorter text in it."
+                : null;
 
     /// <summary>
     /// Stores <paramref name="value"/>, canonical and checked (null: a reset), by <see cref="Plan"/> and saves. Gives the id of the row

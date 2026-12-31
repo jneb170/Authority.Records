@@ -1141,7 +1141,7 @@ public static class ConfigurationKeys
     /// </summary>
     public const string RetentionApproval = "RetentionApproval";
 
-    /// <summary>Whole days between the approval of a batch and the first day it may be carried out (roadmap 1.20R): 0 to 90, default 14.</summary>
+    /// <summary>Whole days between a batch being proposed and the first day it may be approved (roadmap 1.20R, D17): 0 to 90, default 14.</summary>
     public const string RetentionReviewDays = "RetentionReviewDays";
 
     public const int DefaultRetentionReviewDays = 14;

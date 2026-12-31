@@ -229,6 +229,26 @@ public sealed class SettingWaitsTests
         Assert.Contains("can be at most 479 characters", SettingWaits.Refusal(definition, tooLong));
     }
 
+    [Fact]
+    public void A_change_whose_stricter_mix_is_longer_than_a_value_holds_is_refused()
+    {
+        // The new rules and the ones in use each fit; each is stricter than the other somewhere, so what applies while the change
+        // waits takes the words of both.
+        var item = new string('p', 40);
+        string Rules(Func<RetentionBand, string> rule) => ReportRules(string.Join(",", RetentionBands.All.Select(b => $"{b}={rule(b)}")));
+        var inUse = Rules(b => "100y|x|NotOnStateSchedule|WithoutConclusion" + (b <= RetentionBand.B ? "|UnclearedToo" : ""));
+        var saved = Rules(b => $"100y|{item}|WithoutConclusion" + (b <= RetentionBand.B ? "" : "|KeepUncleared"));
+
+        var definition = SettingsCatalog.Get(Reports);
+        var stored = Stored(Now, Oklahoma, (Reports, inUse));
+        Assert.Null(definition.Validate(saved, new SettingContext(stored.State, Guid.NewGuid(), new NoRoles())));
+        var move = SettingWaits.Plan(definition, stored, saved, stored.State);
+
+        Assert.True(move.Waiting!.ToString().Length <= ConfigurationKeys.MaxValueLength);
+        Assert.True(move.Own!.Length > ConfigurationKeys.MaxValueLength);
+        Assert.Contains("stricter", SettingWaits.Refusal(definition, move));
+    }
+
     // ---- The states that bind the agency ----
 
     [Fact]
