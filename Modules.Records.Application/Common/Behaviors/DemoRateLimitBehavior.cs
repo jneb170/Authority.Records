@@ -5,9 +5,11 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Lookups;
 
 namespace Modules.Records.Application.Common.Behaviors;
 
@@ -24,6 +26,7 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's bulk
 /// run or the demo seeder doesn't use up the visitors' allowance (#131).</item>
 /// </list>
+/// Simulated lookups of the state system have a daily limit of their own (<see cref="DemoRateLimitOptions.MaxLookupsPerDay"/>).
 /// And one thing no visitor does at all, whatever their role holds: change a court order
 /// (<see cref="CourtOrderRules.ChangesCourtOrder"/>).
 /// </summary>
@@ -67,7 +70,24 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         if (request is IRateLimitedCommand)
             await EnforceCreateRateAsync(cancellationToken);
 
+        if (request is IDailyLimitedLookup)
+            await EnforceLookupsAsync(cancellationToken);
+
         return await next();
+    }
+
+    /// <summary>Lookups are no records: they have a limit of their own, over a day, and leave the visitor's records alone.</summary>
+    private async Task EnforceLookupsAsync(CancellationToken cancellationToken)
+    {
+        var limit = _options.MaxLookupsPerDay;
+        if (limit <= 0)
+            return;
+        var (userId, since) = (_tenantProvider.GetUserId(), DateTime.UtcNow.AddDays(-1));
+        // In every agency the visitor works in: the limit is the visitor's. A refused one counts too: it is a row that stays in the log.
+        var run = await _db.Lookups.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .CountAsync(l => l.AskedByUserId == userId && l.AskedAtUtc > since, cancellationToken);
+        if (run >= limit)
+            throw new DemoLimitExceededException($"The demo allows {limit} simulated lookups in 24 hours. Please try again later.");
     }
 
     private void EnforceWriteSize(TRequest request)

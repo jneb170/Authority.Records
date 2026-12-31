@@ -1,6 +1,8 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.Interfaces.Sending;
@@ -41,6 +43,34 @@ public static class InterfaceSending
     public const string SecretIsOver = "its signing secret has expired, and a new one must be stored";
     public const string SecretNotReadable = "its signing secret cannot be opened on this server, and must be stored again";
 
+    public const string DeviceNameNeeded = "the name the state gave this system must be recorded";
+
+    /// <summary>What a connection that asks the state's switch still needs besides (roadmap 1G.1, D8): a real switch knows this system by its device name.</summary>
+    public static IReadOnlyList<string> AskingNeeds(InterfaceConnectorDescriptor connector, string? deviceName) =>
+        connector is { Direction: InterfaceDirection.Asks, ReachesRealSystem: true } && deviceName is null ? [DeviceNameNeeded] : [];
+
+    /// <summary>
+    /// Whether the connection may be sent or asked anything now (1G.0 D5, D6, D34; 1G.1 D33): its agency active, the engine's module and <paramref name="alsoModules"/> on, its connector
+    /// in this release and offered in the agency's state, no real system while the host's switch is off, and the address and the secret its connector needs. What the connector is told of
+    /// the connection when it may; null when it may not. One rule for the delivery worker, which asks it before it looks at a record, and for a lookup, which never goes through the
+    /// worker. It does not look at the connection's status: each caller reads the row itself.
+    /// </summary>
+    /// <param name="secrets">The secrets to look in: past the query filters for a worker, which has no agency of its own.</param>
+    /// <param name="fits">Whether the connector is of the kind the caller hands things to.</param>
+    public static async Task<InterfaceSendContext?> MaySendAsync(
+        IApplicationDbContext db, IQueryable<InterfaceSigningSecret> secrets, IAgencyDirectory agencies, IAgencyModules modules, IInterfaceConnectorRegistry registry,
+        IFieldProtector protector, InterfaceHostOptions host, Guid connectionId, Guid agencyId, string connectorKey, Func<IInterfaceConnector, bool> fits,
+        IEnumerable<string> alsoModules, TimeSpan timeout, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (await agencies.FindAsync(agencyId, cancellationToken) is not { IsActive: true }
+            || !alsoModules.Prepend(ModuleCatalog.Interfaces).All(m => modules.IsEnabled(agencyId, m)))
+            return null;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var connector = registry.Find(connectorKey) is { } found && fits(found) && found.Descriptor.OfferedIn(settings.State) ? found : null;
+        var setUp = await ToSendAsync(secrets, protector, host, connector, connectionId, agencyId, nowUtc, cancellationToken);
+        return setUp.Needs.Count == 0 ? setUp.Context(connectionId, agencyId, timeout) : null;
+    }
+
     /// <summary>
     /// Whether anything goes on a connection, whatever waits: what the delivery worker asks before it looks at a record, and the monitor and the alert before they call
     /// a record late. One rule for the three: a count of what a stopped connection holds up would, when it starts again, fall by the records that were looked at and held back.
@@ -51,7 +81,7 @@ public static class InterfaceSending
         IQueryable<InterfaceSigningSecret> secrets, IFieldProtector protector, InterfaceHostOptions host, IInterfaceConnector? connector, Guid connectionId, Guid agencyId,
         DateTime nowUtc, CancellationToken cancellationToken)
     {
-        if (connector is not IInterfaceSender)
+        if (connector is not (IInterfaceSender or IInterfaceAsker))
             return new InterfaceSendingSetUp(null, null, null, [ConnectorNotAvailable]);
         if (connector.Descriptor.ReachesRealSystem && !host.LiveTraffic)
             return new InterfaceSendingSetUp(null, null, null, [TrafficNeeded]);

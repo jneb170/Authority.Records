@@ -383,6 +383,13 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.InterfaceCallDraftDays, "0" }, { ConfigurationKeys.InterfaceCallDraftDays, "31" },
         { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
         { ConfigurationKeys.InterfaceSecondPersonActivates, "Off" }, { ConfigurationKeys.InterfaceSecondPersonActivates, "Sometimes" },
+        // State and national lookups (1G.1, "Settings"): an answer is never kept past 30 minutes, and an odd value is the default.
+        { ConfigurationKeys.LookupReasonRequired, null }, { ConfigurationKeys.LookupReasonRequired, " off " }, { ConfigurationKeys.LookupReasonRequired, "Maybe" },
+        { ConfigurationKeys.LookupWaitSeconds, null }, { ConfigurationKeys.LookupWaitSeconds, "45" }, { ConfigurationKeys.LookupWaitSeconds, "0" }, { ConfigurationKeys.LookupWaitSeconds, "9999" },
+        { ConfigurationKeys.LookupAnswerMinutes, null }, { ConfigurationKeys.LookupAnswerMinutes, "10" }, { ConfigurationKeys.LookupAnswerMinutes, "30" },
+        { ConfigurationKeys.LookupAnswerMinutes, "0" }, { ConfigurationKeys.LookupAnswerMinutes, "31" },
+        { ConfigurationKeys.LookupsPerHour, null }, { ConfigurationKeys.LookupsPerHour, "20" }, { ConfigurationKeys.LookupsPerHour, "9" }, { ConfigurationKeys.LookupsPerHour, "100000" },
+        { ConfigurationKeys.LookupExpiryWarningDays, null }, { ConfigurationKeys.LookupExpiryWarningDays, "14" }, { ConfigurationKeys.LookupExpiryWarningDays, "9999" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
         // An order of nondisclosure (3.3 D15, D26): an access value nobody knows closes the records, a citation nobody knows names no order.
         { ConfigurationKeys.NondisclosureAccess, null }, { ConfigurationKeys.NondisclosureAccess, " PermissionOnly " }, { ConfigurationKeys.NondisclosureAccess, "Nobody" },
@@ -929,6 +936,12 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.InterfaceCallDraftDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDraftDays.ToString();
             case ConfigurationKeys.InterfaceSecondPersonActivates:
                 return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.LookupReasonRequired:
+            case ConfigurationKeys.LookupWaitSeconds:
+            case ConfigurationKeys.LookupAnswerMinutes:
+            case ConfigurationKeys.LookupsPerHour:
+            case ConfigurationKeys.LookupExpiryWarningDays:
+                return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PremiseNotesSharedInJurisdiction: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PremiseNoteReviewMonths:
             case ConfigurationKeys.PremiseNoteLapseDays:

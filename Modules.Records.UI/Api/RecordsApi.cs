@@ -67,6 +67,11 @@ public static class RecordsApi
                         PermitLimit = SearchApiEndpoints.SearchesAtOncePerUser,
                         QueueLimit = 0,
                     }));
+            // Roadmap 1G.1: reading a lookup's answers waits for the next one, so what one person can keep waiting has an end.
+            options.AddPolicy(StateLookupApiEndpoints.ReadConcurrencyPolicy, http =>
+                RateLimitPartition.GetConcurrencyLimiter(
+                    http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+                    _ => new ConcurrencyLimiterOptions { PermitLimit = StateLookupApiEndpoints.ReadsAtOncePerUser, QueueLimit = 0 }));
             // Roadmap 1.8, A6: one user's attachment uploads, two at once, chained to the host's (Attachments:MaxConcurrentUploads),
             // since every demo visitor has an account of their own; past either, upload-busy at once.
             options.AddPolicy<string, AttachmentApiEndpoints.UploadLimiterPolicy>(AttachmentApiEndpoints.UploadConcurrencyPolicy);
@@ -81,6 +86,7 @@ public static class RecordsApi
             WarrantApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
             InterfaceApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            StateLookupApiEndpoints.AddJsonConverters(options.SerializerOptions);
             CallApiEndpoints.AddJsonConverters(options.SerializerOptions);
             SuggestionApiEndpoints.AddJsonConverters(options.SerializerOptions);
             MyWorkApiEndpoints.AddJsonConverters(options.SerializerOptions);
@@ -329,6 +335,7 @@ public static class RecordsApi
         api.MapAuditApi();
         api.MapSearchApi();
         api.MapInterfaceApi();
+        api.MapStateLookupApi();
         api.MapCallApi();
         api.MapSuggestionApi();
 

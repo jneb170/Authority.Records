@@ -203,6 +203,13 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceOutsideReference> InterfaceOutsideReferences => throw new NotSupportedException("This context has no outside references.");
     /// <summary>The secret each connection signs what it sends with (1G.0 PR 13, D30), encrypted.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceSigningSecret> InterfaceSigningSecrets => throw new NotSupportedException("This context has no interface secrets.");
+    /// <summary>The operators of the state's system (roadmap 1G.1, D7), with their history.</summary>
+    DbSet<Domain.Entities.Lookups.LookupOperator> LookupOperators => throw new NotSupportedException("This context has no lookups.");
+    DbSet<Domain.Entities.Lookups.LookupOperatorChange> LookupOperatorChanges => throw new NotSupportedException("This context has no lookups.");
+    /// <summary>The lookup log (roadmap 1G.1, D11): who asked what and how it ended, and nothing of what came back. Every read of it holds D18 and D32.</summary>
+    DbSet<Domain.Entities.Lookups.Lookup> Lookups => throw new NotSupportedException("This context has no lookups.");
+    DbSet<Domain.Entities.Lookups.LookupSource> LookupSources => throw new NotSupportedException("This context has no lookups.");
+    DbSet<Domain.Entities.Lookups.LookupToken> LookupTokens => throw new NotSupportedException("This context has no lookups.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
     /// <summary>What keeps a field contact past its retention period (1.17, D19).</summary>

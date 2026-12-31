@@ -186,6 +186,10 @@ builder.Services.Configure<Shared.Infrastructure.Interfaces.OutboundDeliveryWork
     builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.OutboundDeliveryWorker>();
 
+// Roadmap 1G.1 (D12, D28): lets go of the answers of the state system that nobody may read any more, and ends the lookups a stop of
+// the host caught. It sends nothing. The answers are held in this host's memory, so it runs here, in the one deployed host.
+builder.Services.AddHostedService<Shared.Infrastructure.Lookups.LookupSweeper>();
+
 // Roadmap 1G.0 PR 3 (D29): writes the counts of outside systems' refused calls to the audit trail, and disables keys not used
 // for 90 days. In the host that serves the systems routes, whose calls it counts.
 builder.Services.Configure<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions>(
@@ -448,6 +452,11 @@ await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsy
 await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
+// Once (roadmap 1G.1 PR 18a, D6): the permissions of state and national lookups for the roles an agency edited, as their defaults
+// hold them; nearly all are restricted access, which nobody there could otherwise give.
+await Shared.Infrastructure.Persistence.EditedRoleLookupGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleLookupGrant)));
 // At each start (roadmap 1G.0 PR 22, automatic acceptance, A27): the checkbox "Accept incoming data automatically" as the release
 // before left it, where that differs from the rules by kind this release keeps. Goes with PR 25.
 await Shared.Infrastructure.Interfaces.AcceptanceCarryOver.RunAsync(

@@ -14,6 +14,7 @@ using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.CourtOrderRegister;
@@ -33,6 +34,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Lookups;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -224,6 +226,41 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         await AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(false), tenant, options, 10 * 1024 * 1024, CancellationToken.None);
         await AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(true), tenant, new DemoRateLimitOptions { MaxAttachmentTotalMegabytes = 0 },
             10 * 1024 * 1024, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_visitors_lookups_have_a_limit_of_their_own_over_a_day_in_every_agency_and_a_refused_one_counts()
+    {
+        // Roadmap 1G.1, D31. No create cap applies: a lookup is no record.
+        var options = new DemoRateLimitOptions { MaxLookupsPerDay = 3, MaxCreatesPerWindow = 1 };
+        await SeedLookupsAsync(_demoUserId, DateTime.UtcNow.AddHours(-25), _agencyId, _agencyId, _agencyId);
+        await SeedLookupsAsync(Guid.NewGuid(), DateTime.UtcNow.AddHours(-1), _agencyId, _agencyId, _agencyId);
+        await SeedLookupsAsync(_demoUserId, DateTime.UtcNow.AddHours(-23), _agencyId, Guid.NewGuid());
+        var ask = new RunLookupCommand(Guid.NewGuid(), LookupKind.Vehicle, new LookupFields { PlateNumber = "KZR4471", PlateState = "TX" }, null, null, "Stop on Main", null, null, null);
+
+        var ran = 0;
+        Task<RunLookupResult> Run(bool isDemo, DemoRateLimitOptions limits) => RunBehavior(ask, new RunLookupResult(ask.Id, 60), isDemo, limits, () => ran++);
+        await Run(isDemo: true, options);
+        Assert.Equal(1, ran);
+
+        await SeedLookupsAsync(_demoUserId, DateTime.UtcNow, _agencyId); // the third, refused as the others were
+        var refused = await Assert.ThrowsAsync<DemoLimitExceededException>(() => Run(isDemo: true, options));
+        Assert.Equal("The demo allows 3 simulated lookups in 24 hours. Please try again later.", refused.Message);
+        Assert.Equal(1, ran);
+
+        await Run(isDemo: false, options);
+        await Run(isDemo: true, new DemoRateLimitOptions { MaxLookupsPerDay = 0, MaxCreatesPerWindow = 1 });
+        Assert.Equal(3, ran);
+    }
+
+    /// <summary>One refused lookup in each of the agencies given.</summary>
+    private async Task SeedLookupsAsync(Guid userId, DateTime atUtc, params Guid[] agencies)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var agency in agencies)
+            db.Lookups.Add(Lookup.Refused(new LookupAsking(Guid.NewGuid(), _jurisdictionId, agency, userId, LookupKind.Vehicle, 1, null, null, null, null, atUtc), LookupRefusal.NotConnected));
+        await db.SaveChangesAsync();
     }
 
     private async Task SeedAttachmentsAsync(Guid userId, int count, long sizeBytes, bool removeOne = false, bool otherAgencies = false)

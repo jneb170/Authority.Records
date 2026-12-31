@@ -195,6 +195,8 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceCallDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceKeyLifetimeDays] = (Stricter.Lower, null),
+                [ConfigurationKeys.LookupAnswerMinutes] = (Stricter.Lower, null),
+                [ConfigurationKeys.LookupsPerHour] = (Stricter.Lower, null),
                 [ConfigurationKeys.ArrestReportDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.ArrestMagistrateHours] = (Stricter.Lower, null),
                 [ConfigurationKeys.ArrestMisdemeanorReleaseHours] = (Stricter.Lower, null),

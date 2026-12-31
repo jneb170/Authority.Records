@@ -236,9 +236,10 @@ public sealed class SeparationOfDutiesRequestTests
     [Fact]
     public async Task A_reactivation_of_a_user_without_restricted_access_or_a_save_of_an_active_one_writes_no_row()
     {
-        var officer = Fakes([RoleNames.Officer], SeparationModes.Enforce, targetActive: false);
-        await Update(officer).Handle(Save([RoleNames.Officer]), default);
-        Assert.Empty(officer.Audit.Entries);
+        // The analyst's: an officer's has carried restricted access since officers may ask the state and national files (1G.1, D6).
+        var analyst = Fakes([RoleNames.Analyst], SeparationModes.Enforce, targetActive: false);
+        await Update(analyst).Handle(Save([RoleNames.Analyst]), default);
+        Assert.Empty(analyst.Audit.Entries);
 
         var active = Fakes([RoleNames.Records], SeparationModes.Enforce);
         await Update(active).Handle(Save([RoleNames.Records]), default);

@@ -105,6 +105,10 @@ namespace Modules.Records.Application
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly,
                 filter: v => v.ValidatorType != typeof(Nibrs.Arrestees.NibrsArresteeDetailsValidator));
 
+            // Roadmap 1G.1 (D12, D33): the answers of the state system, in this host's memory alone, and the one connection that can be asked.
+            services.TryAddSingleton<Lookups.LookupHold>();
+            services.TryAddScoped<Lookups.LookupConnections>();
+
             // Defaults apply unless a host binds the "Demo:RateLimit" section.
             services.AddOptions<DemoRateLimitOptions>();
             services.AddOptions<DemoModeOptions>();

@@ -178,6 +178,7 @@ public sealed record InterfaceConnectorDescriptor
         }
 
         var sends = Direction is InterfaceDirection.Outbound or InterfaceDirection.Both;
+        var asks = Direction == InterfaceDirection.Asks;
         if (sends && DestinationKind == InterfaceDestinationKind.ReceivesNothing)
             problems.Add("it sends, so it must declare what its destination is in law");
         if (Direction == InterfaceDirection.Inbound && DestinationKind is not (InterfaceDestinationKind.ReceivesNothing or InterfaceDestinationKind.Unspecified))
@@ -192,8 +193,14 @@ public sealed record InterfaceConnectorDescriptor
             problems.Add("it calls out over HTTPS, so it reaches a real system");
         if (Transport == InterfaceTransport.HttpsOut && !SignsRequests)
             problems.Add("it calls out over HTTPS, so it signs what it sends");
-        if (SignsRequests && !sends)
+        if (SignsRequests && !sends && !asks)
             problems.Add("it signs what it sends, so it must send");
+        if (asks && (SystemKind != InterfaceSystemKind.StateSwitch || DestinationKind != InterfaceDestinationKind.StateSwitch))
+            problems.Add("it asks, so its kind of system and of destination is the state's switch");
+        if (!asks && DestinationKind == InterfaceDestinationKind.StateSwitch)
+            problems.Add("the state's switch is asked and is sent nothing, so it must ask");
+        if (asks && Lookups.LookupMessageTypes.All.FirstOrDefault(t => MessageTypes?.Contains(t) != true) is { } leftOut)
+            problems.Add($"it asks, so it takes every kind of lookup, and {leftOut.Key} is left out");
         if (!ReachesRealSystem && Transport == InterfaceTransport.HttpsIn)
             problems.Add("it is called over HTTPS from outside, so it reaches a real system");
         if (ReachesRealSystem && Transport == InterfaceTransport.InProcess)
@@ -522,7 +529,7 @@ public static class InterfaceMessageTypes
     public static readonly InterfaceMessageType CustodyStatus = References.CustodyStatusMessage.Type;
 
     public static readonly IReadOnlyList<InterfaceMessageType> All =
-        [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService, ArrestForBooking, ArrestCancelled, CustodyStatus];
+        [LoopbackTest, LoopbackTestIn, TestItemIn, CallForService, ArrestForBooking, ArrestCancelled, CustodyStatus, .. Lookups.LookupMessageTypes.All];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>
