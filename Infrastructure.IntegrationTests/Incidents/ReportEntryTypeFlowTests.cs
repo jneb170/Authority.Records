@@ -116,6 +116,10 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         Assert.Equal(12, offered.Types.Count);
         // What a report of identity theft says by law, for the page's narrative hint.
         Assert.Equal("Code of Criminal Procedure art. 2A.201", offered.IdentityTheftReportLaw);
+        // And the two hours for a missing person's entry, which the page of one shows as a reminder: the article goes by their age.
+        Assert.Equal(
+            new MissingPersonEntryLaw("Code of Criminal Procedure art. 63.00905(a)", "Code of Criminal Procedure art. 63.009(a)", AdultAge: 18, WithinHours: 2),
+            offered.MissingPersonEntryLaw);
         Assert.All(offered.Types, t => Assert.Equal(TexasChargesByPattern[t.Pattern], t.Charges.Count));
         // Each is a charge whose NIBRS codes hold one of its pattern's: choosing it fills in an offense of the type.
         Assert.All(offered.Types.SelectMany(t => t.Charges), c => Assert.False(c.OutsidePattern, c.Name));
@@ -139,6 +143,7 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         Assert.All(listed.Types, t => Assert.Empty(t.Charges));
         Assert.All(offered.Types, t => Assert.Empty(t.Charges));
         Assert.Null(offered.IdentityTheftReportLaw);
+        Assert.Null(offered.MissingPersonEntryLaw);
 
         // And none it chooses for itself: a charge that follows another state's law is not offered there.
         var texas = await AddChargeAsync("Graffiti", "290");
