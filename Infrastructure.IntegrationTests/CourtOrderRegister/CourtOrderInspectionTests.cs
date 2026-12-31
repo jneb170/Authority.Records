@@ -286,7 +286,7 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
     }
 
     [Fact]
-    public async Task A_copy_the_court_released_goes_to_a_criminal_justice_petitioner_and_to_nobody_else_yet()
+    public async Task A_copy_the_court_released_to_somebody_else_is_not_the_whole_record_the_prosecutor_who_inspected_it_gets()
     {
         var r = await ArrestAsync();
         await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
@@ -294,7 +294,8 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
 
         // Texas releases to the petitioner (Family Code 58.260(b)), who can be anybody: a prosecutor inspected, but the paper is not for them.
         Assert.False((await GetAsync(orderId)).Inspection!.ForCriminalJustice);
-        Assert.Equal(PrintSealedRecordForInspectionHandler.PrivateCopyCode, await CodeAsync(() => PrintAsync(orderId, r.ArrestId)));
+        // Theirs is the copy whose record and texts a custodian answers for first (CourtOrderPrivateCopyPaperTests).
+        Assert.Equal(CourtOrders.InspectionPersonCode, await CodeAsync(() => PrintAsync(orderId, r.ArrestId)));
         Assert.Empty((await GetAsync(orderId)).Inspection!.Prints);
 
         // The prosecutor who inspected the records is the petitioner.
@@ -674,27 +675,6 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
             Assert.Equal((Inspector, report.Header.OutputNumber, (Guid?)UserA), (copy.Recipient, copy.Reference, copy.ByUserId));
             Assert.Single(copy.LineIds);
         }
-    }
-
-    [Theory]
-    [InlineData(CourtOrderKinds.TexasJuvenileInspection, CourtOrderKinds.TexasNamedPerson, null)]
-    [InlineData(CourtOrderKinds.TexasJuvenileInspection, CourtOrderKinds.TexasNamedPerson, Inspector)]
-    [InlineData(CourtOrderKinds.GenericInspect, CourtOrderKinds.PrivateInspector, null)]
-    public async Task A_copy_for_somebody_who_is_not_a_criminal_justice_agency_is_not_made_yet(string kind, string inspector, string? releasedTo)
-    {
-        var r = await ArrestAsync();
-        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var orderId = await LogInspectionAsync(For(inspector, releasedTo: releasedTo), kind, kind == CourtOrderKinds.GenericInspect ? "Example Code sec. 1" : null);
-        await ListAsync(orderId, CourtOrders.ArrestRecord, r.ArrestId);
-        await OpenAsync(orderId);
-        Assert.False((await GetAsync(orderId)).Inspection!.ForCriminalJustice);
-
-        // B12: such a copy leaves out what identifies any other juvenile and what the law keeps confidential. Until the system makes it, it prints none.
-        Assert.Equal(PrintSealedRecordForInspectionHandler.PrivateCopyCode, await CodeAsync(() => PrintAsync(orderId, r.ArrestId)));
-
-        await using var db = CreateDb();
-        Assert.False(await db.RecordOutputs.IgnoreQueryFilters().AnyAsync(o => o.OutputType == RecordOutputs.InspectionCopy));
-        Assert.Empty((await GetAsync(orderId)).Inspection!.Prints);
     }
 
     [Fact]

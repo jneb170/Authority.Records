@@ -429,6 +429,12 @@ internal sealed class CourtOrderPrivateCopyRecords
         .Where(x => x.NameId is not null && ExportJuveniles.ReportedAgeUnder(x.Age, age)).Select(x => x.NameId!.Value)
         .Concat(OnPapers.Where(x => x.IsJuvenile).Select(x => x.NameId));
 
+    /// <summary>The ages that were entered for the crime report, by the record they are on.</summary>
+    public IEnumerable<(Guid RecordId, Guid NameId, string? Age)> AgesSaid =>
+        Reports.SelectMany(r => r.Value.Victims.Concat(r.Value.Offenders).Select(x => (RecordId: r.Key, x.NameId, x.Age)))
+            .Concat(Arrests.Concat(Citations).Select(r => (RecordId: r.Key, r.Value.NameId, r.Value.Age)))
+            .Where(x => x.NameId is not null).Select(x => (x.RecordId, x.NameId!.Value, x.Age));
+
     /// <summary>
     /// What an entry on the record is beside: the record itself, of an arrest or a citation every report it is or was on, and of a field contact all of that for whatever it is
     /// linked to.

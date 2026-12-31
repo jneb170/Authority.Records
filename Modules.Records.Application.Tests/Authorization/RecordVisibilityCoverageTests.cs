@@ -318,6 +318,9 @@ public sealed class RecordVisibilityCoverageTests
         // Which arrests the filings on a listed record name and whose they are, and the tag numbers of the evidence on it and beside it (1.20 PR 7c-2, B12): who is left
         // out of the copy for somebody who is not a criminal justice agency, and which numbers its texts withhold. Nothing of a filing or an item goes out.
         ["CourtOrderRegister/CourtOrderPrivateCopyRecords.cs"] = 2,
+        // The filings of one case on an inspection order, by the case's own id, after that case and its report were read as the custodian sees them. Every one is read:
+        // the paper leaves out one that names an arrest which is not on the order by the arrest it holds.
+        ["CourtOrderRegister/CourtOrderPrivateCopyPaper.cs"] = 1,
         // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
         ["Geofile/ReportAreaStamper.cs"] = 3,
         ["Geofile/ReportStampWork.cs"] = 4,

@@ -100,8 +100,7 @@ internal sealed class CourtOrderPrivateCopy
     /// <exception cref="DomainException"><see cref="CourtOrders.InspectionTextsCode"/> while nobody has answered it.</exception>
     public string? Printed(PrivateCopyText text)
     {
-        var answer = AnswerTo(text) ?? throw new DomainException(CourtOrders.InspectionTextsCode,
-            "A text of this record has not been read for the copy, or changed since, or what is withheld in it did. Read every text and say what is printed of it first.");
+        var answer = AnswerTo(text) ?? throw Waiting();
         if (answer.Decision == CourtOrderTexts.PrintNone)
             return null;
         var marks = CourtOrderTexts.Read(answer.Spans)
@@ -116,6 +115,28 @@ internal sealed class CourtOrderPrivateCopy
         }
         return printed.Append(text.Text, at, text.Text.Length - at).ToString();
     }
+
+    /// <summary>Refuses the copy of a line while nobody has answered a text of its record as it is now.</summary>
+    /// <exception cref="DomainException"><see cref="CourtOrders.InspectionTextsCode"/></exception>
+    public void RequireAnswered(Guid lineId)
+    {
+        if (WaitingOn(lineId) > 0)
+            throw Waiting();
+    }
+
+    private static DomainException Waiting() => new(CourtOrders.InspectionTextsCode,
+        "A text of this record has not been read for the copy, or changed since, or what is withheld in it did. Read every text and say what is printed of it first.");
+
+    /// <summary>
+    /// A short value that is typed and that no custodian is asked about, like the section of a violation or the officer on a citation: as it was typed, or null where
+    /// something in it is withheld from such a reader. Not without that part, because nobody has seen how that reads.
+    /// </summary>
+    public string? Unread(string? value) =>
+        string.IsNullOrWhiteSpace(value) || People.Protections.WithheldIn(value, _state).Count > 0 ? null : value;
+
+    /// <summary>Where a record says it was, as the paper prints it; null for one that names no place, or whose place is left off.</summary>
+    public string? PrintedPlace(Guid recordId) =>
+        Texts.FirstOrDefault(t => t.Store == "Locations" && t.Records.Any(r => r.Id == recordId)) is { } place ? Printed(place) : null;
 
     /// <summary>What the paper prints of one typed value; null for one that was never typed, or that is left off.</summary>
     public string? Printed(string store, Guid rowId, string field) =>
