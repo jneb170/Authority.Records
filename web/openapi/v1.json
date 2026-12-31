@@ -104191,7 +104191,7 @@
     },
     "/api/v1/users/display-names": {
       "get": {
-        "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
+        "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set or an email for a name, is left out.",
         "parameters": [
           {
             "in": "query",
