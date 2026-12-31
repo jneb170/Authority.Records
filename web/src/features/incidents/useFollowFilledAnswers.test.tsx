@@ -228,6 +228,26 @@ it('reads no place where no answer rests on it', async () => {
   expect(readPlace).not.toHaveBeenCalled();
 });
 
+it('takes a filled-in injury off with the last offense that asks it, by what the lists say of each offense', async () => {
+  mount();
+  view = attempt({
+    victims: [
+      { id: 'v1', sequenceLabel: '001', details: { offenseCodes: ['13C'], injuries: ['M'] } },
+    ] as unknown as IncidentNibrs['victims'],
+    filledAnswers: {
+      answers: [{ answer: '33', entryId: 'v1', kind: 'FromEntries' }],
+    } as IncidentNibrs['filledAnswers'],
+  });
+  readLists.mockReturnValue({ offenses: [{ code: '13C', usesInjury: false }] });
+  post.mockResolvedValueOnce({
+    ...nowCompleted,
+    answers: [{ answer: '33', entryId: 'v1', outcome: 'Followed', value: null }],
+  });
+  expect(await follow('nibrs')).toBe(true);
+  expect(sent()).toEqual([[{ answer: '33', entryId: 'v1', value: null }]]);
+  expect(screen.getByTestId('nibrs')).toHaveTextContent('the injury of victim 001 is no longer answered');
+});
+
 it('says that the save stands when a follow is refused, and tries again from the report as it is then', async () => {
   mount();
   view = attempt({ property: laptopTaken });

@@ -64,6 +64,36 @@ public sealed class FamilyViolenceApiTests(ApiTestHost host) : IClassFixture<Api
             Assert.All(requests, r => Assert.DoesNotContain(said, $"{r.Message} {r.Payload}", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Roadmap 4.13, entry by type: what the page asks before there is a report is what the saved report's section asks.</summary>
+    [Fact]
+    public async Task ForEntry_SaysWhatTheSectionAsks_WithNoReport_AndCitesNoLawOutsideTexas()
+    {
+        const string forEntry = "/api/v1/incidents/family-violence/for-entry";
+        var scene = await SceneAsync();
+        using var officer = scene.Officer;
+
+        var asked = await JsonAsync(await officer.GetAsync(forEntry));
+        var saved = await JsonAsync(await officer.GetAsync(scene.Path));
+        Assert.Equal(saved.GetProperty("choices").GetRawText(), asked.GetProperty("choices").GetRawText());
+        Assert.Equal(("America/Chicago", true, false), (asked.GetProperty("timeZoneId").GetString(), asked.GetProperty("asksByStateLaw").GetBoolean(), asked.GetProperty("asksLethality").GetBoolean()));
+        Assert.Contains("Code of Criminal Procedure", asked.GetProperty("law").GetProperty("report").GetString());
+        Assert.Equal("Code of Criminal Procedure art. 2A.202", asked.GetProperty("assaultMilitaryLaw").GetString());
+        var signs = asked.GetProperty("signRelationships").EnumerateArray().Select(c => c.GetString()).ToList();
+        Assert.Contains("SE", signs);
+        Assert.Contains("CO", signs);
+        Assert.DoesNotContain("ST", signs);
+
+        // It answers for whoever may start a report, and an agency elsewhere is told of no Texas article.
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, scene.Agency));
+        await Problem.ReadAsync(await analyst.GetAsync(forEntry), HttpStatusCode.Forbidden);
+        var elsewhere = Guid.NewGuid();
+        await host.SetAgencySettingAsync(elsewhere, ConfigurationKeys.AgencyState, "OK");
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, elsewhere));
+        var theirs = await JsonAsync(await other.GetAsync(forEntry));
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null, false), (theirs.GetProperty("law").ValueKind, theirs.GetProperty("assaultMilitaryLaw").ValueKind, theirs.GetProperty("asksByStateLaw").GetBoolean()));
+        Assert.Contains("CO", theirs.GetProperty("signRelationships").EnumerateArray().Select(c => c.GetString()));
+    }
+
     [Fact]
     public async Task ARefusedAnswer_IsA400OnItsField()
     {

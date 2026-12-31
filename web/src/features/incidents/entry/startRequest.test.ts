@@ -25,6 +25,8 @@ import {
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
+import { pairKey } from './assault';
+import { noSection, violencePart, type HeldSection, type ViolenceForEntry } from './violence';
 import { noCrimeAnswers, crimeState, type FillContext, type StagedItem, type CrimeAnswers } from './fills';
 
 const zone = 'America/Chicago';
@@ -410,6 +412,7 @@ describe('a refusal', () => {
     ['people[1]', { part: 'people', index: 1 }],
     ['charges', { part: 'charges' }],
     ['narrative', { part: 'narrative' }],
+    ['familyViolence', { part: 'familyViolence' }],
   ])('names its part: %s', (part, expected) => {
     expect(refusedPart({ part } as never)).toEqual(expected);
   });
@@ -850,5 +853,80 @@ describe('a refusal of a crime pattern’s part', () => {
     ['filledAnswers[2]', { part: 'state', index: 2 }],
   ])('%s belongs to its part of the page', (part, expected) => {
     expect(refusedPart({ part } as never)).toEqual(expected);
+  });
+});
+
+describe('an assault', () => {
+  const suspect: StagedPerson = { ...typed, ref: 's', roleIds: ['role-s'] };
+  const people = [onFile, suspect];
+  const answers: CrimeAnswers = {
+    ...noCrimeAnswers,
+    whatTheyDid: 'ChokedOrSeriousRisk',
+    whoDidIt: 'known',
+    known: { [pairKey('a', 's')]: 'SE' },
+    injuries: { a: ['M'] },
+    weapons: ['85'],
+    circumstances: { a: ['01'] },
+  };
+  const crimeOf = (with_: Partial<CrimeAnswers> = {}, victim = 'a') => ({
+    items: [],
+    stolenRoleId: 'role-stolen',
+    state: crimeState(
+      'Assault',
+      { ...answers, ...with_ },
+      { placePremiseType: '20', reportsCargoTheft: true, victimRefs: [victim], suspectRefs: ['s'] },
+    ),
+  });
+  const asks = {
+    timeZoneId: zone,
+    asksByStateLaw: true,
+    asksLethality: false,
+    choices: {},
+    signRelationships: ['SE'],
+    law: null,
+    assaultMilitaryLaw: null,
+  } as unknown as ViolenceForEntry;
+  const violence = (with_: Partial<HeldSection> = {}, ref = 'a') =>
+    violencePart(asks, { ...noSection, answer: 'Yes', ...with_ }, [
+      { ref, roleId: 'role-w', roleLabel: 'Victim', isVictim: true },
+    ]);
+  const sent = page({ people, crime: crimeOf(), familyViolence: violence() });
+  const says = (now: Partial<EntryPage>) => changedSince([sent], { ...sent, ...now }).map((c) => c.says);
+
+  it('sends the family violence section in the one save, each victim by the page’s key, and lists nothing of it', () => {
+    const body = toStartRequest(sent, zone, modes);
+    expect(body.familyViolence).toMatchObject({ answer: 'Yes', victims: [{ personRef: 'a', roleId: 'role-w' }] });
+    expect(body.victims?.[0]?.relationships).toEqual([{ offenderRef: 'offender-s', code: 'SE' }]);
+    const listed = body.filledAnswers?.map((f) => f?.answer);
+    expect(listed).toEqual(expect.arrayContaining(['offense', '7', '13', '24', '25', '33', '35']));
+    expect(listed).not.toContain('8A');
+    expect(listed).not.toContain('31');
+  });
+
+  it('sends no key for the section while nobody has answered, so an earlier page’s body stays as it was', () => {
+    expect(toStartRequest(page({ people, crime: crimeOf() }), zone, modes)).not.toHaveProperty('familyViolence');
+  });
+
+  it('says each answer that changed after a save whose answer was lost, by its question alone', () => {
+    expect(says({})).toEqual([]);
+    expect(says({ crime: crimeOf({ weapons: ['40'] }) })).toEqual(['NIBRS: weapon or force']);
+    expect(says({ crime: crimeOf({ otherWeapon: '65' }) })).toEqual(['NIBRS: weapon or force']);
+    expect(says({ crime: crimeOf({ injuries: { a: ['N'] } }) })).toEqual(['NIBRS: injuries']);
+    expect(says({ crime: crimeOf({ known: {} }) })).toEqual(['NIBRS: relationship to the suspect']);
+    expect(says({ crime: crimeOf({ circumstances: {} }) })).toEqual(['NIBRS: circumstances']);
+    expect(says({ familyViolence: undefined })).toEqual(['Family violence']);
+    expect(says({ familyViolence: violence({ childrenPresent: 'yes' }) })).toEqual(['Family violence']);
+  });
+
+  it('takes a victim on file, taken off and chosen again, for the same person in both', () => {
+    const again = {
+      people: [{ ...onFile, ref: 'z' }, suspect],
+      crime: crimeOf(
+        { known: { [pairKey('z', 's')]: 'SE' }, injuries: { z: ['M'] }, circumstances: { z: ['01'] } },
+        'z',
+      ),
+      familyViolence: violence({}, 'z'),
+    };
+    expect(says(again)).toEqual([]);
   });
 });

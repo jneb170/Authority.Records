@@ -51,6 +51,24 @@ describe('the sentences of a saved draft', () => {
     expect(sentences({ property: [], nibrs: { offenses: [theft()], offenders: [] } })).toBe('');
   });
 
+  it('of an assault name the victim by the pseudonym on file, and nothing of what was done', () => {
+    const persons = [
+      person('ReportingParty', {}, 'Sam', 'Roe'),
+      person('Victim', { pseudonym: 'Jane Doe 7' }),
+      person('Suspect', {}, 'Lee', 'Fox'),
+    ];
+    const nibrs = { offenses: [{ offenseCode: '13A', propertyLoss: null }], offenders: [{ isUnknown: false }] };
+    const incident = { occurredOn: '2026-12-24T02:00:00Z', occurredTo: null };
+    const said = savedSentences('Assault', draft({ persons, nibrs, incident }), 'America/Chicago', '24h');
+    expect(said).toBe(
+      'Sam Roe reported an assault at 100 Main St on 12/23/2026 at 20:00. Jane Doe 7 was named as the victim and Lee Fox as the suspect.',
+    );
+    const hidden = [person('Victim', { nameWithheld: true }), person('Suspect', {}, 'Lee', 'Fox')];
+    const theirs = savedSentences('Assault', draft({ persons: hidden, nibrs }), 'America/Chicago', '24h');
+    expect(theirs).toContain('A victim was named, and Lee Fox was named as the suspect.');
+    expect(theirs).not.toContain('Rivera');
+  });
+
   it('leave out what was found and a stolen vehicle', () => {
     const property = [item({ roleValue: '5' }), item({ propertyDescriptionCode: '03' })];
     expect(sentences({ property })).toBe('No suspect was seen.');

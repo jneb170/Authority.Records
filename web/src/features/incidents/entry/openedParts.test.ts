@@ -12,6 +12,15 @@ it('opens who, what was taken and the narrative of a crime, and the parts the ag
     'arrests',
   ]);
 });
+it('opens who and the narrative of an assault, which asks nothing of what was taken', () => {
+  expect(openedParts('Assault', [])).toEqual(['narratives', 'people']);
+  expect(openedParts('Assault', ['Evidence', 'Pseudonym', 'Arrest'])).toEqual([
+    'narratives',
+    'people',
+    'property',
+    'arrests',
+  ]);
+});
 it('opens no property on a report of no crime, and nothing for a part this page does not know', () => {
   expect(openedParts('Information', ['SomethingNew'])).toEqual(['narratives', 'people']);
 });

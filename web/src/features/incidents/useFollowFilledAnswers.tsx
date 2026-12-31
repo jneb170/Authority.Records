@@ -87,13 +87,18 @@ export function useFollowFilledAnswers(
         }
       };
       const left = asksPlace ? [...leftPlaces.current].filter((place) => place !== now.locationId) : [];
-      const answers = answersToFollow(nibrs, {
-        premiseType: asksPlace && now.locationId ? await kindOf(now.locationId) : undefined,
-        kindsBefore: (await Promise.all(left.map(kindOf))).filter((kind) => kind !== undefined),
-      });
+      const readLists = () => queryClient.ensureQueryData(nibrsCodeListsQuery());
+      const answers = answersToFollow(
+        nibrs,
+        {
+          premiseType: asksPlace && now.locationId ? await kindOf(now.locationId) : undefined,
+          kindsBefore: (await Promise.all(left.map(kindOf))).filter((kind) => kind !== undefined),
+        },
+        listed.some((a) => a.answer === '33') ? (await readLists()).offenses : [],
+      );
       if (answers.length === 0) return inStep();
       // Read before the request, so nothing that is needed to say what followed can fail after it went through.
-      const lists = await queryClient.ensureQueryData(nibrsCodeListsQuery());
+      const lists = await readLists();
       let result;
       try {
         result = await followFilledAnswers(id, answers);

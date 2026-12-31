@@ -182,6 +182,8 @@ const DEFAULT_PAGES = [
     // A theft's page and "Change type" before anything is saved (4.13 PR 10b): with every question it can ask, and the dialog's lists.
     { route: '/app/incidents/start', clicks: ['a:has-text("Theft")', 'label:has-text("shop")', 'button:has-text("Add a business")'], waitFor: 'legend:has-text("A business not on file")', as: 'theft page and business forms' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")', 'button:has-text("Change type")'], waitFor: '[role="dialog"]', as: 'entry page change type' },
+    // An assault's page with the family violence section and the questions of an aggravated one (4.13 PR 11).
+    { route: '/app/incidents/start', clicks: ['a:has-text("Assault or family violence")', 'label:has-text("this is family violence")', 'label:has-text("Used or showed a weapon")', 'button:has-text("Add a person who is not on file")'], waitFor: '#entry-violence-title', as: 'assault page with family violence' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

@@ -66,6 +66,8 @@ import {
 import { personRolePicklist } from '../people';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
+import { holdsAssault, joinedAssault } from './assault';
+import { DonePart, HowTheyKnow, asksWhatWasDone } from './AssaultParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
 import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
@@ -85,6 +87,7 @@ import {
   chargeIsOutside,
   crimeOffenses,
   crimeState,
+  holdsTheft,
   noCrimeAnswers,
   openQuestions,
   placesOffered,
@@ -120,6 +123,15 @@ import {
   type StartQuestions,
   type TypedPerson,
 } from './startRequest';
+import { ViolenceQuestion, ViolenceRest, asksMore, useViolenceSection, violenceTitleId } from './ViolencePart';
+import {
+  breathingBesideSimple,
+  holdsSection,
+  militaryToSay,
+  namesSection,
+  signsOfViolence,
+  withoutSectionErrors,
+} from './violence';
 import { WhoPart, personEntryId, searchLabel, typingHoldId } from './WhoPart';
 import { useUnpickedText } from '../unpickedText';
 import own from './entry.module.css';
@@ -128,6 +140,7 @@ const formId = 'entry';
 const narrativeId = `${formId}-narrative`;
 const searchId = `${formId}-person`;
 const noOffenseCodes: readonly string[] = [];
+const askedText = 'Answer this before the report is submitted.';
 /** The roles the questions of a crime pattern read, by the value the agency's list holds for each. */
 const roleValues = { victim: 'Victim', reportedBy: 'ReportingParty', suspect: 'Suspect' } as const;
 /** After this long with nothing saved the page offers "Save as draft", once (E9). */
@@ -349,6 +362,7 @@ function EntryForm({
   const [itemHeld, setItemHeld] = useState(false);
   // The items hold the save: the agency's list gives this page no role to put them on the report in.
   const [stolenRoleHeld, setStolenRoleHeld] = useState(false);
+  const isAssault = crime === 'Assault';
   const [heldQuestions, setHeldQuestions] = useState<readonly OpenQuestion[]>([]);
   const [narrativeError, setNarrativeError] = useState<string>();
   const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
@@ -360,6 +374,9 @@ function EntryForm({
     const id = roleId(value);
     return id ? of.filter((p) => p.roleIds.includes(id)) : [];
   };
+  // The family violence section (E15): asked first on an assault, one press away on the other crimes' pages.
+  const violence = useViolenceSection({ isAsked: isCrime, people, roles: personRoles.data ?? [], settings });
+  const [violenceOpened, setViolenceOpened] = useState(false);
   const itemRoleId = (value: string) => itemRoles.data?.find((r) => r.isActive && r.value === value)?.id;
   const stolenRoleId = itemRoleId(LossTypes.stolen);
   const recoveredRoleId = itemRoleId(LossTypes.recovered);
@@ -454,7 +471,20 @@ function EntryForm({
   const fillContext = contextOf(people);
   const state = crime ? crimeState(crime, crimeAnswers, fillContext) : undefined;
   const offenseCodes = crime ? crimeOffenses(crime, crimeAnswers, fillContext) : noOffenseCodes;
-  const takenItems = crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
+  const named = (refs: readonly string[]) =>
+    people.filter((p) => refs.includes(p.ref) && !p.organization).map((p) => ({ ref: p.ref, label: p.label }));
+  const offenderRefs = crimeAnswers.whoDidIt === 'nobody' ? [] : fillContext.suspectRefs;
+  // On an assault the question itself stands first, so the card is there for what follows from it. On another page it opens
+  // when it is asked for, when a relationship on the page is a sign of it, and while it holds an answer, also where the type
+  // was changed to one that asks nothing of the kind: what is answered is saved.
+  const violenceShown = isAssault
+    ? asksMore(violence)
+    : violence.held.answer !== '' ||
+      (isCrime &&
+        (violenceOpened || signsOfViolence(crimeAnswers, violence.asks, fillContext.victimRefs, offenderRefs)));
+  // An assault asks nothing of what was taken: what another type was told of it stays on the page, and is not saved.
+  const taking = isAssault ? undefined : crime;
+  const takenItems = taking && crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
   /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered. */
   const lacksRole = (items: readonly StagedItem[]) =>
     (items.length > 0 && !stolenRoleId) || (items.some((i) => i.recoveredOn) && !recoveredRoleId);
@@ -471,6 +501,10 @@ function EntryForm({
     return sentencesText(
       crimeSentences[crime]({
         reportedBy: of(roleValues.reportedBy).map((p) => ({ label: writtenName(p) }))[0],
+        victims: of(roleValues.victim).map((p) => ({
+          label: writtenName(p),
+          unidentified: p.unidentified !== undefined,
+        })),
         suspects: of(roleValues.suspect).map((p) => ({
           label: writtenName(p),
           unidentified: p.unidentified !== undefined,
@@ -528,6 +562,7 @@ function EntryForm({
     holdsTyped(typing) ||
     holdsTypedItem(typingItem) ||
     crimeAnswers !== noCrimeAnswers ||
+    holdsSection(violence.held) ||
     staged.add.length > 0 ||
     (narrative !== '' && !onlySentences) ||
     takenOff.length > 0;
@@ -584,6 +619,7 @@ function EntryForm({
             crime,
             {
               ...crimeAnswers,
+              ...joinedAssault(crimeAnswers, with_.people ?? people),
               items: with_.items ?? crimeAnswers.items,
               victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
             },
@@ -591,6 +627,7 @@ function EntryForm({
           ),
         }
       : undefined,
+    familyViolence: violence.partOf(with_.people ?? people),
   });
   /** The tries that ended with no answer from the server: one of them may have saved the report (E22). */
   const lostTries = useRef<EntryPage[]>([]);
@@ -623,7 +660,13 @@ function EntryForm({
     }
     const wrongPeople = personErrors(error.problem, sent.people);
     if (wrongPeople.size > 0) showPeopleErrors(wrongPeople);
-    const rest = withoutPersonErrors(error);
+    let rest = withoutPersonErrors(error);
+    if (sent.familyViolence && namesSection(rest)) {
+      const id = violence.refuse(rest, sent.familyViolence);
+      if (wrongPeople.size === 0) focusOpened(id);
+      rest = withoutSectionErrors(rest);
+      if (Object.keys(rest.problem.errors ?? {}).length === 0) return;
+    }
     // Nothing but people was refused: the page has no summary to add to what their entries say.
     if (wrongPeople.size > 0 && Object.keys(rest.problem.errors ?? {}).length === 0) return;
     const { handled, unplaced: other } = applyServerErrors(rest, form, (name) => serverFields[serverFieldKey(name)]);
@@ -741,11 +784,18 @@ function EntryForm({
     return held;
   };
 
+  /** What was answered of the family violence section and still lacks something holds any save, as it does on a report. */
+  const heldByViolence = () => {
+    const id = violence.check();
+    if (id !== undefined) focusWhenPresent(() => document.getElementById(id));
+    return id !== undefined;
+  };
+
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
     if (!crime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
-    const held = crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
+    const held = taking !== undefined && crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
     setItemHeld(held);
     if (held) {
       focusWhenPresent(() => document.getElementById(itemHoldId));
@@ -760,7 +810,11 @@ function EntryForm({
     }
     if (then === 'draft') return false;
     // Asked and never filled in (E15): the submit waits for the answer, a draft does not.
-    const unanswered = openQuestions(crime, crimeAnswers, fillContext);
+    const unanswered: OpenQuestion[] = [
+      // Not where the question could not be read: the report asks it once it is saved.
+      ...(isAssault && violence.held.answer === '' && !violence.loadError ? [{ ask: 'familyViolence' } as const] : []),
+      ...openQuestions(crime, crimeAnswers, fillContext),
+    ];
     setHeldQuestions(unanswered);
     const [first] = unanswered;
     if (first) {
@@ -781,6 +835,7 @@ function EntryForm({
     handleSubmit(
       async () => {
         if (heldByTyping()) return;
+        if (heldByViolence()) return;
         if (heldByCrime(then, answered.items ?? takenItems)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
@@ -793,13 +848,18 @@ function EntryForm({
         // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
-          { id: searchId, label: searchLabel(people.length, isCrime) },
+          { id: searchId, label: searchLabel(people.length, taking !== undefined) },
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
         const joined = answered.people;
         if (joined) {
           setPeople(joined);
-          setCrimeAnswers((a) => ({ ...a, victimTypes: joinedVictimTypes(a.victimTypes, joined) }));
+          setCrimeAnswers((a) => ({
+            ...a,
+            ...joinedAssault(a, joined),
+            victimTypes: joinedVictimTypes(a.victimTypes, joined),
+          }));
+          violence.join(joined);
         }
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
@@ -893,7 +953,14 @@ function EntryForm({
   );
   // A refusal of a part this page does not show is the page's own message, at the top.
   const shown = (part: EntryPart | undefined) =>
-    part !== undefined && (isCrime || (part !== 'property' && part !== 'state'));
+    part !== undefined &&
+    (isCrime || (part !== 'property' && part !== 'state')) &&
+    (part !== 'familyViolence' || violenceShown);
+  // The section has the only field for it, and a "no" does not ask it: the article then has it in the narrative (E8).
+  const militaryLaw = isAssault ? militaryToSay(violence.asks, violence.held.answer) : undefined;
+  const narrativeHint = militaryLaw
+    ? `${pattern.narrativeHint} Say also whether the suspect is in the military (${militaryLaw}).`
+    : pattern.narrativeHint;
   const partProblem = (part: EntryPart) => problem?.part === part && problemMessage;
   const listSearch = call ? { call: call.id } : {};
 
@@ -913,6 +980,258 @@ function EntryForm({
       </Link>
     </div>
   );
+
+  const offersViolence = isCrime && !isAssault && !violenceShown;
+  // The parts in the order each page asks them. Keyed in one list, so that a change of type moves them and what is typed in
+  // one stays, a person half typed in under Who among it.
+  const whatPart = (
+    <section key="what" className={styles.card} aria-labelledby="entry-what-title">
+      <h2 id="entry-what-title" className={styles.cardTitle} tabIndex={-1}>
+        What happened
+      </h2>
+      {partProblem('report')}
+      {isAssault && (
+        <div className={own.first}>
+          <ViolenceQuestion
+            violence={violence}
+            error={heldQuestions.some((q) => q.ask === 'familyViolence') ? askedText : undefined}
+          />
+        </div>
+      )}
+      <FormTextField
+        formId={formId}
+        control={control}
+        name="description"
+        label={labels.description}
+        multiline
+        rows={2}
+        maxLength={incidentLimits.createDescription}
+      />
+      {crime === 'Theft' && (
+        <div className={own.whatAsks}>
+          <TheftPart
+            answers={crimeAnswers}
+            onChange={changeCrime}
+            ctx={fillContext}
+            held={heldQuestions}
+            vehicleBurglary={toVehicleBurglary}
+          />
+        </div>
+      )}
+      {crime === 'VehicleBurglary' && asksForce(crime, offenseCodes, crimeAnswers.force) && (
+        <div className={own.whatAsks}>
+          <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
+        </div>
+      )}
+      {isAssault && (holdsTheft(crimeAnswers) || holdsTypedItem(typingItem)) && (
+        <p className={own.quiet}>
+          What you answered about a theft, and what was taken, is kept on this page, and is not saved with this type of
+          report.
+        </p>
+      )}
+      {taking && holdsAssault(crimeAnswers) && (
+        <p className={own.quiet}>
+          What you answered about an assault is kept on this page, and is not saved with this type of report.
+        </p>
+      )}
+      {!crime && crimeAnswers !== noCrimeAnswers && (
+        <p className={own.quiet}>
+          What was taken and your answers for the state report are kept on this page, and are not saved with this type
+          of report.
+        </p>
+      )}
+    </section>
+  );
+  const whenPart = (
+    <section key="when" className={styles.card} aria-labelledby="entry-when-title">
+      <h2 id="entry-when-title" className={styles.cardTitle} tabIndex={-1}>
+        When and where
+      </h2>
+      {partProblem('place')}
+      <div className={styles.grid2}>
+        <div className={styles.times}>
+          <WhenFields
+            formId={formId}
+            control={control}
+            values={values}
+            errors={formState.errors}
+            setValue={setValue}
+            zone={zone}
+            ambiguousLocalTime={settings.ambiguousLocalTime}
+            labels={pattern.whenLabels}
+          />
+        </div>
+        <LocationPicker
+          id={fieldId(formId, 'locationId')}
+          given={placesFromCall}
+          value={location.value}
+          onChange={location.onChange}
+          canRead={hasPermission(user, Permissions.locationRead)}
+          canCreate={hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)}
+          canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+          agencyState={settings.state}
+          error={formState.errors.locationId?.message}
+          // The Recent panel stands beside the page, not in it: closed fields take nothing from it either.
+          takesRecent={!busy && !done}
+        />
+      </div>
+      {isCrime &&
+        (fillContext.placePremiseType ? (
+          <p className={own.quiet}>
+            Kind of place:{' '}
+            <strong>
+              {codeLists.data?.locationType.codes.find((c) => c.code === fillContext.placePremiseType)?.meaning ??
+                fillContext.placePremiseType}
+            </strong>
+            , from the place.
+          </p>
+        ) : (
+          <div className={own.asked}>
+            <ChoiceField
+              id="entry-kind-of-place"
+              label="Kind of place"
+              options={placesOffered(offenseCodes, crimeAnswers.kindOfPlace)}
+              value={crimeAnswers.kindOfPlace}
+              onChange={(kind) => setCrimeAnswers((a) => ({ ...a, kindOfPlace: kind as KindOfPlace }))}
+            />
+            {crimeAnswers.kindOfPlace === 'other' && (
+              <SelectField
+                label="Which kind of place?"
+                options={(codeLists.data?.locationType.codes ?? [])
+                  .filter((c) => c.code !== codeLists.data?.rules.cyberspaceLocationType)
+                  .map((c) => ({ id: c.code, label: c.meaning }))}
+                selectedKey={crimeAnswers.otherLocationType || null}
+                placeholder="Choose"
+                onSelectionChange={(code) => setCrimeAnswers((a) => ({ ...a, otherLocationType: code }))}
+              />
+            )}
+          </div>
+        ))}
+    </section>
+  );
+  const whoPart = [
+    !writesParts && (
+      <StatusMessage key="cannot" kind="info">
+        Your roles don’t let you put people or a narrative on a report. Somebody who may can add them once it is saved.
+      </StatusMessage>
+    ),
+    <section key="who" className={styles.card} aria-labelledby="entry-who-title" hidden={!writesParts && !isCrime}>
+      <h2 id="entry-who-title" className={styles.cardTitle} tabIndex={-1}>
+        Who
+      </h2>
+      {partProblem('people')}
+      {writesParts && (
+        <WhoPart
+          people={people}
+          onChange={changePeople}
+          canSearch={hasPermission(user, Permissions.nameRead)}
+          canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
+          errors={peopleErrors}
+          searchId={searchId}
+          typing={typing}
+          onTyping={(next) => {
+            setTyping(next);
+            if (!next) setTypingHeld(false);
+          }}
+          typingHeld={typingHeld}
+          quickRoles={isCrime ? quickRoles : undefined}
+          // Only a person is the victim of an assault.
+          takesBusinesses={taking !== undefined}
+        />
+      )}
+      {isCrime && (
+        <div className={own.asked}>
+          <ChoiceField
+            id="entry-who-did-it"
+            label="Do we know who did it?"
+            description={
+              !writesParts
+                ? undefined
+                : crimeAnswers.whoDidIt === 'known'
+                  ? 'Add them above, with the role Suspect.'
+                  : crimeAnswers.whoDidIt === 'seen'
+                    ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
+                    : undefined
+            }
+            options={whoDidItChoices}
+            value={crimeAnswers.whoDidIt}
+            onChange={(who) => setCrimeAnswers((a) => ({ ...a, whoDidIt: who as WhoDidIt }))}
+          />
+        </div>
+      )}
+      {isAssault && writesParts && (
+        <HowTheyKnow
+          answers={crimeAnswers}
+          onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })}
+          lists={codeLists.data}
+          victims={named(fillContext.victimRefs)}
+          suspects={named(offenderRefs)}
+        />
+      )}
+    </section>,
+  ];
+  const takenPart = taking && (
+    <section key="taken" className={styles.card} aria-labelledby="entry-taken-title">
+      <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
+        What was taken
+      </h2>
+      {partProblem('property')}
+      {stolenRoleHeld && lacksRole(takenItems) && (
+        <p id={stolenRoleHoldId} tabIndex={-1} className={own.entryError}>
+          Nothing is saved yet: the agency’s list of property roles has none for{' '}
+          {stolenRoleId ? 'a recovered' : 'a stolen'} item, or it could not be read. Take the items off, save, and add
+          them on the report.
+        </p>
+      )}
+      {(itemKinds.error ?? itemRoles.error) && (
+        <ProblemMessage error={itemKinds.error ?? itemRoles.error} action="Could not load the lists for an item" />
+      )}
+      <TakenPart
+        crime={taking}
+        canAdd={writesItems}
+        answers={crimeAnswers}
+        onChange={changeCrime}
+        descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTaken(d.value, offenseCodes))}
+        offenseCodes={offenseCodes}
+        recovery={recoveredRoleId ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) } : undefined}
+        typing={typingItem}
+        onTyping={(next) => {
+          setTypingItem(next);
+          if (!next) setItemHeld(false);
+        }}
+        typingHeld={itemHeld}
+      />
+    </section>
+  );
+  const donePart = isAssault && asksWhatWasDone(type.kind, offenseCodes) && (
+    <section key="done" className={styles.card} aria-labelledby="entry-done-title">
+      <h2 id="entry-done-title" className={styles.cardTitle} tabIndex={-1}>
+        What they did
+      </h2>
+      <DonePart
+        answers={crimeAnswers}
+        onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })}
+        lists={codeLists.data}
+        victims={named(fillContext.victimRefs)}
+        typeKind={type.kind}
+        offenseCodes={offenseCodes}
+        error={heldQuestions.some((q) => q.ask === 'kind') ? 'Answer this before the report is submitted.' : undefined}
+        breathingNote={breathingBesideSimple(violence.typed, offenseCodes)}
+      />
+    </section>
+  );
+  const violenceCard = violenceShown && (
+    <section key="violence" className={styles.card} aria-labelledby={violenceTitleId}>
+      <h2 id={violenceTitleId} className={styles.cardTitle} tabIndex={-1}>
+        Family violence
+      </h2>
+      {partProblem('familyViolence')}
+      <ViolenceRest violence={violence} settings={settings} hasQuestion={!isAssault} />
+    </section>
+  );
+  const parts = isAssault
+    ? [whatPart, ...whoPart, donePart, whenPart, violenceCard]
+    : [whatPart, whenPart, ...whoPart, takenPart, violenceCard];
 
   return (
     <>
@@ -995,201 +1314,7 @@ function EntryForm({
           onSubmit={(e) => (e.preventDefault(), void save('draft'))}
           className={styles.column}
         >
-          <section className={styles.card} aria-labelledby="entry-what-title">
-            <h2 id="entry-what-title" className={styles.cardTitle} tabIndex={-1}>
-              What happened
-            </h2>
-            {partProblem('report')}
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="description"
-              label={labels.description}
-              multiline
-              rows={2}
-              maxLength={incidentLimits.createDescription}
-            />
-            {crime === 'Theft' && (
-              <div className={own.whatAsks}>
-                <TheftPart
-                  answers={crimeAnswers}
-                  onChange={changeCrime}
-                  ctx={fillContext}
-                  held={heldQuestions}
-                  vehicleBurglary={toVehicleBurglary}
-                />
-              </div>
-            )}
-            {crime === 'VehicleBurglary' && asksForce(crime, offenseCodes, crimeAnswers.force) && (
-              <div className={own.whatAsks}>
-                <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
-              </div>
-            )}
-            {!crime && crimeAnswers !== noCrimeAnswers && (
-              <p className={own.quiet}>
-                What was taken and your answers for the state report are kept on this page, and are not saved with this
-                type of report.
-              </p>
-            )}
-          </section>
-
-          <section className={styles.card} aria-labelledby="entry-when-title">
-            <h2 id="entry-when-title" className={styles.cardTitle} tabIndex={-1}>
-              When and where
-            </h2>
-            {partProblem('place')}
-            <div className={styles.grid2}>
-              <div className={styles.times}>
-                <WhenFields
-                  formId={formId}
-                  control={control}
-                  values={values}
-                  errors={formState.errors}
-                  setValue={setValue}
-                  zone={zone}
-                  ambiguousLocalTime={settings.ambiguousLocalTime}
-                  labels={pattern.whenLabels}
-                />
-              </div>
-              <LocationPicker
-                id={fieldId(formId, 'locationId')}
-                given={placesFromCall}
-                value={location.value}
-                onChange={location.onChange}
-                canRead={hasPermission(user, Permissions.locationRead)}
-                canCreate={
-                  hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
-                }
-                canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-                agencyState={settings.state}
-                error={formState.errors.locationId?.message}
-                // The Recent panel stands beside the page, not in it: closed fields take nothing from it either.
-                takesRecent={!busy && !done}
-              />
-            </div>
-            {isCrime &&
-              (fillContext.placePremiseType ? (
-                <p className={own.quiet}>
-                  Kind of place:{' '}
-                  <strong>
-                    {codeLists.data?.locationType.codes.find((c) => c.code === fillContext.placePremiseType)?.meaning ??
-                      fillContext.placePremiseType}
-                  </strong>
-                  , from the place.
-                </p>
-              ) : (
-                <div className={own.asked}>
-                  <ChoiceField
-                    id="entry-kind-of-place"
-                    label="Kind of place"
-                    options={placesOffered(offenseCodes, crimeAnswers.kindOfPlace)}
-                    value={crimeAnswers.kindOfPlace}
-                    onChange={(kind) => setCrimeAnswers((a) => ({ ...a, kindOfPlace: kind as KindOfPlace }))}
-                  />
-                  {crimeAnswers.kindOfPlace === 'other' && (
-                    <SelectField
-                      label="Which kind of place?"
-                      options={(codeLists.data?.locationType.codes ?? [])
-                        .filter((c) => c.code !== codeLists.data?.rules.cyberspaceLocationType)
-                        .map((c) => ({ id: c.code, label: c.meaning }))}
-                      selectedKey={crimeAnswers.otherLocationType || null}
-                      placeholder="Choose"
-                      onSelectionChange={(code) => setCrimeAnswers((a) => ({ ...a, otherLocationType: code }))}
-                    />
-                  )}
-                </div>
-              ))}
-          </section>
-
-          {!writesParts && (
-            <StatusMessage kind="info">
-              Your roles don’t let you put people or a narrative on a report. Somebody who may can add them once it is
-              saved.
-            </StatusMessage>
-          )}
-          <section className={styles.card} aria-labelledby="entry-who-title" hidden={!writesParts && !isCrime}>
-            <h2 id="entry-who-title" className={styles.cardTitle} tabIndex={-1}>
-              Who
-            </h2>
-            {partProblem('people')}
-            {writesParts && (
-              <WhoPart
-                people={people}
-                onChange={changePeople}
-                canSearch={hasPermission(user, Permissions.nameRead)}
-                canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
-                errors={peopleErrors}
-                searchId={searchId}
-                typing={typing}
-                onTyping={(next) => {
-                  setTyping(next);
-                  if (!next) setTypingHeld(false);
-                }}
-                typingHeld={typingHeld}
-                quickRoles={isCrime ? quickRoles : undefined}
-                takesBusinesses={isCrime}
-              />
-            )}
-            {isCrime && (
-              <div className={own.asked}>
-                <ChoiceField
-                  id="entry-who-did-it"
-                  label="Do we know who did it?"
-                  description={
-                    !writesParts
-                      ? undefined
-                      : crimeAnswers.whoDidIt === 'known'
-                        ? 'Add them above, with the role Suspect.'
-                        : crimeAnswers.whoDidIt === 'seen'
-                          ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
-                          : undefined
-                  }
-                  options={whoDidItChoices}
-                  value={crimeAnswers.whoDidIt}
-                  onChange={(who) => setCrimeAnswers((a) => ({ ...a, whoDidIt: who as WhoDidIt }))}
-                />
-              </div>
-            )}
-          </section>
-
-          {crime && (
-            <section className={styles.card} aria-labelledby="entry-taken-title">
-              <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
-                What was taken
-              </h2>
-              {partProblem('property')}
-              {stolenRoleHeld && lacksRole(takenItems) && (
-                <p id={stolenRoleHoldId} tabIndex={-1} className={own.entryError}>
-                  Nothing is saved yet: the agency’s list of property roles has none for{' '}
-                  {stolenRoleId ? 'a recovered' : 'a stolen'} item, or it could not be read. Take the items off, save,
-                  and add them on the report.
-                </p>
-              )}
-              {(itemKinds.error ?? itemRoles.error) && (
-                <ProblemMessage
-                  error={itemKinds.error ?? itemRoles.error}
-                  action="Could not load the lists for an item"
-                />
-              )}
-              <TakenPart
-                crime={crime}
-                canAdd={writesItems}
-                answers={crimeAnswers}
-                onChange={changeCrime}
-                descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTaken(d.value, offenseCodes))}
-                offenseCodes={offenseCodes}
-                recovery={
-                  recoveredRoleId ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) } : undefined
-                }
-                typing={typingItem}
-                onTyping={(next) => {
-                  setTypingItem(next);
-                  if (!next) setItemHeld(false);
-                }}
-                typingHeld={itemHeld}
-              />
-            </section>
-          )}
+          {parts}
 
           {chargesOpen && (
             <section className={styles.card} aria-labelledby="entry-charges-title">
@@ -1244,7 +1369,7 @@ function EntryForm({
               />
               {outsideCharges.map((name) => (
                 <p key={name} className={own.quiet}>
-                  <strong>{name}</strong> is not a {pattern.crimeName} for the state report.{' '}
+                  <strong>{name}</strong> is not {pattern.crimeName} for the state report.{' '}
                   {noOffense
                     ? 'No offense is filled in: choose it in the report’s NIBRS part once it is saved.'
                     : 'Add its offense in the report’s NIBRS part once it is saved.'}
@@ -1284,8 +1409,8 @@ function EntryForm({
               label="What you saw and did"
               description={
                 onlySentences
-                  ? `Started from what you entered. Not saved until you add what you saw and did. ${pattern.narrativeHint}`
-                  : pattern.narrativeHint
+                  ? `Started from what you entered. Not saved until you add what you saw and did. ${narrativeHint}`
+                  : narrativeHint
               }
               error={narrativeError}
               value={narrative}
@@ -1337,7 +1462,7 @@ function EntryForm({
             </section>
           )}
 
-          {(!chargesOpen || !numbersOpen) && (
+          {(!chargesOpen || !numbersOpen || offersViolence) && (
             <p className={own.notOn}>
               <span className={own.quiet}>Not on this report:</span>
               {!chargesOpen && (
@@ -1349,6 +1474,17 @@ function EntryForm({
                   }}
                 >
                   Charges
+                </Button>
+              )}
+              {offersViolence && (
+                <Button
+                  variant="quiet"
+                  onPress={() => {
+                    setViolenceOpened(true);
+                    focusWhenPresent(() => document.getElementById(violenceTitleId));
+                  }}
+                >
+                  Family violence
                 </Button>
               )}
               {!numbersOpen && (

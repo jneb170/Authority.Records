@@ -101,6 +101,26 @@ describe('answersToFollow', () => {
     expect(answersToFollow(draft({ offenses, victims: other }), nowhere)).toEqual([]);
   });
 
+  it('takes an injury off once no offense the victim is connected to asks it, and never before that is known', () => {
+    const rules = [
+      { code: '13B', usesInjury: true },
+      { code: '13C', usesInjury: false },
+      { code: '23H', usesInjury: false },
+    ];
+    const hurt = (...offenseCodes: string[]) =>
+      draft({
+        offenses: offenseCodes.map((code, at) => offense(`o${at}`, code)),
+        victims: [{ id: 'v1', sequenceLabel: '001', details: { offenseCodes, injuries: ['M', 'B'] } }],
+        filledAnswers: { answers: on('v1', '33') },
+      });
+    const off = [{ answer: '33', entryId: 'v1', value: null }];
+    expect(answersToFollow(hurt('13C'), nowhere, rules)).toEqual(off);
+    expect(answersToFollow(hurt('23H'), nowhere, rules)).toEqual(off);
+    for (const stays of [hurt('13B'), hurt('13B', '23H'), hurt(), hurt('120')])
+      expect(answersToFollow(stays, nowhere, rules)).toEqual([]);
+    expect(answersToFollow(hurt('13C'), nowhere)).toEqual([]);
+  });
+
   it('takes the cargo answer off with the last offense that asks it', () => {
     const administrative = { cargoTheft: false, usesCargoTheft: false };
     expect(answersToFollow(draft({ administrative }), nowhere)).toEqual([{ answer: '2A', entryId: null, value: null }]);
@@ -143,6 +163,12 @@ describe('followedText', () => {
   it('says why the kind of place is empty in words that hold where the place was cleared, too', () => {
     expect(followedText([row('9', null)], draft(), lists)).toBe(
       'Updated after your change: the kind of place is no longer answered, since it was that of the place the report had before.',
+    );
+  });
+
+  it('says whose injury is no longer answered, and why', () => {
+    expect(followedText([row('33', null, 'Followed', 'v1')], draft(), lists)).toBe(
+      'Updated after your change: the injury of victim 001 is no longer answered, since no offense they are connected to asks it.',
     );
   });
 

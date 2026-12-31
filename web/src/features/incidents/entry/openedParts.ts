@@ -17,11 +17,14 @@ const partOf: Partial<Record<string, PartKey>> = {
   Pseudonym: 'people',
 };
 
+const crimeOf = (pattern: string) => entryPattern(pattern)?.crime;
+
 export const openedParts = (pattern: string, openParts: readonly string[]): PartKey[] => [
   ...new Set<PartKey>([
     'narratives',
     'people',
-    ...(entryPattern(pattern)?.crime ? (['property'] as const) : []),
+    // What was taken is asked of a theft of any kind, and of no assault.
+    ...(crimeOf(pattern) && crimeOf(pattern) !== 'Assault' ? (['property'] as const) : []),
     ...openParts.map((part) => partOf[part]).filter((part) => part !== undefined),
   ]),
 ];
