@@ -450,6 +450,92 @@ test('a burglary entered by keyboard alone files how they got in, with a truck t
   noErrors();
 });
 
+test('drugs and a handgun entered by keyboard alone file each its own offense against society, and lead on to the arrest', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('drugs');
+  await page.getByRole('link', { name: /^Drugs or weapon found/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Drugs or weapon found/ })).toBeVisible();
+
+  const found = page.getByRole('region', { name: 'What was found' });
+  const pressButton = async (name: string) => {
+    await found.getByRole('button', { name, exact: true }).focus();
+    await page.keyboard.press('Enter');
+  };
+  /** The list that has the focus, opened, with the option that starts so. */
+  const pick = async (name: RegExp, typed: string) => {
+    await found.getByRole('button', { name }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.keyboard.type(typed);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+  };
+  await pressButton('Add a drug');
+  await expect(found.getByRole('button', { name: /Which drug/ })).toBeFocused();
+  await pick(/Which drug/, 'Marijuana');
+  await found.getByRole('textbox', { name: 'Amount' }).focus();
+  await page.keyboard.type('2.5');
+  await pick(/Measured in/, 'Gram');
+  await pressButton('Add this drug');
+  await expect(found.getByRole('button', { name: 'Another drug' })).toBeFocused();
+  await pressButton('Add a weapon');
+  await pick(/What kind of weapon/, 'Handgun');
+  await found.getByRole('textbox', { name: 'Make' }).focus();
+  await page.keyboard.type('Glock');
+  // Enter in a field adds the weapon, and does not save the page.
+  await page.keyboard.press('Enter');
+  await expect(found.getByRole('listitem')).toHaveCount(2);
+  for (const thing of ['drugs', 'weapon']) {
+    await found
+      .getByRole('group', { name: `What were they doing with the ${thing}?` })
+      .getByRole('checkbox', { name: 'Had it, or hid it' })
+      .focus();
+    await page.keyboard.press('Space');
+  }
+  await expect(stateReport(page)).toContainText('(35A)');
+  await expect(stateReport(page)).toContainText('(520)');
+  await expect(stateReport(page)).toContainText('Society');
+
+  await fillDateTime(page, 'When it was found', aMinute(2));
+  const press = async (question: string | RegExp, option: string | RegExp) => {
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
+    await page.keyboard.press('Space');
+  };
+  await press('Do we know who had it?', 'Nobody was there, and nobody was seen');
+  await press('Kind of place', /^Parking lot/);
+  await press(/done out of bias/, 'No');
+  await keepsLayoutRules(page, 'the page of drugs or a weapon');
+
+  await page.keyboard.press('Alt+s');
+  // Nobody to arrest, and the evidence is the next thing.
+  await expect(page.getByRole('link', { name: 'Take the evidence in' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add the arrest' })).toHaveCount(0);
+  expect(saves).toEqual([201]);
+  await page.getByRole('link', { name: 'Take the evidence in' }).press('Enter');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await expect(page.locator('#sec-property')).toBeInViewport();
+  const state = await nibrsOf(page);
+  expect(state.offenses.map((o) => o.offenseCode).sort()).toEqual(['35A', '520']);
+  expect(state.offenses).toMatchObject([
+    { details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
+    { details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
+  ]);
+  expect(state.victims.map((v) => v.details.offenseCodes.sort())).toEqual([['35A', '520']]);
+  // The drugs are seized property of the state report; the handgun, evidence, is none.
+  expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['6']);
+  noErrors();
+});
+
 test('a stolen vehicle entered by keyboard alone is typed once, and is the item that names it on the report', async ({
   page,
 }) => {
@@ -1010,6 +1096,44 @@ test.describe('on a phone', () => {
       { offenseCode: '26B', details: { attemptedCompleted: 'C', locationType: '58' } },
     ]);
     expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['7']);
+    noErrors();
+  });
+
+  test('drug equipment fits a phone, waits for what they were doing with it, and is kept as a draft', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Drugs or weapon found/ }).tap();
+    const found = page.getByRole('region', { name: 'What was found' });
+    await found.getByRole('button', { name: 'Add a drug' }).tap();
+    await keepsLayoutRules(page, 'a drug typed in on a phone');
+    expect(await fits()).toBe(true);
+    await found.getByRole('button', { name: 'Don’t add it' }).tap();
+    await found.getByRole('button', { name: 'Add drug equipment' }).tap();
+    await found.getByRole('button', { name: 'Add this equipment' }).tap();
+    await fillDateTime(page, 'When it was found', aMinute(3));
+    await chooseIn('Do we know who had it?', 'Nobody was there, and nobody was seen');
+    await chooseIn(/done out of bias/, 'No');
+    await page.getByRole('button', { name: /^Save and submit/ }).tap();
+    const doing = found.getByRole('group', { name: 'What were they doing with the drug equipment?' });
+    await expect(doing).toBeFocused();
+    await expect(doing).toContainText('Answer this before the report is submitted.');
+    await doing.locator('label').filter({ hasText: 'Had it, or hid it' }).tap();
+    await keepsLayoutRules(page, 'the page of drugs or a weapon on a phone');
+    expect(await fits()).toBe(true);
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await page.getByRole('link', { name: 'Open the report' }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    expect((await nibrsOf(page)).offenses.map((o) => o.offenseCode)).toEqual(['35B']);
     noErrors();
   });
 

@@ -194,6 +194,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/start', clicks: ['a:has-text("Fraud or identity theft")', 'label:has-text("Somebody’s identity used")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was lost")', as: 'fraud page an item' },
     // A stolen vehicle's page with one typed as new, its motor asked, and whoever took it known (4.13 PR 12a, second part).
     { route: '/app/incidents/start', clicks: ['a:has-text("Stolen vehicle")', 'button:has-text("Enter it as a new vehicle")', '#entry-took-vehicle label:has-text("Yes")', '#entry-vehicle-found label:has-text("Yes")', '#entry-who-did-it label:has-text("We know who")'], waitFor: '#entry-had-permission', as: 'stolen vehicle page' },
+    // The page of drugs or a weapon with a drug being typed in, and with drug equipment listed, its question all open (4.13 PR 12b).
+    { route: '/app/incidents/start', clicks: ['a:has-text("Drugs or weapon found")', 'button:text-is("Add a drug")'], waitFor: '#entry-found-drugTypeId', as: 'drugs or weapon page a drug' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Drugs or weapon found")', 'button:text-is("Add drug equipment")', 'button:text-is("Add this equipment")', 'button:has-text("Something else")'], waitFor: '#entry-activity-35B', as: 'drugs or weapon page what was found' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

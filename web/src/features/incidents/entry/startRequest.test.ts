@@ -831,6 +831,91 @@ describe('a crime pattern’s part of the save', () => {
   });
 });
 
+describe('what was found', () => {
+  const bare = { make: '', model: '', color: '', value: '', attached: false };
+  const handgun: StagedItem = {
+    ...bare,
+    ref: 'gun',
+    descriptionCode: '13',
+    descriptionLabel: 'Handgun',
+    make: 'Glock',
+    serialNumber: 'ABKX204',
+    weapon: '12',
+  };
+  const heroin: StagedItem = {
+    ...bare,
+    ref: 'drug',
+    descriptionCode: '10',
+    descriptionLabel: 'Heroin',
+    drug: { typeId: 'd-D', typeCode: 'D', measurementId: 'm-XX', measurementCode: 'XX', amount: '' },
+  };
+  const part = (items: StagedItem[]) => ({
+    items,
+    lossRoleId: undefined,
+    foundRoles: { seized: 'role-6', evidence: 'role-e' },
+    state: crimeState(
+      'DrugsOrWeapon',
+      { ...noCrimeAnswers, found: items },
+      { placePremiseType: '13', reportsCargoTheft: true, victimRefs: [], suspectRefs: [] },
+    ),
+  });
+  const sent = (items: StagedItem[]) => toStartRequest(page({ crime: part(items) }), zone, modes).property;
+
+  it('goes on in the role of its kind, a drug with its line and no value said to be unknown', () => {
+    const facts = { value: null, isValueUnknown: false };
+    expect(sent([heroin, handgun])?.map((p) => p.roles)).toEqual([
+      [
+        {
+          roleId: 'role-6',
+          facts: { ...facts, drugLines: [{ drugTypeId: 'd-D', quantity: null, measurementId: 'm-XX' }] },
+        },
+      ],
+      [{ roleId: 'role-e', facts: { ...facts, isValueUnknown: true } }],
+    ]);
+  });
+
+  it('stays the weapon it is when the record on file is used, which says "Firearms" alone', () => {
+    const record = {
+      propertyItemId: 'p-9',
+      recordNumber: 40018,
+      propertyDescriptionCode: '13',
+      propertyDescriptionLabel: 'Firearms',
+      make: 'Glock',
+      model: '19',
+    };
+    const used = takeItemOnFile([handgun], 'gun', record);
+    expect(part(used).state.offenses[0]?.details.weapons).toEqual([{ code: '12', automatic: false }]);
+    expect(sent(used)).toEqual([
+      expect.objectContaining({
+        propertyItemId: 'p-9',
+        roles: [{ roleId: 'role-e', facts: { value: null, isValueUnknown: true } }],
+      }),
+    ]);
+  });
+
+  it('is told as a change after a save, with what they were doing with it', () => {
+    const before = page({ crime: part([handgun]) });
+    const doing = {
+      ...part([handgun]),
+      state: crimeState(
+        'DrugsOrWeapon',
+        { ...noCrimeAnswers, found: [handgun], activities: { '520': ['P'] } },
+        { placePremiseType: '13', reportsCargoTheft: true, victimRefs: [], suspectRefs: [] },
+      ),
+    };
+    expect(
+      changedSince([before], page({ crime: doing }))
+        .map((c) => c.says)
+        .join(' '),
+    ).toMatch(/what they were doing with it/);
+    expect(
+      changedSince([before], page({ crime: part([handgun, heroin]) }))
+        .map((c) => c.says)
+        .join(' '),
+    ).toMatch(/Heroin/);
+  });
+});
+
 describe('the sentences the page made', () => {
   const sentences = 'A laptop was reported taken. No suspect was seen.';
   it('are not saved as a narrative by themselves', () => {

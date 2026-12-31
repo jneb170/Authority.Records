@@ -315,3 +315,23 @@ it('tells the screen of a save at once, with the reads it set going, so whatever
   await waitFor(() => expect(seen).toEqual([1, 2]));
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
+
+it('takes the focus to its heading once its items are read, when a link named it, and to nothing else', async () => {
+  state.entries = [entry()];
+  const page = () => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <h2 id="sec-property" tabIndex={-1}>
+        Property
+      </h2>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>
+  );
+  const unlinked = render(page());
+  await screen.findByRole('button', { name: /Edit the facts/ });
+  expect(screen.getByRole('heading', { name: 'Property' })).not.toHaveFocus();
+  unlinked.unmount();
+  window.location.hash = '#sec-property';
+  render(page());
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Property' })).toHaveFocus());
+  window.location.hash = '';
+});

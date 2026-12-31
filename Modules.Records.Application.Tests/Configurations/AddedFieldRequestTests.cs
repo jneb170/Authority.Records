@@ -154,6 +154,9 @@ public sealed partial class AddedFieldRequestTests
         "Kind of vehicle", "Year", "State of the plate", "State of the plate not known", "Why the VIN is right", "How you know it is another vehicle",
         "Did they take the vehicle?", "Value of the vehicle, in dollars", "Has it been found?", "Date it was found", "Where it was found",
         "Did that person ever have permission to use it?",
+        // The page of drugs or a weapon found: each kind of thing, a drug's amount, and what is asked of whoever had it.
+        "A weapon", "Drug equipment", "What kind of weapon?", "Which drug?", "Amount", "Measured in", "Amount not known yet",
+        "What they were doing", "What was found", "Do we know who had it?", "Nobody saw anyone", "Nobody was there, and nobody was seen",
         // A burglary whose robbery beside it is owed.
         "Robbery (120)",
         // "Change type" on a draft: the type to change to, and what the change does.

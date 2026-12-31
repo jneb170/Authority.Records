@@ -77,6 +77,7 @@ import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evi
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { Dd, StandIn, isStandIn } from '../../components/Value';
+import { claimFocus } from '../../layout/focusHeading';
 import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
@@ -132,6 +133,15 @@ export function IncidentPropertySection({
     ? toLocalInput(utcInstant(incident.occurredOn), zone).slice(0, 10)
     : undefined;
   const today = todayIn(settings.timeZoneId);
+
+  // A link to this part (the entry page's "Take the evidence in") lands before it has loaded: once its items are here, go to it.
+  const isRead = entries !== undefined;
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || !isRead || window.location.hash !== `#${headingId}`) return;
+    landed.current = true;
+    claimFocus(document.getElementById(headingId));
+  }, [isRead, headingId]);
 
   const readAgain = async () => {
     await queryClient.invalidateQueries({ queryKey: propertyKeys.onIncident(incident.id) });

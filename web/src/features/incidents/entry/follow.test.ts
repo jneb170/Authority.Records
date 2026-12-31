@@ -139,6 +139,23 @@ describe('answersToFollow', () => {
     expect(answersToFollow(nibrs, nowhere)).toEqual([]);
   });
 
+  it('empties it on every offense once one says that they used the drugs, and says why', () => {
+    const with_ = (...criminalActivities: string[]) =>
+      draft({
+        offenses: [offense('o1', '35A', { criminalActivities }), offense('o2', '520', { criminalActivities: ['U'] })],
+        victims: [],
+        filledAnswers: { answers: [...on('o1', '8'), ...on('o2', '8')] },
+      });
+    expect(answersToFollow(with_('P'), nowhere)).toEqual([]);
+    const wanted = answersToFollow(with_('P', 'U'), nowhere);
+    expect(wanted).toEqual([
+      { answer: '8', entryId: 'o1', value: null },
+      { answer: '8', entryId: 'o2', value: null },
+    ]);
+    const done = wanted.map((a) => ({ ...a, outcome: 'Followed' })) as FollowedAnswer[];
+    expect(followedText(done, with_('P', 'U'), {} as NibrsCodeLists)).toContain('says that they used the drugs');
+  });
+
   it('empties "not suspected of using" once the report no longer says that nobody was seen', () => {
     for (const offenders of [[], [{ id: 'f1', isUnknown: false }]])
       expect(answersToFollow(draft({ offenders }), nowhere)).toEqual([{ answer: '8', entryId: 'o1', value: null }]);
@@ -185,6 +202,24 @@ describe('answersToFollow', () => {
     for (const stays of [hurt('13B'), hurt('13B', '23H'), hurt(), hurt('120')])
       expect(answersToFollow(stays, nowhere, rules)).toEqual([]);
     expect(answersToFollow(hurt('13C'), nowhere)).toEqual([]);
+  });
+
+  it('connects society, filled in, to each offense of what was found, and to no other', () => {
+    const found = (victims: object, listed: Listed) =>
+      draft({
+        offenses: [offense('o1', '35A'), offense('o2', '520'), offense('o3', '23F')],
+        victims: [{ id: 'v1', sequenceLabel: '001', details: victims }],
+        administrative: { cargoTheft: false, usesCargoTheft: true },
+        filledAnswers: { answers: listed },
+      });
+    const society = { offenseCodes: ['35A'], victimType: 'S' };
+    expect(answersToFollow(found(society, on('v1', '24', '25')), nowhere)).toEqual([
+      { answer: '24', entryId: 'v1', value: '35A,520' },
+    ]);
+    // Its offenses are the officer's own once they changed them.
+    expect(answersToFollow(found(society, on('v1', '25')), nowhere)).toEqual([]);
+    // A person on a draft whose type was changed is made the victim of no more of them.
+    expect(answersToFollow(found({ ...society, victimType: 'I' }, on('v1', '24')), nowhere)).toEqual([]);
   });
 
   it('takes the cargo answer off with the last offense that asks it', () => {
