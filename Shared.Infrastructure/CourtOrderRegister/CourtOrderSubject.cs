@@ -34,6 +34,12 @@ internal sealed record CourtOrderSubject(
     /// </summary>
     public bool BesideSeal { get; private init; }
 
+    /// <summary>
+    /// Of a removal repeated: the records the journal says were sealed when the order was carried out. The backup can be from before the seal, and whom such a record
+    /// was of stays closed all the same (PR 7b-4).
+    /// </summary>
+    public IReadOnlySet<Guid> WereSealed { get; init; } = new HashSet<Guid>();
+
     /// <param name="besideClosed">
     /// The look at the texts beside the records an order to destroy lets the agency keep closed (D16, B8; PR 7b-3): <see cref="BesideClosedOf"/>.
     /// </param>

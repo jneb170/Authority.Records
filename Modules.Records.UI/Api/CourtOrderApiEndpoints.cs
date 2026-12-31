@@ -538,6 +538,7 @@ public sealed record LogCourtOrderBody(
     DateOnly? HearingOn = null,
     IReadOnlyList<CourtOrderMatterBody>? Matters = null)
 {
+    // An order that removes a record kept closed (LogCourtOrderCommand.OfRetainedLineId, roadmap 1.20 PR 7b-4) is logged from that record's line: its route is PR 11's.
     public LogCourtOrderCommand ToCommand() => new(
         KindCode ?? string.Empty, Court, CauseNumber, County, SignedOn, FinalOn, SubjectName ?? string.Empty, SubjectDateOfBirth,
         Authority, ReturnOnly, ReceivedOn, ReceivedFrom, ReceivedBy, HearingOn,

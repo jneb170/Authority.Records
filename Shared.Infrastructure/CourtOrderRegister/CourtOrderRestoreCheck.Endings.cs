@@ -266,7 +266,7 @@ public sealed partial class CourtOrderRestoreCheck
         var (isNew, wasCarriedOut, keptNumber) = (order is null, order is null or { CarriedOutAtUtc: not null }, true);
         if (order is null)
             (order, keptNumber) = await CourtOrderRepeat.WriteEndedAgainAsync(db, (of.OrderId, of.JurisdictionId, of.AgencyId), (said.Year, said.Number),
-                CourtOrderKinds.FindAny(said.KindCode)!, lines, ended.CarriedOutAtUtc, end, today, cancellationToken);
+                CourtOrderKinds.FindAny(said.KindCode)!, lines, ended.CarriedOutAtUtc, end, today, cancellationToken, said.OfRetainedLineId);
         else
         {
             if (fromJournal)

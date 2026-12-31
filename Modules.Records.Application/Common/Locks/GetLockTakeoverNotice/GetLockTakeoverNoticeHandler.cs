@@ -38,7 +38,8 @@ public sealed class GetLockTakeoverNoticeHandler(
         // The previous holder is in the payload, so it is read here; a record is taken over only a few times.
         // A restricted incident, arrest or citation the user may no longer see answers as one with no notice (roadmap 1.3,
         // PR 4c): the notice says who took the lock and why, which is about the record. A narrative follows the records it is
-        // on, as everywhere else; the other lockable records (the shared indices, orders, warrants) carry no restrictions.
+        // on, as everywhere else, and a name that is closed to the user is asked of below: the mark a name can carry (1.17 D20, 1.20 PR 7b-4) is no
+        // record's, and closes nothing once a live record opens the name. The other lockable records (locations, orders, warrants) carry no restrictions.
         var access = db.Access;
         var restrictableOwners = db.NarrativeLinks.AsNoTracking()
             .Where(l => l.NarrativeId == request.RecordId
@@ -54,7 +55,7 @@ public sealed class GetLockTakeoverNoticeHandler(
         var takeovers = await db.AuditLogReadModels
             .AsNoTracking()
             .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
-            .WhereRestrictionsAllow(access, a => a.AggregateId)
+            .WhereRestrictionsAllow(access, a => a.RecordType == AuditSubjects.Name ? Guid.Empty : a.AggregateId)
             // Nor one outside the user's read scope for its type (roadmap 1.3, PR 5); other lockable records pass.
             .WhereInReadScope(access, a => a.RecordType, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
@@ -64,6 +65,11 @@ public sealed class GetLockTakeoverNoticeHandler(
         // Nor of a field contact that is gone from everybody's screens, past its retention period (roadmap 1.17, D17) or deleted.
         if (takeovers.Any(t => t.RecordType == RestrictableRecordTypes.FieldContact)
             && !await db.FieldContacts.AsNoTracking().WhereVisibleTo(access).AnyAsync(c => c.Id == request.RecordId, cancellationToken))
+            return null;
+
+        // Nor of a name that the user does not find any more (D15).
+        if (takeovers.Any(t => t.RecordType == AuditSubjects.Name)
+            && (await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, access, [request.RecordId], cancellationToken)).Count > 0)
             return null;
 
         foreach (var takeover in takeovers)

@@ -39,6 +39,10 @@ public sealed record CourtOrderMatterInput(
 /// <param name="Authority">For a generic kind: the law the order itself cites.</param>
 /// <param name="ReturnOnly">The order was entered under a provision that does not allow obliteration (D14).</param>
 /// <param name="Inspection">For an order that lets somebody see sealed records (D19), and only for one: whom it names, why and until when.</param>
+/// <param name="OfRetainedLineId">
+/// For an order to destroy a record that an earlier order let the agency keep closed (PR 7b-4, B3 (4)): the line that keeps it. Only a custodian of records logs one,
+/// and only a custodian ever finds it. The trail leaves it out: it would say that the order is of a record kept closed.
+/// </param>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change)]
 public sealed record LogCourtOrderCommand(
@@ -57,7 +61,8 @@ public sealed record LogCourtOrderCommand(
     string? ReceivedBy = null,
     DateOnly? HearingOn = null,
     IReadOnlyList<CourtOrderMatterInput>? Matters = null,
-    CourtOrderInspectionInput? Inspection = null) : IRequest<LoggedCourtOrder>;
+    CourtOrderInspectionInput? Inspection = null,
+    [property: AuditRedact(AuditMask.Omit)] Guid? OfRetainedLineId = null) : IRequest<LoggedCourtOrder>;
 
 public sealed record LoggedCourtOrder(Guid Id, string Number, string Status, DateOnly? DueOn, string? DueBasis);
 
@@ -1233,7 +1238,8 @@ public sealed class ProposeCourtOrderCloseValidator : AbstractValidator<ProposeC
     }
 }
 
-public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class LogCourtOrderHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, IRecordsCustodians custodians)
     : IRequestHandler<LogCourtOrderCommand, LoggedCourtOrder>
 {
     public async Task<LoggedCourtOrder> Handle(LogCourtOrderCommand request, CancellationToken cancellationToken)
@@ -1242,6 +1248,9 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
         // Logging needs the register's read permission too: the caller is shown the order it creates.
         if (!db.Access.CanReadCourtOrders)
             throw new UnauthorizedAccessException("Logging a court order needs permission to read the register.");
+        // First, so that no other refusal depends on whether there is such a line (PR 7b-4).
+        if (request.OfRetainedLineId is { } retained)
+            await CourtOrderRetainedLines.RequireRemovableAsync(db, currentUser, custodians, tenant, retained, cancellationToken);
 
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         // Only a kind the agency's state offers: an agency outside Texas never logs under a Texas statute (D3, D33).
@@ -1261,7 +1270,7 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
             CourtOrderRules.Details(request.Court, request.CauseNumber, request.County, request.SignedOn, request.FinalOn,
                 request.SubjectName, request.SubjectDateOfBirth, request.Authority, request.ReturnOnly),
             receipt, request.HearingOn, (request.Matters ?? []).Select(CourtOrderRules.Matter), settings.TargetDays, today,
-            tenant.GetUserId(), now, request.Inspection?.ToDetails());
+            tenant.GetUserId(), now, request.Inspection?.ToDetails(), request.OfRetainedLineId);
 
         // The domain's own refusals (a date that has not come, no court, no authority) come before a number is taken:
         // a refused entry must leave no gap in a sequence whose gaps are never explained (D25).

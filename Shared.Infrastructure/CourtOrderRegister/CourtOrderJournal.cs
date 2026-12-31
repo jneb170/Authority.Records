@@ -223,9 +223,15 @@ public sealed record CourtOrderJournalMark(int Year, long Number, string KindCod
 /// The order's lines that the journal has an entry of, by their internal ids: an entry that was lost since is missed by them. Without it an order that a backup
 /// has as confirmed would be ended by the rest, and with it would go all that says that the lost entry's record was to be destroyed.
 /// </param>
+/// <param name="OfRetainedLineId">
+/// The line of an earlier order from which this one was logged, to destroy a record kept closed (<see cref="Modules.Records.Domain.Entities.CourtOrder.OfRetainedLineId"/>,
+/// PR 7b-4); null for any other. Custodians of records alone find such an order, whatever it removed in the end, and nothing else in the journal says which it is.
+/// A version from before this reads the entry without it.
+/// </param>
 public sealed record CourtOrderJournalReduction(
     int Year, long Number, string KindCode, string Status, DateTime EndedAtUtc, Guid? EndedByUserId, bool KeptCourtReference, DateOnly? ReceivedOn,
-    IReadOnlyList<CourtOrderJournalLetter> Letters, IReadOnlyList<Guid> Lines);
+    IReadOnlyList<CourtOrderJournalLetter> Letters, IReadOnlyList<Guid> Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? OfRetainedLineId = null);
 
 /// <summary>
 /// An order whose person a later one took out of a record that stays (PR 10c): as much as it takes for a restored register to forget the person again. It says no

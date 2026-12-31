@@ -11260,6 +11260,15 @@
             },
             "type": "array"
           },
+          "namesLeft": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameLeftDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "needsCustodian": {
             "type": "boolean"
           },
@@ -11272,6 +11281,16 @@
           },
           "number": {
             "type": "string"
+          },
+          "ofRetainedLine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderOfRetainedLineDto"
+              }
+            ]
           },
           "possibleLetters": {
             "items": {
@@ -11466,6 +11485,8 @@
           "possibleLetters",
           "lettersOwed",
           "verificationWaitsFor",
+          "ofRetainedLine",
+          "namesLeft",
           "version"
         ],
         "type": "object"
@@ -12208,6 +12229,58 @@
         ],
         "type": "object"
       },
+      "CourtOrderNameLeftDto": {
+        "properties": {
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nameId",
+          "recordNumber"
+        ],
+        "type": "object"
+      },
+      "CourtOrderOfRetainedLineDto": {
+        "properties": {
+          "line": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "orderId",
+          "number",
+          "line"
+        ],
+        "type": "object"
+      },
       "CourtOrderOtherRecordDto": {
         "properties": {
           "decision": {
@@ -12285,6 +12358,22 @@
         ],
         "type": "object"
       },
+      "CourtOrderRemovalWaitingDto": {
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "number"
+        ],
+        "type": "object"
+      },
       "CourtOrderRetainedDto": {
         "properties": {
           "canConfirmEnd": {
@@ -12339,6 +12428,16 @@
           },
           "noReviewDate": {
             "type": "boolean"
+          },
+          "removal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderRemovalWaitingDto"
+              }
+            ]
           },
           "reviewOn": {
             "format": "date",
