@@ -50,7 +50,8 @@ public sealed partial class CourtOrder
     /// </summary>
     /// <remarks>
     /// An open order that was not carried out keeps its lines: whoever carries it out is told that the record is gone, and takes the line off. So does one that the
-    /// system is finishing after a restored backup, which is compared line by line with the journal.
+    /// system is finishing after a restored backup, which is compared line by line with the journal. An open order that marks its records is still told that
+    /// <paramref name="people"/> are gone from a record that stays, since nothing tells whoever carries it out.
     /// </remarks>
     /// <param name="keepsCourtReference">The agency keeps the court and the cause number of an order that is reduced.</param>
     /// <param name="byUserId">Who carried the other order out; null for the check after a restore. Only an inspection order that closes says so.</param>
@@ -66,7 +67,8 @@ public sealed partial class CourtOrder
         var (lostPerson, inDoubt) = (false, false);
         foreach (var line in _scopeLines)
         {
-            if (NamesPersonOf(line, gone))
+            // An open order keeps the id: a later order that takes the person off a record says so of the line by itself.
+            if ((CarriedOutAtUtc is not null || !IsOpen) && NamesPersonOf(line, gone))
                 removed |= LosePerson(line, isCertain: true);
             if (!gone.TryGetValue((line.RecordType, line.RecordId), out var record))
             {
@@ -78,8 +80,9 @@ public sealed partial class CourtOrder
             else if (CarriedOutAtUtc is null)
             {
                 removed |= !IsOpen && line.Empty();
-                // Nothing was done of such an order that could end, so the line says that nobody is left on its record as one does whose record stays.
-                removed |= LosePerson(line, isCertain: true);
+                // Nothing was done of such an order that could end, so the line says that nobody is left on its record as one does whose record stays. An open one
+                // keeps the line as it is, for whoever carries it out to take off.
+                removed |= !IsOpen && LosePerson(line, isCertain: true);
             }
             else if (CanEndAsRemoved(line))
             {

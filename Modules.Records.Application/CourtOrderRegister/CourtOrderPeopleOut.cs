@@ -40,8 +40,9 @@ public static class CourtOrderPeopleOut
         var others = await db.CourtOrders.AsNoTracking()
             .Where(o => o.AgencyId == order.AgencyId && o.Id != order.Id && o.ScopeLines.Any(l => ids.Contains(l.RecordId) && l.EndedAs != CourtOrders.EndedAsRemoved))
             .OrderBy(o => o.Id).ToListAsync(cancellationToken);
-        // An open order is told by its own steps that somebody is not on a record any more.
-        others.RemoveAll(o => o.CarriedOutAtUtc is null && o.IsOpen);
+        // An open order that takes something away is told by its own steps that somebody is not on a record any more. One that only marks its records is told by
+        // nothing, so it is looked at now, while the person is still there.
+        others.RemoveAll(o => o.CarriedOutAtUtc is null && o.IsOpen && o.Effect is not (CourtOrders.Restrict or CourtOrders.Seal));
         if (others.Count == 0)
             return [];
 

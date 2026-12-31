@@ -130,6 +130,68 @@ public sealed class CourtOrderPersonForgottenRestoreTests : CourtOrderPersonForg
         Assert.Null((await OrderInDbAsync(earlier)).Lift!.Authority);
     }
 
+    /// <summary>The earlier order was not carried out yet when the later one took the person out: from a backup of that time it is told again, carried out since or not.</summary>
+    [Theory]
+    [InlineData(CourtOrders.Restrict, false)]
+    [InlineData(CourtOrders.Restrict, true)]
+    [InlineData(CourtOrders.Seal, false)]
+    [InlineData(CourtOrders.Seal, true)]
+    public async Task An_order_that_was_open_at_the_time_knows_again_that_the_person_is_gone(string effect, bool carriedOutSince)
+    {
+        var r = await SharedReportAsync();
+        var earlier = effect == CourtOrders.Seal
+            ? await SealingForAsync(SubjectName, Born, (CourtOrders.IncidentRecord, r.IncidentId))
+            : await NondisclosureAsync(r.PersonId, (CourtOrders.IncidentRecord, r.IncidentId));
+        BackUp();
+        await TakenOutAsync(r);
+        if (carriedOutSince)
+        {
+            await CarryOutAsync(earlier);
+            await EndAsync(earlier);
+        }
+        var state = await StateAsync(earlier);
+
+        await RestoreAsync();
+        if (carriedOutSince)
+            await CheckedAsync(r.IncidentId, r.OtherId);
+        else
+            // With no ordinary work between: a name that is edited has to be decided again before a seal.
+            Assert.Equal((0, 0), ((await CheckAsync()).Unresolved, (await CheckAsync()).Unresolved));
+
+        Assert.Equal(state, await StateAsync(earlier));
+        if (!carriedOutSince)
+        {
+            await CarryOutAsync(earlier);
+            await EndAsync(earlier);
+        }
+        await AssertForgottenAsync(earlier, r.IncidentId);
+    }
+
+    /// <summary>An order that was never carried out can hold a line that was to keep its record closed. Its end lists no line, and can be done again.</summary>
+    [Fact]
+    public async Task A_withdrawn_order_with_a_record_it_was_to_keep_closed_forgets_its_person_again()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Retain,
+            Note: "Quillfeather's lawsuit.", RetainClosed: true, Instruction: "Adviser: keep what Quillfeather sued over."));
+        BackUp();
+        await Send(new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Quillfeather's attorney called."));
+        ActAs(Supervisor, AgencyA);
+        await Send(new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.Withdrawn, await VersionAsync(orderId)));
+        ActAs(UserA, AgencyA);
+        await TakenOutAsync(r);
+        Assert.True((await OrderInDbAsync(orderId)).IsReduced);
+
+        await RestoreAsync();
+        await CheckedAsync(r.IncidentId, r.OtherId);
+
+        var order = await OrderInDbAsync(orderId);
+        Assert.Equal((CourtOrders.Withdrawn, true, string.Empty, (string?)null), (order.Status, order.IsReduced, order.SubjectName, order.CauseNumber));
+        foreach (var row in new[] { await RowAsync("CourtOrders", orderId), await RowAsync("CourtOrderScopeLines", order.ScopeLines.Single().Id) })
+            Assert.All(new[] { "Quillfeather", CauseNumber, Court }, t => Assert.DoesNotContain(t, row, StringComparison.OrdinalIgnoreCase));
+    }
+
     [Theory]
     [InlineData(EarlierVerified)]
     [InlineData(LaterDone)]

@@ -50,6 +50,8 @@ public sealed partial class CourtOrderRestoreCheck
         return (set, unresolved);
     }
 
+    private static bool IsMarking(CourtOrder order) => order.Effect is CourtOrders.Restrict or CourtOrders.Seal;
+
     /// <param name="earlier">The entries about the same order that <paramref name="entry"/> took the place of.</param>
     /// <returns>Whether the order says less than it did, and whether something is not as it should be.</returns>
     private async Task<(bool Set, bool Left)> SetPersonAsync(
@@ -64,13 +66,15 @@ public sealed partial class CourtOrderRestoreCheck
         if (await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId, cancellationToken) is not { } order
             // It names this entry, or one that this home of the journal does not have: it is not from before it.
             || order.PersonJournalEntryId == entry.Id || (order.PersonJournalEntryId is { } named && !earlier.Contains(named))
-            // One that was withdrawn and forgot its person since says nothing any more. One that the backup has as open again waits for nothing here: its own steps tell
-            // whoever works it that somebody is not on a record, and once it is withdrawn again this is done.
-            || (order.CarriedOutAtUtc is null && (order.IsReduced || (order.IsOpen && !wasCarriedOut))))
+            // One that was withdrawn and forgot its person since says nothing any more. One that the backup has as open again, and that takes something away, waits
+            // for nothing here: its own steps tell whoever works it that somebody is not on a record, and once it is withdrawn again this is done. One that marks
+            // records is told by nothing, so it is put right while open.
+            || (order.CarriedOutAtUtc is null && (order.IsReduced || (order.IsOpen && !wasCarriedOut && !IsMarking(order)))))
             return (false, false);
         if (!canRely)
             return (false, await SayLeftAsync());
-        if (isSomethingBack || order.IsFinishedBySystem || (order.CarriedOutAtUtc is null && order.IsOpen))
+        // One that was carried out waits until that is done again, and so does one whose person had been forgotten.
+        if (isSomethingBack || order.IsFinishedBySystem || (order.CarriedOutAtUtc is null && order.IsOpen && (wasCarriedOut || entry.Content!.Person!.Forgotten is not null)))
         {
             logger.LogWarning(
                 "The register has court order {OrderId} from before a later order, as after a restored backup. It is put right once the records of every order are as "

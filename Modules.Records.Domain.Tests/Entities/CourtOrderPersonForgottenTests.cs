@@ -255,7 +255,7 @@ public class CourtOrderPersonForgottenTests
     }
 
     [Fact]
-    public void AnOrderThatWasWithdrawn_IsReduced_AndOneThatIsOpen_IsLeftAlone()
+    public void AnOrderThatWasWithdrawn_IsReduced_AndAnOpenOneThatMarksRecords_SaysThatThePersonIsGone()
     {
         var withdrawn = Log(CourtOrderKinds.TexasNondisclosure);
         var report = Add(withdrawn, CourtOrders.Restrict);
@@ -263,11 +263,41 @@ public class CourtOrderPersonForgottenTests
         Assert.True(TakeOut(withdrawn, isCertain: true, report));
         Assert.Equal((CourtOrders.Withdrawn, true, string.Empty, null, null), (withdrawn.Status, withdrawn.IsReduced, withdrawn.SubjectName, withdrawn.CauseNumber, withdrawn.ClosedNote));
 
+        // An open one says so of its line, and forgets nobody before it is carried out and verified.
         var open = Log(CourtOrderKinds.TexasNondisclosure);
         report = Add(open, CourtOrders.Restrict);
-        Assert.False(TakeOut(open, isCertain: true, report));
-        Assert.Equal((false, Subject), (report.IsPersonOut, open.SubjectName));
+        Assert.True(TakeOut(open, isCertain: true, report));
+        Assert.Equal((true, Subject, false, false), (report.IsPersonOut, open.SubjectName, open.IsPersonForgotten, open.IsReduced));
+        // The line keeps the name record's id until the order is verified: the journal of its carry-out names it.
         Assert.NotNull(report.PersonNameId);
+        CarryOut(open);
+        Assert.False(open.IsPersonForgotten);
+        End(open);
+        ForgotAndIsInForce(open);
+        Assert.Null(report.PersonNameId);
+
+        // One that takes something away is told by its own steps, and is left as it is.
+        var taking = Log(CourtOrderKinds.GenericRemove);
+        report = Add(taking, CourtOrders.Obliterate);
+        var person = report.PersonNameId;
+        Assert.False(TakeOut(taking, isCertain: true, report));
+        Assert.Equal((false, Subject, person), (report.IsPersonOut, taking.SubjectName, report.PersonNameId));
+    }
+
+    /// <summary>A removal done again after a restore can forget the person by the setting the backup has. The journal says what was kept of the court.</summary>
+    [Fact]
+    public void WhatTheJournalSaysWasKeptOfTheCourt_HoldsForAnOrderThatForgotAlready()
+    {
+        var order = Log(CourtOrderKinds.TexasNondisclosure);
+        var report = Add(order, CourtOrders.Restrict);
+        End(CarryOut(order));
+        Assert.True(order.RecordsRemovedElsewhere([], keepsCourtReference: true, Clerk, Later, [new CourtOrderPersonOut(report.Id, true)]));
+        Assert.Equal((true, CourtsNumber), (order.IsPersonForgotten, order.CauseNumber));
+
+        var ended = new CourtOrderEnded(Guid.NewGuid(), CourtOrders.Verified, Later, Supervisor, Received, []);
+        Assert.True(order.PersonAsJournaled(new CourtOrderPersonSaid(ended.JournalEntryId, [report.Id], [], ended), false, Later));
+
+        Assert.Equal((null, null), (order.Court, order.CauseNumber));
     }
 
     /// <summary>Nothing was retained under an order that was never carried out: the line it had for that is emptied as any other.</summary>
@@ -351,6 +381,8 @@ public class CourtOrderPersonForgottenTests
         // Not while a record still has the person, nor of an order that is still worked on.
         var other = Backup(out _);
         Assert.Throws<InvalidOperationException>(() => other.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], ended), false, Later));
-        Assert.Throws<InvalidOperationException>(() => Log(CourtOrderKinds.TexasNondisclosure).PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], null), false, Later));
+        Assert.Throws<InvalidOperationException>(() => Log(CourtOrderKinds.GenericRemove).PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], null), false, Later));
+        // An open one that marks records can have lost its person, and has forgotten nobody.
+        Assert.Throws<InvalidOperationException>(() => Log(CourtOrderKinds.TexasNondisclosure).PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], ended), false, Later));
     }
 }

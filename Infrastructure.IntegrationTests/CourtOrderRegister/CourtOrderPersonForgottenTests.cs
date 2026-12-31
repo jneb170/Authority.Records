@@ -258,6 +258,31 @@ public sealed class CourtOrderPersonForgottenTests : CourtOrderPersonForgottenHa
         Assert.Equal(CourtOrders.SealingVerifiedLetter, Assert.Single((await OrderInDbAsync(earlier)).Letters).Kind);
     }
 
+    /// <summary>
+    /// Nothing tells whoever carries out an order that marks its records that somebody is not on one of them any more, so it is told now, while they still are.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.Restrict)]
+    [InlineData(CourtOrders.Seal)]
+    public async Task An_order_still_open_when_the_person_is_taken_out_forgets_them_once_it_is_verified(string effect)
+    {
+        var r = await SharedReportAsync();
+        var earlier = effect == CourtOrders.Seal
+            ? await SealingForAsync(SubjectName, Born, (CourtOrders.IncidentRecord, r.IncidentId))
+            : await NondisclosureAsync(r.PersonId, (CourtOrders.IncidentRecord, r.IncidentId));
+
+        await TakenOutAsync(r);
+
+        var order = await OrderInDbAsync(earlier);
+        var line = Assert.Single(order.ScopeLines);
+        Assert.Equal((CourtOrders.Confirmed, false, SubjectName, true), (order.Status, order.IsPersonForgotten, order.SubjectName, line.IsPersonOut));
+        await CarryOutAsync(earlier);
+        await EndAsync(earlier);
+
+        await AssertForgottenAsync(earlier, r.IncidentId);
+        Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(effect == CourtOrders.Seal ? Sealed : Nondisclosed));
+    }
+
     [Fact]
     public async Task An_order_that_let_somebody_see_the_report_closes_and_one_that_was_withdrawn_is_forgotten()
     {

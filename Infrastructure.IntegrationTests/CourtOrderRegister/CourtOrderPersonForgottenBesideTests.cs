@@ -115,8 +115,8 @@ public sealed class CourtOrderPersonForgottenBesideTests : CourtOrderPersonForgo
     }
 
     /// <summary>
-    /// An order that was withdrawn has no entry of anything done, so what the journal says of its person is no contradiction. One that the backup has as open is a person's to
-    /// withdraw again: until then the check has nothing to wait for, and then it asks again.
+    /// An order that was withdrawn has no entry of anything done, so what the journal says of its person is no contradiction. One that the backup has as open, and that marks
+    /// records, is put right while open, and asks again after it is withdrawn again.
     /// </summary>
     [Theory]
     [InlineData("withdrawn", null)]
@@ -142,7 +142,8 @@ public sealed class CourtOrderPersonForgottenBesideTests : CourtOrderPersonForgo
         await SoundAsync();
         if (backUpAt == "open")
         {
-            Assert.False(await IsWaitedForPersonAsync());
+            // An open order that marks records is asked while it is open.
+            Assert.True(await IsWaitedForPersonAsync());
             await WithdrawAsync();
             await SoundAsync();
         }

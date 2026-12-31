@@ -589,7 +589,18 @@ public sealed class CourtOrderScopeLine
     }
 
     /// <summary>A later order took the person out of the line's record, or their name record is gone: the line says nothing of them any more.</summary>
-    internal void PersonOut() => (PersonGone, PersonNameId) = (CourtOrders.PersonIsOut, null);
+    /// <param name="keepName">
+    /// Of a line of an order that is not carried out yet: the entry its carry-out writes in the journal has to name whom a line of nondisclosure concerns, and could not
+    /// be read without. Verifying the order takes the name off (<see cref="NameNobody"/>).
+    /// </param>
+    internal void PersonOut(bool keepName)
+    {
+        PersonGone = CourtOrders.PersonIsOut;
+        if (!keepName)
+            NameNobody();
+    }
+
+    internal void NameNobody() => PersonNameId = null;
 
     internal void PersonDoubted() => PersonGone = CourtOrders.PersonInDoubt;
 

@@ -83,7 +83,7 @@ public sealed partial class CourtOrder
             _scopeLines.Clear();
         // One that was withdrawn ended so because nobody was left on any of its records.
         else if (ended.Status == CourtOrders.Withdrawn)
-            _scopeLines.ForEach(l => l.PersonOut());
+            _scopeLines.ForEach(l => l.PersonOut(keepName: false));
         // Of an order that found nothing the entry says who ended it, and not who confirmed that nothing was found: that is known where the backup has it.
         if (Status != ended.Status)
             (ClosedAtUtc, ClosedByUserId) = (ended.AtUtc, ended.Status == CourtOrders.NoRecords ? null : ended.ByUserId);

@@ -291,6 +291,8 @@ public sealed partial class CourtOrder
             CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
         else
             AddDomainEvent(Changed(Ended));
+        // A line that lost its person while the order was open kept their name for the journal of its carry-out.
+        _scopeLines.FindAll(l => l.IsPersonOut && !CourtOrders.TakesAway(l.Disposition)).ForEach(l => l.NameNobody());
         if (CourtOrders.ForgetsPerson(Effect, Status) || HasNoRecordLeft)
             Reduce(reduction);
         else
