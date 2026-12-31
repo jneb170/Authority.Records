@@ -76,7 +76,8 @@ public sealed partial class EntryTypeAccessTests
 
     /// <summary>
     /// The front end's readers: the entry page and its list, which start a report from a type, and the administrator's screen
-    /// of the types. A list, a print, a search or the report's own screen shows what the report says instead.
+    /// of the types. A list, a print or a search shows what the report says instead. A draft's own screen may read the type (E5),
+    /// through a helper kept in the entry folder: its "Change type", and its header's title (<c>draftType.ts</c>).
     /// </summary>
     private static readonly string[] WebFolders = ["web/src/features/incidents/entry/", "web/src/features/entry-types/"];
 
