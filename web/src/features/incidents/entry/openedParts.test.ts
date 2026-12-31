@@ -21,6 +21,9 @@ it('opens who and the narrative of an assault, which asks nothing of what was ta
     'arrests',
   ]);
 });
+it('opens the vehicles of a stolen vehicle too, where one nobody took stands', () => {
+  expect(openedParts('StolenVehicle', [])).toEqual(['narratives', 'people', 'property', 'vehicles']);
+});
 it('opens no property on a report of no crime, and nothing for a part this page does not know', () => {
   expect(openedParts('Information', ['SomethingNew'])).toEqual(['narratives', 'people']);
 });

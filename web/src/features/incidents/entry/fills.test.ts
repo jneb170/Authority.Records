@@ -119,24 +119,27 @@ describe('attempted or completed (7) and the loss (14)', () => {
 });
 
 describe('the location type (9)', () => {
-  it.each(kindsOfPlace.filter((k) => k.locationType))('is $locationType for "$label" (place)', (kind) => {
-    const a = page({ kindOfPlace: kind.id });
-    expect(filledLocationType(a, ctx)).toBe(kind.locationType);
-    const rule = ['07', '08', '12', '24'].includes(kind.locationType ?? '')
-      ? 'place-store'
-      : ['05', '14', '19'].includes(kind.locationType ?? '')
-        ? 'place-building'
-        : 'place';
-    expect(filledOf(a)).toContain(`${rule} 9@offense-23F=${kind.locationType} FromEntries`);
-  });
+  it.each(kindsOfPlace.filter((k) => k.locationType && k.id !== 'online'))(
+    'is $locationType for "$label" (place)',
+    (kind) => {
+      const a = page({ kindOfPlace: kind.id });
+      expect(filledLocationType(a, ctx, ['23F'])).toBe(kind.locationType);
+      const rule = ['07', '08', '12', '24'].includes(kind.locationType ?? '')
+        ? 'place-store'
+        : ['05', '14', '19'].includes(kind.locationType ?? '')
+          ? 'place-building'
+          : 'place';
+      expect(filledOf(a)).toContain(`${rule} 9@offense-23F=${kind.locationType} FromEntries`);
+    },
+  );
   it('is the place’s own premise type before the page’s question', () => {
-    expect(filledLocationType(page({ kindOfPlace: 'street' }), { placePremiseType: '05' })).toBe('05');
+    expect(filledLocationType(page({ kindOfPlace: 'street' }), { placePremiseType: '05' }, ['23F'])).toBe('05');
   });
   it.each(['', '14', '25'])(
     'is the officer’s own with "Other" and "%s" from the full list: never filled in',
     (code) => {
       const a = page({ kindOfPlace: 'other', otherLocationType: code });
-      expect(filledLocationType(a, ctx)).toBeUndefined();
+      expect(filledLocationType(a, ctx, ['23F'])).toBeUndefined();
       expect(crimeState('VehicleBurglary', a, ctx).offenses[0]?.details.locationType).toBe(code || null);
       expect(crimeState('VehicleBurglary', a, ctx).filled.map((f) => f.answer)).not.toContain('9');
       // The place's own kind still goes first, and that is filled in.
@@ -423,7 +426,7 @@ describe('a theft', () => {
 
   it('offers the kinds of shop for a shoplifting, and keeps an answer given before among them', () => {
     const offered = (codes: string[], chosen: CrimeAnswers['kindOfPlace'] = '') =>
-      placesOffered(codes, chosen).map((k) => k.id);
+      placesOffered('Theft', codes, chosen).map((k) => k.id);
     expect(offered(['23C'])).toEqual(['departmentStore', 'grocery', 'convenienceStore', 'specialtyStore', 'other']);
     expect(offered(['23H'])).toEqual(['street', 'parkingLot', 'home', 'other']);
     expect(offered(['23C'], 'home')).toContain('home');

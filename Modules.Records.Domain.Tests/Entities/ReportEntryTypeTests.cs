@@ -35,6 +35,8 @@ public sealed class ReportEntryTypeTests
         Assert.Equal(4, EntryPatterns.All.Count(p => p.Group == EntryTypeGroups.NoCrime));
         // A vehicle burglary is a theft from a motor vehicle for the state report, never a burglary (220).
         Assert.Equal(["23F", "23G"], EntryPatterns.Get(EntryPatterns.VehicleBurglary).OffenseCodes);
+        // A stolen trailer, tractor, boat or aircraft is no motor vehicle: it is a theft. The motor vehicle's own offense goes first.
+        Assert.Equal(["240", "23H"], EntryPatterns.Get(EntryPatterns.StolenVehicle).OffenseCodes);
     }
 
     [Fact]

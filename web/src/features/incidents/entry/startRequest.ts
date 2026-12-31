@@ -13,6 +13,7 @@ import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
 import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
 import type { StagedItem, StateAnswers } from './fills';
+import type { VehicleParts, VehicleQuestion } from './stolenVehicle';
 import { violenceRequest, type ViolencePart } from './violence';
 
 export type StartReportRequest = components['schemas']['StartReportRequest'];
@@ -122,6 +123,8 @@ export interface CrimePart {
   lossRoleId: string | undefined;
   /** And its role for a recovered one (loss type 5), which an item already got back is put on in as well. */
   recoveredRoleId?: string | undefined;
+  /** A stolen vehicle's page: the vehicle, and the item that stands for its loss. */
+  vehicle?: VehicleParts | undefined;
   state: StateAnswers;
 }
 
@@ -269,7 +272,12 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     notTheSameReportAs: [...page.notTheSameReportAs],
     // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
     ...(crime && {
-      property: lossRoleId ? crime.items.map((i) => itemRequest(i, lossRoleId, crime.recoveredRoleId)) : [],
+      property: [
+        ...(lossRoleId ? crime.items.map((i) => itemRequest(i, lossRoleId, crime.recoveredRoleId)) : []),
+        ...(crime.vehicle?.property ?? []),
+      ],
+      // Only a page with a vehicle has the key, so the body of any other, and its digest, stay as they were.
+      ...(crime.vehicle && { vehicles: crime.vehicle.vehicles }),
       offenses: crime.state.offenses,
       victims: crime.state.victims,
       offenders: crime.state.offenders,
@@ -355,8 +363,10 @@ export interface StartQuestions {
   people: PersonQuestion[];
   /** The new items under "What was taken" that may be on file, or may be one another. */
   items: ItemQuestion[];
+  /** About the new vehicle of a stolen vehicle's page: there is one at most. */
+  vehicle?: VehicleQuestion | undefined;
   reports: PossibleDuplicate[];
-  /** A question about a part this page never sends new (a place, a vehicle): nothing here can answer it. */
+  /** A question about a part this page never sends new (a place): nothing here can answer it. */
   other: boolean;
 }
 
@@ -415,13 +425,26 @@ export function startQuestions(error: unknown): StartQuestions | undefined {
       reasonMissing: q.reasonMissing === true,
       sameAs: sameAs(q.sameAsEntries),
     }));
+  const vehicles = list<Record<string, unknown> | null>(body.vehicles);
+  const [asked] = vehicles;
+  const vehicle: VehicleQuestion | undefined = asked
+    ? {
+        matches: list<VehicleQuestion['matches'][number]>(asked.matches).filter(
+          (m) => m && typeof m === 'object' && typeof m.vehicleId === 'string',
+        ),
+        blocked: asked.blocked === true,
+        reasonRequired: asked.reasonRequired === true,
+        vinWarnings: list<unknown>(asked.vinWarnings).filter((w): w is string => typeof w === 'string'),
+      }
+    : undefined;
   const place = body.place as { matches?: unknown } | null | undefined;
   return {
     people,
     items,
+    ...(vehicle && { vehicle }),
     reports: list<PossibleDuplicate>(body.reports),
-    // An item's question with no key is one the page cannot place, as a place's or a vehicle's is.
-    other: list(place?.matches).length + (property.length - items.length) + list(body.vehicles).length > 0,
+    // An item's question with no key is one the page cannot place, as a place's is, and a second vehicle's.
+    other: list(place?.matches).length + (property.length - items.length) + Math.max(0, vehicles.length - 1) > 0,
   };
 }
 
@@ -575,7 +598,7 @@ export const answeredReports = (before: readonly string[], now: readonly string[
 
 /** The parts of the page a refusal can name. */
 export type EntryPart =
-  'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state' | 'familyViolence';
+  'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'vehicles' | 'state' | 'familyViolence';
 
 /** The request's parts that belong to the state report block. */
 const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers'];
@@ -598,6 +621,7 @@ export function refusedPart(problem: ProblemDetails): { part: EntryPart; index?:
     part !== 'charges' &&
     part !== 'narrative' &&
     part !== 'property' &&
+    part !== 'vehicles' &&
     part !== 'state' &&
     part !== 'familyViolence'
   )
@@ -740,6 +764,15 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
   const saysOfItem = (i: StagedItem) =>
     JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, '', 'recovered'));
   const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
+  // Without the answer to its duplicate question, which is no change of the vehicle.
+  const vehicle = (page: EntryPage) => {
+    const { vehicles = [], property = [] } = page.crime?.vehicle ?? {};
+    const own = vehicles.map((v) => ({
+      ...v,
+      new: v.new && { ...v.new, reviewedMatchVehicleIds: null, notDuplicateReason: null },
+    }));
+    return JSON.stringify([own, property]);
+  };
   const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
   for (const sent of tries) {
     const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
@@ -763,6 +796,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     }
     for (const i of itemsOf(sent))
       if (!itemsOf(now).some((n) => sameItem(n, i))) add(`${whichItem(i)}: take it off`, `off item ${i.ref}`);
+    if (vehicle(sent) !== vehicle(now)) add('The vehicle, its value, or whether it was taken or found');
     if (charges(sent) !== charges(now)) add('Charges');
     if (narrative(sent) !== narrative(now)) add('Narrative');
     if (violence(sent) !== violence(now)) add('Family violence');

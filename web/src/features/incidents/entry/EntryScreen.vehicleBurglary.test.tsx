@@ -831,7 +831,8 @@ describe('an item’s serial number', () => {
     await addLaptop('--- ');
     expect(await screen.findByText(/A serial number has at least one letter or digit/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'What was taken' })).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: /^Serial number/ })).toHaveFocus();
+    // The focus moves once the message is drawn.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Serial number/ })).toHaveFocus());
   });
 
   it('brings a question where it matches an item on file, and "Use this one" sends the record in its place', async () => {

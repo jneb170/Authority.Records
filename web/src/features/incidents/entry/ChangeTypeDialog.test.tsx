@@ -38,6 +38,9 @@ const types = [
     charges: [{ id: 'c1', name: 'Theft under $750', outsidePattern: false, nibrsCodes: ['23H'] }],
   }),
   type('t8', 'Assault', 'Assault'),
+  type('t9', 'Burglary', 'Burglary'),
+  type('t10', 'Fraud or identity theft', 'Fraud'),
+  type('t11', 'Stolen vehicle', 'StolenVehicle'),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -110,6 +113,7 @@ beforeEach(() => {
       { id: 'o1', offenseCode: '23F', offenseName: 'Theft From Motor Vehicle' },
       { id: 'o2', offenseCode: '290', offenseName: 'Destruction of Property' },
     ],
+    offenders: [],
     charges: [],
     filledChargeIds: [],
     property: { segments: [] },
@@ -192,6 +196,9 @@ it('lists the types that have a page, without the one the report has', async () 
     'Parts taken',
     'Theft with a charge',
     'Assault',
+    'Burglary',
+    'Fraud or identity theft',
+    'Stolen vehicle',
   ]);
 });
 
@@ -218,6 +225,27 @@ it('asks what they did for an assault, and says that the items taken are left wi
   await send();
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   expect(put.mock.calls[0]?.[1].body).toMatchObject({ removeOffenseIds: ['o1'], addOffenseCodes: ['13B'] });
+});
+
+it('asks about permission and force of a stolen vehicle whose offender the report has, and nothing where it has none', async () => {
+  const car = { segments: [{ lossType: '7', descriptions: [{ code: '03' }] }] };
+  nibrs = { ...nibrs, property: car, offenders: [{ isUnknown: false }] };
+  mount();
+  await chooseType('Stolen vehicle');
+  await send();
+  const permission = dialog().getByRole('radiogroup', { name: /ever have permission to use it/ });
+  await waitFor(() => expect(permission).toHaveAccessibleDescription(/Answer this before the type is changed/));
+  const force = dialog().getByRole('radiogroup', { name: /Was any force or threat used/ });
+  expect(force).toHaveAccessibleDescription(/Answer this before the type is changed/);
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(permission).getByRole('radio', { name: 'Yes' }));
+  expect(says('Goes on')).toHaveTextContent(/Nothing.*may not count this as a stolen vehicle/);
+  await user.click(within(permission).getByRole('radio', { name: 'No' }));
+  await user.click(within(force).getByRole('radio', { name: 'No' }));
+  expect(says('Goes on')).toHaveTextContent('240');
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ removeOffenseIds: ['o1'], addOffenseCodes: ['240'] });
 });
 
 it('corrects what they did on a draft that is an assault already, by its own type', async () => {
@@ -307,6 +335,31 @@ it('keeps a Yes to force, and its question, where another type is chosen in the 
   expect(says('Goes on')).toHaveTextContent('Nothing');
   expect(says('Stays')).toHaveTextContent('23F Theft From Motor Vehicle');
   expect(dialog().getByRole('radio', { name: 'No' })).toHaveFocus();
+});
+
+it('puts a burglary on where force was answered Yes, and asks for the robbery beside it', async () => {
+  mount();
+  await chooseType('Shoplifting');
+  await user.click(dialog().getByRole('radio', { name: 'Yes' }));
+  await user.click(dialog().getByRole('button', { name: /Type of report/ }));
+  await user.click(await screen.findByRole('option', { name: 'Burglary' }));
+  expect(says('Goes on')).toHaveTextContent(/220.*Add the robbery \(120\) in the NIBRS part/);
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ addOffenseCodes: ['220'] });
+});
+
+it('asks the kind of fraud before it is sent', async () => {
+  mount();
+  await chooseType('Fraud or identity theft');
+  await send();
+  const kind = dialog().getByRole('radiogroup', { name: 'What kind of fraud?' });
+  await waitFor(() => expect(kind).toHaveAccessibleDescription(/Answer this before the type is changed/));
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(kind).getByRole('radio', { name: /identity/ }));
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ addOffenseCodes: ['26F'] });
 });
 
 describe('with no answer to the request', () => {

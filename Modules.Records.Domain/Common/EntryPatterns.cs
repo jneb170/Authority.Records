@@ -102,7 +102,8 @@ public static class EntryPatterns
         new(Burglary, EntryTypeGroups.Crime, ["220"], [],
             [EntryParts.SuspectVehicle, EntryParts.Witness, EntryParts.Files, EntryParts.Evidence]),
 
-        new(StolenVehicle, EntryTypeGroups.Crime, ["240"], [], [EntryParts.Witness, EntryParts.Files]),
+        // 240 for a motor vehicle; a trailer, a tractor, a boat or an aircraft is none (manual, 240), so taking one is a theft, 23H.
+        new(StolenVehicle, EntryTypeGroups.Crime, ["240", "23H"], [], [EntryParts.Witness, EntryParts.Files]),
 
         new(DrugsOrWeapon, EntryTypeGroups.Crime, ["35A", "35B", "520"], [], []),
 
