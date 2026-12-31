@@ -2134,10 +2134,11 @@ internal static partial class AuditLogEntryFactory
 
     /// <summary>
     /// What setup did with the default roles, by key, and the units (roadmap 1.3R PR 9), ready to follow the rest; empty when it left them.
-    /// Each role and unit has a row of its own, with its name.
+    /// Shortest first, and what was retired before what was renamed: the message is cut at its length, and each role and unit has a row of
+    /// its own, with its name.
     /// </summary>
     private static string RolesAndUnits(AgencySetUpDomainEvent setUp) => string.Concat(
-        setUp.RolesRenamed is { Count: > 0 } renamed ? $" Roles renamed: {string.Join(", ", renamed)}." : "",
+        setUp.UnitsCreated > 0 ? $" {setUp.UnitsCreated} unit(s) created." : "",
         setUp.RolesRetired is { Count: > 0 } retired ? $" Roles retired: {string.Join(", ", retired)}." : "",
-        setUp.UnitsCreated > 0 ? $" {setUp.UnitsCreated} unit(s) created." : "");
+        setUp.RolesRenamed is { Count: > 0 } renamed ? $" Roles renamed: {string.Join(", ", renamed)}." : "");
 }

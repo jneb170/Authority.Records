@@ -205,7 +205,7 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await page.getByRole('button', { name: 'Start with the usual investigative units' }).click();
   await expect(page.getByRole('button', { name: 'Add a unit' })).toBeFocused();
   await page.getByRole('listitem', { name: 'Unit 2' }).getByRole('textbox', { name: /^Name/ }).fill('Drug squad');
-  await page.getByRole('listitem', { name: 'Unit 2' }).getByRole('textbox', { name: 'Code' }).fill('');
+  await page.getByRole('listitem', { name: 'Unit 2' }).getByRole('textbox', { name: /^Code/ }).fill('');
   await page.getByRole('button', { name: 'Add a unit' }).click();
   await page.keyboard.type('Patrol');
   await page.keyboard.press('Enter');

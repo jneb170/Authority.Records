@@ -268,7 +268,15 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
         {current.id === 'agency' && <AgencyStep defaults={defaults} control={control} labels={labels} />}
         {current.id === 'time' && <TimeStep defaults={defaults} control={control} labels={labels} />}
         {current.id === 'roles' && <RolesStep defaults={defaults} control={control} />}
-        {current.id === 'units' && <UnitsStep defaults={defaults} control={control} />}
+        {current.id === 'units' && (
+          <UnitsStep
+            defaults={defaults}
+            control={control}
+            onRemoved={() => {
+              if (getFieldState('units').invalid) void trigger('units');
+            }}
+          />
+        )}
         {current.id === 'administrator' && <AdministratorStep defaults={defaults} form={form} labels={labels} />}
         {current.id === 'review' && (
           <ReviewStep defaults={defaults} values={form.getValues()} labels={labels} onChange={goTo} />

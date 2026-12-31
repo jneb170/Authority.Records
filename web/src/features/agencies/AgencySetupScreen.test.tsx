@@ -522,6 +522,24 @@ describe('the agency setup wizard', () => {
       expect(await screen.findByRole('heading', { name: 'Step 5 of 6: First administrator' })).toBeInTheDocument();
     });
 
+    it('names each unit box by its row, and drops a refusal the removed row caused', async () => {
+      const u = userEvent.setup();
+      show();
+      await toUnits(u);
+      await u.click(screen.getByRole('button', { name: 'Add a unit' }));
+      await u.keyboard('Patrol{Enter}patrol');
+      // The labels are the same in every row, so the row is part of each box's name.
+      expect(screen.getByRole('textbox', { name: /^Name.*Unit 2$/ })).toHaveValue('patrol');
+      expect(screen.getByRole('textbox', { name: /^Code.*Unit 1$/ })).toBeInTheDocument();
+
+      await next(u);
+      expect(await screen.findByRole('alert')).toHaveTextContent('There is already a unit called patrol in the list.');
+      // The other of the two is removed: what is left repeats nothing.
+      await u.click(screen.getByRole('button', { name: 'Remove Patrol' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(screen.getByRole('textbox', { name: /^Name.*Unit 1$/ })).not.toHaveAccessibleDescription(/already/);
+    });
+
     it('refuses the same unit twice, at its row', async () => {
       const u = userEvent.setup();
       show();

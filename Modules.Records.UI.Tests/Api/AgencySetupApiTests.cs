@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -219,6 +220,35 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Contains(trail, m => m.Contains(RoleNames.Officer, StringComparison.Ordinal) && m.Contains("Deputy", StringComparison.Ordinal));
         Assert.Contains(trail, m => m.Contains(RoleNames.Dispatcher, StringComparison.Ordinal) && m.Contains("retired", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(6, trail.Count(m => m.Contains("Unit", StringComparison.Ordinal) && m.Contains("created", StringComparison.OrdinalIgnoreCase) && !m.Contains("set up from the defaults", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Whoever_sets_up_does_not_leave_out_a_role_they_hold_that_Admin_could_not_bring_back()
+    {
+        // Read from their own account: they will hold it in the new agency, where reinstating it would be a grant (R5, D37).
+        var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByIdAsync(creator.UserId.ToString());
+            Assert.True((await users.AddToRoleAsync(user!, RoleNames.Records)).Succeeded);
+        }
+        using var client = await host.SignedInAsync(creator);
+
+        var defaults = await JsonAsync(await client.GetAsync("/api/v1/agencies/setup-defaults"));
+        string? Kept(string key) => defaults.GetProperty("roles").EnumerateArray()
+            .Single(r => r.GetProperty("role").GetString() == key).GetProperty("notRetired").GetString();
+        Assert.StartsWith("You hold the ", Kept(RoleNames.Records), StringComparison.Ordinal);
+        Assert.Null(Kept(RoleNames.RecordsSupervisor));
+
+        var code = Code();
+        var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/agencies", new
+        {
+            name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago",
+            roles = new object[] { new { role = RoleNames.Records, retire = true } },
+        }), HttpStatusCode.BadRequest);
+        Assert.Equal(["Roles[0].Retire"], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        Assert.False(await AgencyExistsAsync(code));
     }
 
     [Fact]

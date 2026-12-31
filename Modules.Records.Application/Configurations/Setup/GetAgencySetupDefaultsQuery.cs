@@ -42,7 +42,7 @@ public sealed record AgencySetupRegionValue(string Key, string Title, string Val
 /// <param name="Role">Its key.</param>
 /// <param name="Name">The code's name for it, which it keeps unless the agency gives it another.</param>
 /// <param name="Description">What it is for, in plain words.</param>
-/// <param name="NotRetired">Why the new agency cannot start with it retired, for the state setup starts on; null when it can.</param>
+/// <param name="NotRetired">Why the new agency cannot start with it retired, for the state setup starts on and the person asking; null when it can.</param>
 public sealed record AgencySetupRole(string Role, string Name, string Description, string? NotRetired);
 
 /// <param name="FromRegion">
@@ -70,7 +70,8 @@ public sealed record AgencySetupDefaults(
     IReadOnlyList<SetupUnit> DefaultUnits,
     string UnitsStillToAdd);
 
-public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IAgencyDirectory agencies)
+public sealed class GetAgencySetupDefaultsHandler(
+    IApplicationDbContext db, ITenantProvider tenantProvider, IAgencyDirectory agencies, IUserAgencyRoles userRoles)
     : IRequestHandler<GetAgencySetupDefaultsQuery, AgencySetupDefaults>
 {
     private const string FirstAdministrator = "The agency's first administrator: add them on the Users page.";
@@ -99,6 +100,7 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
 
         var settings = await AgencySettings.ReadForNewAsync(db, jurisdictionId, state, cancellationToken);
         var start = settings.LayersByState();
+        var mine = userRoles.RolesOf(Guid.Empty, tenantProvider.GetUserId());
 
         var fields = AgencySetupChoices.Keys.Select(key =>
         {
@@ -148,7 +150,7 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
             FirstAdministrator,
             RoleNames.Agency.OrderBy(role => role != RoleNames.Admin).Select(role => new UserRoleOptionDto(role, RoleNames.DisplayName(role))).ToList(),
             RoleNames.Agency.Select(role => new AgencySetupRole(
-                role, RoleNames.DisplayName(role), PermissionCatalog.DescribeRole(role), AgencySetupStructure.NotRetired(role, settings))).ToList(),
+                role, RoleNames.DisplayName(role), PermissionCatalog.DescribeRole(role), AgencySetupStructure.NotRetired(role, settings, mine))).ToList(),
             AgencySetupStructure.DefaultUnits,
             Units);
     }

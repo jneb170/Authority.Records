@@ -83,6 +83,7 @@ public sealed class SetUpAgencyHandler(
     IAgencyDirectory agencies,
     IAgencyRolePermissions agencyRoles,
     IUserOrganization organization,
+    IUserAgencyRoles userRoles,
     FirstAdministratorAccount firstAdministrator,
     TimeProvider? time = null) : IRequestHandler<SetUpAgencyCommand, AgencySetUpResult>
 {
@@ -99,7 +100,9 @@ public sealed class SetUpAgencyHandler(
         // A setting's value follows the state, so only once the state is one.
         if (!failures.Any(f => f.PropertyName == nameof(SetUpAgencyCommand.State)))
             failures.AddRange(await AgencySetupStructure.RefusalsAsync(
-                dbContext, jurisdictionId, AgencyDefaults.StateOf(request.Choices), request.Roles, cancellationToken));
+                dbContext, jurisdictionId, AgencyDefaults.StateOf(request.Choices), request.Roles,
+                // Asked of no agency: the standing roles, which the caller holds in the new one once it makes them a member.
+                userRoles.RolesOf(Guid.Empty, tenantProvider.GetUserId()), cancellationToken));
         if (await agencies.IsCodeInUseAsync(jurisdictionId, code, cancellationToken))
             failures.Add(new ValidationFailure(nameof(SetUpAgencyCommand.Code), $"Another agency of the jurisdiction already uses the code {code}."));
         // Only once nothing else is wrong: a setup refused anyway must not say whether an address has an account, since asking

@@ -35,7 +35,7 @@ public static class AgencySetupApiEndpoints
                 + "the agency, active, with the caller as a member. No charges are loaded. Audited, under the new agency. "
                 + "roles, which may be left out, changes the default roles: each entry names one by its key, with the agency's name for it, or retire to "
                 + "start without it. A role left out keeps the code's name, and every role the code's permissions: setup makes no role and changes no permission. "
-                + "Admin is never retired, nor a role a setting names. units, which may be left out, creates up to 50 units at the top of the agency's structure, "
+                + "Admin is never retired, nor a role a setting names, nor one the caller holds that grants more than Admin does. units, which may be left out, creates up to 50 units at the top of the agency's structure, "
                 + "each with a name and a code of its own; nobody is put in them. A refusal is a 400 under the entry's place (Roles[2].Name, Units[0].Code). "
                 + "administrator, which may be left out, makes the agency's first administrator as POST /users would: a home "
                 + "agency of the new one, the Admin role and any other given (none that roles retires, and never one whose permissions the caller does not hold: 403), and a temporary password "

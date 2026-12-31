@@ -33,6 +33,7 @@ public sealed class AgencySetupFlowTests : IDisposable
     private readonly Directory _directory = new();
     private readonly Accounts _accounts;
     private readonly DefaultRoles _roles = new();
+    private readonly CallerRoles _mine = new();
 
     public AgencySetupFlowTests()
     {
@@ -107,7 +108,7 @@ public sealed class AgencySetupFlowTests : IDisposable
 
         AgencySetupDefaults defaults;
         await using (var db = CreateContext())
-            defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
+            defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory, _mine).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
         Assert.Equal(
             [
                 (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, RegionLock.None, true),
@@ -182,7 +183,7 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.All(rows, row => Assert.Equal((result.AgencyId, UserId), (row.AgencyId, row.UserId)));
         Assert.Contains(rows, row => row.Message.Contains("Deputy", StringComparison.Ordinal) && row.Message.Contains(RoleNames.Officer, StringComparison.Ordinal));
         Assert.Contains(rows, row => row.Message.Contains("Night Patrol", StringComparison.Ordinal));
-        Assert.Contains("Roles renamed: Officer, Analyst. Roles retired: Dispatcher, Analyst. 2 unit(s) created.",
+        Assert.Contains("2 unit(s) created. Roles retired: Dispatcher, Analyst. Roles renamed: Officer, Analyst.",
             Assert.Single(rows, row => row.Message.StartsWith("Agency South (S) set up from the defaults", StringComparison.Ordinal)).Message);
         // What the checks read of the agency before it had any of this is forgotten.
         Assert.Contains(result.AgencyId, _roles.Invalidated);
@@ -217,7 +218,7 @@ public sealed class AgencySetupFlowTests : IDisposable
         // What the wizard is told beforehand is the same.
         await using (var db = CreateContext())
         {
-            var defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
+            var defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory, _mine).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
             Assert.Equal(RoleNames.Agency, defaults.Roles.Select(r => r.Role));
             Assert.Equal([RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor], defaults.Roles.Where(r => r.NotRetired is not null).Select(r => r.Role));
             Assert.Equal(refused.Errors.First().ErrorMessage, defaults.Roles.Single(r => r.Role == RoleNames.Supervisor).NotRetired);
@@ -397,6 +398,52 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.Equal((AuditOutcomes.Failed, result.AgencyId), (row.Outcome, row.AgencyId!.Value));
     }
 
+    [Fact]
+    public async Task A_role_the_person_setting_up_holds_is_left_out_only_when_Admin_could_bring_it_back()
+    {
+        // They become a member, so they hold it in the new agency, and reinstating a held role is a grant (R5, D37): the agency's
+        // administrators must hold all it grants. Records, evidence and the custodian's roles grant what Admin does not.
+        _mine.Standing = [RoleNames.Admin, RoleNames.Dispatcher, RoleNames.Records, RoleNames.EvidenceTechnician];
+        SetUpAgencyCommand Retiring(params string[] roles) =>
+            new("Elm", "E", "TX", "America/Chicago", Roles: [.. roles.Select(role => new SetupRole(role, Retire: true))]);
+
+        var refused = await Assert.ThrowsAsync<ValidationException>(() =>
+            SetUpAsync(Retiring(RoleNames.Dispatcher, RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.EvidenceTechnician)));
+        Assert.Equal(["Roles[1].Retire", "Roles[3].Retire"], refused.Errors.Select(e => e.PropertyName));
+        Assert.All(refused.Errors, e => Assert.StartsWith("You hold the ", e.ErrorMessage, StringComparison.Ordinal));
+        Assert.Empty(_directory.Created);
+
+        await using (var db = CreateContext())
+        {
+            var defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory, _mine).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
+            Assert.Equal(
+                [RoleNames.Admin, RoleNames.Command, RoleNames.EvidenceTechnician, RoleNames.Records, RoleNames.Supervisor],
+                defaults.Roles.Where(r => r.NotRetired is not null).Select(r => r.Role).Order(StringComparer.Ordinal));
+        }
+
+        // Held, but Admin holds all of it; and one they do not hold, whatever it grants.
+        var result = await SetUpAsync(Retiring(RoleNames.Dispatcher, RoleNames.RecordsSupervisor));
+        Assert.Equal([RoleNames.Dispatcher, RoleNames.RecordsSupervisor], result.Structure.RolesRetired);
+    }
+
+    [Fact]
+    public async Task The_setup_row_keeps_the_unit_count_when_the_role_lists_run_past_its_length()
+    {
+        var named = RoleNames.Agency.Where(r => r != RoleNames.Admin).ToList();
+        var result = await SetUpAsync(new SetUpAgencyCommand(new string('N', SetUpAgencyCommand.MaxNameLength), "LONG", "TX", "America/Chicago",
+            Roles:
+            [
+                .. named.Select((role, i) => new SetupRole(role, $"Renamed {i}",
+                    Retire: role is not (RoleNames.Supervisor or RoleNames.Command))),
+            ],
+            Units: [new("Patrol")]));
+
+        await using var read = CreateContext();
+        var row = Assert.Single(await read.AuditLogReadModels.ToListAsync(),
+            r => r.Message.StartsWith("Agency N", StringComparison.Ordinal) && r.Message.Contains("set up from the defaults", StringComparison.Ordinal));
+        Assert.Contains("1 unit(s) created. Roles retired: ", row.Message);
+    }
+
     private static readonly SetUpAgencyCommand WithAdministrator = new("West Police", "WPD", "TX", "America/Chicago",
         Administrator: new FirstAdministrator("Dana", "Rivera", "dana.rivera@agency.example"));
 
@@ -418,7 +465,7 @@ public sealed class AgencySetupFlowTests : IDisposable
         var firstAdministrator = new FirstAdministratorAccount(_accounts, new UserAccountOpening(_accounts, _accounts, assignment), assignment,
             new LastAdministratorRule(_accounts, _roles, today, _directory, _accounts), _tenant, _accounts, new NoAuditIdentifierTokenizer(),
             NullLogger<FirstAdministratorAccount>.Instance);
-        return await new SetUpAgencyHandler(db, _tenant, _directory, _roles, today, firstAdministrator).Handle(command, CancellationToken.None);
+        return await new SetUpAgencyHandler(db, _tenant, _directory, _roles, today, _mine, firstAdministrator).Handle(command, CancellationToken.None);
     }
 
     private async Task<AgencyDefaultsResult?> ApplyAsync(ApplyAgencyDefaultsCommand command)
@@ -563,6 +610,18 @@ public sealed class AgencySetupFlowTests : IDisposable
         public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => throw new NotSupportedException();
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>The standing roles of the person setting up, which is all setup asks of them.</summary>
+    private sealed class CallerRoles : IUserAgencyRoles
+    {
+        public IReadOnlyList<string> Standing { get; set; } = [RoleNames.Admin];
+        public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId) => (agencyId, userId) == (Guid.Empty, UserId) ? Standing : [];
+        public IReadOnlyList<string> RolesOf(Guid agencyId, Guid userId, DateOnly on) => throw new NotSupportedException();
+        public IReadOnlyList<string> RolesForGood(Guid agencyId, Guid userId) => throw new NotSupportedException();
+        public IReadOnlyList<string> RolesNowOrLater(Guid agencyId, Guid userId) => throw new NotSupportedException();
+        public IReadOnlyDictionary<Guid, IReadOnlyList<string>> RolesOf(Guid agencyId, IReadOnlyCollection<Guid> userIds) => throw new NotSupportedException();
+        public IReadOnlyDictionary<Guid, IReadOnlyList<HeldRole>> HoldingsNowOrLater(Guid agencyId, IReadOnlyCollection<Guid> userIds) => throw new NotSupportedException();
     }
 
     private sealed class Today : IUserOrganization

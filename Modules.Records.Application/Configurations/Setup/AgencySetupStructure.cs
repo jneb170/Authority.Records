@@ -34,8 +34,8 @@ public sealed record SetupUnit(
 /// </summary>
 /// <remarks>
 /// For a new agency only: applying an existing agency's missing defaults, and the demo's reset, touch neither. Everything here is
-/// judged from the request alone (<see cref="SetupStructureRules"/>), but whether a setting names a role to be retired
-/// (<see cref="RefusalsAsync"/>).
+/// judged from the request alone (<see cref="SetupStructureRules"/>), but whether a role can be retired here: that a setting names it,
+/// or that the person setting the agency up holds it (<see cref="RefusalsAsync"/>).
 /// </remarks>
 internal static class AgencySetupStructure
 {
@@ -47,11 +47,13 @@ internal static class AgencySetupStructure
         SeedDefaultOrgUnitsHandler.Defaults.Select(unit => new SetupUnit(unit.Name, unit.Code)).ToList();
 
     /// <summary>
-    /// The refusals of the roles to retire that a setting names (R5), as the new agency will have the setting, since setup chooses none of
-    /// these: its default today, and its region's value should a region ever hold one. Keyed by the role's place in the request.
+    /// The refusals of the roles to retire that the new agency cannot start without (<see cref="NotRetired"/>): those a setting names, as the
+    /// new agency will have the setting, since setup chooses none of these (its default today, and its region's value should a region ever
+    /// hold one), and those of <paramref name="callerRoles"/> it could not bring back. Keyed by the role's place in the request.
     /// </summary>
     public static async Task<IReadOnlyList<ValidationFailure>> RefusalsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, StateProfile state, IReadOnlyList<SetupRole>? roles, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, StateProfile state, IReadOnlyList<SetupRole>? roles, IReadOnlyList<string> callerRoles,
+        CancellationToken cancellationToken)
     {
         if (roles is null || !roles.Any(r => r.Retire))
             return [];
@@ -59,7 +61,7 @@ internal static class AgencySetupStructure
         return roles
             .Select((role, i) => (role, i))
             .Where(x => x.role.Retire)
-            .Select(x => (x.i, Refusal: NotRetired(x.role.Role, start)))
+            .Select(x => (x.i, Refusal: NotRetired(x.role.Role, start, callerRoles)))
             .Where(x => x.Refusal is not null)
             .Select(x => new ValidationFailure($"{nameof(SetUpAgencyCommand.Roles)}[{x.i}].{nameof(SetupRole.Retire)}", x.Refusal))
             .ToList();
@@ -68,16 +70,24 @@ internal static class AgencySetupStructure
     /// <summary>
     /// Why an agency that starts with <paramref name="start"/> cannot retire <paramref name="role"/> while it is set up, or null when it can (R5).
     /// </summary>
-    public static string? NotRetired(string role, AgencySettings start)
+    /// <param name="callerRoles">The roles the person setting the agency up holds in every agency of theirs, so in this one too once it
+    /// makes them a member. Leaving out one of them is allowed, or whoever holds several could leave none of them out, but not one that
+    /// grants more than <c>Admin</c>'s default: reinstating a held role is a grant (R5, D37), which the agency's own administrators could
+    /// then not make.</param>
+    public static string? NotRetired(string role, AgencySettings start, IReadOnlyList<string> callerRoles)
     {
         if (role == RoleNames.Admin)
             return AgencyRoleWriter.AdminNotRetired;
         var settings = SettingsNamingRoles.ThatName(role, start);
-        return settings.Count == 0
-            ? null
-            : $"The {RoleNames.DisplayName(role)} role can't be retired yet: a new agency starts with it named by "
+        if (settings.Count > 0)
+            return $"The {RoleNames.DisplayName(role)} role can't be retired yet: a new agency starts with it named by "
                 + $"{string.Join(" and ", settings.Select(key => $"\"{SettingsCatalog.Get(key).Title}\""))}. "
                 + "Change that on the agency's settings page once it is set up, then retire the role on the Roles page.";
+        return callerRoles.Contains(role, StringComparer.Ordinal)
+            && RoleGrants.NotHeldBy(RoleGrants.Defaults(role), RoleGrants.Defaults(RoleNames.Admin)).Count > 0
+                ? $"You hold the {RoleNames.DisplayName(role)} role, so it can't be left out: it can do things the Admin role can't, "
+                    + "so the new agency's administrators could not bring it back."
+                : null;
     }
 
     /// <summary>

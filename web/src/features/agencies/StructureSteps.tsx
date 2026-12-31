@@ -151,8 +151,16 @@ function RoleLine({
 
 const addId = `${formId}-add-unit`;
 const removeId = (index: number) => `${fieldId(formId, `units.${index}`)}-remove`;
+const rowId = (index: number) => `${fieldId(formId, `units.${index}`)}-row`;
 
-export function UnitsStep({ defaults, control }: StepProps) {
+export function UnitsStep({
+  defaults,
+  control,
+  onRemoved,
+}: StepProps & {
+  /** A row was removed: what was wrong with another may no longer be. */
+  onRemoved: () => void;
+}) {
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'units' });
   const units = useWatch({ control, name: 'units' });
   const count = givenUnits(units).length;
@@ -187,6 +195,10 @@ export function UnitsStep({ defaults, control }: StepProps) {
           {fields.map((field, i) => (
             // By its place too: a React Aria button keeps the id it was made with, and the focus goes to it by its id.
             <li key={`${field.id} ${i}`} className={styles.unitRow} aria-label={unitLabel(i)}>
+              {/* Each box is named by its label and its row ("Name, Unit 2"): the labels alone are the same in every row. */}
+              <span id={rowId(i)} hidden>
+                {unitLabel(i)}
+              </span>
               {(['name', 'code'] as const).map((part) => (
                 <FormTextField
                   key={part}
@@ -194,6 +206,7 @@ export function UnitsStep({ defaults, control }: StepProps) {
                   name={`units.${i}.${part}`}
                   control={control}
                   label={part === 'name' ? 'Name' : 'Code'}
+                  aria-labelledby={rowId(i)}
                   isRequired={part === 'name'}
                   maxLength={part === 'name' ? limits.unitName : limits.unitCode}
                   onKeyDown={(e) => {
@@ -210,6 +223,7 @@ export function UnitsStep({ defaults, control }: StepProps) {
                 onPress={() => {
                   focusNext.current = fields.length === 1 ? addId : removeId(Math.min(i, fields.length - 2));
                   remove(i);
+                  onRemoved();
                 }}
               >
                 <Trash2 aria-hidden="true" />
