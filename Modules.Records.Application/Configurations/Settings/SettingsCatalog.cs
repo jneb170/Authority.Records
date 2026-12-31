@@ -2402,7 +2402,8 @@ public static class SettingsCatalog
             Area = SettingAreas.RecordsRetention,
             Title = "Retention band of each offense",
             Description = "Which band an incident's offenses put it in, by NIBRS Group A code, as Band=codes pairs separated by commas, for " +
-                          "example D=13B 13C,E=23C, or None. A is the gravest and E the least. An offense in no band is in A. A charge's " +
+                          "example D=13B 13C,E=23C, or None. A is the gravest and E the least. An offense in no band is in A, and so is every " +
+                          "Group B offense, which can't be listed. A charge's " +
                           "band comes from its level instead, and a report has the gravest of them all. An offense moved to a graver band " +
                           "counts there at once; one moved to a lesser band, 30 days after the change. Needs retention.approve as well.",
             Kind = SettingKind.Structured,

@@ -147,7 +147,7 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         return id;
     }
 
-    private async Task<Guid> CitationAsync(int endedDaysAgo, OffenseLevel? level, Guid? onIncident = null)
+    private async Task<Guid> CitationAsync(int endedDaysAgo, OffenseLevel? level, Guid? onIncident = null, bool concluded = true)
     {
         Guid id;
         await using (var db = CreateDb())
@@ -162,7 +162,8 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
             await db.SaveChangesAsync();
         }
         await EndedAsync<Citation>(id, endedDaysAgo);
-        await ConcludedAsync(InvolvementOwnerTypes.Citation, id, endedDaysAgo);
+        if (concluded)
+            await ConcludedAsync(InvolvementOwnerTypes.Citation, id, endedDaysAgo);
         return id;
     }
 
@@ -349,6 +350,39 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         ActWith(WithHolds);
         var told = await AskAsync(InvolvementOwnerTypes.Arrest, arrest);
         Assert.Equal(("NotYet", Today().AddDays(-40), "Arrest", "ProsecutionConcluded"), (told!.Standing, told.CountsFrom, told.CountsFromRecord, told.CountsFromEvent));
+    }
+
+    [Fact]
+    public async Task A_citation_whose_prosecution_nobody_recorded_as_over_is_kept()
+    {
+        await ScheduleAsync();
+        var citation = await CitationAsync(EightYears + 10, OffenseLevel.MisdemeanorUnspecified, concluded: false);
+        ActWith(WithHolds);
+        AssertKept(await AskAsync(InvolvementOwnerTypes.Citation, citation));
+        await ConcludedAsync(InvolvementOwnerTypes.Citation, citation, EightYears + 10);
+        Assert.Equal("PeriodEnded", (await AskAsync(InvolvementOwnerTypes.Citation, citation))!.Standing);
+    }
+
+    /// <summary>
+    /// A filing sent after the day its arrest's prosecution ended starts one again. It keeps the report also once the arrest is off it, when
+    /// nothing but the filing says so.
+    /// </summary>
+    [Fact]
+    public async Task A_filing_sent_after_its_prosecution_ended_keeps_the_report_with_or_without_the_arrest_on_it()
+    {
+        await ScheduleAsync();
+        var incident = await IncidentAsync(1000);
+        var arrest = await ArrestAsync(950, OffenseLevel.MisdemeanorUnspecified, incident, concluded: 945);
+        await FiledAsync(incident, arrest, sentDaysAgo: 940, caseClosedDaysAgo: 930);
+        ActWith(WithHolds);
+        AssertKept(await OfIncidentAsync(incident));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.IncidentArrestLinks.Where(l => l.ArrestId == arrest).ExecuteDeleteAsync());
+        AssertKept(await OfIncidentAsync(incident));
+
+        await ConcludedAsync(InvolvementOwnerTypes.Incident, incident, 100);
+        var told = await OfIncidentAsync(incident);
+        Assert.Equal(("NotYet", Today().AddDays(-100)), (told.Standing, told.CountsFrom));
     }
 
     /// <summary>
