@@ -227,6 +227,24 @@ public sealed class IncidentEntryTypeTests
     }
 
     [Theory]
+    [InlineData("I", "23D", EntryPatterns.DrugsOrWeapon, "35A")]
+    [InlineData("S", "35A", EntryPatterns.Theft, "23D")]
+    public void A_person_is_made_no_victim_of_a_crime_against_society_nor_society_of_another(string victimType, string was, string to, string code)
+    {
+        var incident = Draft(Type(to));
+        var old = incident.AddOffense(was, new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, old.Id, was, FilledAnswerKind.FromType, Context);
+        var victim = incident.AddVictim(
+            victimType == "I" ? NibrsTestIncident.Person([was]) : NibrsTestIncident.NonPerson(victimType, was), Context);
+
+        var change = incident.ChangeEntryType(Type(to), [old.Id], [code], incident.ContentVersion, Context);
+
+        Assert.Empty(victim.OffenseCodeList);
+        // And the lost connection is named.
+        Assert.Equal(["24"], Assert.Single(change.AnswersLeftBehind).Elements);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void An_offense_the_new_type_puts_on_again_keeps_its_own_answers_and_victims_whatever_the_order(bool reversed)

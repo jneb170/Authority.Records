@@ -6,6 +6,7 @@
 import type { Location } from '../../../api/lookups';
 import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
+import { drugInWords, isMeasured, isSeveral, weaponWords, type FoundWords } from './found';
 import { fraudWords, type FraudAnswers } from './fraud';
 import type { VehicleWords } from './stolenVehicle';
 
@@ -58,6 +59,8 @@ export interface SentenceEntries {
   /** A burglary's: whether they got in, and how. */
   gotIn?: '' | 'yes' | 'no';
   methodOfEntry?: MethodOfEntry;
+  /** What was found: drugs, drug equipment and weapons. */
+  found?: readonly FoundWords[];
   /** A fraud's: what kind it was. */
   kindOfFraud?: FraudAnswers['kindOfFraud'];
   /** A stolen vehicle's: the vehicle, whether they took it, and the day and the place it was found, if it was. */
@@ -391,6 +394,54 @@ export function stolenVehicleSentences(e: SentenceEntries): string[] {
   ];
 }
 
+/**
+ * The sentences of drugs or a weapon found, in order: the drugs and their equipment, with whom, where and when; then the weapons. Who had
+ * them is said by name only where the officer said so and one or more are named; the place and the time once. Nothing of what it was
+ * for, whose it was or how it was found: those are the officer's own words.
+ */
+export function foundSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  const found = e.found ?? [];
+  if (found.length === 0 || !place || !when) return suspectSentences(e);
+  const weapons = found.flatMap((f) => (f.kind === 'weapon' ? [f] : []));
+  const drugs = found.flatMap((f) => (f.kind === 'drug' ? [f] : []));
+  const hasEquipment = found.some((f) => f.kind === 'equipment');
+  const named = e.whoDidIt === 'known' ? e.suspects.filter((s) => !s.unidentified) : [];
+  const who =
+    named.length === 0
+      ? ''
+      : ` with ${named.some((s) => s.withheld) ? (named.length > 1 ? 'the suspects' : 'the suspect') : listed(named.map((s) => s.label))}`;
+  const sentence = (what: readonly string[], several: boolean, where: string) =>
+    `${upperFirst(listed(what))} ${what.length > 1 || several ? 'were' : 'was'} found${who}${where}.`;
+  const at = ` at ${place} ${when}`;
+  // A drug listed twice with no amount yet is said once; two amounts of one drug are two things.
+  const drugWords = drugs.map(drugInWords).filter((words, i, all) => isMeasured(drugs[i]) || all.indexOf(words) === i);
+  const first = [...drugWords, ...(hasEquipment ? ['drug equipment'] : [])];
+  // Two that read alike are counted: "2 handguns", not "a handgun and a handgun".
+  const alike = new Map<string, { code: string; named: string; count: number }>();
+  for (const w of weapons) {
+    const named_ = [w.make, w.model]
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .join(' ');
+    const key = `${weaponWords(w.code)}|${named_}`;
+    alike.set(key, { code: w.code, named: named_, count: (alike.get(key)?.count ?? 0) + 1 });
+  }
+  const second = [...alike.values()].map(({ code, named: name, count }) => {
+    const kind = weaponWords(code, count > 1);
+    const said = name ? `${name} (${kind})` : kind;
+    return count > 1 ? `${count} ${said}` : withArticle(said);
+  });
+  const severalOfOne = [...alike.values()].some((w) => w.count > 1);
+  return [
+    ...(first.length > 0 ? [sentence(first, drugs.some(isSeveral), at)] : []),
+    ...(second.length > 0 ? [sentence(second, severalOfOne, first.length > 0 ? '' : at)] : []),
+    // Who had it is said above; "named as the suspect" would say it twice.
+    ...(named.length > 0 ? [] : suspectSentences(e)),
+  ];
+}
+
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
@@ -400,6 +451,7 @@ export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   Burglary: burglarySentences,
   Fraud: fraudSentences,
   StolenVehicle: stolenVehicleSentences,
+  DrugsOrWeapon: foundSentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */
