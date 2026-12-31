@@ -730,7 +730,7 @@ test.describe('on a phone', () => {
     await page.getByRole('link', { name: /Assault or family violence/ }).tap();
     await expect(page.getByRole('heading', { level: 1, name: /Assault/ })).toBeVisible();
     await chooseIn('Is this family violence?', /^It may be/);
-    await chooseIn('What did they do?', /^A weapon/);
+    await chooseIn('What did they do?', /^Used or showed a weapon/);
     await expect(page.getByRole('region', { name: 'Family violence' })).toBeVisible();
     await expect(stateReport(page)).toContainText('(13A)');
     expect(await fits()).toBe(true);
