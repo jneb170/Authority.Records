@@ -330,8 +330,8 @@ public sealed class ReadToDecideCoverageTests
                 "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
             // The copy of a sealed record for somebody who is not a criminal justice agency (1.20 PR 7c-2, B12): what is read here is told to a custodian of records alone,
             // who finds the order and can open every record on it, and goes out of the agency only as said below.
-            ["CourtOrderRegister/CourtOrderPrivateCopyRecords.cs"] = (11,
-                "Which records are linked to those on the order, whoever may open them: how old everybody on them was, what the offenses were and whose they are, which "
+            ["CourtOrderRegister/CourtOrderPrivateCopyRecords.cs"] = (12,
+                "Which records are linked to those on the order, their protection orders and warrants among them, whoever may open them: how old everybody on them was, what the offenses were and whose they are, which "
                 + "decide who is left out of the paper or is there as a victim without a name; and the numbers of those records, withheld wherever a text says one. No value of a linked record goes out."),
             ["CourtOrderRegister/CourtOrderPrivateCopyPeople.cs"] = (6,
                 "Who is, or was, on those records, and whom another order hides: who is left out, and the names, births, telephone numbers and addresses withheld in the texts. The names of "

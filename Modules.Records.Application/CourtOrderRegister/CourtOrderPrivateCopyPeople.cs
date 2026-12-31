@@ -100,6 +100,14 @@ internal sealed partial class CourtOrderPrivateCopyPeople
     /// <summary>Somebody on one of the records: when they were on it, and how old somebody thought they were.</summary>
     private sealed record Appearance(Guid NameId, IReadOnlyList<DateTime?> On, int? EstimatedLow, int? EstimatedHigh);
 
+    /// <summary>What one of the records says of somebody by itself, beside their name record: the copy it made of them, or what was typed.</summary>
+    /// <param name="NameId">Whose it is; null where nothing says so.</param>
+    /// <param name="IsCertain">
+    /// The name record is the one it was made from. Otherwise it is whomever the record names now, and moving the record to another person leaves it as it was.
+    /// </param>
+    /// <param name="Said">When they were on that record, and how old somebody thought they were.</param>
+    private sealed record Description(Guid? NameId, bool IsCertain, Guid RecordId, ReleaseProtections.PersonFacts Facts, Appearance? Said = null);
+
     /// <summary>Reads who is on the order's records and decides each of them, or refuses the copy.</summary>
     /// <param name="records">Of <see cref="LinesOf"/> the order.</param>
     /// <exception cref="DomainException">
@@ -146,6 +154,11 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
             .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && reportIds.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
             .Select(x => new { x.InvolvementId, x.NameId, x.Pseudonym }).ToListAsync(cancellationToken);
+        // The number of the name record that the copy on an entry was made from.
+        var madeFrom = entries.Select(x => x.Snapshot).Concat(seen.Select(x => x.Snapshot)).OfType<ReportPersonSnapshot>().Select(s => s.SourceNameRecordNumber)
+            .Where(number => number != 0).Distinct().ToList();
+        var sources = await db.Names.AsNoTracking().ReadToDecide(access).Where(n => madeFrom.Contains(n.RecordNumber)).Select(n => new { n.RecordNumber, n.Id })
+            .ToDictionaryAsync(n => n.RecordNumber, n => n.Id, cancellationToken);
         var (hidden, nobodyKnows) = await HiddenByOrdersAsync(db, access, order, records, cancellationToken);
         if (nobodyKnows)
             throw new DomainException(CourtOrders.InspectionProtectedCode,
@@ -154,7 +167,8 @@ internal sealed partial class CourtOrderPrivateCopyPeople
 
         var nameIds = entries.Select(x => x.NameId).Concat(seen.Select(x => x.NameId).OfType<Guid>()).Concat(linked.Values.SelectMany(x => x))
             .Concat(copies.Values.Select(c => c.SourceNameId).OfType<Guid>()).Concat(records.NamedOnRecords)
-            .Concat(pseudonyms.Select(x => x.NameId)).Concat(hidden).Concat(lines.Select(l => l.PersonNameId!.Value)).Distinct().ToList();
+            .Concat(pseudonyms.Select(x => x.NameId)).Concat(hidden).Concat(sources.Values).Concat(records.OnPapers.Select(x => x.NameId))
+            .Concat(lines.Select(l => l.PersonNameId!.Value)).Distinct().ToList();
         var (names, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, nameIds, cancellationToken);
         Guid Person(Guid nameId) => survivorOf.GetValueOrDefault(nameId, nameId);
 
@@ -171,8 +185,35 @@ internal sealed partial class CourtOrderPrivateCopyPeople
             if (!records.PeopleOf(line, entries.Where(x => x.IsOn).Select(x => (x.OwnerId, x.NameId)).ToList()).Select(Person).Contains(subject))
                 throw NotTheirs();
 
-        // ---- When each of them was on a record, and how old they were ----
+        // ---- What the records themselves say of somebody ----
         var copyOf = copies.ToDictionary(c => c.Key, c => c.Value.SourceNameId ?? records.NameOn(c.Key));
+        Description Copied(ReportPersonSnapshot s, Guid? linkedTo, Guid recordId, Appearance said)
+        {
+            var isCertain = sources.TryGetValue(s.SourceNameRecordNumber, out var source);
+            return new Description(isCertain ? source : linkedTo, isCertain, recordId, new ReleaseProtections.PersonFacts(
+                [(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth], [s.Phone], s.Address is { } address ? [address] : [], []), said);
+        }
+        var descriptions = entries.Where(x => x.Snapshot is not null)
+            .Select(x => Copied(x.Snapshot!, x.NameId, x.OwnerId,
+                new Appearance(x.NameId, [x.InvolvedOn?.Date, .. records.DatesOf(x.OwnerId)], x.EstimatedAgeLow, x.EstimatedAgeHigh)))
+            .Concat(seen.Where(x => x.Snapshot is not null)
+                .Select(x => Copied(x.Snapshot!, x.NameId, x.Id, new Appearance(x.NameId ?? Guid.Empty, records.DatesOf(x.Id), x.EstimatedAgeLow, x.EstimatedAgeHigh))))
+            .Concat(copies.Select(c => new Description(copyOf[c.Key], c.Value.SourceNameId is not null, c.Key, new ReleaseProtections.PersonFacts(
+                [(c.Value.NameType, c.Value.LastOrBusinessName, c.Value.FirstName, c.Value.MiddleName)], [c.Value.DateOfBirth], [.. c.Value.Phones], c.Value.Addresses,
+                c.Value.LocationIds))))
+            .Concat(records.OnPapers.Select(x => new Description(
+                x.NameId, true, x.RecordId, new ReleaseProtections.PersonFacts(x.As is { } name ? [name] : [], [x.Born], x.Phones, x.Places, []))))
+            .ToList();
+        static ReleaseProtections.PersonFacts Recorded(ReleaseDecideReads.NameFacts name) => new(
+            [(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName), .. name.Aliases.Select(a => ((string?)name.NameType, (string?)a.Last, a.First, a.Middle))],
+            [name.DateOfBirth, .. name.OtherDatesOfBirth.Select(d => (DateTime?)d)], name.Phones, [], name.AddressLocationIds);
+        // By whose it is; under no id, what nobody can say that of.
+        var theirs = descriptions.ToLookup(d =>
+            d.NameId is { } id && names.TryGetValue(Person(id), out var name) && (d.IsCertain || Recorded(name).CanBe(d.Facts)) ? Person(id) : Guid.Empty);
+        var facts = names.Keys.Select(Person).Distinct().Where(names.ContainsKey).ToDictionary(person => person, person =>
+            theirs[person].Aggregate(Recorded(names[person]), (all, more) => all.And(more.Facts)));
+
+        // ---- When each of them was on a record, and how old they were ----
         var appearances = new List<Appearance>();
         appearances.AddRange(entries.Select(x => new Appearance(x.NameId, [x.InvolvedOn?.Date, .. records.DatesOf(x.OwnerId)], x.EstimatedAgeLow, x.EstimatedAgeHigh)));
         appearances.AddRange(seen.Where(x => x.NameId is not null)
@@ -181,25 +222,9 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         var listed = entries.Select(x => (x.OwnerId, Person(x.NameId))).ToHashSet();
         appearances.AddRange(linked.SelectMany(on => on.Value.Where(name => !listed.Contains((on.Key, Person(name))))
             .Select(name => new Appearance(name, records.DatesOf(on.Key), null, null))));
-        appearances.AddRange(copyOf.Where(c => c.Value is not null).Select(c => new Appearance(c.Value!.Value, records.DatesOf(c.Key), null, null)));
+        appearances.AddRange(theirs.Where(of => of.Key != Guid.Empty).SelectMany(of => of.Where(d => !listed.Contains((d.RecordId, of.Key)))
+            .Select(d => new Appearance(of.Key, d.Said?.On ?? records.DatesOf(d.RecordId), null, null))));
         var appearancesOf = appearances.ToLookup(x => Person(x.NameId));
-
-        var facts = names.Keys.Select(Person).Distinct().Where(names.ContainsKey).ToDictionary(person => person, person =>
-        {
-            var name = names[person];
-            var here = entries.Where(x => Person(x.NameId) == person).Select(x => x.Snapshot)
-                .Concat(seen.Where(x => x.NameId is { } id && Person(id) == person).Select(x => x.Snapshot)).OfType<ReportPersonSnapshot>().ToList();
-            var taken = copies.Where(c => copyOf[c.Key] is { } id && Person(id) == person).Select(c => c.Value).ToList();
-            return new ReleaseProtections.PersonFacts(
-                [(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName),
-                    .. name.Aliases.Select(a => ((string?)name.NameType, (string?)a.Last, a.First, a.Middle)),
-                    .. here.Select(s => ((string?)s.NameType, (string?)s.LastOrBusinessName, s.FirstName, s.MiddleName)),
-                    .. taken.Select(s => ((string?)s.NameType, (string?)s.LastOrBusinessName, s.FirstName, s.MiddleName))],
-                [name.DateOfBirth, .. name.OtherDatesOfBirth.Select(d => (DateTime?)d), .. here.Select(s => s.DateOfBirth), .. taken.Select(s => s.DateOfBirth)],
-                [.. name.Phones, .. here.Select(s => s.Phone), .. taken.SelectMany(s => s.Phones)],
-                [.. here.Select(s => s.Address).OfType<string>(), .. taken.SelectMany(s => s.Addresses)],
-                [.. name.AddressLocationIds, .. taken.SelectMany(s => s.LocationIds)]);
-        });
 
         // ---- Each of them ----
         var adultAge = Math.Max(settings.State.ChildVictimAge, settings.AdultCriminalAge);
@@ -207,32 +232,30 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         var isOn = entries.Where(x => x.IsOn).Select(x => x.NameId).Concat(seen.Select(x => x.NameId).OfType<Guid>()).Concat(records.NamedOnRecords)
             .Select(Person).ToHashSet();
         var parents = entries.Where(x => RoleOf(x.RoleId) == ParentRole).Select(x => Person(x.NameId)).ToHashSet();
-        var closed = await ClosedPeopleAsync(db, records, copyOf, names.Keys.ToList(), cancellationToken);
+        var (closed, closedRecords) = await ClosedPeopleAsync(db, records, copyOf, names.Keys.ToList(), cancellationToken);
         closed.UnionWith(hidden);
         var closedPeople = closed.Select(Person).ToHashSet();
         var saidUnderAge = records.SaidUnder(adultAge).Select(Person).ToHashSet();
         bool IsBusiness(Guid person) => ReleaseProtections.IsBusinessOnly(null, names[person]) && facts[person].Names.All(n => n.NameType == NameTypes.Business);
-        bool WasAdult(Guid person)
-        {
-            if (saidUnderAge.Contains(person))
-                return false;
-            var births = facts[person].Births;
-            var times = appearancesOf[person].ToList();
-            if (births.Any(b => b is not null))
-                return times.Count > 0 && times.All(t => ReleaseProtections.WasOfAge(births, t.On, null, null, adultAge));
-            // One estimate settles it for the person, where no other says otherwise.
-            var estimates = times.Where(t => t.EstimatedLow is not null || t.EstimatedHigh is not null).ToList();
-            return estimates.Count > 0 && estimates.All(t => ReleaseProtections.WasOfAge(births, t.On, t.EstimatedLow, t.EstimatedHigh, adultAge));
-        }
+        bool WasAdult(Guid person) => !saidUnderAge.Contains(person) && WasOfAge(facts[person].Births, appearancesOf[person].ToList(), adultAge);
 
         var relatives = records.Relatives;
+        // Left out for what they are, and not only for being on none of the records now: whoever is like them leads to them.
+        bool IsKept(Guid person) => closedPeople.Contains(person) || parents.Contains(person) || relatives.Any(r => r.IsNameOf(facts[person]))
+            || (!IsBusiness(person) && !WasAdult(person));
+        var kept = facts.Keys.Where(person => person != subject && IsKept(person)).ToHashSet();
         var standings = facts.Keys.ToDictionary(person => person, person =>
-            person == subject ? PrivateCopyStanding.Subject
-            : !isOn.Contains(person) || closedPeople.Contains(person) || parents.Contains(person) || relatives.Any(r => r.IsNameOf(facts[person])) ? PrivateCopyStanding.LeftOut
-            : !IsBusiness(person) && !WasAdult(person) ? PrivateCopyStanding.LeftOut
-            : PrivateCopyStanding.Named);
+            person == subject ? PrivateCopyStanding.Subject : !isOn.Contains(person) || kept.Contains(person) ? PrivateCopyStanding.LeftOut : PrivateCopyStanding.Named);
 
-        await LeaveOutWhoLeadsToThemAsync(db, standings, facts, subject, IsBusiness, cancellationToken);
+        // Whoever is no name record's: a relative who was only typed, whoever an arrest, a citation or a contact names without one, and whoever a copy was made of that the
+        // record no longer names. Withheld in every text, and leading to whoever is like them as anybody left out does, but for somebody who was of age on a record that is open.
+        // The person's own name, typed again, is theirs.
+        var nameless = theirs[Guid.Empty].Where(d => d.Facts.Names.All(n => n.NameType != NameTypes.Business)).ToList();
+        var leading = relatives.Select(r => r.Facts)
+            .Concat(nameless.Where(d => closedRecords.Contains(d.RecordId)
+                || !WasOfAge(d.Facts.Births, [d.Said ?? new Appearance(Guid.Empty, records.DatesOf(d.RecordId), null, null)], adultAge)).Select(d => d.Facts))
+            .Where(f => !f.HasNameOf(facts[subject])).ToList();
+        await LeaveOutWhoLeadsToThemAsync(db, standings, facts, kept, leading, subject, IsBusiness, cancellationToken);
 
         var pseudonymsOf = pseudonyms.SelectMany(x => new[] { (Guid?)x.NameId, entries.FirstOrDefault(e => e.Id == x.InvolvementId)?.NameId }.OfType<Guid>()
                 .Select(id => (Person: Person(id), x.Pseudonym))).Distinct().ToLookup(x => x.Person, x => x.Pseudonym);
@@ -240,7 +263,8 @@ internal sealed partial class CourtOrderPrivateCopyPeople
             throw new DomainException(CourtOrders.InspectionProtectedCode,
                 "The person whose record this is has a victim's pseudonym on a report linked to it, so no copy in their name can be made for somebody who is not a "
                 + "criminal justice agency.");
-        var victims = records.ConcealedVictims(entries.Where(x => IsVictimsRole(RoleOf(x.RoleId))).Select(x => (x.OwnerId, x.NameId))).Select(Person).ToHashSet();
+        var victims = records.ConcealedVictims(entries.Where(x => IsVictimsRole(RoleOf(x.RoleId))).Select(x => (x.OwnerId, x.NameId)),
+            entries.Where(x => !FamilyViolenceCall.IsSuspectRole(RoleOf(x.RoleId) ?? string.Empty)).Select(x => (x.OwnerId, x.NameId))).Select(Person).ToHashSet();
         foreach (var person in standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => s.Key).ToList())
             // Two pseudonyms, on two reports, would tell that they are one person.
             standings[person] = pseudonymsOf[person].Take(2).Count() == 1 ? PrivateCopyStanding.Pseudonym
@@ -253,14 +277,11 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         {
             Shown = s.Value == PrivateCopyStanding.Victim ? VictimLabel : pseudonymOf.GetValueOrDefault(s.Key),
         }).ToList();
-        // Somebody whose name is no name record's, who can then not be judged: the copy an arrest or a citation made, and a relative who was only typed.
-        withheld.AddRange(copies.Where(c => copyOf[c.Key] is not { } id || !facts.ContainsKey(Person(id))).Select(c => c.Value).Select(s =>
-            new ReleaseProtections.PersonFacts([(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth], [.. s.Phones], s.Addresses, s.LocationIds)));
-        withheld.AddRange(seen.Where(x => x.NameId is null).Select(x => x.Snapshot).OfType<ReportPersonSnapshot>().Select(s => new ReleaseProtections.PersonFacts(
-            [(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName)], [s.DateOfBirth], [s.Phone], s.Address is { } address ? [address] : [], [])));
-        withheld.AddRange(relatives.Select(r => r.Facts));
+        withheld.AddRange(relatives.Select(r => r.Facts).Concat(theirs[Guid.Empty].Select(d => d.Facts)).Select(f => f.HasNameOf(facts[subject]) ? f with { Names = [] } : f));
+        // The copy of a report lists its people, and no other kind of record's does.
+        var given = entries.Where(x => x.IsOn && lines.Any(l => l.RecordType == CourtOrders.IncidentRecord && l.RecordId == x.OwnerId)).Select(x => Person(x.NameId)).ToHashSet();
         var protections = await ReleaseProtections.ForPersonAsync(
-            db, withheld, standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => facts[s.Key]).ToList(), facts[subject],
+            db, withheld, standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => (facts[s.Key], given.Contains(s.Key))).ToList(), facts[subject],
             await records.OfficersAsync(db, cancellationToken),
             await records.NumbersAsync(db, access, names.Values.SelectMany(n => n.Numbers.Append(n.DriversLicenseNumber).Append(n.SocialSecurityNumber).Concat(n.Identifiers))
                 .Concat(copies.Values.SelectMany(c => c.Numbers.Append(c.DriversLicenseNumber).Append(c.SocialSecurityNumber))).OfType<string>(), cancellationToken),
@@ -302,46 +323,71 @@ internal sealed partial class CourtOrderPrivateCopyPeople
     /// Whoever would lead to somebody who is left out is left out too: who has a last name, a telephone number or an address of theirs, and then who has one of those of
     /// that person. A business is left out for a number or an address, or a last name in its name, and leads to nobody.
     /// </summary>
+    /// <param name="kept">Who is left out for what they are.</param>
+    /// <param name="leading">The same of people who have no name record.</param>
     private static async Task LeaveOutWhoLeadsToThemAsync(
-        IApplicationDbContext db, Dictionary<Guid, PrivateCopyStanding> standings, IReadOnlyDictionary<Guid, ReleaseProtections.PersonFacts> facts, Guid subject,
+        IApplicationDbContext db, Dictionary<Guid, PrivateCopyStanding> standings, IReadOnlyDictionary<Guid, ReleaseProtections.PersonFacts> facts,
+        IReadOnlySet<Guid> kept, IReadOnlyList<ReleaseProtections.PersonFacts> leading, Guid subject,
         Func<Guid, bool> isBusiness, CancellationToken cancellationToken)
     {
-        var streets = (await ReleaseDecideReads.StreetLinesAsync(db, db.Access, facts.Values.SelectMany(f => f.LocationIds).Distinct().ToList(), cancellationToken))
+        var streets = (await ReleaseDecideReads.StreetLinesAsync(
+                db, db.Access, facts.Values.Concat(leading).SelectMany(f => f.LocationIds).Distinct().ToList(), cancellationToken))
             .ToLookup(l => l.Id, l => PrintPseudonyms.NormaliseStreet(l.StreetLine));
-        var marks = facts.Where(f => f.Key != subject).ToDictionary(f => f.Key, f => (
-            Names: (isBusiness(f.Key)
-                ? f.Value.Names.SelectMany(n => PrintPseudonyms.Words(n.Last))
-                : f.Value.Names.SelectMany(n => PrintPseudonyms.AllWordsWithin(n.Last).Append(PrintPseudonyms.NameKey(n.Last ?? string.Empty)))).Where(w => w.Length > 1).ToHashSet(),
-            Ways: f.Value.Phones.Select(PrintPseudonyms.PhoneKey).OfType<string>().Select(phone => $"phone {phone}")
-                .Concat(f.Value.LocationIds.Select(id => $"place {id:N}")).Concat(f.Value.LocationIds.SelectMany(id => streets[id]).Select(line => $"street {line}"))
-                .Concat(f.Value.Addresses.SelectMany(AddressLines.Of).Select(line => $"street {PrintPseudonyms.NormaliseStreet(line)}")).ToHashSet()));
-        var leftOut = new Queue<Guid>(standings.Where(s => s.Value == PrivateCopyStanding.LeftOut && !isBusiness(s.Key)).Select(s => s.Key));
-        while (leftOut.TryDequeue(out var child))
+        (HashSet<string> Names, HashSet<string> Ways) MarksOf(ReleaseProtections.PersonFacts of, bool business)
+        {
+            var last = of.Names.Select(n => ReleaseProtections.FoldAccents(n.Last)).ToList();
+            return ((business ? last.SelectMany(PrintPseudonyms.Words) : last.SelectMany(n => PrintPseudonyms.AllWordsWithin(n).Append(PrintPseudonyms.NameKey(n ?? string.Empty))))
+                    .Where(w => w.Length > 1).ToHashSet(),
+                of.Phones.Select(PrintPseudonyms.PhoneKey).OfType<string>().Select(phone => $"phone {phone}")
+                    .Concat(of.LocationIds.Select(id => $"place {id:N}")).Concat(of.LocationIds.SelectMany(id => streets[id]).Select(line => $"street {line}"))
+                    .Concat(of.Addresses.SelectMany(AddressLines.Of).Select(line => $"street {PrintPseudonyms.NormaliseStreet(line)}")).ToHashSet());
+        }
+        var marks = facts.Where(f => f.Key != subject).ToDictionary(f => f.Key, f => MarksOf(f.Value, isBusiness(f.Key)));
+        var leftOut = new Queue<(HashSet<string> Names, HashSet<string> Ways)>(kept.Where(person => !isBusiness(person)).Select(person => marks[person])
+            .Concat(leading.Select(f => MarksOf(f, business: false))));
+        while (leftOut.TryDequeue(out var one))
             foreach (var (other, _) in standings.Where(s => s.Value == PrivateCopyStanding.Named).ToList())
-                if (marks[other].Names.Overlaps(marks[child].Names) || marks[other].Ways.Overlaps(marks[child].Ways))
+                if (marks[other].Names.Overlaps(one.Names) || marks[other].Ways.Overlaps(one.Ways))
                 {
                     standings[other] = PrivateCopyStanding.LeftOut;
                     if (!isBusiness(other))
-                        leftOut.Enqueue(other);
+                        leftOut.Enqueue(marks[other]);
                 }
+    }
+
+    /// <summary>
+    /// Whether somebody was certainly of <paramref name="age"/> on every day of every record they are on, by every date of birth there is. Where there is none, by what
+    /// the estimates say together: whoever looked at least nineteen in 2021 can have been sixteen in 2018. A record without a day settles nothing.
+    /// </summary>
+    private static bool WasOfAge(IReadOnlyCollection<DateTime?> births, IReadOnlyList<Appearance> times, int age)
+    {
+        if (times.Count == 0)
+            return false;
+        if (births.Any(b => b is not null))
+            return times.All(t => ReleaseProtections.WasOfAge(births, t.On, null, null, age));
+        // The last day they can have been born on, by each estimate: the least age, at the latest day it can have been made of.
+        var bornBy = times.Where(t => t.EstimatedLow is not null && t.On.Any(day => day is not null)).Select(t => t.On.Max()!.Value.AddYears(-t.EstimatedLow!.Value)).ToList();
+        return bornBy.Count > 0
+            && times.All(t => !(t.EstimatedHigh < age) && t.On.Any(day => day is not null) && t.On.All(day => day is null || bornBy.Max().AddYears(age) <= day));
     }
 
     /// <summary>
     /// Whose own matter is closed (B12 (2)): the person of a sealed, held or restricted arrest or citation beside the record, by what it says now and by the copy it made, and
     /// whoever's name record is closed itself.
     /// </summary>
-    private static async Task<HashSet<Guid>> ClosedPeopleAsync(
+    private static async Task<(HashSet<Guid> People, HashSet<Guid> Records)> ClosedPeopleAsync(
         IApplicationDbContext db, CourtOrderPrivateCopyRecords records, IReadOnlyDictionary<Guid, Guid?> copyOf, IReadOnlyList<Guid> nameIds, CancellationToken cancellationToken)
     {
         const int Closing = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed | RecordRestrictions.Juvenile);
         var beside = records.Arrests.Keys.Concat(records.Citations.Keys).Where(id => !records.Listed.Contains(id)).ToList();
         var marks = await ReleaseDecideReads.MarksAsync(db, beside, cancellationToken);
-        var people = marks.Where(m => (m.Value & Closing) != 0).SelectMany(m => new[] { records.NameOn(m.Key), copyOf.GetValueOrDefault(m.Key) }).OfType<Guid>().ToHashSet();
+        var closed = marks.Where(m => (m.Value & Closing) != 0).Select(m => m.Key).ToHashSet();
+        var people = closed.SelectMany(id => new[] { records.NameOn(id), copyOf.GetValueOrDefault(id) }).OfType<Guid>().ToHashSet();
         // Asked of name records on purpose: whatever closed the last record that names somebody closed their name.
         people.UnionWith(await db.RestrictedRecords.AsNoTracking()
             .Where(r => r.RecordType == CourtOrders.NameRecord && nameIds.Contains(r.RecordId) && (r.Restrictions & Closing) != 0)
             .Select(r => r.RecordId).ToListAsync(cancellationToken));
-        return people;
+        return (people, closed);
     }
 
     /// <summary>
@@ -352,8 +398,7 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         IApplicationDbContext db, RecordAccess access, CourtOrder order, CourtOrderPrivateCopyRecords records, CancellationToken cancellationToken)
     {
         var reports = records.Reports.Keys.ToList();
-        var asked = records.All.Concat(await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => reports.Contains(c.IncidentId)).Select(c => c.Id)
-            .ToListAsync(cancellationToken)).ToList();
+        var asked = records.All.Concat(records.TheirCases).ToList();
         var people = (await db.CourtOrders.AsNoTracking().ReadToDecide(access).WhereNotLifted().Where(o => o.Id != order.Id && o.Effect != CourtOrders.Inspect)
             .SelectMany(o => o.ScopeLines).Where(l => l.DoneAtUtc != null && l.EndedAs == null && l.PersonNameId != null && asked.Contains(l.RecordId))
             .Select(l => l.PersonNameId!.Value).Distinct().ToListAsync(cancellationToken)).ToHashSet();

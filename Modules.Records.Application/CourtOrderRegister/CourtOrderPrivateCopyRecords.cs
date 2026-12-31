@@ -11,6 +11,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Application.CourtOrderRegister;
 
@@ -23,13 +24,27 @@ internal sealed class CourtOrderPrivateCopyRecords
 {
     /// <summary>An arrest or a citation: whose it is now, when it was and what it was for.</summary>
     /// <param name="Codes">The NIBRS codes of each charge, an empty one for a charge with none.</param>
+    /// <param name="Reports">Every report it is or was on, or was made on.</param>
+    /// <param name="ShownOn">The reports it is on now, for a custodian who can open it; none for one who cannot.</param>
     /// <param name="FamilyViolence">What is said of each charge: that it is family violence, that it is not, or nothing.</param>
     internal sealed record PersonRecord(
-        Guid? NameId, DateTime On, bool IsDeleted, IReadOnlyList<Guid> Reports, IReadOnlyList<string> Codes, IReadOnlyList<bool?> FamilyViolence, IReadOnlyList<string?> Numbers);
+        Guid? NameId, DateTime On, bool IsDeleted, IReadOnlyList<Guid> Reports, IReadOnlyList<Guid> ShownOn, IReadOnlyList<string> Codes, IReadOnlyList<bool?> FamilyViolence,
+        IReadOnlyList<string?> Numbers);
 
+    /// <param name="HasUnnamedVictim">The crime report has a victim, a person, who is tied to nobody on the report.</param>
     internal sealed record ReportRecord(
-        DateTime? On, bool IsDeleted, IReadOnlyList<string> Codes, bool? FamilyViolence, IReadOnlyList<(Guid? NameId, string? Age)> Victims,
+        DateTime? On, bool IsDeleted, IReadOnlyList<string> Codes, bool? FamilyViolence, IReadOnlyList<(Guid? NameId, string? Age)> Victims, bool HasUnnamedVictim,
         IReadOnlyList<(Guid? NameId, string? Age)> Offenders, IReadOnlyList<string?> Numbers, string? CallNumber);
+
+    /// <summary>Whom a protection order or a warrant that goes with one of the records names, and what it says of them.</summary>
+    /// <param name="As">The name as the paper has it, where it has one.</param>
+    /// <param name="Places">Where they live, work or are in school.</param>
+    /// <param name="IsJuvenile">The paper is a juvenile's: the subject of the warrant, or the person whom the order restrains, was one when it was issued.</param>
+    /// <param name="IsProtected">A court protects them from somebody: a victim of family violence, of a sexual offense, of stalking or of trafficking.</param>
+    /// <param name="RecordId">The report, arrest or citation it goes with.</param>
+    internal sealed record PaperPerson(
+        Guid NameId, (string? NameType, string? Last, string? First, string? Middle)? As, DateTime? Born, IReadOnlyList<string?> Phones, IReadOnlyList<string> Places,
+        bool IsJuvenile, bool IsProtected, Guid RecordId);
 
     /// <summary>A relative of a child, or whoever took them home, whose name was only typed on the custody record of an arrest.</summary>
     internal sealed record Relative(IReadOnlySet<string> Words, ReleaseProtections.PersonFacts Facts)
@@ -44,13 +59,14 @@ internal sealed class CourtOrderPrivateCopyRecords
             if (words.Length == 0)
                 return null;
             var (first, middle) = (words.Length > 1 ? words[0] : null, words.Length > 2 ? string.Join(' ', words[1..^1]) : null);
-            return new Relative(PrintPseudonyms.Words(typed).ToHashSet(StringComparer.Ordinal),
+            return new Relative(PrintPseudonyms.Words(ReleaseProtections.FoldAccents(typed)).ToHashSet(StringComparer.Ordinal),
                 new ReleaseProtections.PersonFacts([(NameTypes.Person, words[^1], first, middle)], [], [], [], []));
         }
 
         /// <summary>The typed name has somebody's first and last name in it.</summary>
         public bool IsNameOf(ReleaseProtections.PersonFacts person) => person.Names.Any(n =>
-            PrintPseudonyms.Words(n.First).ToList() is { Count: > 0 } first && PrintPseudonyms.Words(n.Last).ToList() is { Count: > 0 } last && first.Concat(last).All(Words.Contains));
+            PrintPseudonyms.Words(ReleaseProtections.FoldAccents(n.First)).ToList() is { Count: > 0 } first
+            && PrintPseudonyms.Words(ReleaseProtections.FoldAccents(n.Last)).ToList() is { Count: > 0 } last && first.Concat(last).All(Words.Contains));
     }
 
     private CourtOrderPrivateCopyRecords() { }
@@ -72,6 +88,15 @@ internal sealed class CourtOrderPrivateCopyRecords
     private IReadOnlyList<Guid> DriversAndOwners { get; init; } = [];
 
     public required IReadOnlyList<Relative> Relatives { get; init; }
+
+    /// <summary>The people of the protection orders and the warrants that go with any of them: a child whom an order protects is on the order alone.</summary>
+    public required IReadOnlyList<PaperPerson> OnPapers { get; init; }
+
+    /// <summary>The cases of the reports, whether the order lists them or not.</summary>
+    public required IReadOnlyList<Guid> TheirCases { get; init; }
+
+    /// <summary>The numbers of those cases' filings, of the protection orders and of the warrants.</summary>
+    private IReadOnlyList<string?> PaperNumbers { get; init; } = [];
 
     public IEnumerable<Guid> All => Reports.Keys.Concat(Arrests.Keys).Concat(Citations.Keys).Concat(Contacts);
 
@@ -109,7 +134,7 @@ internal sealed class CourtOrderPrivateCopyRecords
                 .ToListAsync(cancellationToken)).ToList();
         var filings = await db.CaseFilings.AsNoTracking().IgnoreQueryFilters(deleted)
             .Where(f => f.AgencyId == access.AgencyId && (caseIds.Contains(f.CaseId) || reportIds.Contains(f.IncidentId)))
-            .Select(f => new { f.CaseId, f.ArrestId, f.DefendantNameId, IsGone = f.DiscardedAtUtc != null || f.IsDeleted }).ToListAsync(cancellationToken);
+            .Select(f => new { f.CaseId, f.ArrestId, f.DefendantNameId, f.ProsecutorCaseNumber, IsGone = f.DiscardedAtUtc != null || f.IsDeleted }).ToListAsync(cancellationToken);
         arrestIds = arrestIds.Union(filings.Select(f => f.ArrestId).OfType<Guid>())
             .Union(await db.IncidentArrestLinks.AsNoTracking().IgnoreQueryFilters(deleted).Where(l => reportIds.Contains(l.IncidentId)).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Union(await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => a.PrimaryIncidentId != null && reportIds.Contains(a.PrimaryIncidentId.Value))
@@ -122,9 +147,13 @@ internal sealed class CourtOrderPrivateCopyRecords
 
         // ---- What each was for ----
         var onReports = (await db.IncidentArrestLinks.AsNoTracking().IgnoreQueryFilters(deleted).Where(l => arrestIds.Contains(l.ArrestId))
-                .Select(l => new { RecordId = l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
+                .Select(l => new { RecordId = l.ArrestId, l.IncidentId, l.IsDeleted }).ToListAsync(cancellationToken))
             .Concat(await db.IncidentCitationLinks.AsNoTracking().IgnoreQueryFilters(deleted).Where(l => citationIds.Contains(l.CitationId))
-                .Select(l => new { RecordId = l.CitationId, l.IncidentId }).ToListAsync(cancellationToken)).ToLookup(l => l.RecordId, l => l.IncidentId);
+                .Select(l => new { RecordId = l.CitationId, l.IncidentId, l.IsDeleted }).ToListAsync(cancellationToken)).ToLookup(l => l.RecordId);
+        // Whom a custodian is offered as the person of a report comes from what they can open.
+        var opens = (await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken))
+            .Concat(await db.Citations.AsNoTracking().WhereVisibleTo(access).Where(c => citationIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
+        List<Guid> ShownOn(Guid recordId) => opens.Contains(recordId) ? onReports[recordId].Where(l => !l.IsDeleted).Select(l => l.IncidentId).Distinct().ToList() : [];
         var charges = (await db.ArrestChargeLinks.AsNoTracking().Where(l => arrestIds.Contains(l.ArrestId)).Select(l => new { RecordId = l.ArrestId, l.ChargeId, l.FamilyViolence })
                 .ToListAsync(cancellationToken))
             .Concat(await db.CitationChargeLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId))
@@ -160,6 +189,38 @@ internal sealed class CourtOrderPrivateCopyRecords
         var driversAndOwners = new List<Guid>();
         foreach (var (type, ids) in new[] { (InvolvementOwnerTypes.Incident, reportIds), (InvolvementOwnerTypes.Arrest, arrestIds), (InvolvementOwnerTypes.Citation, citationIds) })
             driversAndOwners.AddRange((await CourtOrderDriversAndOwners.OnAsync(db, access, type, ids, cancellationToken)).Select(x => x.NameId));
+
+        // ---- The papers that go with them ----
+        var theirCases = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => reportIds.Contains(c.IncidentId)).Select(c => new { c.Id, c.IncidentId })
+            .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var theirCaseIds = theirCases.Keys.ToList();
+        var warrants = await db.Warrants.AsNoTracking().ReadToDecide(access)
+            .Where(w => (w.IncidentId != null && reportIds.Contains(w.IncidentId.Value)) || (w.CitationId != null && citationIds.Contains(w.CitationId.Value))
+                || (w.CaseId != null && theirCaseIds.Contains(w.CaseId.Value)))
+            .Select(w => new
+            {
+                w.IncidentId, w.CitationId, w.CaseId, w.RecordNumber, w.WarrantNumber, w.CourtCaseNumber,
+                w.SubjectNameId, w.SubjectNameAsOnWarrant, w.SubjectDateOfBirthOnWarrant, w.SubjectIsJuvenile,
+            }).ToListAsync(cancellationToken);
+        var protections = await db.ProtectionOrders.AsNoTracking().ReadToDecide(access)
+            .Where(o => (o.IncidentId != null && reportIds.Contains(o.IncidentId.Value)) || (o.ArrestId != null && arrestIds.Contains(o.ArrestId.Value)))
+            .Select(o => new
+            {
+                o.IncidentId, o.ArrestId, o.RecordNumber, o.CourtCaseNumber, o.RestrainedStreet, o.RestrainedPersonIsJuvenile,
+                Parties = o.Parties.Select(x => new { x.Id, x.NameId, x.NameAsOnOrder, x.Role }).ToList(),
+                Contacts = o.ProtectedContacts.Select(x => new { x.PartyId, x.Street, x.Phone, x.WorkplaceName, x.WorkplaceStreet, x.ChildCareOrSchool }).ToList(),
+            }).ToListAsync(cancellationToken);
+        static (string? NameType, string? Last, string? First, string? Middle)? Typed(string? name) => Relative.Of(name) is { } person ? person.Facts.Names[0] : null;
+        var onPapers = warrants.Select(w => new PaperPerson(
+                w.SubjectNameId, Typed(w.SubjectNameAsOnWarrant), w.SubjectDateOfBirthOnWarrant?.ToDateTime(TimeOnly.MinValue), [], [], w.SubjectIsJuvenile, IsProtected: false,
+                w.IncidentId is { } on && reportIds.Contains(on) ? on : w.CitationId is { } citation && citationIds.Contains(citation) ? citation : theirCases[w.CaseId!.Value]))
+            .Concat(protections.SelectMany(o => o.Parties.Select(x => new PaperPerson(x.NameId, Typed(x.NameAsOnOrder), null,
+                [.. o.Contacts.Where(c => c.PartyId == x.Id).Select(c => c.Phone)],
+                [.. o.Contacts.Where(c => c.PartyId == x.Id).SelectMany(c => new[] { c.Street, c.WorkplaceName, c.WorkplaceStreet, c.ChildCareOrSchool })
+                    .Append(x.Role == ProtectionOrderPartyRole.Restrained ? o.RestrainedStreet : null).Where(place => !string.IsNullOrWhiteSpace(place)).OfType<string>()],
+                o.RestrainedPersonIsJuvenile && x.Role == ProtectionOrderPartyRole.Restrained, x.Role == ProtectionOrderPartyRole.Protected,
+                o.IncidentId is { } on && reportIds.Contains(on) ? on : o.ArrestId!.Value)))).ToList();
+
         var typed = await db.ArrestCustodies.AsNoTracking().Where(c => arrestIds.Contains(c.ArrestId) && (c.ParentName != null || c.ReleasedToName != null))
             .Select(c => new { c.ParentName, c.ReleasedToName }).ToListAsync(cancellationToken);
 
@@ -173,20 +234,30 @@ internal sealed class CourtOrderPrivateCopyRecords
                 SaidOf(r.Id).Contains(true) ? true : ConfidentialVictims.IsFamilyViolence(r.FamilyViolenceAnswer, r.TexasFamilyViolenceOverride,
                     r.Victims.Where(v => NibrsCodes.PersonVictimTypes.Contains(v.VictimType))
                         .Select(v => (IReadOnlyCollection<string>)NibrsCodeRules.Split(v.Relationships).Select(token => NibrsRelationship.Parse(token).Code).ToList()).ToList()),
-                r.Victims.Select(v => (v.NameId, v.Age)).ToList(), r.Offenders.Select(o => (o.NameId, o.Age)).ToList(),
+                r.Victims.Select(v => (v.NameId, v.Age)).ToList(), r.Victims.Any(v => v.NameId is null && NibrsCodes.PersonVictimTypes.Contains(v.VictimType)),
+                r.Offenders.Select(o => (o.NameId, o.Age)).ToList(),
                 [Text(r.RecordNumber), r.IncidentNum, r.LocalNum], r.CFSNum)),
             Arrests = arrests.ToDictionary(a => a.Id, a => new PersonRecord(a.NameId,
                 offenseDates.TryGetValue(a.Id, out var offense) && offense < a.ArrestedAt ? offense.Date : a.ArrestedAt.Date, a.IsDeleted,
-                onReports[a.Id].Concat(a.PrimaryIncidentId is { } made ? [made] : Array.Empty<Guid>()).Distinct().ToList(), CodesOf(a.Id).ToList(), SaidOf(a.Id),
+                onReports[a.Id].Select(l => l.IncidentId).Concat(a.PrimaryIncidentId is { } made ? [made] : Array.Empty<Guid>()).Distinct().ToList(), ShownOn(a.Id),
+                CodesOf(a.Id).ToList(), SaidOf(a.Id),
                 [Text(a.RecordNumber), a.ArrestNum])),
             Citations = citations.ToDictionary(c => c.Id, c => new PersonRecord(
-                c.DefendantNameId, c.IssueDate.Date, c.IsDeleted, onReports[c.Id].Distinct().ToList(), CodesOf(c.Id).ToList(), SaidOf(c.Id), [Text(c.RecordNumber), c.CitationNum])),
+                c.DefendantNameId, c.IssueDate.Date, c.IsDeleted, onReports[c.Id].Select(l => l.IncidentId).Distinct().ToList(), ShownOn(c.Id), CodesOf(c.Id).ToList(), SaidOf(c.Id),
+                [Text(c.RecordNumber), c.CitationNum])),
             Contacts = contacts.Select(c => c.Id).ToHashSet(),
             ContactDates = contacts.ToDictionary(c => c.Id, c => (DateTime?)TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(c.ContactedAtUtc, DateTimeKind.Utc), zone).Date),
             Cases = ofCases.ToDictionary(c => c.Id, c => (c.IncidentId,
                 (IReadOnlyList<Guid>)filings.Where(f => f.CaseId == c.Id && !f.IsGone).Select(f => f.DefendantNameId).Distinct().ToList())),
             DriversAndOwners = driversAndOwners,
             Relatives = typed.SelectMany(t => new[] { t.ParentName, t.ReleasedToName }).Select(Relative.Of).OfType<Relative>().ToList(),
+            OnPapers = onPapers,
+            TheirCases = theirCaseIds,
+            PaperNumbers =
+            [
+                .. filings.Select(f => f.ProsecutorCaseNumber), .. warrants.SelectMany(w => new[] { Text(w.RecordNumber), w.WarrantNumber, w.CourtCaseNumber }),
+                .. protections.SelectMany(o => new[] { Text(o.RecordNumber), o.CourtCaseNumber }),
+            ],
         };
     }
 
@@ -220,23 +291,28 @@ internal sealed class CourtOrderPrivateCopyRecords
         _ => [],
     };
 
-    /// <summary>The people a report has now; whoever was arrested or cited on it is one of them.</summary>
+    /// <summary>The people a report has now; whoever was arrested or cited on it is one of them, where the custodian can open that arrest or citation.</summary>
     private IEnumerable<Guid> OnReport(Guid reportId, IReadOnlyCollection<(Guid OwnerId, Guid NameId)> entries) =>
         entries.Where(x => x.OwnerId == reportId).Select(x => x.NameId)
             .Concat(Reports.TryGetValue(reportId, out var report) ? report.Offenders.Concat(report.Victims).Select(x => x.NameId).OfType<Guid>() : [])
-            .Concat(Arrests.Values.Concat(Citations.Values).Where(r => !r.IsDeleted && r.Reports.Contains(reportId)).Select(r => r.NameId).OfType<Guid>());
+            .Concat(Arrests.Values.Concat(Citations.Values).Where(r => !r.IsDeleted && r.ShownOn.Contains(reportId)).Select(r => r.NameId).OfType<Guid>());
 
-    /// <summary>Whoever the crime report says was, or can have been, under <paramref name="age"/>, whatever their name record says.</summary>
+    /// <summary>
+    /// Whoever the crime report says was, or can have been, under <paramref name="age"/>, or whose own warrant or protection order says they were a juvenile, whatever their
+    /// name record says.
+    /// </summary>
     public IEnumerable<Guid> SaidUnder(int age) => Reports.Values.SelectMany(r => r.Victims.Concat(r.Offenders))
-        .Where(x => x.NameId is not null && ExportJuveniles.ReportedAgeUnder(x.Age, age)).Select(x => x.NameId!.Value);
+        .Where(x => x.NameId is not null && ExportJuveniles.ReportedAgeUnder(x.Age, age)).Select(x => x.NameId!.Value)
+        .Concat(OnPapers.Where(x => x.IsJuvenile).Select(x => x.NameId));
 
     /// <summary>
     /// The victims whose name the law keeps from the public without their asking (<see cref="ConfidentialVictims"/>): of a report, with what its arrests were for,
     /// whoever is a victim on it or on one of those arrests; the same of an arrest or a citation that is on no report. What a citation on a report was for says nothing of
-    /// the report's victims.
+    /// the report's victims. And whoever a protection order protects, whatever they are on the report.
     /// </summary>
     /// <param name="victims">Whoever has a victim's part on one of the records, or can.</param>
-    public IEnumerable<Guid> ConcealedVictims(IEnumerable<(Guid RecordId, Guid NameId)> victims)
+    /// <param name="others">Whoever else is on one and is no suspect: one of them is the victim, where the crime report has one whom it ties to nobody.</param>
+    public IEnumerable<Guid> ConcealedVictims(IEnumerable<(Guid RecordId, Guid NameId)> victims, IEnumerable<(Guid RecordId, Guid NameId)> others)
     {
         var concealing = Reports.Where(r => Arrests.Values.Where(a => a.Reports.Contains(r.Key)).ToList() is var made
                 && ConfidentialVictims.AreConcealed([.. r.Value.Codes, .. made.SelectMany(a => a.Codes)],
@@ -246,8 +322,10 @@ internal sealed class CourtOrderPrivateCopyRecords
                 || (r.Value.Reports.Count == 0
                     && ConfidentialVictims.AreConcealed(r.Value.Codes, ConfidentialVictims.Together(hasReport: false, null, r.Value.FamilyViolence))))
             .Select(r => r.Key).ToHashSet();
-        return victims.Where(v => concealing.Contains(v.RecordId) || own.Contains(v.RecordId)).Select(v => v.NameId)
-            .Concat(Reports.Where(r => concealing.Contains(r.Key)).SelectMany(r => r.Value.Victims).Select(v => v.NameId).OfType<Guid>());
+        var unnamed = Reports.Where(r => concealing.Contains(r.Key) && r.Value.HasUnnamedVictim).Select(r => r.Key).ToHashSet();
+        return victims.Where(v => concealing.Contains(v.RecordId) || own.Contains(v.RecordId)).Concat(others.Where(x => unnamed.Contains(x.RecordId))).Select(v => v.NameId)
+            .Concat(Reports.Where(r => concealing.Contains(r.Key)).SelectMany(r => r.Value.Victims).Select(v => v.NameId).OfType<Guid>())
+            .Concat(OnPapers.Where(x => x.IsProtected).Select(x => x.NameId));
     }
 
     /// <summary>The officers who answer for one of the records, and may be named.</summary>
@@ -266,7 +344,7 @@ internal sealed class CourtOrderPrivateCopyRecords
         IApplicationDbContext db, RecordAccess access, IEnumerable<string> ofPeople, CancellationToken cancellationToken)
     {
         var (arrests, citations, reports) = (Arrests.Keys.ToList(), Citations.Keys.ToList(), Reports.Keys.ToList());
-        var (all, cases) = (All.ToList(), Cases.Keys.ToList());
+        var all = All.ToList();
         var numbers = new List<string?>(ofPeople);
         foreach (var t in await db.ArrestTrackings.AsNoTracking().Where(t => arrests.Contains(t.ArrestId))
                      .Select(t => new { t.BookingNumber, t.StateTrackingNumber, t.StateIdNumber, Suffixes = t.Suffixes.Select(s => s.Suffix).ToList() }).ToListAsync(cancellationToken))
@@ -287,22 +365,16 @@ internal sealed class CourtOrderPrivateCopyRecords
         var contacts = Contacts.ToList();
         numbers.AddRange((await db.FieldContacts.AsNoTracking().ReadToDecide(access).Where(c => contacts.Contains(c.Id)).Select(c => c.RecordNumber).ToListAsync(cancellationToken))
             .Select(Text));
-        numbers.AddRange((await db.Warrants.AsNoTracking().ReadToDecide(access)
-                .Where(w => (w.IncidentId != null && reports.Contains(w.IncidentId.Value)) || (w.CitationId != null && citations.Contains(w.CitationId.Value))
-                    || (w.CaseId != null && cases.Contains(w.CaseId.Value)))
-                .Select(w => new { w.RecordNumber, w.WarrantNumber, w.CourtCaseNumber }).ToListAsync(cancellationToken))
-            .SelectMany(w => new[] { Text(w.RecordNumber), w.WarrantNumber, w.CourtCaseNumber }));
-        numbers.AddRange((await db.ProtectionOrders.AsNoTracking().ReadToDecide(access)
-                .Where(o => (o.IncidentId != null && reports.Contains(o.IncidentId.Value)) || (o.ArrestId != null && arrests.Contains(o.ArrestId.Value)))
-                .Select(o => new { o.RecordNumber, o.CourtCaseNumber }).ToListAsync(cancellationToken))
-            .SelectMany(o => new[] { Text(o.RecordNumber), o.CourtCaseNumber }));
+        numbers.AddRange(PaperNumbers);
         numbers.AddRange(await db.EvidenceItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(i => i.AgencyId == access.AgencyId && all.Contains(i.OwnerId)).Select(i => i.TagNumber).ToListAsync(cancellationToken));
         numbers.AddRange((await db.CourtOrders.AsNoTracking().ReadToDecide(access).Where(o => o.ScopeLines.Any(l => all.Contains(l.RecordId)))
             .Select(o => new { o.Year, o.Number }).ToListAsync(cancellationToken)).Select(o => CourtOrders.FormatNumber(o.Year, o.Number)));
 
-        var stays = Reports.Where(r => Listed.Contains(r.Key)).SelectMany(r => r.Value.Numbers)
-            .Concat(Arrests.Concat(Citations).Where(r => Listed.Contains(r.Key)).SelectMany(r => r.Value.Numbers)).OfType<string>().Select(Key).ToHashSet(StringComparer.Ordinal);
+        // Reports, arrests and citations are each numbered from the same start: a number that a record beside these has as well does not stay for one of theirs.
+        IEnumerable<string> NumbersWhere(Func<Guid, bool> isOne) => Reports.Where(r => isOne(r.Key)).SelectMany(r => r.Value.Numbers)
+            .Concat(Arrests.Concat(Citations).Where(r => isOne(r.Key)).SelectMany(r => r.Value.Numbers)).OfType<string>().Select(Key);
+        var stays = NumbersWhere(Listed.Contains).Except(NumbersWhere(id => !Listed.Contains(id))).ToHashSet(StringComparer.Ordinal);
         List<Guid> others = [.. reports, .. arrests];
         var vehicles = await ReleaseDecideReads.VehicleNumbersAsync(db, access, others.FirstOrDefault(), others.Skip(1).ToList(), citations, cancellationToken);
         return numbers.OfType<string>().Where(n => !string.IsNullOrWhiteSpace(n)).DistinctBy(Key).Where(n => !stays.Contains(Key(n)))

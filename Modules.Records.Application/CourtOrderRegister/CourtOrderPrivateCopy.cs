@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -23,10 +24,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <param name="IsCityOnly">The text is a place's city, and the rest is not told.</param>
 internal sealed record PrivateCopyText(
     string Store, Guid RowId, string Field, string Text, IReadOnlyList<Guid> LineIds, IReadOnlyList<(string Table, Guid Id)> Records,
-    IReadOnlyList<(int Start, int End)>? Plain = null, bool IsCityOnly = false)
-{
-    public string Digest { get; } = CourtOrderTexts.Digest(Text);
-}
+    IReadOnlyList<(int Start, int End)>? Plain = null, bool IsCityOnly = false);
 
 /// <summary>
 /// What the copy of a sealed record for a person who is not a criminal justice agency is made of (roadmap 1.20 PR 7c-2; 3.3 D19, B12 (2)): who may be named on it, and
@@ -39,6 +37,7 @@ internal sealed class CourtOrderPrivateCopy
     private readonly CourtOrder _order;
     private readonly StateProfile _state;
     private readonly IReadOnlyDictionary<Guid, CourtOrderTextReview> _reviews;
+    private readonly Dictionary<PrivateCopyText, (IReadOnlyList<ReleaseSpan> Withheld, string Digest)> _read = new(ReferenceEqualityComparer.Instance);
 
     private CourtOrderPrivateCopy(
         CourtOrder order, StateProfile state, CourtOrderPrivateCopyPeople people, IReadOnlyList<PrivateCopyText> texts, IReadOnlyDictionary<Guid, CourtOrderTextReview> reviews) =>
@@ -65,15 +64,34 @@ internal sealed class CourtOrderPrivateCopy
     /// <summary>The last answer there is, one that no longer holds among them.</summary>
     public CourtOrderTextReview? LastAnswerTo(PrivateCopyText text) => _reviews.GetValueOrDefault(ItemIdOf(text));
 
-    /// <summary>What a custodian answered of the text as it is now; null while nobody has, and since it changed.</summary>
+    /// <summary>
+    /// What an answer holds for: the text, whom the copy is about and what was withheld in the text when it was read. Who is known to be a child, a victim or somebody
+    /// else's relative comes from the records, and a record can go or change: whoever answered saw a name withheld, and it is not printed on that answer once
+    /// nothing says any more that it is to be. The other way round the text is asked for again too, and what is withheld now is withheld all the same.
+    /// </summary>
+    public string DigestOf(PrivateCopyText text) => Read(text).Digest;
+
+    /// <summary>What a custodian answered of the text as it is now; null while nobody has, and since it changed, or what is withheld in it.</summary>
     public CourtOrderTextReview? AnswerTo(PrivateCopyText text) =>
-        LastAnswerTo(text) is { } last && CourtOrderTexts.InspectionDecisions.Contains(last.Decision) && last.Answers(_order.ScopeVersion, text.Digest) ? last : null;
+        LastAnswerTo(text) is { } last && CourtOrderTexts.InspectionDecisions.Contains(last.Decision) && last.Answers(_order.ScopeVersion, DigestOf(text)) ? last : null;
 
     /// <summary>How many texts of the line's record nobody has answered.</summary>
     public int WaitingOn(Guid lineId) => Texts.Count(t => t.LineIds.Contains(lineId) && AnswerTo(t) is null);
 
-    /// <summary>What is kept from every such reader in the text, whatever anybody answered. Found again each time: a child can be on the report since.</summary>
-    public IReadOnlyList<ReleaseSpan> WithheldIn(PrivateCopyText text) => People.Protections.WithheldIn(text.Text, _state, text.Plain);
+    /// <summary>What is kept from every such reader in the text, whatever anybody answered. Found again for each copy: a child can be on the report since.</summary>
+    public IReadOnlyList<ReleaseSpan> WithheldIn(PrivateCopyText text) => Read(text).Withheld;
+
+    private (IReadOnlyList<ReleaseSpan> Withheld, string Digest) Read(PrivateCopyText text)
+    {
+        if (_read.TryGetValue(text, out var read))
+            return read;
+        var withheld = People.Protections.WithheldIn(text.Text, _state, text.Plain);
+        // The text goes last, since it can hold anything, a line that looks like one of the others too.
+        var answered = new StringBuilder().Append(CultureInfo.InvariantCulture, $"{People.Subject:N}\n{withheld.Count}\n");
+        foreach (var span in withheld)
+            answered.Append(CultureInfo.InvariantCulture, $"{span.Start} {span.Length} {CourtOrderTexts.Digest(span.Replacement ?? string.Empty)}\n");
+        return _read[text] = (withheld, CourtOrderTexts.Digest(answered.Append(text.Text).ToString()));
+    }
 
     /// <summary>
     /// The text as the paper prints it: a victim's pseudonym, or that they are one, in brackets where their name was, and <see cref="CourtOrderTexts.Mark"/> in the
@@ -83,7 +101,7 @@ internal sealed class CourtOrderPrivateCopy
     public string? Printed(PrivateCopyText text)
     {
         var answer = AnswerTo(text) ?? throw new DomainException(CourtOrders.InspectionTextsCode,
-            "A text of this record has not been read for the copy, or changed since. Read every text and say what is printed of it first.");
+            "A text of this record has not been read for the copy, or changed since, or what is withheld in it did. Read every text and say what is printed of it first.");
         if (answer.Decision == CourtOrderTexts.PrintNone)
             return null;
         var marks = CourtOrderTexts.Read(answer.Spans)

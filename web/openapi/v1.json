@@ -11491,8 +11491,41 @@
         ],
         "type": "object"
       },
+      "CourtOrderInspectionCopyLineDto": {
+        "properties": {
+          "isPersonSaid": {
+            "type": "boolean"
+          },
+          "isReady": {
+            "type": "boolean"
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "textsWaiting": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "isPersonSaid",
+          "textsWaiting"
+        ],
+        "type": "object"
+      },
       "CourtOrderInspectionDto": {
         "properties": {
+          "copyLines": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderInspectionCopyLineDto"
+            },
+            "type": "array"
+          },
           "endsOn": {
             "format": "date",
             "type": "string"
@@ -11555,7 +11588,8 @@
           "releasedTo",
           "opened",
           "prints",
-          "leftOut"
+          "leftOut",
+          "copyLines"
         ],
         "type": "object"
       },

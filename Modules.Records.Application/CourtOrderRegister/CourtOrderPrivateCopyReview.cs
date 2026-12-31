@@ -45,11 +45,11 @@ public sealed record InspectionCopyPersonDto(Guid NameId, string Name, DateOnly?
 
 /// <param name="Lines">The places on the order's page of the lines that print it.</param>
 /// <param name="Store">The table and, in <paramref name="Field"/>, the column of the text: the screen names them in words.</param>
-/// <param name="Digest">Says which text was read: an answer about another is refused.</param>
+/// <param name="Digest">Says which text was read, about whom, and with what withheld: an answer about another is refused.</param>
 /// <param name="IsCityOnly">Somebody lives at this place who is left out or withheld: the copy gives its city and nothing else.</param>
 /// <param name="Withheld">What is kept from every such reader, whatever is answered.</param>
 /// <param name="LeftByAnotherOrder">A custodian left this text as it is beside a record that another order seals: it speaks of that order's person, or may.</param>
-/// <param name="Decision">One of <see cref="CourtOrderTexts.InspectionDecisions"/>; null while nobody has answered it, or since it changed.</param>
+/// <param name="Decision">One of <see cref="CourtOrderTexts.InspectionDecisions"/>; null while nobody has answered it, or since it or what is withheld in it changed.</param>
 /// <param name="AsPrinted">How the copy has it, as it was answered; null while it waits, and for one that is left off.</param>
 /// <param name="DecisionVersion">The last answer there is, one that no longer holds among them: a new one says that this is the one it replaces.</param>
 public sealed record InspectionCopyTextDto(
@@ -62,7 +62,7 @@ public sealed record InspectionCopySpanDto(int Start, int Length, string? Shown)
 
 /// <summary>
 /// Says what the copy prints of one text: the whole of it, the text without what is marked, or nothing. What is kept from every such reader is withheld whichever it is. The
-/// answer holds for the text that was read, and is asked for again when the text, the order's list of records or whose records they are changes.
+/// answer holds for the text that was read, and is asked for again when the text, what is withheld in it, the order's list of records or whose records they are changes.
 /// </summary>
 /// <param name="PersonNameId">Whom the copy was about when the text was read (<see cref="InspectionCopyReviewDto.PersonNameId"/>).</param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
@@ -161,6 +161,9 @@ public sealed class CourtOrderPrivateCopyReview(
             lines.SelectMany(l => beside[l.RecordId]).ToHashSet(), Unreadable, cancellationToken);
 
         var records = await CourtOrderPrivateCopyRecords.ReadAsync(db, access, lines, zones.GetTimeZone(agencyId), cancellationToken);
+        // The copy of a case has its report's text, and what is withheld in it tells of whoever is on the report's arrests and citations.
+        await PrintCourtOrderReturnPackageHandler.RequireLinkedAsync(db, currentUser, access,
+            records.Cases.Values.Select(c => (CourtOrders.IncidentRecord, c.Report)).ToList(), lines.SelectMany(l => beside[l.RecordId]).ToHashSet(), Unreadable, cancellationToken);
         var reports = records.Reports.Keys.Cast<Guid?>().ToList();
         var screen = (await ScreenPseudonyms.LoadAsync(db, currentUser, reports, cancellationToken)).For(reports);
         if (!screen.SeesTrueName && !screen.IsNothing)
@@ -203,7 +206,7 @@ public sealed class GetInspectionCopyReviewHandler(CourtOrderPrivateCopyReview r
         {
             var (last, answer) = (copy.LastAnswerTo(t), copy.AnswerTo(t));
             return new InspectionCopyTextDto(
-                copy.ItemIdOf(t), t.LineIds.Select(id => places[id]).Order().ToList(), t.Store, t.Field, t.Text, t.Digest, t.IsCityOnly,
+                copy.ItemIdOf(t), t.LineIds.Select(id => places[id]).Order().ToList(), t.Store, t.Field, t.Text, copy.DigestOf(t), t.IsCityOnly,
                 copy.WithheldIn(t).Select(s => new InspectionCopySpanDto(s.Start, s.Length, s.Replacement)).ToList(), leftElsewhere.Contains((t.Store, t.RowId, t.Field)),
                 answer?.Decision, CourtOrderTexts.Read(answer?.Spans) ?? [], answer is null ? null : copy.Printed(t), answer?.ReviewedByUserId, answer?.ReviewedAtUtc, last?.Version);
         }
@@ -255,8 +258,9 @@ public sealed class DecideInspectionCopyTextHandler(CourtOrderPrivateCopyReview 
             throw new DomainException(CourtOrderTexts.InvalidCode, "Whose record this is was corrected since you read the text. Read it again.");
         var text = copy.Texts.FirstOrDefault(t => copy.ItemIdOf(t) == request.ItemId)
                    ?? throw new DomainException(CourtOrderTexts.InvalidCode, "That text is not one this order waits for.");
-        if (!string.Equals(text.Digest, request.Digest, StringComparison.OrdinalIgnoreCase))
-            throw new DomainException(CourtOrderTexts.InvalidCode, "The text has changed since it was read. Read it again.");
+        var digest = copy.DigestOf(text);
+        if (!string.Equals(digest, request.Digest, StringComparison.OrdinalIgnoreCase))
+            throw new DomainException(CourtOrderTexts.InvalidCode, "The text has changed since it was read, or what is withheld in it has. Read it again.");
         var spans = CourtOrderTexts.TakesMarks(request.Decision) ? CourtOrderTexts.Normalize(text.Text, [.. request.Spans ?? []]) : [];
 
         // The order is read again and its version moves with the answer, as in CourtOrderTextReading.DecideAsync: a print, a close, a correction of whose record it is
@@ -272,7 +276,7 @@ public sealed class DecideInspectionCopyTextHandler(CourtOrderPrivateCopyReview 
         db.TouchConcurrencyToken(order);
         if (answer is null)
             db.CourtOrderTextReviews.Add(answer = new CourtOrderTextReview(order.Id, text.LineIds[0], text.Store, text.RowId, text.Field));
-        answer.Decide(text.LineIds[0], request.Decision, text.Digest, spans, order.ScopeVersion, tenant.GetUserId(), DateTime.UtcNow);
+        answer.Decide(text.LineIds[0], request.Decision, digest, spans, order.ScopeVersion, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
