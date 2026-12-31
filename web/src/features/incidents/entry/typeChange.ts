@@ -19,6 +19,7 @@ import {
   type CrimeAnswers,
   type StagedItem,
 } from './fills';
+import { foundDescriptions, foundRoleValues, isChargeOfNothingFound, kindsFound, type KindFound } from './found';
 import { entryPattern } from './patterns';
 import { isChargeOfAnother, isOtherVehicle, kindOfDescription, vehicleTheft } from './stolenVehicle';
 
@@ -26,9 +27,15 @@ export type TypeChangeResult = components['schemas']['IncidentEntryTypeChangeDto
 
 /**
  * What the dialog asks where the new type leaves it open: the kind of theft, assault or fraud, whether a theft was a robbery, and
- * whether whoever took a vehicle was ever allowed to use it.
+ * whether whoever took a vehicle was ever allowed to use it, and what was found.
  */
-export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'kindOfFraud' | 'force' | 'hadPermission'>;
+export type TypeAnswers = Pick<
+  CrimeAnswers,
+  'kindOfTheft' | 'whatTheyDid' | 'kindOfFraud' | 'force' | 'hadPermission'
+> & {
+  /** What was found, for a change to drugs or a weapon; left out until it is answered, and then the report's own say it. */
+  kindsFound?: readonly KindFound[] | undefined;
+};
 
 /** The type the report has now: all of it where the list for entry holds it, and its pattern alone where it does not. */
 export type TypeNow = Pick<EntryChoice, 'pattern'> & Partial<Pick<EntryChoice, 'putsChargeOn' | 'charges'>>;
@@ -54,6 +61,8 @@ export interface TypeChange {
   itemsOfAnotherKind: boolean;
   /** The same of what was damaged: the report has damaged items and, once it is another crime, no vandalism (290). */
   damageWithNoOffense: boolean;
+  /** And of what was seized: drugs on the report with no 35A, or drug equipment with no 35B, also on a change to drugs or a weapon. */
+  seizedWithNoOffense: boolean;
 }
 
 /** A property segment's type of loss 7, Stolen. */
@@ -91,6 +100,34 @@ const vehicleKindOf = (items: readonly StagedItem[]) => {
   return kindOfDescription(all.find(isMotorVehicle) ?? all.find(isOtherVehicle) ?? '');
 };
 
+/** A thing of that kind, as the rules read one: which kinds there are is all a change of type asks. */
+const foundOfKind = (kind: KindFound): StagedItem => ({
+  ref: kind,
+  descriptionCode: kind === 'weapon' ? '' : foundDescriptions[kind],
+  descriptionLabel: '',
+  make: '',
+  model: '',
+  color: '',
+  value: '',
+  attached: false,
+  ...(kind === 'drug' && { drug: { typeId: '', typeCode: '', measurementId: '', measurementCode: '', amount: '' } }),
+  ...(kind === 'weapon' && { weapon: '90' }),
+});
+
+/** What the report already says was found: seized drugs and drug equipment, and the offenses of each kind. */
+export const kindsOnReport = (nibrs: Pick<IncidentNibrs, 'offenses' | 'property'>): KindFound[] => {
+  const seized = (nibrs.property?.segments ?? [])
+    .filter((s) => s.lossType === foundRoleValues.seized)
+    .flatMap((s) => s.descriptions.map((d) => d.code));
+  return kindsFound
+    .filter(
+      (k) =>
+        nibrs.offenses.some((o) => o.offenseCode === k.offense) ||
+        (k.id !== 'weapon' && seized.includes(foundDescriptions[k.id])),
+    )
+    .map((k) => k.id);
+};
+
 /** Whether a charge on the report is of another offense for the state report (E3): its codes are known, and none is this crime's. */
 const isOutside = (charge: IncidentNibrs['charges'][number], crime: Crime) =>
   (charge.mappedCodeCount > 0 || charge.groupACandidates.length > 0) &&
@@ -106,9 +143,14 @@ export function typeChange(
   const items = itemsOf(nibrs);
   const vehicleKind = vehicleKindOf(items);
   const own = to.putsChargeOn ? to.charges[0] : undefined;
-  // A stolen trailer takes no motor vehicle's charge, as on the entry page.
-  const charge =
-    own && crime === 'StolenVehicle' && isChargeOfAnother(own, { vehicleKind, ownMotor: '' }) ? undefined : own;
+  const { kindsFound: saidFound, ...said_ } = asked;
+  const found = (saidFound ?? kindsOnReport(nibrs)).map(foundOfKind);
+  // A stolen trailer takes no motor vehicle's charge, and a weapon no drug's, as on the entry page.
+  const isOfAnother =
+    own !== undefined &&
+    ((crime === 'StolenVehicle' && isChargeOfAnother(own, { vehicleKind, ownMotor: '' })) ||
+      (crime === 'DrugsOrWeapon' && isChargeOfNothingFound(own, { found })));
+  const charge = isOfAnother ? undefined : own;
   const typesOwn = (chargeId: string) => (nibrs.filledChargeIds ?? []).includes(chargeId);
   const [removed, kept] = [nibrs.charges, nibrs.charges].map((all, at) =>
     all.filter((c) => (typesOwn(c.chargeId) && c.chargeId !== charge?.id) === (at === 0)),
@@ -121,7 +163,8 @@ export function typeChange(
 
   const answers = {
     ...noCrimeAnswers,
-    ...asked,
+    ...said_,
+    found,
     items,
     anythingTaken: items.length > 0 ? 'yes' : '',
     vehicleKind,
@@ -156,7 +199,9 @@ export function typeChange(
       ? isMotorVehicle(item.descriptionCode)
       : isTheft(offenseCode) || isPatternOffense(offenseCode, 'Burglary')
         ? itemGoesWith(item.descriptionCode, [offenseCode])
-        : !isPatternOffense(offenseCode, 'Assault') && !isPatternOffense(offenseCode, 'Vandalism');
+        : !isPatternOffense(offenseCode, 'Assault') &&
+          !isPatternOffense(offenseCode, 'Vandalism') &&
+          !isPatternOffense(offenseCode, 'DrugsOrWeapon');
   const after = [...codes, ...keptOffenses.map((o) => o.offenseCode)];
   const damaged = (nibrs.property?.segments ?? []).some((s) => s.lossType === damagedLoss && s.descriptions.length > 0);
   return {
@@ -183,6 +228,11 @@ export function typeChange(
       crime !== 'Vandalism' &&
       damaged &&
       !keptOffenses.some((o) => isPatternOffense(o.offenseCode, 'Vandalism')),
+    seizedWithNoOffense:
+      crime !== undefined &&
+      kindsOnReport({ offenses: [], property: nibrs.property }).some(
+        (kind) => !after.includes(kindsFound.find((k) => k.id === kind)?.offense ?? ''),
+      ),
   };
 }
 

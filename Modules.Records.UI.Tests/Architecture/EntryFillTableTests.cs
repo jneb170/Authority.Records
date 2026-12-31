@@ -71,7 +71,7 @@ public sealed partial class EntryFillTableTests
 
         // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary, 23D, 23F, 23H, 240 and every fraud but a benefit claim (26D)
         // ask about cargo theft.
-        string[] filed = ["220", "290", .. theft, "240", .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.Fraud).OffenseCodes];
+        string[] filed = ["220", "290", .. theft, "240", .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.DrugsOrWeapon).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.Fraud).OffenseCodes];
         Assert.Equal(filed.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
 
         // Each uses property, so "nothing taken" may be answered None on any.
@@ -192,7 +192,7 @@ public sealed partial class EntryFillTableTests
 
         // "Online" (error 205): on these offenses of the pages, and on no theft, burglary or assault with a weapon or a blow.
         Assert.Equal([NibrsCodes.CyberspaceLocationType], rows["place-online"].Values);
-        string[] filed = [.. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, "220", "240", "290", .. EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, .. pattern.OffenseCodes];
+        string[] filed = [.. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, "220", "240", "290", .. EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.DrugsOrWeapon).OffenseCodes, .. pattern.OffenseCodes];
         Assert.Equal(filed.Where(NibrsOffenseFields.AllowsCyberspace), ListOf("onlineOffenses"));
 
         // Error 390 refuses a fraud no kind of item, so the page offers them all, those named first being kinds the state has.
@@ -242,6 +242,78 @@ public sealed partial class EntryFillTableTests
             (VehicleTypes.Aircraft, "Aircraft"), (VehicleTypes.Boat, "Watercraft"), ("yes", "Other Motor Vehicle"), ("no", "Other"),
         ];
         Assert.All(means, m => Assert.Contains(m.Meaning, descriptions[kinds.Single(k => k.Kind == m.Kind).Item], StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Drugs or a weapon found (roadmap 4.13, entry by type, PR 12b): each kind on the list is one of the pattern's offenses, with an
+    /// item that offense takes, society as its victim, and an answer to what they were doing that the state takes for it.
+    /// </summary>
+    [Fact]
+    public void What_was_found_is_the_offense_the_item_and_the_answers_the_server_takes()
+    {
+        var offenses = EntryPatterns.Get(EntryPatterns.DrugsOrWeapon).OffenseCodes;
+        var source = Source("found.ts");
+        var kinds = KindLine().Matches(source).ToDictionary(m => m.Groups["id"].Value, m => m.Groups["offense"].Value);
+        Assert.Equal(offenses, kinds.Values);
+        Assert.Contains("Drug/Narcotic", NibrsOffenses.Find(kinds["drug"])!.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Drug Equipment", NibrsOffenses.Find(kinds["equipment"])!.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Weapon", NibrsOffenses.Find(kinds["weapon"])!.Name, StringComparison.OrdinalIgnoreCase);
+
+        var rows = Rows().ToDictionary(r => r.Id);
+        Assert.Equal(offenses, rows["found-offense"].Values);
+        Assert.Equal(offenses, rows["victim-found"].Values);
+        // Every one of them is a crime against society, whose victim is of that type and no other.
+        Assert.Equal([NibrsCodes.VictimSociety], rows["victim-society"].Values);
+        Assert.Contains("Society", NibrsCodes.VictimType.Codes.Single(c => c.Code == "S").Meaning, StringComparison.OrdinalIgnoreCase);
+        Assert.All(offenses, code => Assert.Equal("Society", NibrsOffenses.Find(code)!.CrimeAgainst));
+
+        // Drugs and their equipment are items of the state report; a weapon is not, so its role is one the report does not count.
+        Assert.Equal([true, true, false], offenses.Select(NibrsOffenseFields.UsesProperty));
+        Assert.Contains("seized: '" + NibrsCodes.LossSeized + "', evidence: 'EVIDENCE'", source, StringComparison.Ordinal);
+        var descriptions = NibrsCodes.PropertyDescription.Codes.ToDictionary(c => c.Code, c => c.Meaning);
+        var found = Regex.Match(source, @"foundDescriptions = \{ drug: '(?<drug>\d+)', equipment: '(?<equipment>\d+)' \}");
+        Assert.Equal(NibrsCodes.PropertyDrugs, found.Groups["drug"].Value);
+        Assert.Contains("Narcotic Equipment", descriptions[found.Groups["equipment"].Value], StringComparison.OrdinalIgnoreCase);
+
+        // The weapons, each with the item it is.
+        var weapons = Regex.Matches(source, @"\{ code: '(?<code>\d+)', label: '(?<label>[^']+)', description: '(?<item>\d+)'")
+            .Select(m => (Code: m.Groups["code"].Value, Label: m.Groups["label"].Value, Item: m.Groups["item"].Value)).ToList();
+        Assert.Equal(rows["weapon-found"].Values, weapons.Select(w => w.Code));
+        Assert.True(NibrsOffenseFields.UsesWeapons("520"));
+        (string Code, string Meaning, string Item)[] means =
+        [
+            ("12", "Handgun", "Firearms"), ("13", "Rifle", "Firearms"), ("14", "Shotgun", "Firearms"), ("15", "Other Firearm", "Firearms"),
+            ("11", "Firearm", "Firearms"), ("20", "Knife", "Weapons"), ("30", "Blunt", "Weapons"), ("60", "Explosives", "Explosives"), ("90", "Other", "Weapons"),
+        ];
+        Assert.Equal(means.Length, weapons.Count);
+        Assert.All(means, m =>
+        {
+            Assert.Contains(m.Meaning, NibrsCodes.WeaponForce.Codes.Single(c => c.Code == m.Code).Meaning, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(m.Item, descriptions[weapons.Single(w => w.Code == m.Code).Item], StringComparison.OrdinalIgnoreCase);
+        });
+
+        // What they were doing: each answer is one the state takes for each of the three, and at most as many as it takes. It is the
+        // officer's own, so neither the page nor the server ever lists it as filled in.
+        var doing = Regex.Matches(source, @"\{ code: '(?<code>[A-Z])', label: ").Select(m => m.Groups["code"].Value).ToList();
+        Assert.Equal(["P", "U", "D", "T", "B", "C", "O", "E"], doing);
+        Assert.All(offenses, code =>
+        {
+            Assert.True(NibrsOffenseFields.RequiresCriminalActivity(code));
+            Assert.Empty(doing.Except(NibrsOffenseFields.CriminalActivities(code).Select(c => c.Code)));
+        });
+        Assert.Contains("mostCodes = 3;", source, StringComparison.Ordinal);
+        Assert.Null(FilledAnswerRules.Find("12"));
+        Assert.DoesNotContain(rows.Values, r => r.Answer == "12");
+
+        // The measure of an amount nobody knows, and the kind of drug the page leaves out.
+        Assert.Contains("Not Reported", NibrsCodes.DrugMeasurement.Codes.Single(c => c.Code == "XX").Meaning, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Over 3", NibrsCodes.DrugType.Codes.Single(c => c.Code == "X").Meaning, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("notMeasured = 'XX'", source, StringComparison.Ordinal);
+        Assert.Contains("overThreeKinds = 'X'", source, StringComparison.Ordinal);
+        // "Number of plants" is offered for the drugs the save takes it for (error 367).
+        Assert.Contains($"plantsMeasure = '{NibrsCodes.MeasurementPlants}'", source, StringComparison.Ordinal);
+        var plants = Regex.Match(source, @"plantDrugs: readonly string\[\] = \[(?<codes>[^\]]*)\]").Groups["codes"].Value;
+        Assert.Equal(NibrsCodes.PlantDrugTypes.Order(), Regex.Matches(plants, "[A-Z]").Select(m => m.Value).Order());
     }
 
     /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>

@@ -165,7 +165,7 @@ public sealed partial class Incident
     /// What the officer answered on an offense that goes is carried to the offense that replaces it, where that offense asks
     /// the same question: to the same code where the new type puts it on again, and otherwise the first removed to the first put
     /// on, the second to the second. Carried, it is still the officer's own and is not listed. The victims connected to it are connected to the one that replaces it, as when an offense is
-    /// reclassified. An answer the entry page filled in on the removed offense goes with it. One of the officer's that no
+    /// reclassified, but not where it can have no victim of their type: society for a person, or the other way round. An answer the entry page filled in on the removed offense goes with it. One of the officer's that no
     /// offense takes over goes too, and the answer names it (<see cref="IncidentEntryTypeChange.AnswersLeftBehind"/>).
     /// </para>
     /// </summary>
@@ -235,7 +235,7 @@ public sealed partial class Incident
             var offense = AddOffense(code, carried.Details, context);
             if (carried.PropertyLoss is not null)
                 offense.SetPropertyLoss(carried.PropertyLoss, carried.DrugTypesNotSeized);
-            foreach (var victim in replaced?.Victims ?? [])
+            foreach (var victim in replaced?.VictimsOf(code) ?? [])
                 victim.ConnectOffenseCode(code);
             NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, context);
             added.Add(offense);
@@ -254,7 +254,7 @@ public sealed partial class Incident
             var isTakenOver = takenOverBy.TryGetValue(leaver.OffenseId, out var by);
             var carried = isTakenOver ? leaver.Answers.AskedBy(by!) : OfficersOffenseAnswers.None;
             var left = leaver.Answers.Elements().Except(carried.Elements(), StringComparer.Ordinal).ToList();
-            if (!isTakenOver && leaver.Victims.Count > 0)
+            if (leaver.Victims.Count > (isTakenOver ? leaver.VictimsOf(by!).Count : 0))
                 left.Add(VictimConnectionElement);
             if (left.Count > 0)
                 leftBehind.Add(new IncidentAnswersLeftBehind(leaver.OffenseId, leaver.OffenseCode, left));
@@ -275,7 +275,20 @@ public sealed partial class Incident
     private const string VictimConnectionElement = "24";
 
     /// <summary>An offense a change of type takes off, as it was: the officer's answers on it and the victims connected to it.</summary>
-    private sealed record LeavingOffense(Guid OffenseId, string OffenseCode, OfficersOffenseAnswers Answers, IReadOnlyList<IncidentVictim> Victims);
+    private sealed record LeavingOffense(Guid OffenseId, string OffenseCode, OfficersOffenseAnswers Answers, IReadOnlyList<IncidentVictim> Victims)
+    {
+        /// <summary>
+        /// Those of its victims the offense in its place can have: society alone is the victim of a crime against society (error 465)
+        /// and of no other (464, 467). One with no type yet goes along, and so does everyone where the same offense is put on again.
+        /// </summary>
+        public IReadOnlyList<IncidentVictim> VictimsOf(string code)
+        {
+            var againstSociety = NibrsOffenses.Find(code)?.CrimeAgainst == "Society";
+            return code == OffenseCode
+                ? Victims
+                : [.. Victims.Where(v => string.IsNullOrEmpty(v.VictimType) || (v.VictimType == NibrsCodes.VictimSociety) == againstSociety)];
+        }
+    }
 
     /// <summary>
     /// What the officer answered on an offense (E10, E13): each answer of its segment that is set and is not listed as filled

@@ -506,7 +506,7 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [4.13-pr12a](4.13-pr12a.md) | second part: a stolen vehicle and fraud on the entry page | M | Opus `high` | none | 4.13 PR 12a, first part |
+| [4.13-pr12b](4.13-pr12b.md) | second part: the four reports of no crime on the entry page | M | Opus `high` | none | 4.13 PR 12b, first part |
 
 ### Post-MVP items 11, 12, 14 and 17
 

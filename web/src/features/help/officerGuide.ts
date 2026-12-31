@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary**, **Theft**, **Burglary**, **Stolen vehicle**, **Vandalism**, **Fraud or identity theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report a stolen vehicle”, “Report vandalism”, “Report a fraud or identity theft” and “Report an assault”.',
+        '**Vehicle burglary**, **Theft**, **Burglary**, **Stolen vehicle**, **Vandalism**, **Drugs or weapon found**, **Fraud or identity theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report a stolen vehicle”, “Report vandalism”, “Report drugs or a weapon”, “Report a fraud or identity theft” and “Report an assault”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -284,6 +284,31 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'report-drugs-or-a-weapon',
+      title: 'Report drugs or a weapon',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words:
+        'drug narcotics marijuana cocaine meth paraphernalia pipe possession dealing gun handgun knife unlawful carrying seized',
+      intro:
+        'One page holds the whole report. Each thing you list fills in its part of the state report, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Drugs or weapon found**.',
+        'Under **What was found**, choose **Add a drug**, **Add drug equipment** or **Add a weapon**, and fill in what it asks. List each thing.',
+        'Not weighed yet? Tick **Amount not known yet**, and add the amount on the report later.',
+        'Answer **What were they doing with it?** under the list, for the drugs, the equipment and the weapon.',
+        'Under **Who**, add who had it as the suspect, and answer **Do we know who had it?**',
+        'Enter **When it was found**, and choose the **Location**.',
+        'Check **For the state report**, and answer the question about bias.',
+        'Add why you were there and why you searched to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'After the save, choose **Add the arrest** or **Take the evidence in** to go on. A report sent for review takes an arrest once its review is decided.',
+        'Another offense on the same stop, such as an assault, is added in the NIBRS part after the first save. So is a drug that was not seized.',
+      ],
+    },
+    {
       id: 'report-an-assault',
       title: 'Report an assault',
       topic: 'reports',
@@ -305,7 +330,7 @@ export const officerGuide: Guide = {
       notes: [
         'An officer assaulted on duty: add them as the victim. Then choose their kind of victim in the NIBRS part after the first save.',
         'Photographs, an arrest and the victim’s choice of a pseudonym are added after the first save.',
-        'On a theft, a burglary, a vehicle burglary, a stolen vehicle, a fraud or vandalism, **Family violence** is under **Not on this report**.',
+        'On a theft, a burglary, a vehicle burglary, a stolen vehicle, drugs or a weapon, a fraud or vandalism, **Family violence** is under **Not on this report**.',
       ],
     },
     {
