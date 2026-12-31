@@ -17,97 +17,11 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// The copy of a sealed record for a person who is not a criminal justice agency (roadmap 1.20 PR 7c-2; decision D19 and amendment B12 (2) of
 /// <c>Documents/specs/3.3-sealing-and-expunction.md</c>): who may be named on it, what is withheld in its texts, and a custodian's review of every text.
 /// </summary>
-public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
+public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
 {
-    private const string Inspector = "Calloway Thistlewood, petitioner";
-
-    /// <summary>The person whose record it is was fifteen.</summary>
-    private static readonly DateTime Born = new(DateTime.UtcNow.Year - 15, 1, 4);
-
-    private static DateTime Occurred => DateTime.UtcNow.Date.AddDays(-31).AddHours(18);
-
-    public CourtOrderPrivateCopyTests() => AsCustodian();
-
-    // ---- The scene ----
-
-    /// <summary>A juvenile arrested on a report of the offense, whose texts say nothing of anybody.</summary>
-    private async Task<Record> SceneAsync(string offense = "220")
-    {
-        var r = await ArrestAsync(born: Born);
-        await OfAsync(r.IncidentId, offense);
-        return r;
-    }
-
-    private async Task OfAsync(Guid incidentId, string offense, string description = "Entry through the back window.")
-    {
-        await PlantAsync("IncidentOffenses", ("IncidentId", incidentId), ("OffenseCode", offense));
-        await using var db = CreateDb();
-        await db.Incidents.Where(i => i.Id == incidentId)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, Occurred).SetProperty(i => i.Description, description));
-    }
-
-    private Task<long> TellArrestAsync(Guid arrestId, string content, string title = "Custody") =>
-        Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, title, content));
-
-    // ---- The order ----
-
-    private async Task<Guid> OrderAsync(CourtOrderInspectionInput inspection, params (string Type, Guid Id)[] records)
-    {
-        var orderId = (await Send(new LogCourtOrderCommand(
-            CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, null,
-            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail, Inspection: inspection))).Id;
-        foreach (var (type, id) in records)
-        {
-            await SealAsync(type == CourtOrders.CaseRecord ? CourtOrders.IncidentRecord : type, type == CourtOrders.CaseRecord ? await ReportOfAsync(id) : id);
-            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Inspect));
-        }
-        return orderId;
-    }
-
-    private new Task<Guid> OrderAsync(params (string Type, Guid Id)[] records) =>
-        OrderAsync(new CourtOrderInspectionInput(CourtOrderKinds.TexasNamedPerson, Inspector, "Personal review", Today.AddDays(30)), records);
-
-    private async Task<Guid> ReportOfAsync(Guid caseId)
-    {
-        await using var db = CreateDb();
-        return await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId).Select(c => c.IncidentId).SingleAsync();
-    }
-
-    private Task<InspectionCopyReviewDto> ReviewAsync(Guid orderId) => Send(new GetInspectionCopyReviewQuery(orderId));
-
-    private async Task SayAsync(Guid orderId, Guid nameId)
-    {
-        foreach (var line in (await ReviewAsync(orderId)).Lines)
-            await Send(new NameInspectionLinePersonCommand(orderId, null, line.LineId, nameId));
-    }
-
-    /// <summary>An order on these records, all of them said to be this person's.</summary>
-    private async Task<Guid> SaidAsync(Guid nameId, params (string Type, Guid Id)[] records)
-    {
-        var orderId = await OrderAsync(records);
-        await SayAsync(orderId, nameId);
-        return orderId;
-    }
-
-    private static DecideInspectionCopyTextCommand Answer(
-        Guid orderId, InspectionCopyReviewDto review, InspectionCopyTextDto text, string decision, params CourtOrderTextSpan[] marks) =>
-        new(orderId, review.ScopeVersion, review.PersonNameId!.Value, text.ItemId, text.Digest, text.DecisionVersion, decision, marks);
-
-    /// <summary>Answers that every text which waits is printed whole, and gives the copy's texts as it prints them.</summary>
-    private async Task<IReadOnlyList<InspectionCopyTextDto>> AllWholeAsync(Guid orderId)
-    {
-        var review = await ReviewAsync(orderId);
-        Assert.Equal((null, null), (review.RefusalCode, review.Refusal));
-        foreach (var text in review.Texts.Where(t => t.Decision is null))
-            await Send(Answer(orderId, review, text, CourtOrderTexts.PrintWhole));
-        return (await ReviewAsync(orderId)).Texts;
-    }
-
     /// <summary>What the copy of the arrest prints of the one narrative on it, answered as printed whole.</summary>
     private async Task<string> PrintedAsync(Record r) =>
         (await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId)))).Single(t => t.Field == "Content").AsPrinted!;
-
-    private static async Task<string> CodeAsync(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 
     /// <summary>What the second half of the copy is made of, as the paper will read it.</summary>
     private async Task<CourtOrderPrivateCopy> CopyAsync(Guid orderId)
@@ -120,10 +34,6 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
 
     private async Task<IReadOnlyList<PrivateCopyPerson>> PeopleAsync(Record r) =>
         (await CopyAsync(await SaidAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId)))).People.On(r.IncidentId);
-
-    private Task<Guid> AdultAsync(string last, string first, string? phone = null) => CreateNameAsync(last, first, new DateTime(1979, 9, 1), phone: phone);
-
-    private Task<Guid> ChildAsync(string last, string first, string? phone = null) => CreateNameAsync(last, first, Born.AddDays(90), phone: phone);
 
     // ---- Whose record it is ----
 
@@ -161,18 +71,6 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
         Assert.Equal([(true, 2, false), (true, 1, false)], (await GetAsync(orderId)).Inspection!.CopyLines.Select(l => (l.IsPersonSaid, l.TextsWaiting ?? -1, l.IsReady)));
         await AllWholeAsync(orderId);
         Assert.All((await GetAsync(orderId)).Inspection!.CopyLines, l => Assert.True(l.IsReady));
-    }
-
-    [Fact]
-    public async Task The_paper_itself_is_refused_until_the_system_makes_it_though_everything_is_answered()
-    {
-        var r = await SceneAsync();
-        var orderId = await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId));
-        await AllWholeAsync(orderId);
-        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
-
-        var line = (await GetAsync(orderId)).ScopeLines.Single().Id;
-        Assert.Equal(PrintSealedRecordForInspectionHandler.PrivateCopyCode, await CodeAsync(() => Send(new PrintSealedRecordForInspectionCommand(orderId, line))));
     }
 
     [Fact]

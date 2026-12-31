@@ -5,6 +5,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -23,6 +24,8 @@ internal sealed class CitationReportBuilder(
 {
     /// <summary>The mark of an issued citation that lacks something the law requires: its own form prints "DRAFT - NOT VALID" (#196).</summary>
     public const string NeedsCorrection = "NOT VALID";
+
+    internal static string? WatermarkOf(CitationDto citation) => !citation.IsIssued ? "DRAFT" : citation.NeedsCorrection ? NeedsCorrection : null;
 
     public async Task<RecordReportBody> BuildAsync(Guid citationId, CancellationToken cancellationToken)
     {
@@ -138,7 +141,7 @@ internal sealed class CitationReportBuilder(
                     $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList()),
             AttachmentPrintSection.Build(files, p, pseudonyms),
         ];
-        return new RecordReportBody(null, "Citation", c.Id, c.RecordNumber, "Citation", $"Citation {number}", !c.IsIssued ? "DRAFT" : c.NeedsCorrection ? NeedsCorrection : null, built,
+        return new RecordReportBody(null, "Citation", c.Id, c.RecordNumber, "Citation", $"Citation {number}", WatermarkOf(c), built,
             built.Select(s => s.Code).Where(code => code != PrintSections.Front).ToList(), [], juvenile, files.Count,
             FilesWithheld: files.Any(f => f.Withheld));
 

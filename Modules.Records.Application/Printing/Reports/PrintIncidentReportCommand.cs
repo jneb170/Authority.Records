@@ -436,13 +436,15 @@ internal sealed class IncidentReportBuilder(
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         return new RecordReportBody(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber, "Incident report", $"Incident {number}",
-            incident.IsVoided ? "VOID"
-                : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
-                : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
-                    or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
-                : null,
-            built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, AlsoNames: evidenceNamed);
+            WatermarkOf(incident), built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, AlsoNames: evidenceNamed);
     }
+
+    /// <summary>What stands across every page of a report that is void, or that nobody has approved as it is.</summary>
+    internal static string? WatermarkOf(IncidentDto incident) =>
+        incident.IsVoided ? "VOID"
+        : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
+        : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
+        : null;
 
     /// <summary>What the property section says beside the evidence tags (roadmap 1.11).</summary>
     internal const string EvidenceNote = "Evidence: the tag, and where it stood when this was printed, of each item taken into evidence on this report that the printing person may see.";

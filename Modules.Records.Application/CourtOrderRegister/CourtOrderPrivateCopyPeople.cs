@@ -56,17 +56,39 @@ internal sealed partial class CourtOrderPrivateCopyPeople
     private readonly IReadOnlyDictionary<Guid, string> _pseudonyms;
     private readonly IReadOnlyDictionary<Guid, ReleaseDecideReads.NameFacts> _names;
     private readonly ILookup<Guid, (Guid Person, string? Role, string Label)> _onRecord;
+    private readonly IReadOnlyList<DateTime?> _births;
+    private readonly ILookup<Guid, (DateTime? On, int? Low, int? High)> _subjectOn;
 
     private CourtOrderPrivateCopyPeople(
         Guid subject, ReleaseProtections protections, IReadOnlyDictionary<Guid, Guid> survivorOf, IReadOnlyDictionary<Guid, PrivateCopyStanding> standings,
         IReadOnlyDictionary<Guid, string> pseudonyms, IReadOnlyDictionary<Guid, ReleaseDecideReads.NameFacts> names,
-        ILookup<Guid, (Guid Person, string? Role, string Label)> onRecord)
+        ILookup<Guid, (Guid Person, string? Role, string Label)> onRecord, IReadOnlyList<DateTime?> births, ILookup<Guid, (DateTime? On, int? Low, int? High)> subjectOn)
     {
         (Subject, Protections, _survivorOf, _standings, _pseudonyms, _names, _onRecord) = (subject, protections, survivorOf, standings, pseudonyms, names, onRecord);
+        (_births, _subjectOn) = (births, subjectOn);
     }
 
     /// <summary>The name record of the person every line is about, after merges.</summary>
     public Guid Subject { get; }
+
+    /// <summary>The person's name as their name record has it now, which is how a custodian picked them.</summary>
+    public string SubjectName => DisplayName(_names[Subject]);
+
+    public DateTime? SubjectBirth => _names[Subject].DateOfBirth;
+
+    /// <summary>
+    /// Whether the person was, or can have been, under <paramref name="age"/> on one of their own records, by every date of birth there is of them, and where there is none by
+    /// how old they looked on it. It marks the paper as a juvenile's, for them and for nobody else on the record.
+    /// </summary>
+    /// <param name="on">The days the record says it was. One that is not known settles nothing.</param>
+    public bool SubjectMayBeUnder(int age, Guid recordId, IReadOnlyCollection<DateTime?> on)
+    {
+        var seen = _subjectOn[recordId].ToList();
+        var days = on.Concat(seen.Where(x => x.On is not null).Select(x => x.On)).ToList();
+        return _births.Any(b => b is not null) || seen.Count == 0
+            ? !ReleaseProtections.WasOfAge(_births, days, null, null, age)
+            : seen.Any(x => !ReleaseProtections.WasOfAge(_births, days, x.Low, x.High, age));
+    }
 
     /// <summary>What a text withholds, whoever answered what of it.</summary>
     public ReleaseProtections Protections { get; }
@@ -83,12 +105,15 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         .Select(x => StandingOf(x.Person) switch
         {
             PrivateCopyStanding.Subject or PrivateCopyStanding.Named when _names.GetValueOrDefault(x.Person) is { } name =>
-                new PrivateCopyPerson(x.Label, GetReportPersonsHandler.DisplayName(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName)),
+                new PrivateCopyPerson(x.Label, DisplayName(name)),
             PrivateCopyStanding.Pseudonym when IsVictimsRole(x.Role) => new PrivateCopyPerson(x.Label, _pseudonyms.GetValueOrDefault(x.Person)),
             PrivateCopyStanding.Victim when IsVictimsRole(x.Role) => new PrivateCopyPerson(VictimLabel, null),
             _ => null,
         })
         .OfType<PrivateCopyPerson>().OrderBy(x => x.Role, StringComparer.Ordinal).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
+
+    private static string DisplayName(ReleaseDecideReads.NameFacts name) =>
+        GetReportPersonsHandler.DisplayName(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName);
 
     /// <summary>
     /// A role that says somebody was a victim, or that can: a dead or a missing person of such an offense is one, and what a role an agency added says is not known.
@@ -288,7 +313,8 @@ internal sealed partial class CourtOrderPrivateCopyPeople
             cancellationToken);
 
         return new CourtOrderPrivateCopyPeople(subject, protections, survivorOf, standings, pseudonymOf, names,
-            entries.Where(x => x.IsOn).ToLookup(x => x.OwnerId, x => (Person(x.NameId), RoleOf(x.RoleId), roles.GetValueOrDefault(x.RoleId)?.Label ?? "Person")));
+            entries.Where(x => x.IsOn).ToLookup(x => x.OwnerId, x => (Person(x.NameId), RoleOf(x.RoleId), roles.GetValueOrDefault(x.RoleId)?.Label ?? "Person")),
+            facts[subject].Births, entries.Where(x => x.IsOn && Person(x.NameId) == subject).ToLookup(x => x.OwnerId, x => (x.InvolvedOn?.Date, x.EstimatedAgeLow, x.EstimatedAgeHigh)));
     }
 
     /// <summary>The lines whose record can still be printed: another order can have removed one since, or taken the person out of it.</summary>
