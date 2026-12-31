@@ -106,6 +106,15 @@ public abstract class CourtOrderPersonForgottenHarness : CourtOrderEndingHarness
             Assert.DoesNotContain(text, row, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>What the trail has of the order, but for who looked at it.</summary>
+    protected async Task<List<string>> TrailOfAsync(Guid orderId)
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => (a.AggregateId == orderId || a.Subjects.Any(s => s.RecordId == orderId)) && !a.EventType.StartsWith("GetCourtOrder"))
+            .OrderBy(a => a.OccurredOnUtc).Select(a => a.EventType + " " + a.ActionType + " " + a.Message + " " + a.Payload).ToListAsync();
+    }
+
     /// <summary>The journal's entries that say what became of the person of an order in force, oldest first.</summary>
     protected async Task<List<CourtOrderJournalEntry>> SaidOfPersonAsync(Guid orderId) =>
         (await JournalAsync()).Where(e => e.Disposition == CourtOrderJournalEntry.PersonOut && e.OrderId == orderId).ToList();

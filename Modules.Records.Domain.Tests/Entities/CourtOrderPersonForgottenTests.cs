@@ -176,13 +176,15 @@ public class CourtOrderPersonForgottenTests
         // They are still on it. A later order can take somebody out of the report once more.
         order.SettlePerson(report.Id, stillOnRecord: true, false, Clerk, Later);
         Assert.Equal((false, false, Subject), (report.IsPersonInDoubt, report.IsPersonOut, order.SubjectName));
-        Assert.NotEqual(version, order.ContentVersion);
+        Assert.Equal((version, true), (order.ContentVersion, order.PersonStateToJournal));
+        Assert.Empty(order.DomainEvents);
         Assert.Equal(CourtOrders.PersonCode, Code(() => order.SettlePerson(report.Id, stillOnRecord: false, false, Clerk, Later)));
         Assert.Equal(CourtOrders.PersonCode, Code(() => order.SettlePerson(Guid.NewGuid(), stillOnRecord: false, false, Clerk, Later)));
 
         Assert.True(TakeOut(order, isCertain: false, report));
         order.SettlePerson(report.Id, stillOnRecord: false, false, Clerk, Later);
         ForgotAndIsInForce(order);
+        Assert.NotEqual(version, order.ContentVersion);
         Assert.True(order.HoldsSeal(report));
         Assert.Equal(CourtOrders.PersonCode, Code(() => order.SettlePerson(report.Id, stillOnRecord: true, false, Clerk, Later)));
     }
@@ -268,6 +270,20 @@ public class CourtOrderPersonForgottenTests
         Assert.NotNull(report.PersonNameId);
     }
 
+    /// <summary>Nothing was retained under an order that was never carried out: the line it had for that is emptied as any other.</summary>
+    [Fact]
+    public void AnOrderThatWasWithdrawn_LosesWhatWasTypedOfARecordItWouldHaveKept()
+    {
+        var withdrawn = Log(CourtOrderKinds.GenericRemove);
+        var kept = Add(withdrawn, CourtOrders.Retain, closed: true);
+        Withdraw(withdrawn);
+
+        Assert.True(TakeOut(withdrawn, isCertain: true, kept));
+
+        Assert.True(withdrawn.IsReduced);
+        Assert.Equal((null, null, null, null, null), (kept.Note, kept.Instruction, kept.LiftCondition, kept.ReviewOn, kept.RecordNumber));
+    }
+
     /// <summary>An order that took records away has forgotten its person already; the record it keeps closed still named them, for the custodian who looks at it again.</summary>
     [Fact]
     public void ARecordKeptClosed_LosesThePerson_AndStaysClosed()
@@ -309,19 +325,30 @@ public class CourtOrderPersonForgottenTests
 
         var entry = Guid.NewGuid();
         var order = Backup(out var line);
-        order.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [line.Id], null), false, Later);
+        var version = order.ContentVersion;
+        Assert.False(order.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [line.Id], null), false, Later));
         Assert.Equal((true, Subject, entry, false), (line.IsPersonInDoubt, order.SubjectName, order.PersonJournalEntryId, order.PersonStateToJournal));
 
         // The next entry says all there is to say, and so does one that somebody answered.
-        order.PersonAsJournaled(new CourtOrderPersonSaid(Guid.NewGuid(), [], [], null), false, Later);
+        Assert.False(order.PersonAsJournaled(new CourtOrderPersonSaid(Guid.NewGuid(), [], [], null), false, Later));
         Assert.Null(line.PersonGone);
+        // Neither is anybody else's to know (D25).
+        Assert.Equal(version, order.ContentVersion);
+        Assert.Empty(order.DomainEvents);
 
         var ended = new CourtOrderEnded(entry, CourtOrders.Verified, Later, Supervisor, Received, []);
-        order.PersonAsJournaled(new CourtOrderPersonSaid(entry, [line.Id], [], ended), false, Later);
+        Assert.True(order.PersonAsJournaled(new CourtOrderPersonSaid(entry, [line.Id], [], ended), false, Later));
         ForgotAndIsInForce(order);
         Assert.Equal((Later, Supervisor, entry), (order.ClosedAtUtc, order.ClosedByUserId, order.PersonJournalEntryId));
 
-        // Not while a record still has the person, nor of an order that was not carried out.
+        // One that was withdrawn can have been in doubt too.
+        var withdrawn = Log(CourtOrderKinds.TexasNondisclosure);
+        line = Add(withdrawn, CourtOrders.Restrict);
+        Withdraw(withdrawn);
+        Assert.False(withdrawn.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [line.Id], null), false, Later));
+        Assert.True(line.IsPersonInDoubt);
+
+        // Not while a record still has the person, nor of an order that is still worked on.
         var other = Backup(out _);
         Assert.Throws<InvalidOperationException>(() => other.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], ended), false, Later));
         Assert.Throws<InvalidOperationException>(() => Log(CourtOrderKinds.TexasNondisclosure).PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], null), false, Later));

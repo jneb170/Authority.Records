@@ -338,7 +338,10 @@ public sealed partial class CourtOrder
             left.Reduce();
         foreach (var line in _scopeLines)
         {
-            if (line.Disposition != CourtOrders.Retain)
+            // Nothing was retained under an order that was never carried out.
+            if (CarriedOutAtUtc is null)
+                line.Empty();
+            else if (line.Disposition != CourtOrders.Retain)
                 line.Reduce();
             else if (line is { KeepsClosed: true, IsPersonOut: false } && reduction.RetainedPeople.TryGetValue(line.Id, out var person))
                 line.KeepPerson(person);

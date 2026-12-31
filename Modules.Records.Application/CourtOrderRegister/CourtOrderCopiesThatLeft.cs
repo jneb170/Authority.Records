@@ -85,7 +85,7 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         if (order is null)
             return null;
         // The list went with the person (D28): an empty one would say that nothing left.
-        order.EnsureNotReduced();
+        order.EnsureCopiesListed();
         return await ReadAsync(db, zones, users, currentUser, agencyId, order, cancellationToken);
     }
 

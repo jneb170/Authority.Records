@@ -24,15 +24,6 @@ public sealed class CourtOrderPersonForgottenTests : CourtOrderPersonForgottenHa
             await db.CourtOrderTextReviews.IgnoreQueryFilters().CountAsync(r => r.OrderId == orderId));
     }
 
-    /// <summary>What the trail has of the order, but for who looked at it.</summary>
-    private async Task<List<string>> TrailOfAsync(Guid orderId)
-    {
-        await using var db = CreateDb();
-        return await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
-            .Where(a => (a.AggregateId == orderId || a.Subjects.Any(s => s.RecordId == orderId)) && !a.EventType.StartsWith("GetCourtOrder"))
-            .OrderBy(a => a.OccurredOnUtc).Select(a => a.EventType + " " + a.ActionType + " " + a.Message + " " + a.Payload).ToListAsync();
-    }
-
     /// <summary>The order can be lifted after it forgot its person: nothing the lift needs is gone, and nothing of the person comes back with it.</summary>
     [Theory]
     [InlineData(CourtOrders.Restrict)]
@@ -210,6 +201,8 @@ public sealed class CourtOrderPersonForgottenTests : CourtOrderPersonForgottenHa
 
         await AnswerAsync(earlier, stillOnRecord);
 
+        // That they are still there changes nothing that the others read.
+        Assert.Equal(stillOnRecord, version == (await GetAsync(earlier)).Version);
         Assert.False(await IsWaitedForAsync(earlier));
         var said = await SaidOfPersonAsync(earlier);
         Assert.Equal((2, 1), (said.Count, PersonOf(said[0]).InDoubt.Count));

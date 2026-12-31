@@ -79,16 +79,21 @@ public sealed partial class CourtOrder
     /// still on it.
     /// </summary>
     /// <param name="stillOnRecord">The person the order is about is on the record: the order goes on knowing them.</param>
+    /// <remarks>
+    /// That they are still there changes nothing that anybody reads: only the journal has it, as it has the doubt, and neither the version nor the trail moves (D25). An
+    /// order that is reduced can be waiting for it too, on a record it let the agency keep.
+    /// </remarks>
     public void SettlePerson(Guid lineId, bool stillOnRecord, bool keepsCourtReference, Guid byUserId, DateTime nowUtc)
     {
-        EnsureNotReduced();
         if (_scopeLines.Find(l => l.Id == lineId) is not { IsPersonInDoubt: true } line)
             throw new DomainException(CourtOrders.PersonCode, "There is nothing to check about the person on this record.");
-        if (stillOnRecord)
-            line.PersonStillOn();
-        else
-            line.PersonOut();
         PersonStateToJournal = true;
+        if (stillOnRecord)
+        {
+            line.PersonStillOn();
+            return;
+        }
+        line.PersonOut();
         MarkContentChanged();
         AddDomainEvent(Changed(KeptChanged));
         ForgetWhereNobodyIsLeft(keepsCourtReference, byUserId, nowUtc);
@@ -158,13 +163,18 @@ public sealed partial class CourtOrder
     /// A restored backup has the order as it was before a later one took its person out of a record, and the carried-out journal says what became of it (D29).
     /// The caller first ends the lines whose record is gone, as the removal did.
     /// </summary>
-    public void PersonAsJournaled(CourtOrderPersonSaid said, bool keepsCourtReference, DateTime nowUtc)
+    /// <returns>Whether the order says less than it did. That somebody still has to look at a record is for the journal alone, as when it was first so (D25).</returns>
+    public bool PersonAsJournaled(CourtOrderPersonSaid said, bool keepsCourtReference, DateTime nowUtc)
     {
-        if (CarriedOutAtUtc is null || IsFinishedBySystem)
+        if ((CarriedOutAtUtc is null && IsOpen) || IsFinishedBySystem)
             throw new InvalidOperationException("The order is not one whose person a later order can have taken out of a record.");
+        var saysLess = false;
         foreach (var line in _scopeLines.Where(l => !l.IsEndedAsRemoved))
             if (said.Out.Contains(line.Id))
+            {
+                saysLess |= !line.IsPersonOut;
                 line.PersonOut();
+            }
             else if (!line.IsPersonOut && said.InDoubt.Contains(line.Id))
                 line.PersonDoubted();
             else if (line.IsPersonInDoubt)
@@ -178,12 +188,25 @@ public sealed partial class CourtOrder
                 (Status, ClosedAtUtc, ClosedByUserId) = (CourtOrders.Verified, ended.AtUtc, ended.ByUserId);
             SetLettersAsJournaled(ended);
             ReceivedOn = ended.ReceivedOn ?? ReceivedOn;
+            saysLess |= !IsPersonForgotten;
             ForgetWhom(keepsCourtReference, nowUtc);
         }
         PersonStateToJournal = true;
         PersonStateSaidBy(said.JournalEntryId);
+        if (!saysLess)
+            return false;
         MarkContentChanged();
         AddDomainEvent(Changed(KeptChanged));
+        return true;
+    }
+
+    /// <summary>Refuses the list of the copies that left once it went with the person (D28): an empty one would say that nothing left.</summary>
+    public void EnsureCopiesListed()
+    {
+        EnsureNotReduced();
+        if (IsPersonForgotten)
+            throw new DomainException(CourtOrders.ReducedCode,
+                "The register no longer keeps whom this order was about, nor the list of the copies that left. The order can still be lifted.");
     }
 
     /// <summary>Refuses what can only be made of an order whose person the register knows.</summary>

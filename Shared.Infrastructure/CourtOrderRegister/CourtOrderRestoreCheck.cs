@@ -196,6 +196,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 (IsUnderstood(entry, tables) ? known : unknown).Add(entry);
             understood.UnionWith(notes.Concat(people).Where(e => IsUnderstood(e, tables)).Select(e => e.Id));
         }
+        var wereCarriedOut = known.Concat(unknown).Where(e => e.Copies.Count > 0).Select(e => e.Copies[0].OrderId).ToHashSet();
         // An entry of a seal took nothing either, and neither did the lift of an order that sealed: the seal is put on again by the one, and nothing is
         // lifted by the other (B6).
         // So is the entry of a record retained and closed inside an order to destroy, and the end of its line (PR 7b-3): held with the seals, apart
@@ -279,7 +280,7 @@ public sealed partial class CourtOrderRestoreCheck(
         var (emptied, notEmptied) = await EmptyNamesOfGoneAsync(seals, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         (set, unresolved) = (set + emptied, unresolved + notEmptied);
         // Once the lines of removed records have ended: what is left of an order in force is on records that its person is not on any more.
-        var (forgotten, notForgotten) = await SetPeopleAsync(people, understood, doubted, stillBack.Count > 0, apply, cancellationToken);
+        var (forgotten, notForgotten) = await SetPeopleAsync(people, understood, doubted, wereCarriedOut, stillBack.Count > 0, apply, cancellationToken);
         var (othersEnded, othersLeft) = await SetEndingsAsync(endings.Values.Where(e => !e.Removes).ToList(), stillBack, removedRecords, sealedRecords, apply, cancellationToken);
         unresolved += linesLeft + othersLeft + notForgotten;
         // Each order by itself: what is hidden, and who is told, is of one order's agency.
@@ -405,10 +406,10 @@ public sealed partial class CourtOrderRestoreCheck(
                                                         && ((order.JurisdictionId, order.AgencyId, order.KindCode) != (entry.JurisdictionId, entry.AgencyId, said.KindCode)
                                                             || IsEndContradicted(said.Status, order.Status, order.IsCarriedOut)))))
             .Select(e => e.Id));
-        // What became of an order's person is of that order, by its kind, and of its own lines.
+        // What became of an order's person is of that order, by its kind. One that was withdrawn can have such an entry too, but not one that says it forgot them in force.
         doubted.UnionWith(carriedOut.Where(e => e is { IsOfPerson: true, Entry: { } entry, Content.Person: { } said } && orders.TryGetValue(entry.OrderId, out var order)
                                                 && ((order.JurisdictionId, order.AgencyId, order.KindCode) != (entry.JurisdictionId, entry.AgencyId, said.KindCode)
-                                                    || CourtOrders.FinalOutcomes.Contains(order.Status)))
+                                                    || (said.Forgotten is not null && CourtOrders.FinalOutcomes.Contains(order.Status))))
             .Select(e => e.Id));
         return doubted;
     }

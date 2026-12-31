@@ -324,7 +324,8 @@ public sealed class AnswerCourtOrderCheckHandler(IApplicationDbContext db, ITena
         if (!await CourtOrderPeopleOut.MayBeAskedAsync(db, currentUser, db.Access, cancellationToken)
             || !(await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)).Contains(request.LineId))
             throw new DomainException(CourtOrders.PersonCode, "There is nothing to check about the person on this record.");
-        order.EnsureVersion(request.Version);
+        // Of a record that a reduced order let the agency keep it is asked too.
+        order.EnsureRetainedLineVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         var now = DateTime.UtcNow;
         order.SettlePerson(request.LineId, request.StillOnRecord, settings.KeepsCourtReference, tenant.GetUserId(), now);

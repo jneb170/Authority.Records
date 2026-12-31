@@ -19,10 +19,12 @@ public sealed partial class CourtOrderRestoreCheck
 {
     /// <param name="entries">Every entry about an order's person that was carried out.</param>
     /// <param name="understood">Those of them, among others, that this version understands.</param>
+    /// <param name="wereCarriedOut">The orders of which the journal has anything that was done.</param>
     /// <param name="isSomethingBack">What an order removed is there and could not be removed again: the person can still be on a record, and all of this waits.</param>
     /// <returns>The orders that were put right, and how many are not as they should be.</returns>
     private async Task<(HashSet<Guid> Set, int Unresolved)> SetPeopleAsync(
-        IReadOnlyCollection<CourtOrderJournaled> entries, IReadOnlySet<Guid> understood, IReadOnlySet<Guid> doubted, bool isSomethingBack, bool apply,
+        IReadOnlyCollection<CourtOrderJournaled> entries, IReadOnlySet<Guid> understood, IReadOnlySet<Guid> doubted, IReadOnlySet<Guid> wereCarriedOut, bool isSomethingBack,
+        bool apply,
         CancellationToken cancellationToken)
     {
         var (set, unresolved) = (new HashSet<Guid>(), 0);
@@ -33,7 +35,8 @@ public sealed partial class CourtOrderRestoreCheck
             try
             {
                 var (isSet, isLeft) = await SetPersonAsync(
-                    latest, said.SkipLast(1).Select(e => e.Id).ToHashSet(), understood.Contains(latest.Id) && !doubted.Contains(latest.Id), isSomethingBack, apply, cancellationToken);
+                    latest, said.SkipLast(1).Select(e => e.Id).ToHashSet(), understood.Contains(latest.Id) && !doubted.Contains(latest.Id),
+                    wereCarriedOut.Contains(latest.Copies[0].OrderId), isSomethingBack, apply, cancellationToken);
                 if (isSet)
                     set.Add(latest.Copies[0].OrderId);
                 unresolved += isLeft ? 1 : 0;
@@ -48,9 +51,9 @@ public sealed partial class CourtOrderRestoreCheck
     }
 
     /// <param name="earlier">The entries about the same order that <paramref name="entry"/> took the place of.</param>
-    /// <returns>Whether the order was put right, and whether something is not as it should be.</returns>
+    /// <returns>Whether the order says less than it did, and whether something is not as it should be.</returns>
     private async Task<(bool Set, bool Left)> SetPersonAsync(
-        CourtOrderJournaled entry, IReadOnlySet<Guid> earlier, bool canRely, bool isSomethingBack, bool apply, CancellationToken cancellationToken)
+        CourtOrderJournaled entry, IReadOnlySet<Guid> earlier, bool canRely, bool wasCarriedOut, bool isSomethingBack, bool apply, CancellationToken cancellationToken)
     {
         var of = entry.Entry ?? entry.Copies[0];
         await using var scope = scopes.CreateAsyncScope();
@@ -60,11 +63,14 @@ public sealed partial class CourtOrderRestoreCheck
         // An order the register does not have names nobody. One that the marks and the seals write again comes before this.
         if (await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == of.OrderId && o.AgencyId == of.AgencyId, cancellationToken) is not { } order
             // It names this entry, or one that this home of the journal does not have: it is not from before it.
-            || order.PersonJournalEntryId == entry.Id || (order.PersonJournalEntryId is { } named && !earlier.Contains(named)))
+            || order.PersonJournalEntryId == entry.Id || (order.PersonJournalEntryId is { } named && !earlier.Contains(named))
+            // One that was withdrawn and forgot its person since says nothing any more. One that the backup has as open again waits for nothing here: its own steps tell
+            // whoever works it that somebody is not on a record, and once it is withdrawn again this is done.
+            || (order.CarriedOutAtUtc is null && (order.IsReduced || (order.IsOpen && !wasCarriedOut))))
             return (false, false);
         if (!canRely)
             return (false, await SayLeftAsync());
-        if (isSomethingBack || order.IsFinishedBySystem || order.CarriedOutAtUtc is null)
+        if (isSomethingBack || order.IsFinishedBySystem || (order.CarriedOutAtUtc is null && order.IsOpen))
         {
             logger.LogWarning(
                 "The register has court order {OrderId} from before a later order, as after a restored backup. It is put right once the records of every order are as "
@@ -76,21 +82,23 @@ public sealed partial class CourtOrderRestoreCheck
 
         var said = entry.Content!.Person!;
         var forgets = said.Forgotten is not null && !order.IsPersonForgotten && !order.IsReduced;
-        await CourtOrderRepeat.PersonGoneAgainAsync(
+        var saysLess = await CourtOrderRepeat.PersonGoneAgainAsync(
             db, order, new CourtOrderPersonSaid(entry.Id, said.Out, said.InDoubt, said.Forgotten is { } end ? EndOf(entry.Id, end) : null),
             said.Forgotten?.KeptCourtReference == true, cancellationToken);
-        db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredOrderEnded, of.OrderId, of.JurisdictionId, of.AgencyId,
-            "What the register keeps of an order was not as it had been left, as after a restored backup. It is so again."
-            + (forgets ? " The register keeps nothing of whom the order was about." : string.Empty),
-            // No count of lines: it would say that somebody has to look at one, to those who may not be told.
-            new { forgotten = order.IsPersonForgotten, leftToDo = string.Empty }));
+        // That somebody still has to look at a record of it is told to those alone who may be asked, as when it was first so (D25): neither the trail nor the version has it.
+        if (saysLess)
+            db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredOrderEnded, of.OrderId, of.JurisdictionId, of.AgencyId,
+                "What the register keeps of an order was not as it had been left, as after a restored backup. It is so again."
+                + (forgets ? " The register keeps nothing of whom the order was about." : string.Empty),
+                // No count of lines: it would say that somebody has to look at one, to those who may not be told.
+                new { forgotten = order.IsPersonForgotten, leftToDo = string.Empty }));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         logger.LogWarning("What the register keeps of court order {OrderId} was not as it had been left, as after a restored backup. It is so again.", of.OrderId);
         if (forgets)
             await AlertAsync(of.JurisdictionId,
                 "What the register keeps of an order was as before, as after a restored backup. It is as it had been left again: the audit entry says what that is.", cancellationToken);
-        return (true, false);
+        return (saysLess, false);
 
         // Said once for each order. The trail does not say of what it is in doubt: the log and the runbook do, to whoever runs the host.
         async Task<bool> SayLeftAsync()

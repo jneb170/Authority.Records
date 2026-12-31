@@ -161,10 +161,10 @@ public sealed class CourtOrderRepeat
     /// What became of the person of an order in force, as the journal has it (PR 10c), with what stands beside the order as when a later order took them out. The
     /// caller saves.
     /// </summary>
-    public static async Task PersonGoneAgainAsync(
+    public static async Task<bool> PersonGoneAgainAsync(
         IApplicationDbContext db, CourtOrder order, CourtOrderPersonSaid said, bool keepsCourtReference, CancellationToken cancellationToken)
     {
-        order.PersonAsJournaled(said, keepsCourtReference, DateTime.UtcNow);
+        var saysLess = order.PersonAsJournaled(said, keepsCourtReference, DateTime.UtcNow);
         // The seal, put on again, keeps what it emptied of every name (B7). Whoever is not on the record any more is one the later order took out of it.
         var access = RecordAccess.AllOf(order.AgencyId);
         foreach (var line in order.ScopeLines.Where(l => l is { IsEndedAsRemoved: false, PersonGone: not null } && l.NameFields.Count > 0).ToList())
@@ -176,6 +176,7 @@ public sealed class CourtOrderRepeat
             await CourtOrderRecordsRemoved.GiveUpAsync(db, order, line, line.NameFields.Select(f => f.NameId).Where(n => !on.Contains(n)).ToHashSet(), cancellationToken);
         }
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
+        return saysLess;
     }
 
     /// <summary>The number an order had, or the agency's next one where it was given to another order since the restore.</summary>

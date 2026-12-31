@@ -303,6 +303,9 @@ public sealed class RecordVisibilityCoverageTests
         // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
         // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
+        // Whether a case that an order leaves with the agency has a filing against whoever it takes out of the case's report (1.20 PR 10c). Read in system mode, reduced to the
+        // case's and the defendant's ids, and shown to nobody.
+        ["CourtOrderRegister/CourtOrderPeopleOut.cs"] = 1,
         // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
         // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
         ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
