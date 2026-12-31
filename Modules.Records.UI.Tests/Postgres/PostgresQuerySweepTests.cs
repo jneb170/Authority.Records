@@ -1754,7 +1754,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         foreach (var person in people)
         {
             await SendAsync(AdminEmail, new GetUserAssignmentsQuery(person.UserId));
-            runs++;
+            await SendAsync(AdminEmail, new GetPersonQuery(person.UserId));
+            runs += 2;
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);

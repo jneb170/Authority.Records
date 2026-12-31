@@ -192,7 +192,8 @@ the person screen (PR 7). Not yet: standing roles are not per agency (PR 8a).
 
 **Agency or non-agency personnel (1.3R PR 5c, CJIS IA-4(4)).** Each agency marks each of its people as its own personnel or not
 (`IUserAffiliations`, `UserAgencyAttributes` in the accounts database; unset until somebody says). `admin.users` sets it through the API,
-never one's own; it shows with a person's roles and effective access. It decides nothing about access: do not read it in a check. It
+never one's own; it shows with a person's roles and effective access, in the personnel list (`admin.org` with `admin.users`) and in the
+access review's list of people (`audit.read`). It decides nothing about access: do not read it in a check. It
 goes when the person leaves the agency.
 
 **The last administrator, over time (1.3R PR 5b).** An agency that has an administrator on a day, today or later, keeps one on it

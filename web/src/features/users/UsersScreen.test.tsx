@@ -80,6 +80,7 @@ const options: UserOptions = {
     { id: 'a3', name: 'County Sheriff', code: 'CSO', isActive: true, canGrant: false },
   ],
   custodianNotice: null,
+  agencyRoles: [],
 };
 
 const person = (id: string, first: string, last: string, over: Partial<ManagedUser> = {}): ManagedUser => ({

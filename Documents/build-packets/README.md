@@ -363,11 +363,11 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 5b (role assignments with dates: 5b-1 #962, then 5b-2 #970), 5c, 6 and 10 are built, which deleted their packets; 7 and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 5b (role assignments with dates: 5b-1 #962, then 5b-2 #970), 5c, 6 and 10 and 7's first part are built, which deleted the packets of those finished; 7's second part and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | nothing unmerged |
+| [1.3R-pr7](1.3R-pr7.md) | the person screen, second part: the screens (the first part, what they read, is built) | M | Opus `xhigh` | server first, screens second | its first part |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |

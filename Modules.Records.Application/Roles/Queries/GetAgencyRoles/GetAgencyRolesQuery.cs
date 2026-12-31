@@ -30,6 +30,8 @@ public sealed record GetAgencyRolesQuery(bool IncludeRetired = false) : IRequest
 /// the caller may do with each; empty for a role that follows its default, was made empty or is retired. <see cref="Notice"/> is
 /// what an administrator should know about who holds the role: on the custodian of records, what stops while nobody does and the
 /// agency holds a sealed record, or that an order one person prepared waits while only that person does (3.3, B1 and B2); null otherwise.
+/// <see cref="HeldForGood"/> is whether the caller holds the role today and on every later day (<c>ICurrentUserContext.HoldsRoleForGood</c>):
+/// what they hold through one given until a date they can't put into a role (1.3R, R13).
 /// </summary>
 public sealed record AgencyRoleDto(
     string Name,
@@ -47,7 +49,8 @@ public sealed record AgencyRoleDto(
     bool IsRetired,
     IReadOnlyList<RoleGrantDto> DefaultGrants,
     IReadOnlyList<PendingDefaultDto> Pending,
-    string? Notice);
+    string? Notice,
+    bool HeldForGood);
 
 /// <summary>
 /// A permission a role's default gained since the role was last saved (roadmap 1.3R, R9), which

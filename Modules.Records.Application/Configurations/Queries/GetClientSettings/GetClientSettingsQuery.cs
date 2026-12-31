@@ -79,6 +79,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="NibrsReportsCargoTheft">Whether the agency reports cargo theft (<c>NibrsReportsCargoTheft</c>), which a page that starts
 /// a report needs before the report exists: only then may it fill in "not a cargo theft" for the officer to check (roadmap 4.13, entry
 /// by type, E16). A report's own NIBRS read says the same of a report on file.</param>
+/// <param name="AssignmentEndingNoticeDays">How many days ahead the personnel, person and role screens mark an assignment about to end
+/// (roadmap 1.3R); 0 marks none.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -108,7 +110,8 @@ public sealed record ClientSettingsDto(
     int JuvenileCustodyUnderAge,
     bool RecordsReviewOn,
     bool IncidentReviewOn,
-    bool NibrsReportsCargoTheft);
+    bool NibrsReportsCargoTheft,
+    int AssignmentEndingNoticeDays);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -166,6 +169,7 @@ public sealed class GetClientSettingsHandler(
             RecordsReviewOn: Incidents.RecordsChecks.RecordsReviewSetting.From(settings) is not null,
             IncidentReviewOn: ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired))
                 .Contains(ReportApprovalTypes.Incident),
-            NibrsReportsCargoTheft: NibrsSettings.ReportsCargoTheft(settings.Effective(ConfigurationKeys.NibrsReportsCargoTheft)));
+            NibrsReportsCargoTheft: NibrsSettings.ReportsCargoTheft(settings.Effective(ConfigurationKeys.NibrsReportsCargoTheft)),
+            AssignmentEndingNoticeDays: settings.EffectiveInt(ConfigurationKeys.AssignmentEndingNoticeDays));
     }
 }

@@ -44,6 +44,7 @@ public static class RoleApiEndpoints
                 + "first, then the custom roles by name; a retired role (isRetired: it grants nothing) only with includeRetired=true. "
                 + "scopes lists, for every permission, the scopes a role may hold "
                 + "it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. "
+                + "heldForGood is whether you hold the role today and on every later day: what you hold only until a date you can't put into a role. "
                 + "Send version back as expectedVersion when you change a role. defaultGrants is what a reset would give the role, with "
                 + "scopes, to compare it with. pending is what that default gained since the role was last saved: each with the scope it "
                 + "comes at, what it needs that the role does not hold, whether you may accept it (canAccept, and refusal in words when "
