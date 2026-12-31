@@ -160,7 +160,8 @@ public sealed class GetReviewPersonRolesHandler(ITenantProvider tenant, IUserDir
         var user = await AgencyUsers.FindAsync(users, tenant, request.UserId, cancellationToken);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         var read = await reading.ReadAsync(tenant.GetAgencyId(), account, cancellationToken);
-        // As the review's list names them: an account whose name is its email is not told by it.
+        // Never by an email, even to a reader who also manages users and whom the list may show one: an account whose name is
+        // its email reads "User without a name".
         return read with { DisplayName = OrganizationDtos.ShownName(user, managesUsers: false) };
     }
 }

@@ -23,7 +23,8 @@ public sealed record GetUserRoleAssignmentsQuery(Guid UserId) : IRequest<UserRol
 /// <param name="Today">Today in the agency's time zone, which each <see cref="RoleAssignmentDto.State"/> is told by.</param>
 /// <param name="Assignments">Latest start first.</param>
 /// <param name="Affiliation">Whether they are agency personnel (R27, CJIS IA-4(4)); null while nobody has said.</param>
-/// <param name="DisplayName">"User without a name" for somebody with none set, never their email.</param>
+/// <param name="DisplayName">"User without a name" for somebody with none set, never the account's email field. An old account whose
+/// first name is its email reads as that to whoever manages users, and as "User without a name" to the access review.</param>
 /// <param name="IsActive">False for a deactivated account, which signs in to nothing whatever it holds.</param>
 /// <param name="HasHomeAgency">False for a jurisdiction administrator, whom only Super users manage.</param>
 /// <param name="IsProtectedDemoAccount">A demo account while the demo is on: its roles and its marker are not changed.</param>

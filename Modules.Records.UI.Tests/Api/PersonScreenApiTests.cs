@@ -117,6 +117,10 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal("User without a name", reviewed.GetProperty("displayName").GetString());
         Assert.DoesNotContain(nameless.Email, reviewed.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
+        // Somebody with a name set is read by it where their roles are managed too.
+        var named = await host.CreateUserAsync(RoleNames.Officer, agency);
+        Assert.Equal("Officer Tester", (await ReadAsync(admin, $"/api/v1/personnel/{named.UserId}/roles")).GetProperty("displayName").GetString());
+
         var super = await ReadAsync(command, $"/api/v1/access-review/people/{jurisdictionAdmin.UserId}/roles");
         Assert.Equal(("Admin Tester", true, false),
             (super.GetProperty("displayName").GetString(), super.GetProperty("isActive").GetBoolean(), super.GetProperty("hasHomeAgency").GetBoolean()));
