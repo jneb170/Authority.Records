@@ -116,6 +116,7 @@ internal static class ArrestForBookingReader
                 .SelectMany(o => o.ScopeLines, (o, line) => new
                 {
                     o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed, IsLifted = (o.Lift != null && o.Lift.ConfirmedAtUtc != null) || line.EndedAtUtc != null,
+                    OfRetainedLine = o.OfRetainedLineId != null,
                 })
                 .Where(l => l.RecordType == CourtOrders.ArrestRecord && ids.Contains(l.RecordId))
                 .ToListAsync(cancellationToken))
@@ -147,6 +148,7 @@ internal static class ArrestForBookingReader
                     Sealed = marks.HasFlag(RecordRestrictions.Sealed),
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
                     OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed, l.IsLifted)),
+                    OrderedAwayByCustodiansAlone = !ordered[a.Id].Any(l => !l.OfRetainedLine && TakesAway(l.Status, l.Disposition, l.RetainClosed, l.IsLifted)),
                     // By the mark, or from the day an order names it, before the order is carried out.
                     UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition, l.IsLifted)),
                     MarkedNondisclosed = marks.HasFlag(RecordRestrictions.Nondisclosed),

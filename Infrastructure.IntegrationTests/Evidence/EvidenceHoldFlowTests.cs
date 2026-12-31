@@ -925,6 +925,27 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
         Assert.Equal(hidden, Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds, h => h.Reason == EvidenceHoldReason.LegalHold));
     }
 
+    /// <summary>
+    /// An order to destroy a record that was kept closed is found by custodians of records alone (roadmap 1.20 PR 7b-4). Where it names an ordinary report too, the hold on
+    /// that one's evidence reads as any legal hold to whoever reads the register and does not find the order.
+    /// </summary>
+    [Fact]
+    public async Task An_order_that_only_a_custodian_finds_reads_as_any_legal_hold_to_whoever_else_reads_the_register()
+    {
+        var drop = await DropLockerAsync();
+        var (ordered, placed) = (await FreeItemAsync(drop), await FreeItemAsync(drop));
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, ordered.Incident, CourtOrders.Remove);
+        await using (var db = CreateDb())
+            await db.CourtOrders.Where(o => o.Id == order).ExecuteUpdateAsync(s => s.SetProperty(o => o.OfRetainedLineId, Guid.NewGuid()));
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: placed.Incident, Note: "Civil suit."));
+
+        var named = Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds);
+        Assert.Equal((EvidenceHoldReason.CourtOrder, order, ordered.Incident), (named.Reason, named.CourtOrderId, named.OwnerId));
+
+        AsCommander(Permissions.RestrictedSealed, Permissions.EvidenceHold);
+        Assert.Equal(Assert.Single((await Send(new GetEvidenceHoldsQuery(placed.Item)))!.Holds), Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds));
+    }
+
     [Theory]
     [InlineData(InvolvementOwnerTypes.Incident)]
     [InlineData(InvolvementOwnerTypes.Arrest)]

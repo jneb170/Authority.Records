@@ -384,10 +384,9 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d (built) |
+| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a and 7b (built); 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d (built) |
 | [1.20-pr7c2](1.20-pr7c2.md) | the inspection copy for a person who is not a criminal justice agency | L | Opus `xhigh` |  | 1.20 PR 7c-1 (built); merged and deployed before PR 11 |
-| [1.20-pr7b4](1.20-pr7b4.md) | a retained record removed | M | Opus `xhigh` |  | 1.20 PR 4d, 7b-3 and 10 (built); merged and deployed before PR 11 |
-| [1.20-pr10d](1.20-pr10d.md) | the last server pieces before PR 11 | M, M | Opus `xhigh` | 10d, 10e | 7b-4; both merged and deployed before PR 11 |
+| [1.20-pr10d](1.20-pr10d.md) | the last server pieces before PR 11 | M, M | Opus `xhigh` | 10d, 10e | 7b-4 (built); both merged and deployed before PR 11 |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | XL | Opus `xhigh` (11a), `high` | 11a, 11c, 11b-1, 11b-2 | 1.20 PR 4 to 10e, 7b-4 and 7c-2 **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 

@@ -57,6 +57,9 @@ internal sealed partial class CourtOrderRemoval(
     private bool _planned;
     private bool _deleted;
 
+    /// <summary>Which names the records that this changes or takes away closed to somebody, read before anything is deleted (PR 7b-4).</summary>
+    private IReadOnlyList<JuvenileOnlyNames.Closing> _closings = [];
+
     /// <summary>What the journal will say of the agency's other orders that this removal left with no record.</summary>
     private IReadOnlyList<CourtOrderReductionNote> _endings = [];
 
@@ -637,6 +640,12 @@ internal sealed partial class CourtOrderRemoval(
             throw new InvalidOperationException("Only a plan with nothing in its way is carried out, and once.");
         _deleted = true;
         _numbers = await NumbersAsync(cancellationToken);
+        _closings = await JuvenileOnlyNames.ClosingsAsync(db,
+            [
+                .. _survivors.Incidents.Concat(_taken.Ids("Incidents")).Select(id => (RestrictableRecordTypes.Incident, id)),
+                .. _survivors.Arrests.Concat(_taken.Ids("Arrests")).Select(id => (RestrictableRecordTypes.Arrest, id)),
+                .. _survivors.Citations.Concat(_taken.Ids("Citations")).Select(id => (RestrictableRecordTypes.Citation, id)),
+            ], order.WereSealed, cancellationToken);
 
         // The database lets a typed word of a chain of custody change only in a transaction that says it carries out an order, and only to a text
         // with a redaction's mark (roadmap 1.11, D6; 1.20 PR 4d-2): said for the edits alone.
@@ -818,6 +827,15 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var id in _survivors.Citations)
             touched.Add(RestrictableRecordTypes.Citation, id, contributed: false);
         touched.NameIds.UnionWith(_survivors.Names);
+        // A name that a record closed which is gone, or which it is not on any more, stays closed by itself: destroying what a court had sealed, or a child's arrest,
+        // would otherwise show everybody whom it was of (PR 7b-4; as for a field contact, roadmap 1.17 D20). A live record that does not close the name opens it.
+        foreach (var closing in await JuvenileOnlyNames.EndedAsync(db, _closings, cancellationToken))
+            foreach (var name in closing.Keep.Where(id => !_taken.Has("Names", id)))
+            {
+                touched.NameIds.Add(name);
+                touched.ClosedByDisposed[name] = (closing.JurisdictionId, closing.AgencyId,
+                    closing.Restrictions | (touched.ClosedByDisposed.TryGetValue(name, out var also) ? also.Restrictions : RecordRestrictions.None));
+            }
         if (touched.Any)
             await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken, countOnly: true);
     }

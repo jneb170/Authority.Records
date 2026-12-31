@@ -16,8 +16,9 @@ namespace Modules.Records.Domain.Entities;
 /// <remarks>
 /// The rows hold the records rather than a flag on the name, so the rule can ask "can the user see one of them" with the
 /// same test as the records themselves, and so the row exists before the name's read-model row does (a name and its
-/// juvenile's arrest created in one save). A name whose closing record was disposed of has a row on itself
-/// (<see cref="RestrictedRecord.NameStillClosed"/>, roadmap 1.17, D20), which opens it to nobody.
+/// juvenile's arrest created in one save). A name whose closing record was disposed of, or destroyed by a court order, has a row
+/// on itself (<see cref="RestrictedRecord.NameStillClosed"/>, roadmap 1.17, D20; 1.20 PR 7b-4), which opens it to those of the agency who qualify for
+/// the marks the record carried.
 /// </remarks>
 public sealed class JuvenileOnlyNameRecord : IMultiTenant, IAgencyOwned
 {

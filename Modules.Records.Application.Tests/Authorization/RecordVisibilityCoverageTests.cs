@@ -627,6 +627,9 @@ public sealed class RecordVisibilityCoverageTests
         // By the ids of the people on a report the order seals, never by typed text; a report with a victim whose name is kept from
         // the caller names nobody (CourtOrderInvolvements.WithheldAsync).
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 1,
+        // By the ids of the people on the lines the caller may read, and of whoever is taken out by one: a record with a victim whose name is kept from the caller
+        // has no such line (CourtOrderRules.ReadableLinesAsync leaves out the withheld ones).
+        ["CourtOrderRegister/CourtOrderNamesLeft.cs"] = 1,
         // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check, which the save of a whole new
         // report asks too) shows a protected victim as any other: leaving them out makes every officer who meets them enter a
         // second record, which is not protected

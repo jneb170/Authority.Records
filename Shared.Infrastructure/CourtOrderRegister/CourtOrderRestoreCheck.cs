@@ -249,7 +249,7 @@ public sealed partial class CourtOrderRestoreCheck(
                     + "this version does not understand it, or the register of court orders says otherwise. Nothing is deleted on its word (runbook, \"After a restore\").", order.Key);
             else
             {
-                (var removed, left) = await RepeatAsync(left, back, rowsBack, closed[order.Key].ToHashSet(), sealedRecords, endings, takenOut, cancellationToken);
+                (var removed, left) = await RepeatAsync(left, back, rowsBack, closed[order.Key].ToHashSet(), seals, sealedRecords, endings, takenOut, cancellationToken);
                 again += removed;
             }
             // What could not be finished with nothing back is not back either: the log says why, and the next check tries again.
@@ -685,13 +685,14 @@ public sealed partial class CourtOrderRestoreCheck(
     /// <param name="back">The entries of which something is there again. None are when all that is left is to finish the order (<see cref="AwaitedAsync"/>).</param>
     /// <param name="rowsBack">Those of them of which it is more than a file.</param>
     /// <param name="closed">The lines of the order whose record the journal says was sealed with it (PR 7b-3).</param>
+    /// <param name="seals">What the journal says of seals and of their ends.</param>
     /// <param name="sealedRecords">The records the journal says were sealed, before they went, whatever the backup says.</param>
     /// <param name="endings">The orders that the journal says ended, by their id.</param>
     /// <returns>How many lines were done, and the entries of those that were not.</returns>
     private async Task<(int Removed, List<CourtOrderJournaled> Blocked)> RepeatAsync(
-        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, IReadOnlySet<Guid> closed, IReadOnlySet<Guid> sealedRecords,
-        IReadOnlyDictionary<Guid, EndedOrder> endings, List<(CourtOrderSubject By, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> People)> takenOut,
-        CancellationToken cancellationToken)
+        List<CourtOrderJournaled> entries, HashSet<Guid> back, HashSet<Guid> rowsBack, IReadOnlySet<Guid> closed, IReadOnlyCollection<CourtOrderJournaled> seals,
+        IReadOnlySet<Guid> sealedRecords, IReadOnlyDictionary<Guid, EndedOrder> endings,
+        List<(CourtOrderSubject By, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> People)> takenOut, CancellationToken cancellationToken)
     {
         var order = entries[0].Entry!;
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
@@ -707,6 +708,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 }
                 : null,
         }).ToList();
+        var wereSealed = SealedWhen(seals, entries.Min(e => e.Entry!.WrittenAtUtc));
         var blocked = new HashSet<Guid>();
         using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId);
         if (noRebuild is null)
@@ -723,7 +725,7 @@ public sealed partial class CourtOrderRestoreCheck(
             {
                 var carriedOutAt = entries.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
                 var (obstacles, removed) = await RepeatOnceAsync(
-                    new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true),
+                    new CourtOrderSubject(order.OrderId, order.JurisdictionId, order.AgencyId, todo, [], Again: true) { WereSealed = wereSealed },
                     lines, closed, sealedRecords, endings, carriedOutAt, takenOut, cancellationToken);
                 if (obstacles.Count == 0)
                     return (removed ? todo.Count : 0, entries.Where(e => blocked.Contains(e.Entry!.LineId)).ToList());
@@ -747,6 +749,16 @@ public sealed partial class CourtOrderRestoreCheck(
             }
         }
         return (0, entries);
+    }
+
+    /// <summary>The records that were sealed when an order was carried out: the journal has a seal from before that, and no end of it by then.</summary>
+    private static HashSet<Guid> SealedWhen(IReadOnlyCollection<CourtOrderJournaled> seals, DateTime at)
+    {
+        // The end of a line is written under the line's id, the lift of an order under the order's.
+        var ends = seals.Where(e => e.Entry!.Disposition == CourtOrderJournalEntry.Lifted && e.Entry.WrittenAtUtc < at).ToLookup(e => e.Entry!.LineId, e => e.Entry!.WrittenAtUtc);
+        return seals.Where(e => e.Entry!.Disposition == CourtOrders.Seal && e.Entry.WrittenAtUtc < at
+                && !ends[e.Entry.LineId].Concat(ends[e.Entry.OrderId]).Any(end => end >= e.Entry.WrittenAtUtc))
+            .Select(e => e.Content!.RecordId).ToHashSet();
     }
 
     /// <summary>

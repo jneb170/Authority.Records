@@ -133,9 +133,18 @@ public sealed record CourtOrderScopeLineDto(
 /// <param name="EndedAs">Lifted once the line ended, or Removed when another order removed the record; null while it keeps the record closed.</param>
 /// <param name="CanConfirmEnd">True when the caller may confirm the end that waits: a custodian of records, and another person where the agency wants one.</param>
 /// <param name="EndToRepeat">The carried-out journal says that the line ended, and a restored backup has it in force (B6): a custodian ends it again.</param>
+/// <param name="Removal">The order logged from this line to destroy its record, while it is not carried out; null when none waits, and for anybody but a custodian of records.</param>
 public sealed record CourtOrderRetainedDto(
     string? LiftCondition, DateOnly? ReviewOn, bool NoReviewDate, string? EndAskedAs, string? EndAuthority, CourtOrderStepDto? EndAsked,
-    string? EndedAs, CourtOrderStepDto? Ended, bool CanConfirmEnd, bool EndToRepeat);
+    string? EndedAs, CourtOrderStepDto? Ended, bool CanConfirmEnd, bool EndToRepeat, CourtOrderRemovalWaitingDto? Removal = null);
+
+/// <summary>An order to destroy a record that an earlier order's line keeps closed, logged from that line and not carried out yet (PR 7b-4).</summary>
+public sealed record CourtOrderRemovalWaitingDto(Guid OrderId, string Number);
+
+/// <summary>The line whose record, kept closed, an order destroys (PR 7b-4). A custodian of records alone reads such an order, and this.</summary>
+/// <param name="OrderId">The order the line is on; null, with its number and the line's place, where a restored backup left the register without it.</param>
+/// <param name="Line">The line's place on that order's page, from 1.</param>
+public sealed record CourtOrderOfRetainedLineDto(Guid LineId, Guid? OrderId, string? Number, int? Line);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -207,6 +216,11 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// What still has to happen before the order can be verified (D27): Restore, Files, Lines, Candidates or Letters. Empty for one that can be, that has ended, or that
 /// is not carried out yet.
 /// </param>
+/// <param name="OfRetainedLine">Of an order logged to destroy a record that an earlier order kept closed (PR 7b-4): that order and its line. Null for any other.</param>
+/// <param name="NamesLeft">
+/// Of an order to destroy that is not carried out yet: the name records of people on what it takes away that are then on no other record that the caller may open,
+/// and are not on the order themselves. Null for any other order, and for a caller who does not read name records.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -265,6 +279,8 @@ public sealed record CourtOrderDto(
     IReadOnlyList<string> PossibleLetters,
     IReadOnlyList<string> LettersOwed,
     IReadOnlyList<string> VerificationWaitsFor,
+    CourtOrderOfRetainedLineDto? OfRetainedLine,
+    IReadOnlyList<CourtOrderNameLeftDto>? NamesLeft,
     string Version);
 
 /// <summary>A letter about the order that was recorded as sent (D10).</summary>
@@ -565,6 +581,10 @@ public sealed class GetCourtOrderHandler(
                          || (!access.SealedRecordsHidden && order.ScopeLines.Any(l => l.KeepsClosed))
             ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
             : null;
+        // A record kept closed is a custodian's of records alone, and so is an order to destroy one: nobody else is told that one waits (D21).
+        var removals = access.SealedRecordsHidden
+            ? new Dictionary<Guid, CourtOrderRemovalWaitingDto>()
+            : await CourtOrderRetainedLines.RemovalsWaitingAsync(db, access, order.ScopeLines.Where(l => l.KeepsClosed).Select(l => l.Id).ToList(), cancellationToken);
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             // What a reduced order still has of it is for the prints of a record it keeps closed, and would tell whoever reads the order that it keeps one (D21).
@@ -596,7 +616,7 @@ public sealed class GetCourtOrderHandler(
                         l.EndedAs, Step(l.EndedAtUtc, l.EndedByUserId),
                         l.KeepsClosed && l.EndAskedAtUtc is not null && !access.SealedRecordsHidden
                         && !(settings.RequiresAnotherUser && l.EndAskedByUserId == callerId),
-                        l.IsEndToRepeat),
+                        l.IsEndToRepeat, removals.GetValueOrDefault(l.Id)),
                     l.IsEndedAsRemoved, mayBeAsked && l.IsPersonInDoubt)
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
@@ -625,6 +645,8 @@ public sealed class GetCourtOrderHandler(
             order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
                 .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method, l.IsOfEarlierReceipt)).ToList(),
             order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0, filesWait),
+            await CourtOrderRetainedLines.LineOfAsync(db, access, order, cancellationToken),
+            await CourtOrderNamesLeft.ReadAsync(db, currentUser, access, order, readable, cancellationToken),
             order.ContentVersion.ToString());
     }
 }

@@ -501,7 +501,7 @@ internal static class AgencyScopeExtensions
     /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
     /// names people a court has ordered the agency to forget or to shield, so no other permission opens it. An order to seal is worked by all of them
     /// until it is carried out; from then on, and after a lift, only a custodian of records sees it, whatever its lines did: it says whose records are
-    /// sealed. An order that lets somebody see sealed records says the same from its logging, so only a custodian ever sees one (D19). Written here alone.
+    /// sealed. An order that lets somebody see sealed records says the same from its logging, so only a custodian ever sees one (D19), nor one to destroy a record kept closed (PR 7b-4). Written here alone.
     /// </summary>
     public static IQueryable<CourtOrder> WhereVisibleTo(this IQueryable<CourtOrder> query, RecordAccess access)
     {
@@ -509,7 +509,7 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var ofAgency = query.Where(x => x.AgencyId == access.AgencyId);
         return access.SealedRecordsHidden
-            ? ofAgency.Where(x => x.Effect != CourtOrders.Inspect && (x.Effect != CourtOrders.Seal || x.CarriedOutAtUtc == null))
+            ? ofAgency.Where(x => x.Effect != CourtOrders.Inspect && x.OfRetainedLineId == null && (x.Effect != CourtOrders.Seal || x.CarriedOutAtUtc == null))
             : ofAgency;
     }
 
@@ -1002,8 +1002,8 @@ internal static class AgencyScopeExtensions
     {
         var names = access.JuvenileOnlyNames!;
         var agencyId = access.AgencyId;
-        var types = access.ReadableRestrictableTypes.ToList();
-        var deleted = access.DeletedRestrictableTypesSeen.ToList();
+        var types = access.NameOpeningTypes.ToList();
+        var deleted = access.DeletedNameOpeningTypes.ToList();
         var restricted = access.RestrictedRecords!;
         var closing = access.NameClosingRestrictions;
         // Who is shown an expired contact in the retention queue sees who is on it.

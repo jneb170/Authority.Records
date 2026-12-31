@@ -372,12 +372,12 @@ internal static class CourtOrderNameFieldReading
                 .Select(n => new { n.Id, n.FbiNumber, n.LocalNumber, n.FingerprintClassification, n.ModusOperandi })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
         // A name has rows here only while every record it is on is closed (JuvenileOnlyNameRecord), and a reader opens it by one of their own agency. One on a
-        // removed entry alone can have none of this agency; its own row, of a record disposed of, opens it to nobody.
+        // removed entry alone can have none of this agency. Its own row, of a record that is gone, opens it to a custodian of the agency whose record that was.
         var holding = names.Keys.ToList();
         var closedOn = holding.Count == 0
             ? []
-            : await db.JuvenileOnlyNameRecords.AsNoTracking().Where(j => holding.Contains(j.NameId)).Select(j => new { j.NameId, j.AgencyId, j.RecordType }).ToListAsync(cancellationToken);
-        var nobodys = closedOn.GroupBy(j => j.NameId).Where(g => g.All(j => j.AgencyId != order.AgencyId || j.RecordType == CourtOrders.NameRecord)).Select(g => g.Key).ToHashSet();
+            : await db.JuvenileOnlyNameRecords.AsNoTracking().Where(j => holding.Contains(j.NameId)).Select(j => new { j.NameId, j.AgencyId }).ToListAsync(cancellationToken);
+        var nobodys = closedOn.GroupBy(j => j.NameId).Where(g => g.All(j => j.AgencyId != order.AgencyId)).Select(g => g.Key).ToHashSet();
         var read = new Dictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>();
         foreach (var line in lines)
             read[line.Id] = (on.GetValueOrDefault(line.RecordId) ?? []).Order().Where(names.ContainsKey).Select(id => names[id])
@@ -447,6 +447,15 @@ internal static class CourtOrderNameFieldReading
             foreach (var name in names.ToList())
                 names.UnionWith(merged.GetValueOrDefault(name) ?? []);
         return on;
+    }
+
+    /// <summary>Each of <paramref name="names"/> with every name record merged with it, itself among them. A name that was never merged stands for itself.</summary>
+    internal static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> PeopleAsync(IApplicationDbContext db, HashSet<Guid> names, CancellationToken cancellationToken)
+    {
+        var people = new Dictionary<Guid, HashSet<Guid>>(await MergedWithAsync(db, names, cancellationToken));
+        foreach (var name in names)
+            people.TryAdd(name, [name]);
+        return people;
     }
 
     /// <summary>
