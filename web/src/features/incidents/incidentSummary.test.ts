@@ -63,6 +63,7 @@ const incident = (over: object = {}) =>
     occurredTo: '2026-12-18T08:58:00Z',
     reportedOn: '2026-12-18T12:40:00Z',
     reviewStatus: 'Approved',
+    status: 'Draft',
     ...over,
   }) as Incident;
 
@@ -322,6 +323,54 @@ describe('what', () => {
       { vehicles },
     ])
       expect(cell('What', { charges, ...more })?.[0]).toBe('No offense listed yet');
+  });
+});
+
+describe('a report with no offense', () => {
+  const charges = read([]);
+  const missing = people([person('ReportingParty', 'Doe, Jo'), person('MissingPerson', 'Doe, Ada')]);
+  const open = { over: { status: 'Open' } };
+  const draftOf = (pattern: string, name: string) => ({ over: { entryType: { id: 't', name, pattern } } });
+
+  it('names who is missing, then who reported it, and says nothing of an offense', () => {
+    const sources = { charges, persons: missing };
+    expect(summary(sources).headline).toBe('Missing person: Doe, Ada');
+    expect(cell('Who', sources)).toEqual(['Doe, Ada', 'Missing', 'Reported by: Doe, Jo']);
+    expect(cell('What', sources)).toBeUndefined();
+    const runaways = people([person('Runaway', 'Doe, Ada'), person('Runaway', 'Doe, Bo')]);
+    expect(summary({ charges, persons: runaways }).headline).toBe('Runaway: Doe, Ada + 1 more');
+  });
+
+  it('keeps a withheld name withheld, and a pseudonym a pseudonym', () => {
+    const persons = people([person('MissingPerson', undefined, { nameWithheld: true })]);
+    expect(summary({ charges, persons }).headline).toBe('Missing person: Name withheld');
+    const hidden = people([person('MissingPerson', 'Jane Roe', { pseudonym: 'Jane Roe' })]);
+    expect(cell('Who', { charges, persons: hidden })).toEqual(['Jane Roe', 'Missing', 'Pseudonym on file']);
+  });
+
+  it('names what was found', () => {
+    const property = read([item(1, 'FOUND'), item(2, 'FOUND')] as never);
+    expect(summary({ charges, property }).headline).toBe('Found property: Bicycles + 1 more');
+    expect(cell('What', { charges, property })).toEqual(['Bicycles found', '+ 1 more item']);
+  });
+
+  it('names who was checked on before who asked', () => {
+    const persons = people([person('ReportingParty', 'Doe, Jo'), person('Involved', 'Roe, Al')]);
+    expect(cell('Who', { charges, persons }, open)).toEqual(['Roe, Al', 'Involved', 'Reported by: Doe, Jo']);
+    expect(summary({ charges, persons }, open).headline).toBe('Incident report');
+    expect(cell('What', { charges, persons }, open)).toBeUndefined();
+  });
+
+  it('takes a draft’s title from a type that is no crime, and keeps asking of one that is', () => {
+    const welfare = draftOf('WelfareCheck', 'Welfare check');
+    expect(summary({ charges }, welfare).headline).toBe('Welfare check');
+    expect(cell('What', { charges }, welfare)).toBeUndefined();
+    expect(summary({ charges }, draftOf('Theft', 'Theft')).headline).toBe('No offense listed yet');
+  });
+
+  it('still names an offense, and says nothing until the people arrive', () => {
+    expect(summary({ persons: missing }).headline).toBe('BURGLARY OF BUILDING');
+    expect(summary({ charges, persons: loading }).headline).toBe('Incident report');
   });
 });
 
