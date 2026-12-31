@@ -21,7 +21,7 @@ import { listTypes } from './chooser';
 import { answerLost } from './startRequest';
 import { WhatTheyDid } from './AssaultParts';
 import { ForceQuestion, TheftPart, openQuestionId, robberyText } from './CrimeParts';
-import { asksForce, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
+import { asksForce, asksTaken, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
 import { changedLines, typeChange, type TypeAnswers, type TypeChange, type TypeChangeResult } from './typeChange';
 import own from './entry.module.css';
@@ -378,7 +378,7 @@ function ChangeTypeForm({
                 error={held.some((q) => q.ask === 'kind') ? 'Answer this before the type is changed.' : undefined}
               />
             )}
-            {crime === 'VehicleBurglary' && asksForce(crime, [], asked.force) && (
+            {crime !== 'Theft' && asksTaken(crime) && asksForce(crime, [], asked.force) && (
               <ForceQuestion
                 answers={{ ...noCrimeAnswers, ...asked }}
                 onChange={({ kindOfTheft, force }) => setAsked((a) => ({ ...a, kindOfTheft, force }))}
@@ -450,8 +450,14 @@ function WhatChanges({
         <span className={own.quiet}>People, property, the narrative and all else on the report.</span>
         {change.itemsWithNoOffense && (
           <span className={own.quiet}>
-            The items taken stay too, with no offense that takes them: an assault has no loss. If something was taken,
-            add that offense in the NIBRS part, or take the items off.
+            The items taken stay too, with no offense that takes them. If something was taken, add that offense in the
+            NIBRS part, or take the items off.
+          </span>
+        )}
+        {change.damageWithNoOffense && (
+          <span className={own.quiet}>
+            The damaged items stay too, with no offense that takes them. If something was damaged on purpose, add
+            vandalism (290) in the NIBRS part, or take the items off.
           </span>
         )}
       </Dd>

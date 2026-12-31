@@ -31,7 +31,7 @@ const types = [
   type('t1', 'Theft', 'Theft'),
   type('t2', 'Shoplifting', 'Theft', { kind: 'Shoplifting' }),
   type('t3', 'Vehicle burglary', 'VehicleBurglary'),
-  type('t5', 'Vandalism', 'Vandalism'),
+  type('t5', 'Found property', 'FoundProperty'),
   type('t6', 'Parts taken', 'VehicleBurglary'),
   type('t7', 'Theft with a charge', 'Theft', {
     putsChargeOn: true,

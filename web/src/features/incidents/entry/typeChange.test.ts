@@ -126,6 +126,28 @@ describe('typeChange', () => {
     expect(typeChange(report({ filledAnswers: { answers: [] } }), to, hit).itemsWithNoOffense).toBe(false);
     expect(typeChange(report(), theft({ kind: 'Other' }), asked).itemsWithNoOffense).toBe(false);
   });
+  it('is 220 on a burglary and 290 on vandalism, and says which items are left with no offense that takes them', () => {
+    const burglary = typeChange(report(), theft({ pattern: 'Burglary' }), asked);
+    expect(burglary).toMatchObject({ addCodes: ['220'], why: undefined, itemsWithNoOffense: false });
+    const vandalism = theft({ pattern: 'Vandalism' });
+    expect(typeChange(report(), vandalism, asked)).toMatchObject({
+      addCodes: ['290'],
+      itemsWithNoOffense: true,
+      damageWithNoOffense: false,
+    });
+    const damaged = report({
+      offenses: [offense('o1', '290')],
+      property: { segments: [{ lossType: '4', descriptions: [{ code: '03' }] }] },
+    });
+    const to = (pattern: string) => typeChange(damaged, theft({ pattern }), asked).damageWithNoOffense;
+    expect([to('Burglary'), to('Assault'), to('Vandalism')]).toEqual([true, true, false]);
+    // Vandalism the officer added or changed stays, and takes them.
+    const kept = { ...damaged, filledAnswers: { answers: [] } } as unknown as IncidentNibrs;
+    expect(typeChange(kept, theft({ pattern: 'Burglary' }), asked).damageWithNoOffense).toBe(false);
+    // Force answered before makes any of the thefts a robbery, and vandalism asks nothing of it.
+    expect(typeChange(report(), theft({ pattern: 'Burglary' }), { ...asked, force: 'yes' }).why).toBe('force');
+    expect(typeChange(report(), vandalism, { ...asked, force: 'yes' }).why).toBeUndefined();
+  });
   it('fills in no offense where every charge left is of another one', () => {
     const only = { charges: [charge('mischief', '290')], filledChargeIds: [] };
     expect(typeChange(report(only), theft({ kind: 'Other' }), asked)).toMatchObject({ addCodes: [], why: 'charge' });

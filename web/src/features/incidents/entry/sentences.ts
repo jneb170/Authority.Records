@@ -4,6 +4,7 @@
 // answer or the family violence answers; an item is written by its kind, make, model and colour, never from a field
 // that holds a number (E18, rule 5).
 import type { Location } from '../../../api/lookups';
+import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
 
 export interface SentencePerson {
@@ -27,6 +28,8 @@ export interface SentencePlace {
 export interface SentenceItem {
   /** The item's kind, in the list's words. */
   kind: string;
+  /** And its code (data element 15), for a kind the list words as a class of buildings or vehicles. */
+  code?: string | undefined;
   make: string;
   model: string;
   color: string;
@@ -47,8 +50,12 @@ export interface SentenceEntries {
   from: string;
   to: string;
   anythingTaken: '' | 'yes' | 'no';
+  /** What was taken, or, of vandalism, what was damaged. */
   items: readonly SentenceItem[];
   whoDidIt: WhoDidIt;
+  /** A burglary's: whether they got in, and how. */
+  gotIn?: '' | 'yes' | 'no';
+  methodOfEntry?: MethodOfEntry;
 }
 
 /**
@@ -68,23 +75,47 @@ export const listed = (parts: readonly string[]) =>
 
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** One of each kind of vehicle and building: the list words them as a class ("Structures-Single Occupancy Dwellings"). */
+const oneOf: Readonly<Record<string, string>> = {
+  '03': 'automobile',
+  '05': 'bus',
+  '24': 'motor vehicle',
+  '28': 'recreational vehicle',
+  '37': 'truck',
+  '29': 'home',
+  '30': 'residential building',
+  '31': 'commercial building',
+  '32': 'industrial building',
+  '33': 'public building',
+  '34': 'storage building',
+  '35': 'structure',
+};
+const withArticle = (words: string) => `${/^[aeiou]/i.test(words) ? 'an' : 'a'} ${words}`;
+
 /** An item by its colour, make and model with its kind, or by its kind alone: "a black Dell Latitude (computer hardware/software)". */
 export function itemWords(item: SentenceItem): string {
-  const kind = item.kind.trim().toLowerCase();
+  const one = oneOf[item.code ?? ''];
+  const kind = one ?? item.kind.trim().toLowerCase();
   const named = [item.color, item.make, item.model]
     .map((p) => p.trim())
     .filter(Boolean)
     .join(' ');
-  if (!named) return kind;
-  return `${/^[aeiou]/i.test(named) ? 'an' : 'a'} ${named}${kind ? ` (${kind})` : ''}`;
+  if (!named) return one ? withArticle(one) : kind;
+  return `${withArticle(named)}${kind ? ` (${kind})` : ''}`;
 }
 
 const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
 
 /** The sum of the items that have a value, as "$1,250" ("$950.50" with cents), or undefined with fewer than two valued items. */
 export function totalLoss(items: readonly SentenceItem[]): string | undefined {
-  const values = items.map((i) => dollars(i.value)).filter((n) => Number.isFinite(n) && n > 0);
-  if (values.length < 2) return undefined;
+  const values = valuesOf(items);
+  return values.length < 2 ? undefined : written(values);
+}
+
+const valuesOf = (items: readonly SentenceItem[]) =>
+  items.map((i) => dollars(i.value)).filter((n) => Number.isFinite(n) && n > 0);
+
+function written(values: readonly number[]): string {
   const total = Math.round(values.reduce((sum, n) => sum + n, 0) * 100) / 100;
   const cents = Number.isInteger(total) ? 0 : 2;
   return `$${total.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
@@ -211,11 +242,70 @@ function namedSentence(e: SentenceEntries): string[] | undefined {
   return [`${some} and ${suspects.length > 1 ? 'suspects' : 'a suspect'} were named.`];
 }
 
+/**
+ * A burglary's sentences, in order: that the place was entered, or that someone tried to; how, once it was answered of one they
+ * got into; and what was taken, or that nothing was. How far an attempt got is the officer's to say.
+ */
+export function burglarySentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  const speaker = speakerOf(e);
+  if (!e.gotIn || !place || !when) return suspectSentences(e);
+  if (e.gotIn === 'no')
+    return [
+      speaker
+        ? `${speaker} reported that someone tried to enter ${place} ${when}.`
+        : `An attempt to enter ${place} ${when} was reported.`,
+      ...suspectSentences(e),
+    ];
+  const how =
+    e.methodOfEntry === entryCodes.force
+      ? ['Entry was forced.']
+      : e.methodOfEntry === entryCodes.noForce
+        ? ['Entry was not forced.']
+        : [];
+  const taken =
+    e.anythingTaken === 'no'
+      ? ['Nothing was reported taken.']
+      : e.anythingTaken === 'yes' && e.items.length > 0
+        ? [`${upperFirst(listed(e.items.map(itemWords)))} ${e.items.length > 1 ? 'were' : 'was'} reported taken.`]
+        : [];
+  return [
+    speaker
+      ? `${speaker} reported that ${place} was entered ${when}.`
+      : `${upperFirst(place)} was reported entered ${when}.`,
+    ...how,
+    ...taken,
+    ...suspectSentences(e),
+  ];
+}
+
+/** Vandalism's sentences, in order: what was damaged, where and when; and the cost, once every item has one. */
+export function vandalismSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  const speaker = speakerOf(e);
+  if (e.items.length === 0 || !place || !when) return suspectSentences(e);
+  const what = listed(e.items.map(itemWords));
+  const verb = e.items.length > 1 ? 'were' : 'was';
+  const values = valuesOf(e.items);
+  return [
+    speaker
+      ? `${speaker} reported that ${what} at ${place} ${verb} damaged ${when}.`
+      : `${upperFirst(what)} at ${place} ${verb} reported damaged ${when}.`,
+    // A sum without the item nobody has priced would read as the whole cost.
+    ...(values.length === e.items.length ? [`The cost was estimated at ${written(values)}.`] : []),
+    ...suspectSentences(e),
+  ];
+}
+
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
   Theft: theftSentences,
   Assault: assaultSentences,
+  Vandalism: vandalismSentences,
+  Burglary: burglarySentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */

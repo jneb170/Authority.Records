@@ -6,7 +6,7 @@
 import type { components } from '../../../api/schema.gen';
 import { meaningOf } from '../nibrs/forms';
 import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
-import { canBeTaken, codes, isPatternOffense, isTheft } from './fills';
+import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith } from './fills';
 
 export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
 export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
@@ -23,14 +23,28 @@ export type OffenseRules = readonly Pick<NibrsCodeLists['offenses'][number], 'co
 
 /** A property segment's type of loss 7, Stolen: items somebody took. */
 const stolenLoss = '7';
+/** Motor vehicle theft. */
+const vehicleTheft = '240';
 
 /** The two offenses of one theft from a car: the only ones a page puts on together. */
 const ofOneCar = (offenseCode: string) => isPatternOffense(offenseCode, 'VehicleBurglary');
 
-/** Whether the report lists an item taken that these offenses can hold; a stolen vehicle is another offense's (error 390). */
-const itemsTaken = (nibrs: IncidentNibrs) =>
+/** The offenses that turn from attempted to completed by an item on the report as taken. */
+const takesItems = (offenseCode: string) => isTheft(offenseCode) || offenseCode === codes.burglary;
+
+/**
+ * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
+ * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is.
+ */
+const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
-    (s) => s.lossType === stolenLoss && s.descriptions.some((d) => canBeTaken(d.code)),
+    (s) =>
+      s.lossType === stolenLoss &&
+      s.descriptions.some(
+        (d) =>
+          itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
+          !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)),
+      ),
   );
 
 const same = (one: string | null, other: string | null) =>
@@ -47,7 +61,6 @@ export function answersToFollow(
   rules: OffenseRules = [],
 ): AnswerToFollow[] {
   const listed = nibrs.filledAnswers?.answers ?? [];
-  const taken = itemsTaken(nibrs);
   const patternCodes = nibrs.offenses.map((o) => o.offenseCode).filter(ofOneCar);
   const wanted: AnswerToFollow[] = [];
   const follow = (answer: string, entryId: string | null, now: string | null, value: string | null) => {
@@ -65,10 +78,9 @@ export function answersToFollow(
     const victim = nibrs.victims.find((v) => v.id === entryId);
     if (offense && entryId) {
       const now = offense.details;
-      if (answer === '7' && taken && isTheft(offense.offenseCode))
-        follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
-      if (answer === '14' && taken && isTheft(offense.offenseCode))
-        follow(answer, entryId, offense.propertyLoss ?? null, null);
+      const taken = takesItems(offense.offenseCode) && itemsTaken(nibrs, offense.offenseCode);
+      if (answer === '7' && taken) follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
+      if (answer === '14' && taken) follow(answer, entryId, offense.propertyLoss ?? null, null);
       // "Not suspected of using" is a usual answer only while nobody saw anyone (E16): with anybody else, it is asked.
       if (answer === '8' && !nibrs.offenders.some((o) => o.isUnknown))
         follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
