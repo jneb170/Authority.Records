@@ -783,8 +783,10 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(colorWord, words.GetProperty("color").GetString());
     }
 
-    [Fact]
-    public async Task AVehicleWithNoColor_LeavesTheItemsOwnAsTyped()
+    [Theory]
+    [InlineData("Black")]
+    [InlineData("RED/WHITE")]
+    public async Task AVehicleWithNoColor_LeavesTheItemsOwnAsTyped(string typed)
     {
         var agency = Guid.NewGuid();
         var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
@@ -792,7 +794,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var vehicle = await host.AddVehicleAsync(agency, "1HGCM82633A004352");
         var item = (await JsonAsync(await client.PostAsync("/api/v1/property", new
         {
-            details = new { propertyDescriptionCode = "37", isIdentifiable = true, serialNumberState = "Unknown", color = "Black", vehicleId = vehicle },
+            details = new { propertyDescriptionCode = "37", isIdentifiable = true, serialNumberState = "Unknown", color = typed, vehicleId = vehicle },
         }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
         var incident = await CreateIncidentAsync(client);
         await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = stolen }),
@@ -800,7 +802,14 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         var copy = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
 
-        Assert.Equal("Black", copy.GetProperty("vehicleWords").GetProperty("color").GetString());
+        Assert.Equal(typed, copy.GetProperty("vehicleWords").GetProperty("color").GetString());
+
+        // An item that is no copy of a vehicle record is sent no words, so what was typed of it stands.
+        var laptop = await CreateItemAsync(client, Unique("Asus"), Serial());
+        await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = laptop, roleId = stolen }),
+            HttpStatusCode.Created);
+        var rows = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray().ToList();
+        Assert.Equal(JsonValueKind.Null, rows.Single(r => r.GetProperty("propertyItemId").GetGuid() == laptop).GetProperty("vehicleWords").ValueKind);
     }
 
     [Fact]

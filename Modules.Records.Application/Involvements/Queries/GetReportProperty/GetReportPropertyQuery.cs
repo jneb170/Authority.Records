@@ -172,9 +172,11 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
         ReportPropertyVehicleWordsDto Words(string? make, string? color)
         {
             var colors = ColorCodes(color).Select(code => label(PicklistTypes.VehicleColor, code)).OfType<string>().ToList();
-            // A vehicle with no colour leaves the item's own, typed in words: anything but codes is kept as it is.
-            var typed = ColorCodes(color).All(code => code.Length == 3 && code.All(char.IsAsciiLetterUpper)) ? null : color;
-            return new(label(PicklistTypes.VehicleMake, make), colors.Count == 0 ? typed : string.Join(" over ", colors));
+            // A vehicle with no colour leaves the item's own, typed in words: where a part is neither named nor shaped like a
+            // code ("RED/WHITE"), the whole is kept as typed.
+            var typed = ColorCodes(color).Any(code => label(PicklistTypes.VehicleColor, code) is null
+                && !(code.Length == 3 && code.All(char.IsAsciiLetterUpper)));
+            return new(label(PicklistTypes.VehicleMake, make), typed ? color : colors.Count == 0 ? null : string.Join(" over ", colors));
         }
 
         var rows = involvements

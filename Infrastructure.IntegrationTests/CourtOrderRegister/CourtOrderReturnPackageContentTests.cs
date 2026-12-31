@@ -147,8 +147,8 @@ public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarn
             "Makename Modelname", "SER123", "OAN77", "Colorname", "Itemdescription", "Caliber", "$450", "Value given by", "100 Recovery Rd", "Propertyremark");
 
         // A field added to what a report says of a person, a vehicle or an item is added to the package and to the list above
-        // (each has one that only tells the screen a protected victim's vehicle is hidden, which the package prints as withheld).
-        Assert.Equal((22, 21, 47, 38, 5),
+        // (each has one that only tells the screen a protected victim's vehicle is hidden, which the package prints as withheld; an item's VehicleWords only restate its make and color in words).
+        Assert.Equal((22, 21, 47, 39, 5),
             (typeof(ReportPersonDto).GetProperties().Length, typeof(ReportPersonSnapshotDto).GetProperties().Length,
                 typeof(ReportVehicleDto).GetProperties().Length, typeof(ReportPropertyDto).GetProperties().Length, typeof(ReportPropertyDrugLineDto).GetProperties().Length));
     }
