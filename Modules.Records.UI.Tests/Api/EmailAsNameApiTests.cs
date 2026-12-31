@@ -135,19 +135,6 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
             .GetProperty("summary").GetProperty("id").GetGuid();
         await JsonAsync(await admin.PostAsync($"/api/v1/cases/{caseId}/assign", new { investigatorUserId = former.UserId }));
         await host.RemoveMembershipAsync(former.UserId, agency);
-        var ownIncidentId = await ApiRecords.CreateCompleteIncidentAsync(admin, "Criminal mischief");
-        await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{ownIncidentId}/open"));
-        var ownCaseId = (await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{ownIncidentId}/case"), HttpStatusCode.Created))
-            .GetProperty("summary").GetProperty("id").GetGuid();
-        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{ownCaseId}/assign", new { investigatorUserId = old.UserId }));
-
-        // A report's investigator choices name them the same for every reader: somebody still to be found, not "A former user".
-        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        await host.BuildReportFactsAsync();
-        var chosen = (await ListAsync(sergeant, "/api/v1/reports/investigators"))
-            .Single(p => p.GetProperty("key").GetString() == old.UserId.ToString("D"));
-        // Numbered where another investigator reads the same.
-        Assert.StartsWith(Unnamed, chosen.GetProperty("label").GetString(), StringComparison.Ordinal);
 
         foreach (var (client, told) in new[] { (admin, true), (supervisor, false) })
         {
@@ -162,7 +149,7 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
                 Assert.Equal((told ? name : Unnamed, told ? blank.Email : Unnamed), (byId[old.UserId], byId[blank.UserId]));
                 if (url.EndsWith("caseload", StringComparison.Ordinal))
                     Assert.Equal($"{(told ? former.Email : Unnamed)} (cannot hold cases)", byId[former.UserId]);
-                // Rows that read the same are in no order an email decides.
+                // Rows that read the same are in no order an email decides: these three hold no case, so no count orders them either.
                 if (!told)
                     Assert.Equal(people.Where(p => p.Name == Unnamed).Select(p => p.Id).Order(),
                         people.Where(p => p.Name == Unnamed).Select(p => p.Id));
@@ -175,10 +162,34 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
     }
 
     [Fact]
+    public async Task A_reports_investigator_choices_call_them_somebody_without_a_name_not_a_former_user()
+    {
+        var agency = await AgencyAsync();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        var (old, _) = await OldAccountAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var incidentId = await ApiRecords.CreateCompleteIncidentAsync(admin, "Criminal mischief");
+        await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incidentId}/open"));
+        var caseId = (await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incidentId}/case"), HttpStatusCode.Created))
+            .GetProperty("summary").GetProperty("id").GetGuid();
+        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{caseId}/assign", new { investigatorUserId = old.UserId }));
+        await host.BuildReportFactsAsync();
+
+        var chosen = Assert.Single(await ListAsync(supervisor, "/api/v1/reports/investigators"));
+
+        Assert.Equal((old.UserId.ToString("D"), Unnamed), (chosen.GetProperty("key").GetString(), chosen.GetProperty("label").GetString()));
+    }
+
+    [Fact]
     public async Task The_code_matching_and_a_records_access_list_name_them_by_the_email_only_to_whoever_manages_users()
     {
         var agency = await AgencyAsync();
         var (old, name) = await OldAccountAsync(agency);
+        // A member from another jurisdiction, whose accounts this agency's administrator does not manage.
+        var elsewhere = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
+        await host.NameUserAsync(elsewhere.UserId, $"other-{elsewhere.Email}", string.Empty);
+        await host.AddMembershipAsync(elsewhere.UserId, agency);
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
@@ -190,9 +201,9 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
         {
             var codes = (await ListAsync(client, $"/api/v1/interfaces/connections/{connection}/crosswalks"))
                 .SelectMany(l => l.GetProperty("ourCodes").EnumerateArray())
-                .Where(c => c.GetProperty("value").GetString() == old.UserId.ToString("D"))
-                .Select(c => c.GetProperty("label").GetString());
-            Assert.Equal(told ? name : "A user with no name", Assert.Single(codes));
+                .ToLookup(c => c.GetProperty("value").GetString()!, c => c.GetProperty("label").GetString());
+            Assert.Equal(told ? name : "A user with no name", Assert.Single(codes[old.UserId.ToString("D")]));
+            Assert.Equal("A user with no name", Assert.Single(codes[elsewhere.UserId.ToString("D")]));
         }
 
         // Whoever manages users and also restricts records: a supervisor who is an administrator too.

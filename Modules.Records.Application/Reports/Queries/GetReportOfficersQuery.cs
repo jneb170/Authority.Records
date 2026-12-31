@@ -85,8 +85,9 @@ internal static class ReportPeopleKeys
 /// One value of the officer or investigator filter, sorted by its label and never by a count (D16): <c>key</c> is the
 /// filter's value (an officer's <c>name:</c> and name record id, else <c>badge:</c> and the badge upper-cased; an
 /// investigator's user id) and <c>label</c> what a run labels it (the officer as printed on the latest of the reader's
-/// citations that carry the key, with the badge; the investigator's name, or "A former user"). The filter's <c>none</c>
-/// ("Not recorded", "No investigator assigned") is not listed: every reader may choose it.
+/// citations that carry the key, with the badge; the investigator's name, "User without a name" where that name is an
+/// email, or "A former user"). The filter's <c>none</c> ("Not recorded", "No investigator assigned") is not listed: every
+/// reader may choose it.
 /// </summary>
 public sealed record ReportFilterPersonDto(string Key, string Label) : IAuditSubject
 {
@@ -251,7 +252,10 @@ public sealed class GetReportInvestigatorsHandler(
     IUserOrganization organization,
     IUserLookupService users) : IRequestHandler<GetReportInvestigatorsQuery, IReadOnlyList<ReportFilterPersonDto>>
 {
-    /// <summary>The label of an investigator who is no longer a named user in the jurisdiction, as a run labels them.</summary>
+    /// <summary>
+    /// The label of an investigator who is no longer a named user in the jurisdiction, as a run labels them. One with an email
+    /// for a name is not this (<see cref="ReportPeople.InvestigatorNamesAsync"/>).
+    /// </summary>
     public const string FormerUser = "A former user";
 
     /// <summary>
