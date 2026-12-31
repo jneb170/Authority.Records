@@ -22,7 +22,9 @@ public static class AgencySetupApiEndpoints
                 + "what the new agency has from its region without storing anything, and what the region locked. applies says "
                 + "what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges). "
                 + "administratorStillToAdd is the line of stillToAdd about the first administrator, which POST /agencies can make "
-                + "instead, and administratorRoles the roles they can be given.");
+                + "instead, and administratorRoles the roles they can be given. roles lists the default roles, each with why a new agency cannot start "
+                + "with it retired (notRetired, null when it can), defaultUnits the units it can start from, and unitsStillToAdd the line of "
+                + "stillToAdd about units.");
 
         agencies.MapPost("/", SetUpAsync)
             .Produces<AgencySetUpResult>(StatusCodes.Status201Created)
@@ -30,9 +32,13 @@ public static class AgencySetupApiEndpoints
             .WithDescription("Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's "
                 + "key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any "
                 + "chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates "
-                + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency. "
+                + "the agency, active, with the caller as a member. No charges are loaded. Audited, under the new agency. "
+                + "roles, which may be left out, changes the default roles: each entry names one by its key, with the agency's name for it, or retire to "
+                + "start without it. A role left out keeps the code's name, and every role the code's permissions: setup makes no role and changes no permission. "
+                + "Admin is never retired, nor a role a setting names. units, which may be left out, creates up to 50 units at the top of the agency's structure, "
+                + "each with a name and a code of its own; nobody is put in them. A refusal is a 400 under the entry's place (Roles[2].Name, Units[0].Code). "
                 + "administrator, which may be left out, makes the agency's first administrator as POST /users would: a home "
-                + "agency of the new one, the Admin role and any other given (never one whose permissions the caller does not hold: 403), and a temporary password "
+                + "agency of the new one, the Admin role and any other given (none that roles retires, and never one whose permissions the caller does not hold: 403), and a temporary password "
                 + "the application generates, in this answer only (administrator.temporaryPassword), which they must replace at their first "
                 + "sign-in, within 7 days. What refuses them is a 400 under administrator.email or another field of theirs, or a 403, and then no agency "
                 + "is made either. If the account fails after that, the agency stands, administrator is null and "

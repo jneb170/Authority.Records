@@ -162,6 +162,89 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Contains(RoleNames.Super, (await RefusedAsync(Code(), Email(), RoleNames.Admin, RoleNames.Super)).GetProperty("Administrator.Roles")[0].GetString());
     }
 
+    [Fact]
+    public async Task The_new_agency_has_the_roles_and_units_it_was_set_up_with_from_the_first_request()
+    {
+        // Roadmap 1.3R PR 9 (R22). The first administrator is checked before the agency has a role or a unit, so what that read must be
+        // forgotten: the real caches are the host's.
+        var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        using var jurisdictionAdmin = await host.SignedInAsync(creator);
+        var defaults = await JsonAsync(await jurisdictionAdmin.GetAsync("/api/v1/agencies/setup-defaults"));
+        Assert.Equal(RoleNames.Agency, defaults.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("role").GetString()));
+        Assert.Equal(JsonValueKind.Null, defaults.GetProperty("roles").EnumerateArray()
+            .Single(r => r.GetProperty("role").GetString() == RoleNames.Dispatcher).GetProperty("notRetired").ValueKind);
+
+        var (code, email) = (Code(), Email());
+        var setUp = await JsonAsync(await jurisdictionAdmin.PostAsync("/api/v1/agencies", new
+        {
+            name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago",
+            roles = new object[]
+            {
+                new { role = RoleNames.Officer, name = "Deputy" }, new { role = RoleNames.Dispatcher, retire = true },
+                // What the request cannot say is not read: no permission, scope or kind of role.
+                new { role = RoleNames.Records, name = "Front desk", permissions = new[] { Permissions.AdminUsers }, grants = new[] { Permissions.AdminUsers }, isCustom = true },
+            },
+            units = defaults.GetProperty("defaultUnits"),
+            administrator = new { firstName = "Dana", lastName = "Rivera", email, roles = new[] { RoleNames.Admin, RoleNames.Officer } },
+        }), HttpStatusCode.Created);
+
+        var structure = setUp.GetProperty("structure");
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], structure.GetProperty("rolesRenamed").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal([RoleNames.Dispatcher], structure.GetProperty("rolesRetired").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(6, structure.GetProperty("unitsCreated").GetInt32());
+        Assert.NotEqual(JsonValueKind.Null, setUp.GetProperty("administrator").ValueKind);
+
+        var agencyId = setUp.GetProperty("agencyId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+        {
+            var held = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+            Assert.Equal("Deputy", held.NameOf(agencyId, RoleNames.Officer));
+            Assert.Equal([RoleNames.Dispatcher], held.RetiredRoles(agencyId));
+            Assert.Empty(held.For(agencyId, RoleNames.Dispatcher));
+            // Every other role holds what the code gives it, whatever it is called (D37).
+            Assert.All(RoleNames.Agency.Where(r => r != RoleNames.Dispatcher),
+                role => Assert.Equal(RolePermissions.For(role).Order(), held.For(agencyId, role).Order()));
+        }
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId));
+        var units = await JsonAsync(await admin.GetAsync("/api/v1/units"));
+        Assert.Contains("Patrol Follow-up", units.GetRawText(), StringComparison.Ordinal);
+        var roles = (await JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetRawText();
+        Assert.Contains("Front desk", roles, StringComparison.Ordinal);
+        // The agency has units now, so the Units page's own button adds none twice.
+        Assert.Equal(0, (await JsonAsync(await admin.PostAsync("/api/v1/units/defaults"))).GetProperty("created").GetInt32());
+
+        // Who named, retired and created what is in the agency's trail, a row each.
+        var trail = (await host.AuditRowsOfAsync(creator.UserId)).Where(r => r.AgencyId == agencyId).Select(r => r.Message).ToList();
+        Assert.Contains(trail, m => m.Contains(RoleNames.Officer, StringComparison.Ordinal) && m.Contains("Deputy", StringComparison.Ordinal));
+        Assert.Contains(trail, m => m.Contains(RoleNames.Dispatcher, StringComparison.Ordinal) && m.Contains("retired", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(6, trail.Count(m => m.Contains("Unit", StringComparison.Ordinal) && m.Contains("created", StringComparison.OrdinalIgnoreCase) && !m.Contains("set up from the defaults", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task What_refuses_a_role_or_a_unit_is_a_400_under_its_entry_and_leaves_no_agency()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
+
+        async Task<string[]> RefusedAsync(object[]? roles, object?[]? units)
+        {
+            var code = Code();
+            var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/agencies",
+                new { name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago", roles, units }), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.False(await AgencyExistsAsync(code));
+            return [.. problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order()];
+        }
+
+        Assert.Equal(["Roles[0].Retire", "Roles[1].Name", "Units[1].Name"], await RefusedAsync(
+            [new { role = RoleNames.Admin, retire = true }, new { role = RoleNames.Officer, name = "Super" }],
+            [new { name = "Patrol" }, new { name = "patrol", code = "P" }]));
+        // The database's rule is asked once the request's own pass.
+        Assert.Equal(["Roles[0].Retire"], await RefusedAsync([new { role = RoleNames.Command, retire = true }], null));
+        Assert.Equal(["Roles[0].Role"], await RefusedAsync([new { role = "custom-abcdefghij12", name = "Reserve" }], null));
+        Assert.Equal(["Units[0].Name"], await RefusedAsync(null, [null]));
+    }
+
     [Theory]
     [InlineData(RoleNames.Admin)]
     [InlineData(RoleNames.Supervisor)]

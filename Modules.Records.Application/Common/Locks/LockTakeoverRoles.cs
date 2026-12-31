@@ -75,9 +75,12 @@ public static class LockTakeoverRoles
     public static async Task<IReadOnlyList<string>> ResolveAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        return TryParse(settings.Effective(ConfigurationKeys.LockTakeoverRoles), out var roles, out _) ? roles : Default;
+        return Of(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
     }
+
+    /// <summary>As <see cref="ResolveAsync"/>, from settings already read.</summary>
+    internal static IReadOnlyList<string> Of(AgencySettings settings) =>
+        TryParse(settings.Effective(ConfigurationKeys.LockTakeoverRoles), out var roles, out _) ? roles : Default;
 
     /// <summary>
     /// True when the current user holds one of the agency's takeover roles that the agency has not retired: a retired role

@@ -81,6 +81,21 @@ const defaults: SetupDefaults = {
     { name: 'CommandStaff', displayName: 'Command Staff' },
     { name: 'RecordsClerk', displayName: 'Records Clerk' },
   ],
+  roles: [
+    {
+      role: 'Admin',
+      name: 'Administrator',
+      description: 'Manages the agency.',
+      notRetired: 'The Admin role can’t be retired.',
+    },
+    { role: 'CommandStaff', name: 'Command Staff', description: 'Reads everything.', notRetired: null },
+    { role: 'RecordsClerk', name: 'Records Clerk', description: 'Keeps the records.', notRetired: null },
+  ],
+  defaultUnits: [
+    { name: 'Property Crimes', code: 'PropertyCrimes' },
+    { name: 'Narcotics', code: 'Narcotics' },
+  ],
+  unitsStillToAdd: 'Its units, on the Units page.',
 };
 
 vi.mock('@tanstack/react-router', () => ({

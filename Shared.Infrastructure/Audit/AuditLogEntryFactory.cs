@@ -567,7 +567,7 @@ internal static partial class AuditLogEntryFactory
             // A count, not the names: some forty picklists would run past the message's length.
             return new AuditLogMetadata("Warning", "Configuration", "Created", Truncate(
                 $"{what}: state {setUp.State}, time zone {setUp.TimeZoneId}. Settings stored: {settings}. " +
-                $"{setUp.PicklistsSeeded.Count} picklist(s) given their default items. Every other setting follows its default.",
+                $"{setUp.PicklistsSeeded.Count} picklist(s) given their default items. Every other setting follows its default.{RolesAndUnits(setUp)}",
                 AuditMessageMaxLength));
         }
 
@@ -2131,4 +2131,13 @@ internal static partial class AuditLogEntryFactory
         string RecordType,
         string ActionType,
         string Message);
+
+    /// <summary>
+    /// What setup did with the default roles, by key, and the units (roadmap 1.3R PR 9), ready to follow the rest; empty when it left them.
+    /// Each role and unit has a row of its own, with its name.
+    /// </summary>
+    private static string RolesAndUnits(AgencySetUpDomainEvent setUp) => string.Concat(
+        setUp.RolesRenamed is { Count: > 0 } renamed ? $" Roles renamed: {string.Join(", ", renamed)}." : "",
+        setUp.RolesRetired is { Count: > 0 } retired ? $" Roles retired: {string.Join(", ", retired)}." : "",
+        setUp.UnitsCreated > 0 ? $" {setUp.UnitsCreated} unit(s) created." : "");
 }
