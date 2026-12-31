@@ -34,6 +34,7 @@ internal sealed class RetentionFacts
 
     private sealed record CaseEnd(Guid IncidentId, RetentionClock? Clock, bool Seen);
 
+    /// <summary>The end of a prosecution, by the member it ends one for (<paramref name="OwnerId"/>), wherever it is recorded.</summary>
     private sealed record Conclusion(Guid OwnerId, RetentionClock? Clock, bool Seen);
 
     private RetentionFacts(AgencyRetention schedule, RetentionClockRecord startType, Guid startId, IReadOnlyList<Member> members, IReadOnlyList<Link> links,
@@ -177,13 +178,21 @@ internal sealed class RetentionFacts
             .Concat(ofCases.Where(c => !seenCases.Contains(c.Id)).Select(c => c.IncidentId))
             .ToHashSet();
         var ids = new List<Guid>([.. incidentIds, .. arrestIds, .. citationIds]);
-        var conclusions = (await EvidenceHoldFacts.Conclusions(db).AsNoTracking().Where(r => r.OwnerId != null && ids.Contains(r.OwnerId.Value))
-                .Select(r => new { OwnerId = r.OwnerId!.Value, r.ProsecutionConcludedOn }).ToListAsync(cancellationToken))
-            .Select(r => new Conclusion(r.OwnerId,
-                r.ProsecutionConcludedOn is { } on
-                    ? new RetentionClock(on, members.First(m => m.Id == r.OwnerId).Type, RetentionClockEvent.ProsecutionConcluded)
-                    : null,
-                mayReadConclusions && !filingsHidden.Contains(r.OwnerId)))
+        // A filing's prosecution may be recorded as over on the arrest it names, which ends it for the incident also once that arrest is off the
+        // report (EvidenceHoldFacts.PendingFilings): the day counts for the incident too.
+        var ofFilings = filed.Where(f => !arrestIds.Contains(f.ArrestId)).ToLookup(f => f.ArrestId, f => f.IncidentId);
+        var concludedOn = ids.Concat(ofFilings.Select(f => f.Key)).ToList();
+        var conclusions = (await EvidenceHoldFacts.Conclusions(db).AsNoTracking().Where(r => r.OwnerId != null && concludedOn.Contains(r.OwnerId.Value))
+                .Select(r => new { RecordId = r.OwnerId!.Value, r.ProsecutionConcludedOn }).ToListAsync(cancellationToken))
+            .SelectMany(r =>
+            {
+                var member = members.Find(m => m.Id == r.RecordId);
+                var clock = r.ProsecutionConcludedOn is { } on
+                    ? new RetentionClock(on, member?.Type ?? RetentionClockRecord.Arrest, RetentionClockEvent.ProsecutionConcluded)
+                    : null;
+                return (member is null ? ofFilings[r.RecordId] : [r.RecordId])
+                    .Select(owner => new Conclusion(owner, clock, mayReadConclusions && !filingsHidden.Contains(owner)));
+            })
             .ToList();
 
         var pending = await EvidenceHoldFacts.AnyProsecutionPendingAsync(db, incidentIds, arrestIds, citationIds, cancellationToken);

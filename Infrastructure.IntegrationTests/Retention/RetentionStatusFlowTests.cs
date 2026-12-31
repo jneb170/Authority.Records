@@ -386,6 +386,39 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         Assert.Equal("ProsecutionConcluded", (await OfIncidentAsync(incident)).CountsFromEvent);
     }
 
+    /// <summary>
+    /// The prosecution of a filing is over once that is recorded on the arrest it names. The day counts for the filing's report whether or not
+    /// the arrest is still on it, or a report would be let go years before the end of its own prosecution.
+    /// </summary>
+    [Fact]
+    public async Task The_end_of_a_prosecution_recorded_on_an_arrest_taken_off_a_report_still_counts_for_the_filing_on_it()
+    {
+        await ScheduleAsync();
+        var incident = await IncidentAsync(1000);
+        var arrest = await ArrestAsync(950, OffenseLevel.MisdemeanorUnspecified, incident, concluded: 100);
+        await FiledAsync(incident, arrest, sentDaysAgo: 940, caseClosedDaysAgo: 930);
+        ActWith(WithHolds);
+        var linked = await OfIncidentAsync(incident);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.IncidentArrestLinks.Where(l => l.ArrestId == arrest).ExecuteDeleteAsync());
+
+        var told = await OfIncidentAsync(incident);
+        // Its charge no longer bands the report, but its prosecution is the report's own.
+        Assert.Equal(("D", "N"), (linked.Band, told.Band));
+        Assert.All(new[] { linked, told }, t => Assert.Equal(("NotYet", Today().AddDays(-100), "Arrest", "ProsecutionConcluded"),
+            (t.Standing, t.CountsFrom, t.CountsFromRecord, t.CountsFromEvent)));
+
+        // It is told as any conclusion is: to nobody without evidence.hold, the case the filing is on, or sight of the arrest.
+        foreach (var without in new[] { Permissions.EvidenceHold, Permissions.CaseRead, Permissions.ArrestRead })
+        {
+            ActWith(WithHolds.Except([without]).ToHashSet());
+            AssertKept(await OfIncidentAsync(incident));
+        }
+        ActWith(WithHolds);
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest);
+        AssertKept(await OfIncidentAsync(incident));
+    }
+
     /// <summary>A case on the incident, closed since, with a filing for the arrest sent to the prosecutor.</summary>
     private async Task FiledAsync(Guid incident, Guid arrest, int sentDaysAgo, int caseClosedDaysAgo)
     {
