@@ -6,8 +6,9 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>
 /// A record that an order to destroy lets the agency keep, closed to ordinary use (roadmap 1.20 PR 7b-3; specification 3.3, D16 and amendment B3). Its line is
 /// carried out with the others of its order and seals its record; it says what lifts the retention and when a custodian of records looks at it again;
-/// and it ends in a recorded step that one person asks for and a second confirms (D32). "Ended as lifted" takes the seal off. "Ended as removed" is
-/// a removal with everything a removal owes, and is built later (PR 7b-4).
+/// and it ends in a recorded step that one person asks for and a second confirms (D32). "Ended as lifted" takes the seal off. A record that has to go in
+/// the end is a removal with everything a removal owes: an order of its own in the register, logged from the line (PR 7b-4, <see cref="OfRetainedLineId"/>).
+/// Carrying that one out ends the line.
 /// </summary>
 public sealed partial class CourtOrder
 {
@@ -22,6 +23,28 @@ public sealed partial class CourtOrder
     public bool HoldsSeal(CourtOrderScopeLine line) =>
         CarriedOutAtUtc is not null
         && (line.Disposition == CourtOrders.Seal ? Effect == CourtOrders.Seal && !IsLifted && !line.IsEndedAsRemoved : line.KeepsClosed);
+
+    /// <summary>
+    /// The line of an earlier order of the register that kept a record closed, where this order was logged to destroy that record (PR 7b-4, B3 (4)). It is
+    /// what makes this order a custodian's of records alone from its logging and for good, also once it is withdrawn or reduced: it says that the agency
+    /// still had a record a court had ordered away. Never changed, and it names no order: a restored backup can bring this one back without that one.
+    /// </summary>
+    public Guid? OfRetainedLineId { get; private set; }
+
+    /// <summary>
+    /// Refuses an order to destroy the record of a line that does not keep it closed any more, whose end is already asked for, or that ended before a
+    /// backup was restored (PR 7b-4). A line whose person a later order took out has nothing of the person left to destroy: it ends as lifted.
+    /// </summary>
+    public void EnsureRetainedLineCanBeRemoved(Guid lineId)
+    {
+        var line = KeptClosed(lineId);
+        if (line.EndAskedAtUtc is not null || line.IsEndToRepeat)
+            throw new DomainException("court-order.status",
+                "The end of this line, which puts the record back into ordinary use, waits for a custodian of records. Take it back first, or confirm it.");
+        if (line.IsPersonOut)
+            throw new DomainException(CourtOrders.RetainedLineCode,
+                "A later order took the person out of this record, so nothing of the person is left in it to destroy. End the line, and the record goes back into ordinary use.");
+    }
 
     /// <summary>
     /// Says, before the order is carried out, what lifts the retention of a record retained and closed, and the day it is looked at again or that the
@@ -79,7 +102,7 @@ public sealed partial class CourtOrder
             throw new DomainException(CourtOrders.RetainedLineCode, $"Use one of: {string.Join(", ", CourtOrders.RetainedLineEndings)}.");
         if (endAs == CourtOrders.EndedAsRemoved)
             throw new DomainException(CourtOrders.RetainedLineCode,
-                "A retained record cannot be removed from here yet. Until it can, the record stays closed.");
+                "Log an order to destroy the record from this line. The line ends when that order is carried out, and until then the record stays closed.");
         var text = Clean(authority, CourtOrders.LiftAuthorityMaxLength, CourtOrders.RetainedLineAuthorityCode)
             ?? throw new DomainException(CourtOrders.RetainedLineAuthorityCode, "Say what lifts the retention: the new arrest or charge, or the later order.");
         line.AskEnd(endAs, text, byUserId, nowUtc);

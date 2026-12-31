@@ -44,15 +44,32 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// A name record that a field contact closed (roadmap 1.3, D15) which was disposed of since (roadmap 1.17, D20): the mark closes it as the contact
-    /// did, for good, and as with the contact a live record that does not close the name opens it. It says for whom the name is closed, and not by what.
+    /// A name record that a field contact closed (roadmap 1.3, D15) which was disposed of since (roadmap 1.17, D20), or a record that a court order destroyed since
+    /// (roadmap 1.20 PR 7b-4): the mark closes it as that record did, for good, and as with that record a live one that does not close the name opens it. It says
+    /// for whom the name is closed, and not by what.
     /// </summary>
-    /// <param name="agencyId">The agency whose contact it was. The name is closed to every agency's users who do not qualify, as it was.</param>
+    /// <param name="agencyId">The agency whose record it was. The name is closed to every agency's users who do not qualify, as it was.</param>
     public static RestrictedRecord NameStillClosed(Guid nameId, Guid jurisdictionId, Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc) => new()
     {
         RecordId = nameId, JurisdictionId = jurisdictionId, AgencyId = agencyId, RecordType = CourtOrders.NameRecord,
         Restrictions = (int)restrictions, ChangedAtUtc = nowUtc,
     };
+
+    /// <summary>
+    /// Closes a name that has a mark already for what another record that is gone closed it for as well. The mark is of the first agency whose sealed record it stands
+    /// for: a custodian of that agency alone finds the name by it, and one of an agency whose record was not sealed never does (roadmap 1.20 PR 7b-4).
+    /// </summary>
+    public void KeepNameClosed(Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc)
+    {
+        if (RecordType != CourtOrders.NameRecord)
+            throw new InvalidOperationException("Only a name record stays closed by itself.");
+        if (restrictions.HasFlag(RecordRestrictions.Sealed) && !Flags.HasFlag(RecordRestrictions.Sealed) && agencyId != AgencyId)
+        {
+            AgencyId     = agencyId;
+            ChangedAtUtc = nowUtc;
+        }
+        Set(Flags | restrictions, nowUtc);
+    }
 
     public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
     {

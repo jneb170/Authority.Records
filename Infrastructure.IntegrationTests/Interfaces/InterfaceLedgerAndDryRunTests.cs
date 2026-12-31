@@ -164,6 +164,39 @@ public sealed class InterfaceLedgerAndDryRunTests : InterfaceReleaseHarness
         Assert.False((await PrepareAsync(connection, named))!.Release.Sends);
     }
 
+    /// <summary>
+    /// An order to destroy a record that was kept closed is a custodian's of records alone (roadmap 1.20 PR 7b-4). Where it takes an ordinary arrest away with that,
+    /// whoever reads the register and carries orders out, and does not find this one, is not told that an order holds the arrest back.
+    /// </summary>
+    [Fact]
+    public async Task An_order_that_only_a_custodian_finds_changes_nothing_in_the_answer_of_who_carries_orders_out()
+    {
+        var connection = await ConnectionAsync(connectorKey: JailKey);
+        var named = await ArrestAsync("AR-26-0135", last: "Named");
+        async Task<string> AskWithoutSealedAsync()
+        {
+            ActWith(Permissions.Agency.Except([Permissions.RestrictedSealed]).ToHashSet());
+            ActAs(UserB, AgencyA);
+            return JsonSerializer.Serialize(await AskAsync(connection));
+        }
+        var before = await AskWithoutSealedAsync();
+
+        var order = await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, named);
+        Assert.NotEqual(before, await AskWithoutSealedAsync());
+        await using (var db = CreateDb())
+            await db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == order).ExecuteUpdateAsync(s => s.SetProperty(o => o.OfRetainedLineId, Guid.NewGuid()));
+
+        Assert.Equal(before, await AskWithoutSealedAsync());
+        AsCustodian();
+        var all = await AskAsync(connection);
+        Assert.Equal((0, 1), (all.Sent, all.Withheld));
+        Assert.False((await PrepareAsync(connection, named))!.Release.Sends);
+
+        // With an ordinary order on it too, that one says so.
+        await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, named);
+        Assert.NotEqual(before, await AskWithoutSealedAsync());
+    }
+
     [Fact]
     public async Task What_would_be_sent_is_asked_of_a_connection_that_sends_the_message_and_of_a_month_at_most()
     {

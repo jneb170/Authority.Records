@@ -369,8 +369,8 @@ public static class CourtOrders
     public const string EndedAsLifted = "Lifted";
 
     /// <summary>
-    /// The record is gone: another order removed it, which ends a line that seals, restricts, exempts or lists it as well (B11 (4)). That a person ends a retained
-    /// line so, once the reason to retain has passed, is not built before roadmap 1.20 PR 7b-4.
+    /// The record is gone: another order removed it, which ends a line that seals, restricts, exempts or lists it as well (B11 (4)). Nobody ends a line so by hand: a
+    /// retained record goes by an order of its own (<c>CourtOrder.OfRetainedLineId</c>).
     /// </summary>
     public const string EndedAsRemoved = "Removed";
 

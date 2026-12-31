@@ -162,7 +162,7 @@ internal static class InterfaceReleaseReading
     /// </summary>
     public static InterfaceReleaseFacts AsToldTo(RecordAccess access, InterfaceReleaseFacts facts) => facts with
     {
-        OrderedAway = facts.OrderedAway && !LeavesOutCourtOrders(access),
+        OrderedAway = facts.OrderedAway && !LeavesOutCourtOrders(access) && !(facts.OrderedAwayByCustodiansAlone && access.SealedRecordsHidden),
         UnderNondisclosure = facts.UnderNondisclosure && (facts.MarkedNondisclosed || access.CanReadCourtOrders),
     };
 

@@ -134,9 +134,12 @@ public sealed partial class CourtOrder
     /// the caller says no.
     /// </param>
     /// <param name="carriedOutAtUtc">When the journal says that it was carried out; null for one that found no records, or was withdrawn.</param>
+    /// <param name="ofRetainedLineId">
+    /// The line of another order from which the journal says this one was logged, to destroy a record kept closed (<see cref="OfRetainedLineId"/>), or null.
+    /// </param>
     public static CourtOrder WriteEndedAgain(
         Guid id, Guid jurisdictionId, Guid agencyId, int year, long number, CourtOrderKind kind, IReadOnlyCollection<CourtOrderMarkedLine> lines,
-        DateTime? carriedOutAtUtc, CourtOrderEnded ended, DateOnly today, DateTime nowUtc)
+        DateTime? carriedOutAtUtc, CourtOrderEnded ended, DateOnly today, DateTime nowUtc, Guid? ofRetainedLineId = null)
     {
         if (id == Guid.Empty || jurisdictionId == Guid.Empty || agencyId == Guid.Empty || year <= 0 || number <= 0)
             throw new ArgumentException("A court order belongs to an agency, and has its number.");
@@ -146,7 +149,7 @@ public sealed partial class CourtOrder
         {
             Id = id, JurisdictionId = jurisdictionId, AgencyId = agencyId, Year = year, Number = number, KindCode = kind.Code, Effect = kind.Effect,
             Status = carriedOutAtUtc is null ? CourtOrders.Received : CourtOrders.CarriedOut, ScopeVersion = Guid.NewGuid(),
-            LoggedAtUtc = carriedOutAtUtc ?? ended.AtUtc, CarriedOutAtUtc = carriedOutAtUtc,
+            LoggedAtUtc = carriedOutAtUtc ?? ended.AtUtc, CarriedOutAtUtc = carriedOutAtUtc, OfRetainedLineId = ofRetainedLineId,
         };
         foreach (var line in lines)
         {

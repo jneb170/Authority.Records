@@ -203,6 +203,37 @@ public sealed class InterfaceSentAgainstDueTests : InterfaceDeliveryHarness
         Assert.Equal((2, false, 2), (report.Compared, report.ClosedLeftOut, report.Records.Count));
     }
 
+    /// <summary>
+    /// An order to destroy a record that was kept closed is found by custodians of records alone (1.20 PR 7b-4). Where it names an arrest the jail has, or is due, the
+    /// report reads as without it to whoever else carries orders out.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_that_only_a_custodian_finds_changes_nothing_in_what_anybody_else_is_told(bool sent)
+    {
+        var connection = await SendingAsync();
+        var named = await ArrestAsync("AR-26-0836", last: "Named");
+        if (sent)
+            await DeliverAsync();
+        async Task<string> WithoutSealedAsync()
+        {
+            ActWithout(Permissions.RestrictedSealed);
+            return JsonSerializer.Serialize(await CompareAsync(connection));
+        }
+        var before = await WithoutSealedAsync();
+
+        var order = await LogOrderAsync(CourtOrderKinds.TexasExpunction, CourtOrders.Remove, named);
+        Assert.NotEqual(before, await WithoutSealedAsync());
+        await using (var db = CreateDb())
+            await db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == order).ExecuteUpdateAsync(s => s.SetProperty(o => o.OfRetainedLineId, Guid.NewGuid()));
+
+        Assert.Equal(before, await WithoutSealedAsync());
+        ActWithout();
+        var told = await CompareAsync(connection);
+        Assert.Equal(sent ? (0, InterfaceSentDifference.HeldBackNow) : (1, null), (told.HeldBack, told.Records.Select(r => (InterfaceSentDifference?)r.Difference).SingleOrDefault()));
+    }
+
     [Fact]
     public async Task A_record_hidden_from_the_reader_for_another_reason_is_counted_and_not_named()
     {

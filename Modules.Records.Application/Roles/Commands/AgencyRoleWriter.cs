@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Configurations.Settings;
-using Modules.Records.Application.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -31,6 +29,10 @@ internal static class AgencyRoleWriter
 {
     internal const string ChangedMeanwhile =
         "Someone else changed this role at the same time. Reload the roles and try again.";
+
+    /// <summary>Why nobody retires <c>Admin</c> (R5), on the Roles page or while the agency is set up.</summary>
+    internal const string AdminNotRetired =
+        "The Admin role can't be retired: someone in the agency must always be able to manage users and roles.";
 
     /// <summary>A key that is not one of the agency's roles: a 404 over HTTP.</summary>
     internal const string RoleNotFound = "Role not found.";
@@ -413,8 +415,7 @@ internal static class AgencyRoleWriter
     {
         var agencyId = ActiveAgency(tenant);
         if (roleName == RoleNames.Admin)
-            throw new InvalidOperationException(
-                "The Admin role can't be retired: someone in the agency must always be able to manage users and roles.");
+            throw new InvalidOperationException(AdminNotRetired);
 
         await using var serialized = await administrators.EnterAsync(agencyId, cancellationToken);
         var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
@@ -427,12 +428,7 @@ internal static class AgencyRoleWriter
                 .Order(StringComparer.Ordinal)
                 .ToList());
 
-        var settings = new List<string>();
-        if ((await LockTakeoverRoles.ResolveAsync(db, agencyId, cancellationToken)).Contains(roleName))
-            settings.Add(ConfigurationKeys.LockTakeoverRoles);
-        var agencySettings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        if (PublicOutputPreparerRoles.Parse(agencySettings.Effective(ConfigurationKeys.PublicOutputPreparerRoles)).Contains(roleName))
-            settings.Add(ConfigurationKeys.PublicOutputPreparerRoles);
+        var settings = SettingsNamingRoles.ThatName(roleName, await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
         if (settings.Count > 0)
             throw RoleInUseException.NamedBySettings(roleName, name, settings);
 

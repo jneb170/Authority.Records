@@ -69,7 +69,8 @@ internal static class CourtOrderJournalForm
         && (status is CourtOrders.Verified or CourtOrders.Withdrawn || CourtOrders.ForgetsPerson(effect, status))
         && letters.All(l => l is { Kind: { } letter, Method: { } method } && CourtOrders.LetterKinds.Contains(letter) && CourtOrders.Methods.Contains(method))
         && letters.DistinctBy(l => l.Kind).Count() == letters.Count
-        && (status == CourtOrders.Verified || lines.Count == 0);
+        && (status == CourtOrders.Verified || lines.Count == 0)
+        && (said.OfRetainedLineId is not { } line || (line != Guid.Empty && effect == CourtOrders.Remove));
 
     /// <summary>
     /// The entry is of an order that seals, by its kind: a line that sealed, or the order's lift. The check after a restore seals again by the one and
