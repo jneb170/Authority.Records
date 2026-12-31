@@ -581,6 +581,19 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
     [Theory]
     [InlineData("11A", "[Victim]")]
     [InlineData("220", "Odalys Harbinger")]
+    public async Task Where_nobody_at_all_is_recorded_as_the_victim_anybody_but_a_suspect_can_be_the_victim(string offense, string shown)
+    {
+        var r = await SceneAsync(offense);
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "ReportingParty");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Suspect");
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger spoke of Orson Vexley.");
+
+        Assert.Equal($"{shown} spoke of Orson Vexley.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("11A", "[Victim]")]
+    [InlineData("220", "Odalys Harbinger")]
     public async Task Where_the_crime_report_has_a_victim_whom_it_ties_to_nobody_anybody_but_a_suspect_can_be_the_victim(string offense, string shown)
     {
         var r = await SceneAsync(offense);

@@ -326,8 +326,9 @@ internal sealed class CourtOrderPrivateCopyRecords
     /// whoever is a victim on it or on one of those arrests; the same of an arrest or a citation that is on no report. What a citation on a report was for says nothing of
     /// the report's victims. And whoever a protection order protects, whatever they are on the report.
     /// </summary>
+    /// <remarks>Where such a report's victim is tied to nobody, or none is recorded at all, anybody on it but a suspect can be them.</remarks>
     /// <param name="victims">Whoever has a victim's part on one of the records, or can.</param>
-    /// <param name="others">Whoever else is on one and is no suspect: one of them is the victim, where the crime report has one whom it ties to nobody.</param>
+    /// <param name="others">Whoever else is on one and is no suspect.</param>
     public IEnumerable<Guid> ConcealedVictims(IEnumerable<(Guid RecordId, Guid NameId)> victims, IEnumerable<(Guid RecordId, Guid NameId)> others)
     {
         var concealing = Reports.Where(r => Arrests.Values.Where(a => a.Reports.Contains(r.Key)).ToList() is var made
@@ -338,8 +339,11 @@ internal sealed class CourtOrderPrivateCopyRecords
                 || (r.Value.Reports.Count == 0
                     && ConfidentialVictims.AreConcealed(r.Value.Codes, ConfidentialVictims.Together(hasReport: false, null, r.Value.FamilyViolence))))
             .Select(r => r.Key).ToHashSet();
-        var unnamed = Reports.Where(r => concealing.Contains(r.Key) && r.Value.HasUnnamedVictim).Select(r => r.Key).ToHashSet();
-        return victims.Where(v => concealing.Contains(v.RecordId) || own.Contains(v.RecordId)).Concat(others.Where(x => unnamed.Contains(x.RecordId))).Select(v => v.NameId)
+        var had = victims.ToList();
+        var unnamed = Reports.Where(r => concealing.Contains(r.Key)
+                && (r.Value.HasUnnamedVictim || (r.Value.Victims.Count == 0 && had.All(v => v.RecordId != r.Key))))
+            .Select(r => r.Key).ToHashSet();
+        return had.Where(v => concealing.Contains(v.RecordId) || own.Contains(v.RecordId)).Concat(others.Where(x => unnamed.Contains(x.RecordId))).Select(v => v.NameId)
             .Concat(Reports.Where(r => concealing.Contains(r.Key)).SelectMany(r => r.Value.Victims).Select(v => v.NameId).OfType<Guid>())
             .Concat(OnPapers.Where(x => x.IsProtected).Select(x => x.NameId));
     }
