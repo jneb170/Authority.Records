@@ -1,3 +1,4 @@
+using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,7 +7,10 @@ using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -148,6 +152,31 @@ public sealed class CourtOrderNameStaysClosedTests : CourtOrderEndingHarness
     }
 
     /// <summary>Somebody whose lock on the name is taken over is told by whom and why, as with any name; and of one they do not find any more, nothing.</summary>
+    /// <summary>The name keeps the flags of the record that is gone. Its own print and the name list are not under that record's order.</summary>
+    [Fact]
+    public async Task No_print_of_a_name_says_that_a_destroyed_record_behind_it_was_under_nondisclosure()
+    {
+        AsCustodian();
+        var arrest = await QuietArrestAsync("AR-26-NDA");
+        await CarryOutAsync(await NondisclosureAsync(arrest.NameId, (CourtOrders.ArrestRecord, arrest.ArrestId), (CourtOrders.IncidentRecord, arrest.IncidentId)));
+        await DestroyedAsync(arrest.ArrestId);
+        Assert.Equal(RecordRestrictions.Nondisclosed, await MarksOfAsync(arrest.NameId));
+
+        async Task SaysNothingAsync()
+        {
+            Assert.DoesNotContain(NondisclosureMarking.Restricted, (await Send(new PrintNameReportCommand(Id: arrest.NameId))).Header.Marking);
+            var list = await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria(NameContains: "Quillfeather"))));
+            Assert.Equal([arrest.NameId], list.Records.Select(r => r.Id));
+            Assert.DoesNotContain(NondisclosureMarking.Restricted, Encoding.UTF8.GetString(list.Content));
+        }
+
+        AsClerk();
+        await SaysNothingAsync();
+        await NewArrestAsync(arrest.NameId, "AR-26-NEW");
+        AsClerk();
+        await SaysNothingAsync();
+    }
+
     [Fact]
     public async Task Who_took_over_the_lock_of_a_reopened_name_is_said_as_of_any_other()
     {

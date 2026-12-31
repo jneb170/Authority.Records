@@ -60,8 +60,9 @@ internal static class NondisclosureMarking
             return null;
         var ids = recordIds.Distinct().ToList();
         ids.AddRange(await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => ids.Contains(c.Id)).Select(c => c.IncidentId).ToListAsync(cancellationToken));
+        // Not a name's own mark: it says for whom the name is closed, and the name is under no order of its own (RestrictedRecord.NameStillClosed).
         var restricted = await db.RestrictedRecords.AsNoTracking()
-            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Nondisclosed) != 0)
+            .Where(r => ids.Contains(r.RecordId) && r.RecordType != CourtOrders.NameRecord && (r.Restrictions & (int)RecordRestrictions.Nondisclosed) != 0)
             .Select(r => r.RecordId)
             .ToListAsync(cancellationToken);
         if (restricted.Count == 0)
