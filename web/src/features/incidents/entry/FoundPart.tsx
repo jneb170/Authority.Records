@@ -32,6 +32,7 @@ import {
   weaponLabel,
   weaponsFound,
   withActivity,
+  withoutFound,
   type FoundAnswers,
   type KindFound,
   type TypedFound,
@@ -212,7 +213,7 @@ export function FoundPart({
               <Button
                 variant="quiet"
                 onPress={() => {
-                  onChange({ found: takeItemOff(listed, item.ref) });
+                  onChange(withoutFound(answers, takeItemOff(listed, item.ref)));
                   setSaid(`${names.get(item.ref) ?? item.descriptionLabel} taken off.`);
                   focusWhenPresent(() =>
                     document.getElementById(typing ? fieldId(firstField[typing.kind]) : addId('drug')),

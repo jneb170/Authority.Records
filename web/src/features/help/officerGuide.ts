@@ -304,7 +304,7 @@ export const officerGuide: Guide = {
         'Add why you were there and why you searched to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
       ],
       notes: [
-        'After the save, choose **Add the arrest** or **Take the evidence in** to go on.',
+        'After the save, choose **Add the arrest** or **Take the evidence in** to go on. A report sent for review takes an arrest once its review is decided.',
         'Another offense on the same stop, such as an assault, is added in the NIBRS part after the first save. So is a drug that was not seized.',
       ],
     },

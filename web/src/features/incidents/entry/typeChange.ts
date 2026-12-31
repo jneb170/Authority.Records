@@ -19,7 +19,7 @@ import {
   type CrimeAnswers,
   type StagedItem,
 } from './fills';
-import { foundDescriptions, foundRoleValues, kindsFound, type KindFound } from './found';
+import { foundDescriptions, foundRoleValues, isChargeOfNothingFound, kindsFound, type KindFound } from './found';
 import { entryPattern } from './patterns';
 import { isChargeOfAnother, isOtherVehicle, kindOfDescription, vehicleTheft } from './stolenVehicle';
 
@@ -61,7 +61,7 @@ export interface TypeChange {
   itemsOfAnotherKind: boolean;
   /** The same of what was damaged: the report has damaged items and, once it is another crime, no vandalism (290). */
   damageWithNoOffense: boolean;
-  /** And of what was seized: drugs or drug equipment on the report, and no offense left that takes them. */
+  /** And of what was seized: drugs on the report with no 35A, or drug equipment with no 35B, also on a change to drugs or a weapon. */
   seizedWithNoOffense: boolean;
 }
 
@@ -143,9 +143,14 @@ export function typeChange(
   const items = itemsOf(nibrs);
   const vehicleKind = vehicleKindOf(items);
   const own = to.putsChargeOn ? to.charges[0] : undefined;
-  // A stolen trailer takes no motor vehicle's charge, as on the entry page.
-  const charge =
-    own && crime === 'StolenVehicle' && isChargeOfAnother(own, { vehicleKind, ownMotor: '' }) ? undefined : own;
+  const { kindsFound: saidFound, ...said_ } = asked;
+  const found = (saidFound ?? kindsOnReport(nibrs)).map(foundOfKind);
+  // A stolen trailer takes no motor vehicle's charge, and a weapon no drug's, as on the entry page.
+  const isOfAnother =
+    own !== undefined &&
+    ((crime === 'StolenVehicle' && isChargeOfAnother(own, { vehicleKind, ownMotor: '' })) ||
+      (crime === 'DrugsOrWeapon' && isChargeOfNothingFound(own, { found })));
+  const charge = isOfAnother ? undefined : own;
   const typesOwn = (chargeId: string) => (nibrs.filledChargeIds ?? []).includes(chargeId);
   const [removed, kept] = [nibrs.charges, nibrs.charges].map((all, at) =>
     all.filter((c) => (typesOwn(c.chargeId) && c.chargeId !== charge?.id) === (at === 0)),
@@ -156,11 +161,10 @@ export function typeChange(
   const addCharge =
     charge && charge.id !== takenOff && !kept.some((c) => c.chargeId === charge.id) ? charge : undefined;
 
-  const { kindsFound: saidFound, ...said_ } = asked;
   const answers = {
     ...noCrimeAnswers,
     ...said_,
-    found: (saidFound ?? kindsOnReport(nibrs)).map(foundOfKind),
+    found,
     items,
     anythingTaken: items.length > 0 ? 'yes' : '',
     vehicleKind,
@@ -226,9 +230,9 @@ export function typeChange(
       !keptOffenses.some((o) => isPatternOffense(o.offenseCode, 'Vandalism')),
     seizedWithNoOffense:
       crime !== undefined &&
-      crime !== 'DrugsOrWeapon' &&
-      kindsOnReport({ offenses: [], property: nibrs.property }).length > 0 &&
-      !keptOffenses.some((o) => ['35A', '35B'].includes(o.offenseCode)),
+      kindsOnReport({ offenses: [], property: nibrs.property }).some(
+        (kind) => !after.includes(kindsFound.find((k) => k.id === kind)?.offense ?? ''),
+      ),
   };
 }
 

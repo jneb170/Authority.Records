@@ -7,9 +7,11 @@ import {
   foundOffenses,
   foundRoleId,
   holdsTypedFound,
+  isChargeOfNothingFound,
   missingFoundRole,
   weaponsOf,
   withActivity,
+  withoutFound,
 } from './found';
 import {
   biasAskedOf,
@@ -59,6 +61,17 @@ describe('the offenses of what was found', () => {
   ])('of %s', (_, found, codes) => {
     expect(codesOf(found)).toEqual(codes);
     expect(foundOffenses({ found })).toEqual(codes);
+  });
+
+  it('take the type’s charge along only where it is of one of them, or of none that is known', () => {
+    const possession = { nibrsCodes: ['35A'], outsidePattern: false };
+    expect(isChargeOfNothingFound(possession, { found: [] })).toBe(false);
+    expect(isChargeOfNothingFound(possession, { found: [weapon('12')] })).toBe(true);
+    expect(isChargeOfNothingFound(possession, { found: [weapon('12'), marijuana] })).toBe(false);
+    expect(isChargeOfNothingFound({ nibrsCodes: [] }, { found: [weapon('12')] })).toBe(false);
+    expect(isChargeOfNothingFound({ nibrsCodes: ['23H'], outsidePattern: true }, { found: [weapon('12')] })).toBe(
+      false,
+    );
   });
 
   it('are completed, against society alone, with the weapon on 520 and each its own activities', () => {
@@ -132,6 +145,13 @@ describe('what goes on the report', () => {
       '13',
       '14',
     ]);
+  });
+  it('takes what they were doing with it off with the last thing of its kind, and no sooner', () => {
+    const activities = { '35A': ['P'], '520': ['U'] };
+    const a = { found: [marijuana, weapon('12'), weapon('20')], activities };
+    expect(withoutFound(a, [marijuana, weapon('20')]).activities).toEqual(activities);
+    expect(withoutFound(a, [marijuana])).toEqual({ found: [marijuana], activities: { '35A': ['P'] } });
+    expect(withoutFound(a, []).activities).toEqual({});
   });
   it('takes three activities, and no fourth', () => {
     const three = { activities: { '35A': ['P', 'U', 'D'] } };

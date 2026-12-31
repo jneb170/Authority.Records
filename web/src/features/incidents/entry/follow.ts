@@ -117,7 +117,12 @@ export function answersToFollow(
     if (victim && entryId && answer === '24') {
       // As on the entry page: a victim of this theft is the victim of both its offenses, and society of all that was found.
       const now = victim.details.offenseCodes ?? [];
-      const pattern = putTogether.find((crime) => now.some((code) => isPatternOffense(code, crime)));
+      const pattern = putTogether.find(
+        (crime) =>
+          now.some((code) => isPatternOffense(code, crime)) &&
+          // Nobody but society is the victim of what was found (error 465).
+          (crime !== 'DrugsOrWeapon' || victim.details.victimType === codes.society),
+      );
       if (pattern) {
         const missing = reported.filter((code) => isPatternOffense(code, pattern) && !now.includes(code));
         follow(answer, entryId, now.join(','), [...now, ...missing].join(','));

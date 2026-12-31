@@ -73,6 +73,7 @@ const found = type({
   pattern: 'DrugsOrWeapon',
   charges: [charge('c-poss', 'Possession of marijuana', '35A')],
 });
+const possession = type({ ...found, id: 't4', name: 'Marijuana found', putsChargeOn: true });
 const theft = type({ id: 't2', name: 'Theft' });
 const information = type({ id: 't3', name: 'Information', pattern: 'Information', group: 'NoCrime' });
 
@@ -159,7 +160,7 @@ vi.mock('../../../api/client', async (original) => ({
   api: {
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
       if (path === '/api/v1/entry-types/for-entry')
-        return answer({ types: [found, theft, information], identityTheftReportLaw: null });
+        return answer({ types: [found, theft, information, possession], identityTheftReportLaw: null });
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path === '/api/v1/incidents/family-violence/for-entry') return answer(familyViolence);
       if (path === '/api/v1/incidents/{id}') return answer(saved);
@@ -288,6 +289,18 @@ describe('the page of drugs or a weapon found', () => {
     );
   });
 
+  it('leaves the type’s own charge off while nothing listed is of its offense, and says so', async () => {
+    mount('t4');
+    await addHandgun();
+    expect(screen.getByText(/is not a charge for what was found, so it is not put on/)).toBeInTheDocument();
+    await addDrug();
+    expect(screen.queryByText(/is not a charge for what was found/)).not.toBeInTheDocument();
+    await user.click(button(/^Take off ?2\.5 grams of marijuana/));
+    const body = await saveDraft();
+    expect(body.offenses.map((o) => o.offenseCode)).toEqual(['520']);
+    expect(body.chargeIds).toEqual([]);
+  });
+
   it('takes an offense off with the last thing of its kind', async () => {
     mount('t1');
     await addDrug('Cocaine', '');
@@ -380,6 +393,16 @@ describe('after the save', () => {
       'href',
       expect.stringMatching(/#sec-property$/),
     );
+  });
+  it('offers no arrest on a report sent for review, which takes none until it is decided', async () => {
+    mount('t1');
+    await addDrug();
+    await user.click(within(doing('drugs')).getByRole('checkbox', { name: 'Had it, or hid it' }));
+    await choose('Do we know who had it?', 'We know who');
+    await choose(/done out of bias/, 'No');
+    await user.click(button('Save and submit'));
+    expect(await screen.findByRole('link', { name: 'Take the evidence in' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add the arrest' })).not.toBeInTheDocument();
   });
   it('goes straight to the report where there is neither', async () => {
     lacking = ['arrest.write', 'evidence.intake'];

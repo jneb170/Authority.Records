@@ -78,6 +78,7 @@ import {
   foundTitleId,
   holdsFound,
   holdsTypedFound,
+  isChargeOfNothingFound,
   missingFoundRole,
   type FoundRoleIds,
   type TypedFound,
@@ -488,9 +489,11 @@ function EntryForm({
   };
   // The type's own charge. One the officer added is theirs, also where the type would put it on: it is never listed as filled in.
   const putOn = typeChargeOf(type);
-  // A stolen trailer is no motor vehicle, whose charge the type puts on.
-  const isOfAnother = (a: CrimeAnswers) => isVehicle && putOn !== undefined && isChargeOfAnother(putOn, a);
-  const ofAnotherVehicle = isOfAnother(crimeAnswers);
+  // A stolen trailer is no motor vehicle, whose charge the type puts on, and a handgun is no drug.
+  const isOfAnother = (a: CrimeAnswers) =>
+    putOn !== undefined &&
+    ((isVehicle && isChargeOfAnother(putOn, a)) || (isFoundPage && isChargeOfNothingFound(putOn, a)));
+  const chargeOfAnother = isOfAnother(crimeAnswers);
   const keepsChargeWith = (a: CrimeAnswers) =>
     putOn === undefined ||
     (!isOfAnother(a) && !takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
@@ -900,10 +903,13 @@ function EntryForm({
     return read?.premiseTypeCode ?? undefined;
   };
 
-  /** "Add the arrest" where somebody is known to have had it, and "Take the evidence in" where the save put something on the report. */
-  const nextSteps = (sent: EntryPage): NextStep[] => {
+  /**
+   * "Add the arrest" where somebody is known to have had it, and "Take the evidence in" where the save put something on the report.
+   * `inReview`: a report waiting for review takes no arrest until it is decided (LinkedRecordsSections.tsx, `linkRefusal`).
+   */
+  const nextSteps = (sent: EntryPage, inReview: boolean): NextStep[] => {
     if (!isFoundPage) return [];
-    const arrest = crimeAnswers.whoDidIt === 'known' && hasPermission(user, Permissions.arrestWrite);
+    const arrest = !inReview && crimeAnswers.whoDidIt === 'known' && hasPermission(user, Permissions.arrestWrite);
     const evidence =
       (sent.crime?.items.length ?? 0) > 0 &&
       hasPermission(user, Permissions.evidenceIntake) &&
@@ -954,7 +960,10 @@ function EntryForm({
       // What the report lacks is listed on the draft itself; any other reason is said here, before the officer goes on.
       const { done: wasSent, error: refusal } = sentOn ?? {};
       const saysWhy = wasSent === false && !(refusal instanceof ApiProblem && refusal.code === incompleteCode);
-      const next = nextSteps(sent);
+      // Submitted, or it may have been: the answer to that step was lost.
+      const inReview =
+        settings.incidentReviewOn !== false && (wasSent === true || (wasSent === false && answerLost(refusal)));
+      const next = nextSteps(sent, inReview);
       if (linked.length > 0 || saysWhy || next.length > 0) setSaved({ kind: 'saved', incident, linked, sentOn, next });
       else setDestination({ id: incident.id, edit: wasSent !== true });
       setLeaving(true);
@@ -1803,13 +1812,15 @@ function EntryForm({
                   </Button>
                 </p>
               )}
-              {putOn && ofAnotherVehicle && !staged.add.some((c) => c.id === putOn.id) && (
+              {putOn && chargeOfAnother && !staged.add.some((c) => c.id === putOn.id) && (
                 <p className={own.quiet}>
                   <strong>{putOn.name}</strong>{' '}
-                  {vehicleClass(crimeAnswers)?.offense === vehicleTheft
-                    ? 'is not a charge for a stolen motor vehicle'
-                    : 'goes with a motor vehicle'}
-                  , so it is not put on for this one. Add the charge that fits.
+                  {isFoundPage
+                    ? 'is not a charge for what was found, so it is not put on'
+                    : vehicleClass(crimeAnswers)?.offense === vehicleTheft
+                      ? 'is not a charge for a stolen motor vehicle, so it is not put on for this one'
+                      : 'goes with a motor vehicle, so it is not put on for this one'}
+                  . Add the charge that fits.
                 </p>
               )}
               {!type.putsChargeOn && (

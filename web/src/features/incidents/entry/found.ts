@@ -105,6 +105,23 @@ export const kindOfFound = (item: Pick<StagedItem, 'drug' | 'weapon'>): KindFoun
 export const foundOffenses = (a: Pick<FoundAnswers, 'found'>): string[] =>
   kindsFound.filter((k) => a.found.some((i) => kindOfFound(i) === k.id)).map((k) => k.offense);
 
+/**
+ * Whether the type's own charge is of none of what is listed: "possession of marijuana" where only a weapon was found. The type then
+ * does not put it on, as on a stolen trailer (`isChargeOfAnother`). One whose offenses are not known, or are of no kind here, goes on.
+ */
+export const isChargeOfNothingFound = (
+  charge: { nibrsCodes: readonly string[]; outsidePattern?: boolean | undefined },
+  a: Pick<FoundAnswers, 'found'>,
+) => {
+  const offenses = foundOffenses(a);
+  return (
+    offenses.length > 0 &&
+    !charge.outsidePattern &&
+    charge.nibrsCodes.length > 0 &&
+    !charge.nibrsCodes.some((code) => offenses.includes(code))
+  );
+};
+
 /** The weapons for the state report, each kind once: two handguns are one answer. */
 export const weaponsOf = (a: Pick<FoundAnswers, 'found'>): string[] =>
   [...new Set(a.found.map((i) => i.weapon).filter((code) => code !== undefined))].slice(0, mostCodes);
@@ -123,6 +140,15 @@ export const withActivity = (
 ): FoundAnswers['activities'] => {
   const now = activitiesOf(a, offenseCode).filter((c) => c !== code);
   return { ...a.activities, [offenseCode]: on && now.length < mostCodes ? [...now, code] : now };
+};
+
+/** The answers with that shorter list: the last thing of a kind takes what they were doing with it along, as it takes its offense. */
+export const withoutFound = (a: FoundAnswers, found: readonly StagedItem[]): FoundAnswers => {
+  const offenses = foundOffenses({ found });
+  return {
+    found,
+    activities: Object.fromEntries(Object.entries(a.activities).filter(([code]) => offenses.includes(code))),
+  };
 };
 
 /** The agency's property roles what was found goes on the report in (`PropertyInvolvementRoles`, by their value). */

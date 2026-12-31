@@ -201,6 +201,8 @@ describe('answersToFollow', () => {
     ]);
     // Its offenses are the officer's own once they changed them.
     expect(answersToFollow(found(society, on('v1', '25')), nowhere)).toEqual([]);
+    // A person on a draft whose type was changed is made the victim of no more of them.
+    expect(answersToFollow(found({ ...society, victimType: 'I' }, on('v1', '24')), nowhere)).toEqual([]);
   });
 
   it('takes the cargo answer off with the last offense that asks it', () => {

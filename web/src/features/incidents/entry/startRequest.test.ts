@@ -851,6 +851,7 @@ describe('what was found', () => {
   };
   const part = (items: StagedItem[]) => ({
     items,
+    lossRoleId: undefined,
     foundRoles: { seized: 'role-6', evidence: 'role-e' },
     state: crimeState(
       'DrugsOrWeapon',
