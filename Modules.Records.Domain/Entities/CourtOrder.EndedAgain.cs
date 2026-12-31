@@ -34,11 +34,12 @@ public sealed partial class CourtOrder
     {
         if (CarriedOutAtUtc is not null || IsFinishedBySystem || CourtOrders.FinalOutcomes.Contains(Status) || (MarksRecords && lines.Count > 0))
             throw new InvalidOperationException("The order is not one that can have been carried out and have ended since.");
-        // Such an order ended because another removed every one of its records: a line of one that is there was taken off before.
+        // Such an order ended because another removed every one of its records: a line of one that is there was taken off before. Not that of an inspection order whose
+        // person a later order took out of it (PR 10c).
         var endedWithItsRecords = IsInspection || MarksRecords;
         CourtOrderGoneRecord? Gone(CourtOrderScopeLine line) => goneRecords.FirstOrDefault(r => r.RecordType == line.RecordType && r.RecordId == line.RecordId);
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId)
-                                   && !(endedWithItsRecords ? Gone(l) is not null
+                                   && !(endedWithItsRecords ? Gone(l) is not null || (IsInspection && l.IsPersonOut)
                                        : l is { Disposition: CourtOrders.Retain, RetainClosed: not true } && lines.All(j => j.RecordId != l.RecordId)));
         foreach (var kept in _scopeLines.Where(l => lines.All(j => j.LineId != l.Id)))
         {

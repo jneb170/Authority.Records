@@ -51,12 +51,38 @@ public sealed partial class CourtOrder
     public bool HasNobodyLeft => _scopeLines.Count > 0 && _scopeLines.TrueForAll(l => l.IsEndedAsRemoved || l.IsPersonOut);
 
     /// <summary>
-    /// A later order took the person out of the record of <paramref name="line"/>, or their name record is gone. Of an open order only one that marks its records:
-    /// nothing tells whoever carries it out that the person is not there, and verified it would go on naming them. One that takes a record or a person away is told
-    /// by its own steps, and is reduced at its end. Nor of a line that took somebody out itself: its own order's end empties it (D28).
+    /// A later order took the person out of the record of <paramref name="line"/>, or their name record is gone. Of an open order only one that marks its records, or
+    /// lets somebody see them: nothing tells whoever works it that the person is not there, and at its end it would go on naming them. One that takes a record or a
+    /// person away is told by its own steps, and is reduced at its end. Nor of a line that took somebody out itself: its own order's end empties it (D28).
     /// </summary>
     private bool CanLosePerson(CourtOrderScopeLine line) =>
-        !line.IsEndedAsRemoved && !line.IsPersonOut && (CarriedOutAtUtc is null ? !IsOpen || MarksRecords : !CourtOrders.TakesAway(line.Disposition));
+        !line.IsEndedAsRemoved && !line.IsPersonOut && (CarriedOutAtUtc is null ? !IsOpen || IsToldWhileOpen : !CourtOrders.TakesAway(line.Disposition));
+
+    /// <summary>A later order that takes its person out of a record tells this one while it is still open: none of its own steps would.</summary>
+    private bool IsToldWhileOpen => MarksRecords || IsInspection;
+
+    /// <summary>
+    /// Whom the open order, or this line of it, is about was corrected. That a later order took them out was said of whoever it named before, so it is not certain
+    /// any more of whom it names now: somebody has to look, or the register would forget the wrong person.
+    /// </summary>
+    private void PersonCorrected(IEnumerable<CourtOrderScopeLine> lines)
+    {
+        foreach (var line in lines.Where(l => l.IsPersonOut).ToList())
+        {
+            line.PersonDoubted();
+            PersonStateToJournal = true;
+        }
+    }
+
+    /// <summary>
+    /// The order was closed by hand, and a later order had taken its person out of each of its records while it was open: it is not one that the register has to go on
+    /// knowing whom it was about. The caller saves with the journal, as whoever verifies one.
+    /// </summary>
+    public void ForgetOnceClosed(bool keepsCourtReference, Guid byUserId, DateTime nowUtc)
+    {
+        if (!IsOpen && !IsReduced)
+            ForgetWhereNobodyIsLeft(keepsCourtReference, byUserId, nowUtc);
+    }
 
     private bool LosePerson(CourtOrderScopeLine line, bool isCertain)
     {
@@ -118,9 +144,9 @@ public sealed partial class CourtOrder
         // What was asked for can no longer be done, and what the journal says of a lift has no record to be done to.
         if (HasNoRecordLeft && !IsLifted)
             Lift = null;
-        // There is nothing of the person left to show (B12), as when the seal comes off the last record it lists.
-        if (IsInspection && Status == CourtOrders.CarriedOut)
-            CloseAs(CourtOrders.Verified, null, byUserId, nowUtc);
+        // There is nothing of the person left to show (B12), as when the seal comes off the last record it lists, whether or not it was opened (SealLifted).
+        if (IsInspection && IsOpen)
+            CloseAs(Status == CourtOrders.CarriedOut ? CourtOrders.Verified : CourtOrders.Withdrawn, null, byUserId, nowUtc);
         if (Status == CourtOrders.Verified && MarksRecords && !HasNoRecordLeft)
             ForgetWhom(keepsCourtReference, nowUtc);
         else if (Status is CourtOrders.Verified or CourtOrders.Withdrawn)
@@ -178,8 +204,8 @@ public sealed partial class CourtOrder
     /// <returns>Whether the order says less than it did. That somebody still has to look at a record is for the journal alone, as when it was first so (D25).</returns>
     public bool PersonAsJournaled(CourtOrderPersonSaid said, bool keepsCourtReference, DateTime nowUtc)
     {
-        // An open order that marks records can have lost its person; it has forgotten nobody yet.
-        if ((CarriedOutAtUtc is null && IsOpen && !(MarksRecords && said.Forgotten is null)) || IsFinishedBySystem)
+        // An open order that marks records, or lets somebody see them, can have lost its person; it has forgotten nobody yet.
+        if ((CarriedOutAtUtc is null && IsOpen && !(IsToldWhileOpen && said.Forgotten is null)) || IsFinishedBySystem)
             throw new InvalidOperationException("The order is not one whose person a later order can have taken out of a record.");
         var saysLess = false;
         foreach (var line in _scopeLines.Where(l => !l.IsEndedAsRemoved))
@@ -188,9 +214,10 @@ public sealed partial class CourtOrder
                 saysLess |= !line.IsPersonOut;
                 line.PersonOut(keepName: CarriedOutAtUtc is null);
             }
-            else if (!line.IsPersonOut && said.InDoubt.Contains(line.Id))
+            // The entry is the last word: an order that was corrected to somebody else since (PersonCorrected) is not about whoever the backup has as gone.
+            else if (said.InDoubt.Contains(line.Id))
                 line.PersonDoubted();
-            else if (line.IsPersonInDoubt)
+            else if (line.PersonGone is not null)
                 line.PersonStillOn();
         // One whose every record went since is reduced by the entry that says so (EndAgain).
         if (said.Forgotten is { } ended && !IsReduced && !HasNoRecordLeft)

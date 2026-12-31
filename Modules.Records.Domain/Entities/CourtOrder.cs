@@ -906,7 +906,10 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         // A set-aside was judged against the person the order named: corrected to someone else, every candidate is
         // decided again (D8), or a record set aside as another person's would stay decided for the person it is.
         if (subjectBefore != (SubjectName, SubjectDateOfBirth))
+        {
             _setAsides.Clear();
+            PersonCorrected(_scopeLines);
+        }
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("details corrected"));
@@ -1055,7 +1058,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         string? instruction = null, IReadOnlyCollection<Guid>? involvementIds = null, CourtOrderIdentity? identity = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
+        var line = Line(lineId);
+        var before = line.PersonNameId;
+        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
+        if (personNameId is not null && personNameId != before)
+            PersonCorrected([line]);
         ScopeChanged("scope line changed");
     }
 

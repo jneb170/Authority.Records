@@ -351,15 +351,18 @@ public sealed class OpenCourtOrderInspectionHandler(
     }
 }
 
-public sealed class CloseCourtOrderInspectionHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<CloseCourtOrderInspectionCommand>
+public sealed class CloseCourtOrderInspectionHandler(IApplicationDbContext db, ITenantProvider tenant, ICourtOrderExecutor executor)
+    : IRequestHandler<CloseCourtOrderInspectionCommand>
 {
     public async Task Handle(CloseCourtOrderInspectionCommand request, CancellationToken cancellationToken)
     {
-        CourtOrderRules.RequireAgency(tenant);
+        var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        order.CloseInspection(request.Note, tenant.GetUserId(), DateTime.UtcNow);
-        await db.SaveChangesAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        order.CloseInspection(request.Note, tenant.GetUserId(), now);
+        var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        await CourtOrderEnding.SaveClosedAsync(db, executor, order, settings.KeepsCourtReference, tenant.GetUserId(), now, cancellationToken);
     }
 }
 

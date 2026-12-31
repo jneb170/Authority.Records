@@ -21,12 +21,17 @@ public class CourtOrderPersonForgottenTests
 
     private static string Code(Action act) => Assert.Throws<DomainException>(act).Code;
 
+    private static CourtOrderDetails Details(string subject) =>
+        new("County Court at Law No. 2", CourtsNumber, "Example", Received.AddDays(-9), Received.AddDays(-2), subject, new DateOnly(1994, 5, 2), null, false);
+
+    private static CourtOrder Inspection() =>
+        Log(CourtOrderKinds.TexasJuvenileInspection, new CourtOrderInspectionDetails(CourtOrderKinds.TexasNamedPerson, Subject, "Petition", Today.AddDays(30)));
+
     private static CourtOrder Log(string kind, CourtOrderInspectionDetails? inspection = null)
     {
         var of = CourtOrderKinds.FindAny(kind)!;
         return CourtOrder.Log(Guid.NewGuid(), Guid.NewGuid(), 2026, 7, of,
-            new CourtOrderDetails("County Court at Law No. 2", CourtsNumber, "Example", Received.AddDays(-9), Received.AddDays(-2), Subject,
-                new DateOnly(1994, 5, 2), of.NeedsAuthority ? "Sec. 9 of the example code" : null, false),
+            Details(Subject) with { Authority = of.NeedsAuthority ? "Sec. 9 of the example code" : null },
             new CourtOrderReceipt(Received, CourtOrders.FromCourt, CourtOrders.CertifiedMail), null,
             [new CourtOrderMatterDetails("Theft of property", new DateOnly(2025, 3, 9), null, "CR-2025-00417", "Example Police Department", "TRN 9001")],
             30, Today, Clerk, Now, inspection);
@@ -244,7 +249,7 @@ public class CourtOrderPersonForgottenTests
     [Fact]
     public void AnInspectionOrder_ClosesAndIsReduced_WhereItsPersonIsOnNoneOfItsRecords()
     {
-        var order = Log(CourtOrderKinds.TexasJuvenileInspection, new CourtOrderInspectionDetails(CourtOrderKinds.TexasNamedPerson, Subject, "Petition", Today.AddDays(30)));
+        var order = Inspection();
         var report = Add(order, CourtOrders.Inspect);
         order.OpenInspection(order.ScopeVersion, Today, Supervisor, Now);
 
@@ -252,6 +257,77 @@ public class CourtOrderPersonForgottenTests
 
         Assert.Equal((CourtOrders.Verified, true, string.Empty, null), (order.Status, order.IsReduced, order.SubjectName, order.InspectorName));
         Assert.Equal((Later, Clerk), (order.ClosedAtUtc, order.ClosedByUserId));
+    }
+
+    /// <summary>One that nobody had opened yet closes as withdrawn, as when the seal comes off the last record it lists: nothing would tell whoever opens it.</summary>
+    [Fact]
+    public void AnInspectionOrder_ThatWasNotOpened_ClosesAsWithdrawn_AndIsReduced()
+    {
+        var order = Inspection();
+        var first = Add(order, CourtOrders.Inspect);
+        var second = Add(order, CourtOrders.Inspect);
+
+        Assert.True(TakeOut(order, isCertain: true, first));
+        Assert.Equal((CourtOrders.Received, Subject, false), (order.Status, order.SubjectName, order.IsReduced));
+        Assert.True(TakeOut(order, isCertain: true, second));
+
+        Assert.Equal((CourtOrders.Withdrawn, true, string.Empty, null, null), (order.Status, order.IsReduced, order.SubjectName, order.InspectorName, order.CauseNumber));
+        Assert.Equal((Later, Clerk), (order.ClosedAtUtc, order.ClosedByUserId));
+    }
+
+    /// <summary>That the person is gone was said of whoever the open order named then. Corrected to somebody else, it has to be looked at again.</summary>
+    [Fact]
+    public void AnOpenOrder_CorrectedToSomebodyElse_IsNotCertainOfThemAnyMore()
+    {
+        (CourtOrder Order, CourtOrderScopeLine Line) Told()
+        {
+            var order = Log(CourtOrderKinds.TexasNondisclosure);
+            var line = Add(order, CourtOrders.Restrict);
+            Assert.True(TakeOut(order, isCertain: true, line));
+            Assert.True(line.IsPersonOut);
+            return (order, line);
+        }
+
+        var (named, report) = Told();
+        named.Update(Details("Somebody Else"), null, Today);
+        Assert.Equal((true, true), (report.IsPersonInDoubt, named.PersonStateToJournal));
+        End(CarryOut(named));
+        Assert.Equal((false, "Somebody Else"), (named.IsPersonForgotten, named.SubjectName));
+
+        (named, report) = Told();
+        named.Update(Details(Subject) with { County = "Another" }, null, Today);
+        Assert.True(report.IsPersonOut);
+
+        (named, report) = Told();
+        named.ChangeScopeLine(report.Id, CourtOrders.Restrict, Guid.NewGuid(), null, null);
+        Assert.True(report.IsPersonInDoubt);
+
+        (named, report) = Told();
+        named.ChangeScopeLine(report.Id, CourtOrders.Restrict, report.PersonNameId, "Paragraph 7.", null);
+        Assert.True(report.IsPersonOut);
+    }
+
+    [Fact]
+    public void AnOpenOrder_ThatIsWithdrawnOnceItsPersonIsGone_ForgetsThem_AsItCloses()
+    {
+        var order = Log(CourtOrderKinds.TexasNondisclosure);
+        var report = Add(order, CourtOrders.Restrict);
+        Assert.True(TakeOut(order, isCertain: true, report));
+        order.ForgetOnceClosed(false, Supervisor, Later);
+        Assert.Equal((false, Subject), (order.IsReduced, order.SubjectName));
+
+        Withdraw(order);
+        order.ForgetOnceClosed(false, Supervisor, Later);
+        Assert.Equal((CourtOrders.Withdrawn, true, string.Empty, null, null), (order.Status, order.IsReduced, order.SubjectName, order.CauseNumber, order.ClosedNote));
+
+        // One whose person is still on a record goes on naming them.
+        order = Log(CourtOrderKinds.TexasNondisclosure);
+        report = Add(order, CourtOrders.Restrict);
+        Add(order, CourtOrders.Restrict);
+        TakeOut(order, isCertain: true, report);
+        Withdraw(order);
+        order.ForgetOnceClosed(false, Supervisor, Later);
+        Assert.Equal((false, Subject), (order.IsReduced, order.SubjectName));
     }
 
     [Fact]
@@ -365,6 +441,16 @@ public class CourtOrderPersonForgottenTests
         // Neither is anybody else's to know (D25).
         Assert.Equal(version, order.ContentVersion);
         Assert.Empty(order.DomainEvents);
+
+        // The entry is the last word: the backup has the person of an open order as gone, and the order was corrected to somebody else after it.
+        var corrected = Log(CourtOrderKinds.TexasNondisclosure);
+        var told = Add(corrected, CourtOrders.Restrict);
+        Assert.True(TakeOut(corrected, isCertain: true, told));
+        Assert.False(corrected.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [told.Id], null), false, Later));
+        Assert.True(told.IsPersonInDoubt);
+        TakeOut(corrected, isCertain: true, told);
+        Assert.False(corrected.PersonAsJournaled(new CourtOrderPersonSaid(entry, [], [], null), false, Later));
+        Assert.Null(told.PersonGone);
 
         var ended = new CourtOrderEnded(entry, CourtOrders.Verified, Later, Supervisor, Received, []);
         Assert.True(order.PersonAsJournaled(new CourtOrderPersonSaid(entry, [line.Id], [], ended), false, Later));

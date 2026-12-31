@@ -539,7 +539,7 @@ public sealed class GetCourtOrderHandler(
         var custody = await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
         // Asked of every order, so that no answer takes longer because there is something to check.
-        var mayBeAsked = await CourtOrderPeopleOut.MayBeAskedAsync(db, currentUser, access, cancellationToken);
+        var mayBeAsked = await CourtOrderPeopleOut.MayBeAskedAsync(db, currentUser, access, cancellationToken) && CourtOrderPeopleOut.IsAskedOf(access, order);
         // A reduced order keeps the internal id of a case it left, as it does its lines', and tells it to nobody (D28).
         var setAsides = order.IsReduced ? [] : order.SetAsides;
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, currentUser, access, order, cancellationToken);

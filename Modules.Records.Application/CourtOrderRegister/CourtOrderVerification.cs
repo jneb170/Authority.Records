@@ -192,6 +192,18 @@ internal static class CourtOrderEnding
         if (!order.ScopeLines.Any(l => l.KeepsClosed))
             db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
     }
+
+    /// <summary>
+    /// Saves an order that somebody closed by hand: one that was withdrawn, or an inspection that is over. Where a later order had taken its person out of every one of
+    /// its records while it was open, the register forgets them now (PR 10c, <see cref="CourtOrder.ForgetOnceClosed"/>).
+    /// </summary>
+    public static async Task SaveClosedAsync(
+        IApplicationDbContext db, ICourtOrderExecutor executor, CourtOrder order, bool keepsCourtReference, Guid byUserId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        order.ForgetOnceClosed(keepsCourtReference, byUserId, nowUtc);
+        await ForgetBesideAsync(db, order, cancellationToken);
+        await executor.SaveEndingAsync(db, order, byUserId, nowUtc, cancellationToken);
+    }
 }
 
 public sealed class PrintCourtOrderLetterHandler(

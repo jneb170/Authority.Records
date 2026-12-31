@@ -231,6 +231,10 @@ public sealed class CourtOrderRepeat
     public static Task<IReadOnlyCollection<Guid>> NamesOnSealedAsync(IApplicationDbContext db, IEnumerable<Guid> records, CancellationToken cancellationToken) =>
         CourtOrderNameFieldReading.NamesAsync(db, records.Distinct().ToList(), cancellationToken);
 
+    /// <summary>The names on each of these records, by every way a record names one. In system mode, one answer for everybody.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> records, CancellationToken cancellationToken) =>
+        await CourtOrderNameFieldReading.NamesOnAsync(db, [.. records], cancellationToken);
+
     /// <summary>
     /// What the check emptied of names, by the line that had emptied it, where no line of the register holds it and another order removed the sealed record since: each
     /// value goes to a line that still seals a record of that name, as when its own ended (<see cref="CourtOrderRecordsRemoved"/>), and is gone where there is none (B7).
