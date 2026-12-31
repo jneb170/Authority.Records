@@ -28,6 +28,7 @@ import {
   itemGoesWith,
   itemsHeld,
   kindsOfTheft,
+  nobodyGotAnything,
   noBiasAnswer,
   robberyBeside,
   savesItems,
@@ -40,6 +41,7 @@ import {
   type CrimeAnswers,
   type FillContext,
   type KindOfTheft,
+  type ListingCrime,
   type OpenQuestion,
   type OwnAnswers,
   type StagedItem,
@@ -51,6 +53,8 @@ import { holdsBurglary } from './burglary';
 import { hasNoValue, isPaperOrNumber, kindsOfFraud, type KindOfFraud } from './fraud';
 import { whatTheyDidId } from './AssaultParts';
 import { premisesId } from './BurglaryParts';
+import { hasVehicle, isFound, vehicleClass, vehicleTheft } from './stolenVehicle';
+import { ownMotorId, ownMotorQuestion, permissionId, permissionText } from './VehiclePart';
 import { familyViolenceQuestionId } from './ViolencePart';
 import { listed as listedWords } from './sentences';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
@@ -139,7 +143,12 @@ const outcomeAskedBy: Record<Exclude<Crime, 'Assault'>, string> = {
   Burglary: 'Answer “Did they get in?” above.',
   Vandalism: 'List what was damaged, above.',
   Fraud: 'Answer “Did they get the money or the goods?” above.',
+  StolenVehicle: 'Answer “Did they take the vehicle?” above.',
 };
+
+/** Property losses (data element 14), as the block names them. */
+const stolenLoss = '7';
+const recoveredLoss = '5';
 
 const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
 
@@ -243,7 +252,7 @@ export const robberyBesideText =
 
 export interface TakenPartProps {
   /** Of vandalism it is what was damaged, with no question first: the damage is what is reported. */
-  crime: Exclude<Crime, 'Assault'>;
+  crime: ListingCrime;
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
   answers: CrimeAnswers;
@@ -668,13 +677,23 @@ const nobodyWithoutRole = 'Nobody yet: people are added once the report is saved
 export const biasQuestionId = (offenseCode: string) => `entry-bias-${offenseCode}`;
 export const biasKindId = (offenseCode: string) => `${biasQuestionId(offenseCode)}-kind`;
 
+/** The question that says which offense it is, on each page that asks one. */
+const kindQuestions: Partial<Record<Crime, { id: string; asks: string }>> = {
+  Theft: { id: kindOfTheftId, asks: 'What kind of theft?' },
+  Assault: { id: whatTheyDidId, asks: 'What did they do?' },
+  Fraud: { id: kindOfFraudId, asks: 'What kind of fraud?' },
+  StolenVehicle: { id: ownMotorId, asks: ownMotorQuestion },
+};
+
 /** The question that holds the save, by the field that asks it: after a bias "Yes" that is the kind of bias. */
 export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: CrimeAnswers) => {
   switch (question.ask) {
     case 'familyViolence':
       return familyViolenceQuestionId;
     case 'kind':
-      return crime === 'Assault' ? whatTheyDidId : crime === 'Fraud' ? kindOfFraudId : kindOfTheftId;
+      return kindQuestions[crime]?.id ?? kindOfTheftId;
+    case 'permission':
+      return permissionId;
     case 'force':
       return forceId;
     case 'premises':
@@ -775,8 +794,8 @@ export function StateBlock({
   const setBias = (code: string, bias: BiasAnswer) =>
     onChange({ ...answers, bias: { ...answers.bias, [biasKey(crime, code)]: bias } });
   const why = whyNoOffense(crime, answers, ctx);
-  const kindQuestion =
-    crime === 'Assault' ? 'What did they do?' : crime === 'Fraud' ? 'What kind of fraud?' : 'What kind of theft?';
+  const kindQuestion = kindQuestions[crime]?.asks;
+  const vehicle = crime === 'StolenVehicle' ? vehicleClass(answers) : undefined;
 
   return (
     <div className={own.state}>
@@ -795,9 +814,14 @@ export function StateBlock({
               <span className={own.quiet}>
                 {crime === 'VehicleBurglary'
                   ? ' Follows “Was it attached to the car?”.'
-                  : ctx.typeKind || crime === 'Burglary' || crime === 'Vandalism'
-                    ? ' Follows from the type.'
-                    : ` Follows “${kindQuestion}”.`}
+                  : crime === 'StolenVehicle' && answers.vehicleKind !== 'Other' && code !== vehicleTheft
+                    ? ' Follows “Kind of vehicle”: the state report counts one of this kind as a theft, and no motor vehicle.'
+                    : ctx.typeKind ||
+                        crime === 'Burglary' ||
+                        crime === 'Vandalism' ||
+                        (crime === 'StolenVehicle' && answers.vehicleKind !== 'Other')
+                      ? ' Follows from the type.'
+                      : ` Follows “${kindQuestion}”.`}
               </span>
             </Dd>
           </div>
@@ -821,7 +845,9 @@ export function StateBlock({
                   <strong>None filled in.</strong>{' '}
                   {why === 'force'
                     ? robberyText
-                    : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
+                    : why === 'permission'
+                      ? permissionText
+                      : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
                 </>
               )}
               {crime !== 'Assault' &&
@@ -830,7 +856,7 @@ export function StateBlock({
                   <span className={own.stateLine}>
                     What you answered about the offense ({crime === 'Burglary' && 'how they got in, '}the kind of place,
                     bias and the rest) is not saved while it is so. It is back when{' '}
-                    {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
+                    {why === 'force' || why === 'permission' ? 'that answer changes' : 'the charge is taken off'}.
                   </span>
                 )}
               {/* An assault's answers about a victim go with the offense too, also before anybody has said what was done. */}
@@ -909,7 +935,32 @@ export function StateBlock({
                 </Dd>
               </div>
             )}
-            {asksTaken(crime) && takenAnswer(crime, answers) === 'no' && (
+            {crime === 'StolenVehicle' && answers.tookVehicle === 'yes' && (
+              <div>
+                <dt>Property</dt>
+                <Dd standIn>
+                  {vehicle && hasVehicle(answers) ? (
+                    <>
+                      <strong>
+                        The vehicle, stolen ({stolenLoss}){isFound(answers) && ` and recovered (${recoveredLoss})`}
+                      </strong>{' '}
+                      <span className={own.quiet}>
+                        {vehicle.offense === vehicleTheft
+                          ? 'Counted as one stolen vehicle, once.'
+                          : 'As property of its own kind, and not counted among stolen vehicles.'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className={own.quiet}>
+                      {hasVehicle(answers)
+                        ? 'Choose what kind of vehicle it is, above.'
+                        : 'No vehicle yet: look it up or enter it above.'}
+                    </span>
+                  )}
+                </Dd>
+              </div>
+            )}
+            {nobodyGotAnything(crime, answers) && (
               <div>
                 <dt>Property</dt>
                 {isFilled('14') ? (
@@ -918,7 +969,12 @@ export function StateBlock({
                     <span className={own.quiet}>
                       {' '}
                       Follows “
-                      {crime === 'Burglary' && answers.gotIn === 'no' ? 'Did they get in?' : takenQuestion[crime]}”.
+                      {crime === 'StolenVehicle'
+                        ? 'Did they take the vehicle?'
+                        : crime === 'Burglary' && answers.gotIn === 'no'
+                          ? 'Did they get in?'
+                          : asksTaken(crime) && takenQuestion[crime]}
+                      ”.
                     </span>
                   </Dd>
                 ) : (

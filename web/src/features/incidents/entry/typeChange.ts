@@ -8,6 +8,7 @@ import {
   asksTaken,
   attachedAhead,
   crimeOffenses,
+  isMotorVehicle,
   isPatternOffense,
   isTheft,
   itemGoesWith,
@@ -19,11 +20,15 @@ import {
   type StagedItem,
 } from './fills';
 import { entryPattern } from './patterns';
+import { isChargeOfAnother, isOtherVehicle, kindOfDescription, vehicleTheft } from './stolenVehicle';
 
 export type TypeChangeResult = components['schemas']['IncidentEntryTypeChangeDto'];
 
-/** What the dialog asks where the new type leaves it open: the kind of theft, assault or fraud, and whether a theft was a robbery. */
-export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'kindOfFraud' | 'force'>;
+/**
+ * What the dialog asks where the new type leaves it open: the kind of theft, assault or fraud, whether a theft was a robbery, and
+ * whether whoever took a vehicle was ever allowed to use it.
+ */
+export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'kindOfFraud' | 'force' | 'hadPermission'>;
 
 /** The type the report has now: all of it where the list for entry holds it, and its pattern alone where it does not. */
 export type TypeNow = Pick<EntryChoice, 'pattern'> & Partial<Pick<EntryChoice, 'putsChargeOn' | 'charges'>>;
@@ -74,19 +79,36 @@ const itemsOf = (nibrs: Pick<IncidentNibrs, 'property'>): StagedItem[] =>
       attached: attachedAhead(code),
     }));
 
+/** Whether the report names or describes an offender: somebody was there, so a stolen vehicle asks about force and permission. */
+export const offenderKnown = (nibrs: Pick<IncidentNibrs, 'offenders'>) => nibrs.offenders.some((o) => !o.isUnknown);
+
+/**
+ * The kind of vehicle the report's stolen items are, for a change to a stolen vehicle: a motor vehicle's before a trailer's. With neither
+ * nobody has said, and the type's own offense goes on.
+ */
+const vehicleKindOf = (items: readonly StagedItem[]) => {
+  const all = items.map((i) => i.descriptionCode);
+  return kindOfDescription(all.find(isMotorVehicle) ?? all.find(isOtherVehicle) ?? '');
+};
+
 /** Whether a charge on the report is of another offense for the state report (E3): its codes are known, and none is this crime's. */
 const isOutside = (charge: IncidentNibrs['charges'][number], crime: Crime) =>
   (charge.mappedCodeCount > 0 || charge.groupACandidates.length > 0) &&
   !charge.groupACandidates.some((o) => isPatternOffense(o.code, crime));
 
 export function typeChange(
-  nibrs: Pick<IncidentNibrs, 'offenses' | 'charges' | 'property' | 'filledAnswers' | 'filledChargeIds'>,
+  nibrs: Pick<IncidentNibrs, 'offenses' | 'offenders' | 'charges' | 'property' | 'filledAnswers' | 'filledChargeIds'>,
   to: Pick<EntryChoice, 'pattern' | 'kind' | 'putsChargeOn' | 'charges'>,
   asked: TypeAnswers,
   from?: TypeNow,
 ): TypeChange {
   const crime = entryPattern(to.pattern)?.crime;
-  const charge = to.putsChargeOn ? to.charges[0] : undefined;
+  const items = itemsOf(nibrs);
+  const vehicleKind = vehicleKindOf(items);
+  const own = to.putsChargeOn ? to.charges[0] : undefined;
+  // A stolen trailer takes no motor vehicle's charge, as on the entry page.
+  const charge =
+    own && crime === 'StolenVehicle' && isChargeOfAnother(own, { vehicleKind, ownMotor: '' }) ? undefined : own;
   const typesOwn = (chargeId: string) => (nibrs.filledChargeIds ?? []).includes(chargeId);
   const [removed, kept] = [nibrs.charges, nibrs.charges].map((all, at) =>
     all.filter((c) => (typesOwn(c.chargeId) && c.chargeId !== charge?.id) === (at === 0)),
@@ -97,8 +119,14 @@ export function typeChange(
   const addCharge =
     charge && charge.id !== takenOff && !kept.some((c) => c.chargeId === charge.id) ? charge : undefined;
 
-  const items = itemsOf(nibrs);
-  const answers = { ...noCrimeAnswers, ...asked, items, anythingTaken: items.length > 0 ? 'yes' : '' } as const;
+  const answers = {
+    ...noCrimeAnswers,
+    ...asked,
+    items,
+    anythingTaken: items.length > 0 ? 'yes' : '',
+    vehicleKind,
+    whoDidIt: offenderKnown(nibrs) ? 'known' : '',
+  } as const;
   // With every charge the report then has of another offense, the new type fills in none, as on the entry page.
   const noOffense =
     crime !== undefined &&
@@ -124,9 +152,11 @@ export function typeChange(
   const keptOffenses = nibrs.offenses.filter((o) => !goes(o));
   // An offense of no page here may take any kind of item: nothing is said of what it takes.
   const mayTake = (offenseCode: string, item: StagedItem) =>
-    isTheft(offenseCode) || isPatternOffense(offenseCode, 'Burglary')
-      ? itemGoesWith(item.descriptionCode, [offenseCode])
-      : !isPatternOffense(offenseCode, 'Assault') && !isPatternOffense(offenseCode, 'Vandalism');
+    offenseCode === vehicleTheft
+      ? isMotorVehicle(item.descriptionCode)
+      : isTheft(offenseCode) || isPatternOffense(offenseCode, 'Burglary')
+        ? itemGoesWith(item.descriptionCode, [offenseCode])
+        : !isPatternOffense(offenseCode, 'Assault') && !isPatternOffense(offenseCode, 'Vandalism');
   const after = [...codes, ...keptOffenses.map((o) => o.offenseCode)];
   const damaged = (nibrs.property?.segments ?? []).some((s) => s.lossType === damagedLoss && s.descriptions.length > 0);
   return {
@@ -141,10 +171,13 @@ export function typeChange(
     itemsWithNoOffense:
       crime !== undefined &&
       !asksTaken(crime) &&
+      crime !== 'StolenVehicle' &&
       items.length > 0 &&
       keptOffenses.every((o) => isPatternOffense(o.offenseCode, crime)),
     itemsOfAnotherKind:
-      asksTaken(crime) && codes.length > 0 && items.some((item) => !after.some((code) => mayTake(code, item))),
+      (asksTaken(crime) || crime === 'StolenVehicle') &&
+      codes.length > 0 &&
+      items.some((item) => !after.some((code) => mayTake(code, item))),
     damageWithNoOffense:
       crime !== undefined &&
       crime !== 'Vandalism' &&

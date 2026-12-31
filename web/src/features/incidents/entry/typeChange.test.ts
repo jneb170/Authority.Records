@@ -17,6 +17,7 @@ const report = (over: object = {}) =>
     charges: [charge('burglary', '23F')],
     filledChargeIds: ['burglary'],
     property: { segments: [{ lossType: '7', descriptions: [{ code: '07' }] }] },
+    offenders: [],
     filledAnswers: {
       answers: [
         { answer: 'offense', entryId: 'o1' },
@@ -46,7 +47,7 @@ const its = (id: string, outsidePattern = false) => ({
   outsidePattern,
   nibrsCodes: [],
 });
-const asked = { kindOfTheft: '', whatTheyDid: '', kindOfFraud: '', force: '' } as const;
+const asked = { kindOfTheft: '', whatTheyDid: '', kindOfFraud: '', force: '', hadPermission: '' } as const;
 
 describe('typeChange', () => {
   it('takes off what the old type put on, and puts on the kind the officer says', () => {
@@ -164,6 +165,36 @@ describe('typeChange', () => {
     expect(typeChange(report(), burglary, asked).robberyBeside).toBe(false);
     const robbed = report({ offenses: [offense('o1', '23F'), offense('o2', '120')] });
     expect(typeChange(robbed, burglary, forced).robberyBeside).toBe(false);
+  });
+  it('is 240 on a stolen vehicle, or 23H where the stolen item is a trailer, and knows an item of another kind', () => {
+    const to = theft({ pattern: 'StolenVehicle' });
+    const items = (...codes: string[]) =>
+      report({ property: { segments: [{ lossType: '7', descriptions: codes.map((code) => ({ code })) }] } } as never);
+    expect(typeChange(items('03'), to, asked)).toMatchObject({ addCodes: ['240'], itemsOfAnotherKind: false });
+    expect(typeChange(items('78'), to, asked)).toMatchObject({ addCodes: ['23H'], itemsOfAnotherKind: false });
+    expect(typeChange(items('78', '37'), to, asked)).toMatchObject({ addCodes: ['240'] });
+    // A laptop is no vehicle: nobody has said what kind it was, and the item needs an offense of its own.
+    expect(typeChange(items('07'), to, asked)).toMatchObject({ addCodes: ['240'], itemsOfAnotherKind: true });
+    expect(typeChange(items(), to, asked)).toMatchObject({ addCodes: ['240'], itemsOfAnotherKind: false });
+  });
+  it('puts no motor vehicle’s charge on for a stolen trailer', () => {
+    const use = { ...its('uumv'), nibrsCodes: ['240', '280'] };
+    const to = theft({ pattern: 'StolenVehicle', putsChargeOn: true, charges: [use] });
+    const items = (code: string) =>
+      report({ property: { segments: [{ lossType: '7', descriptions: [{ code }] }] } } as never);
+    expect(typeChange(items('03'), to, asked).addCharge?.id).toBe('uumv');
+    expect(typeChange(items('78'), to, asked).addCharge).toBeUndefined();
+  });
+  it('fills in none on a stolen vehicle after permission or force, of an offender the report has', () => {
+    const to = theft({ pattern: 'StolenVehicle' });
+    const known = report({ offenders: [{ isUnknown: false }] } as never);
+    expect(typeChange(known, to, { ...asked, hadPermission: 'yes' })).toMatchObject({
+      addCodes: [],
+      why: 'permission',
+    });
+    expect(typeChange(known, to, { ...asked, force: 'yes' })).toMatchObject({ addCodes: [], why: 'force' });
+    // Of nobody known, the answer about permission is about nobody.
+    expect(typeChange(report(), to, { ...asked, hadPermission: 'yes' }).addCodes).toEqual(['240']);
   });
   it('is the fraud’s own offense once its kind is said', () => {
     const fraud = theft({ pattern: 'Fraud' });

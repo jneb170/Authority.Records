@@ -3,6 +3,9 @@ import {
   assaultSentences,
   burglarySentences,
   fraudSentences,
+  stolenVehicleSentences,
+  vehicleInWords,
+  writtenDate,
   itemWords,
   theftSentences,
   totalLoss,
@@ -303,6 +306,41 @@ describe('the sentences of vandalism', () => {
   });
   it('say nothing of the damage while nothing is listed', () => {
     expect(vandalismSentences(entries({ items: [], whoDidIt: 'nobody' }))).toEqual(['No suspect was seen.']);
+  });
+});
+
+describe('the sentences of a stolen vehicle', () => {
+  const camry = { year: '2019', color: 'Blue', make: 'Toyota', model: 'Camry', kind: 'Automobile' };
+  const taken = { vehicle: camry, tookVehicle: 'yes', to: '' } as const;
+  it('say what was taken, from where and when, and that it was found', () => {
+    expect(stolenVehicleSentences(entries(taken))).toEqual([
+      'Ana Rivera reported that a 2019 blue Toyota Camry was taken from 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+    const found = { foundOn: writtenDate('2026-12-28'), foundAt: { line: '9 Elm St' } };
+    expect(stolenVehicleSentences(entries({ ...taken, ...found, reportedBy: undefined }))).toEqual([
+      'A 2019 blue Toyota Camry was reported taken from 100 Main St, Plano on 12/23/2026 at 22:00.',
+      'It was found at 9 Elm St on 12/28/2026.',
+    ]);
+    // A place withheld from the user is not in the sentence.
+    expect(
+      stolenVehicleSentences(entries({ ...taken, ...found, foundAt: { line: '9 Elm St', withheld: true } }))[1],
+    ).toBe('It was found on 12/28/2026.');
+  });
+  it('say of an attempt that someone tried', () => {
+    expect(stolenVehicleSentences(entries({ ...taken, tookVehicle: 'no' }))).toEqual([
+      'Ana Rivera reported that someone tried to take a 2019 blue Toyota Camry from 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+  });
+  it('say nothing of it before the vehicle, the answer, the place and the time are there', () => {
+    for (const missing of [{ vehicle: undefined }, { tookVehicle: '' }, { place: undefined }, { from: '' }] as const)
+      expect(stolenVehicleSentences(entries({ ...taken, ...missing }))).toEqual([]);
+  });
+  it('name a vehicle by its kind where neither its make nor its model is known', () => {
+    const bare = { year: '', color: '', make: '', model: '' };
+    expect(vehicleInWords({ ...bare, kind: 'Automobile' })).toBe('an automobile');
+    expect(vehicleInWords({ ...bare, color: 'Red', kind: 'Trailer' })).toBe('a red trailer');
+    expect(vehicleInWords({ ...bare, kind: 'Other' })).toBe('a vehicle');
+    expect(vehicleInWords({ ...bare, make: 'Ford', kind: 'Truck' })).toBe('a Ford');
   });
 });
 

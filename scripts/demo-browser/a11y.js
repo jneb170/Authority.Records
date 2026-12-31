@@ -189,6 +189,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/start', clicks: ['a:has-text("Vandalism")'], waitFor: 'legend:has-text("What was damaged")', as: 'vandalism page' },
     // A fraud's page with its kind asked and a card being typed in, which has no make, number or value (4.13 PR 12a, second part).
     { route: '/app/incidents/start', clicks: ['a:has-text("Fraud or identity theft")', 'label:has-text("Somebody’s identity used")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was lost")', as: 'fraud page an item' },
+    // A stolen vehicle's page with one typed as new, its motor asked, and whoever took it known (4.13 PR 12a, second part).
+    { route: '/app/incidents/start', clicks: ['a:has-text("Stolen vehicle")', 'button:has-text("Enter it as a new vehicle")', '#entry-took-vehicle label:has-text("Yes")', '#entry-vehicle-found label:has-text("Yes")', '#entry-who-did-it label:has-text("We know who")'], waitFor: '#entry-had-permission', as: 'stolen vehicle page' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

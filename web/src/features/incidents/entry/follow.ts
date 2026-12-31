@@ -7,6 +7,7 @@ import type { components } from '../../../api/schema.gen';
 import { meaningOf } from '../nibrs/forms';
 import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
 import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith, usedComputer } from './fills';
+import { vehicleTheft } from './stolenVehicle';
 
 export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
 export type FollowedAnswer = components['schemas']['FilledAnswerFollowedDto'];
@@ -23,8 +24,6 @@ export type OffenseRules = readonly Pick<NibrsCodeLists['offenses'][number], 'co
 
 /** A property segment's type of loss 7, Stolen: items somebody took. */
 const stolenLoss = '7';
-/** Motor vehicle theft. */
-const vehicleTheft = '240';
 /** Robbery: what it took says no more than a theft's about how anybody got into a building. */
 const robbery = '120';
 
@@ -35,32 +34,34 @@ const isFraud = (offenseCode: string) => isPatternOffense(offenseCode, 'Fraud');
 
 /** The offenses that turn from attempted to completed by an item on the report as taken. */
 const takesItems = (offenseCode: string) =>
-  isTheft(offenseCode) || offenseCode === codes.burglary || isFraud(offenseCode);
+  isTheft(offenseCode) || offenseCode === codes.burglary || offenseCode === vehicleTheft || isFraud(offenseCode);
 
 /**
  * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
  * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is. So with any item beside a
  * theft that can hold it, or beside a robbery, which can hold them all, a carjacked vehicle among them: something taken from
  * the yard does not say that they got into the house. And so with a fraud, beside a burglary
- * too: a card stolen with a purse, or from a house, does not say that it was used.
+ * too: a card stolen with a purse, or from a house, does not say that it was used. A vehicle theft takes a motor vehicle and nothing
+ * else, and none beside a robbery.
  */
 const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
     (s) =>
       s.lossType === stolenLoss &&
-      s.descriptions.some(
-        (d) =>
-          itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
-          !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
-          !(
-            (offenseCode === codes.burglary || isFraud(offenseCode)) &&
-            nibrs.offenses.some(
-              (o) =>
-                o.offenseCode === robbery ||
-                ((isTheft(o.offenseCode) || (isFraud(offenseCode) && o.offenseCode === codes.burglary)) &&
-                  itemGoesWith(d.code, [o.offenseCode])),
-            )
-          ),
+      s.descriptions.some((d) =>
+        offenseCode === vehicleTheft
+          ? isMotorVehicle(d.code) && !nibrs.offenses.some((o) => o.offenseCode === robbery)
+          : itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
+            !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
+            !(
+              (offenseCode === codes.burglary || isFraud(offenseCode)) &&
+              nibrs.offenses.some(
+                (o) =>
+                  o.offenseCode === robbery ||
+                  ((isTheft(o.offenseCode) || (isFraud(offenseCode) && o.offenseCode === codes.burglary)) &&
+                    itemGoesWith(d.code, [o.offenseCode])),
+              )
+            ),
       ),
   );
 

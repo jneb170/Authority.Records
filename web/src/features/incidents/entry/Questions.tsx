@@ -14,6 +14,10 @@ import { propertyLimits } from '../../property/propertyForm';
 import type { PropertyMatchCandidate } from '../../property/api';
 import type { PossibleDuplicate } from '../api';
 import type { StagedItem } from './fills';
+import { MatchCard as VehicleMatchCard, candidateTitle as vehicleCandidateTitle } from '../../vehicles/VehicleMatches';
+import type { VehicleMatchCandidate } from '../../vehicles/api';
+import { vehicleLimits } from '../../vehicles/vehicleForm';
+import { describeVinWarning } from '../../vehicles/vin';
 import {
   answerItemNotTheSame,
   answerNotTheSame,
@@ -30,16 +34,27 @@ export interface QuestionsProps {
   people: readonly StagedPerson[];
   /** The page's items under "What was taken"; a page without that part has none. */
   items?: readonly StagedItem[] | undefined;
+  /** The new vehicle of the page as it names it, never by its plate or VIN; left out on a page without one. */
+  vehicleName?: string | undefined;
   isSending: boolean;
   zone: string;
   clock: string;
-  /** The page's people and items with the answers in them, and the reports said to be of another event. */
-  onAnswered: (people: StagedPerson[], notTheSameReports: string[], items: StagedItem[]) => void;
+  /** The page's people and items with the answers in them, the reports said to be of another event, and the vehicle's answer. */
+  onAnswered: (
+    people: StagedPerson[],
+    notTheSameReports: string[],
+    items: StagedItem[],
+    vehicle: VehicleAnswer | undefined,
+  ) => void;
   /** Back to the page, to change an entry there. */
   onBack: () => void;
 }
 
 type PersonAnswer = { use: { id: string; label: string; recordNumber: number } } | { different: true } | undefined;
+/** What was answered about the new vehicle: the one on file, or that it is another, with why its VIN is right where that was asked. */
+export type VehicleAnswer =
+  | { use: VehicleMatchCandidate }
+  | { different: { reviewed: string[]; reason: string | null }; vinReason: string | undefined };
 type ItemAnswer = { use: PropertyMatchCandidate } | { different: true } | undefined;
 
 const candidateLabel = (c: { lastOrBusinessName: string; firstName: string | null; middleName: string | null }) =>
@@ -49,6 +64,7 @@ export function Questions({
   questions,
   people,
   items = [],
+  vehicleName = 'the vehicle',
   isSending,
   zone,
   clock,
@@ -61,6 +77,10 @@ export function Questions({
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [itemAnswers, setItemAnswers] = useState<Record<string, ItemAnswer>>({});
   const [itemReasons, setItemReasons] = useState<Record<string, string>>({});
+  const [vehicleUsed, setVehicleUsed] = useState<VehicleMatchCandidate>();
+  const [vehicleDifferent, setVehicleDifferent] = useState(false);
+  const [vehicleReason, setVehicleReason] = useState('');
+  const [vinReason, setVinReason] = useState('');
   const [otherEvents, setOtherEvents] = useState<Record<string, boolean>>({});
   const [missing, setMissing] = useState(false);
 
@@ -104,11 +124,20 @@ export function Questions({
     if ('use' in a) return false;
     return itemsMustBeOne(q) || (q.reasonRequired && !(itemReasons[q.ref] ?? '').trim());
   };
+  const { vehicle } = questions;
+  const vehicleOpen =
+    vehicle !== undefined &&
+    vehicleUsed === undefined &&
+    ((vehicle.matches.length > 0 && !vehicleDifferent) ||
+      vehicle.blocked ||
+      (vehicle.reasonRequired && vehicleReason.trim() === '') ||
+      (vehicle.vinWarnings.length > 0 && vinReason.trim() === ''));
   const open =
+    (vehicleOpen ? 1 : 0) +
     asked.filter(unanswered).length +
     askedItems.filter(itemUnanswered).length +
     questions.reports.filter((r) => !otherEvents[r.incidentId]).length;
-  const count = asked.length + askedItems.length + (questions.reports.length > 0 ? 1 : 0);
+  const count = asked.length + askedItems.length + (vehicle ? 1 : 0) + (questions.reports.length > 0 ? 1 : 0);
 
   const send = () => {
     if (open > 0) {
@@ -135,6 +164,13 @@ export function Questions({
       next,
       questions.reports.map((r) => r.incidentId),
       nextItems,
+      vehicle &&
+        (vehicleUsed
+          ? { use: vehicleUsed }
+          : {
+              different: { reviewed: vehicle.matches.map((m) => m.vehicleId), reason: vehicleReason.trim() || null },
+              vinReason: vehicle.vinWarnings.length > 0 ? vinReason.trim() : undefined,
+            }),
     );
   };
 
@@ -250,6 +286,106 @@ export function Questions({
           </fieldset>
         );
       })}
+
+      {vehicle && (
+        <fieldset className={own.question}>
+          <legend>
+            {vehicle.matches.length > 0 ? (
+              <>
+                Is <strong>{vehicleName}</strong> on file already?
+              </>
+            ) : (
+              <>
+                Is the VIN of <strong>{vehicleName}</strong> right?
+              </>
+            )}
+          </legend>
+          {vehicle.matches.length > 0 && (
+            <MatchList>
+              {vehicle.matches.map((candidate) => {
+                const used = vehicleUsed?.vehicleId === candidate.vehicleId;
+                return (
+                  <VehicleMatchCard
+                    key={candidate.vehicleId}
+                    candidate={candidate}
+                    newTab
+                    actions={
+                      <Button
+                        variant={used ? 'primary' : 'secondary'}
+                        aria-pressed={used}
+                        onPress={() => {
+                          setVehicleUsed(candidate);
+                          setVehicleDifferent(false);
+                        }}
+                      >
+                        Use this one
+                        <span className="sr-only">
+                          {' '}
+                          for {vehicleName}: No. {candidate.recordNumber}, {vehicleCandidateTitle(candidate)}
+                        </span>
+                      </Button>
+                    }
+                  />
+                );
+              })}
+            </MatchList>
+          )}
+          {vehicleUsed && (
+            <p className={own.quiet}>
+              The record on file is used as it stands: what you typed of the vehicle is not added to it.
+            </p>
+          )}
+          {vehicle.blocked ? (
+            <p className={own.quiet}>
+              {vehicle.matches.length > 0
+                ? 'Your agency keeps no second vehicle with this VIN: use the one on file, or go back and correct the VIN.'
+                : 'Your agency keeps no second vehicle with this VIN. Go back and correct it, or look the vehicle up.'}
+            </p>
+          ) : (
+            vehicle.matches.length > 0 && (
+              <>
+                <CheckboxField
+                  label={`Not the same: ${vehicleName} is another vehicle`}
+                  isSelected={vehicleDifferent}
+                  onChange={(on) => {
+                    setVehicleDifferent(on);
+                    if (on) setVehicleUsed(undefined);
+                  }}
+                />
+                {vehicleDifferent && vehicle.reasonRequired && (
+                  <TextField
+                    label="How you know it is another vehicle"
+                    description="Kept as written: leave VINs and plates out."
+                    value={vehicleReason}
+                    onChange={setVehicleReason}
+                    maxLength={vehicleLimits.reason}
+                    error={missing && !vehicleReason.trim() ? 'Your agency asks for the reason.' : undefined}
+                    isRequired
+                  />
+                )}
+              </>
+            )
+          )}
+          {vehicle.vinWarnings.length > 0 && !vehicle.blocked && !vehicleUsed && (
+            <TextField
+              label="Why the VIN is right"
+              description={`${vehicle.vinWarnings.map(describeVinWarning).join(' ')} Or go back and correct it.`}
+              value={vinReason}
+              onChange={setVinReason}
+              maxLength={vehicleLimits.reason}
+              error={missing && !vinReason.trim() ? 'Say why the VIN is right, or go back and correct it.' : undefined}
+              isRequired
+            />
+          )}
+          {missing && vehicleOpen && !vehicleDifferent && vehicle.matches.length > 0 && (
+            <p className={own.entryError}>
+              {vehicle.blocked
+                ? 'Answer this one: use the vehicle on file.'
+                : 'Answer this one: use a vehicle on file, or say it is another vehicle.'}
+            </p>
+          )}
+        </fieldset>
+      )}
 
       {askedItems.map((q) => {
         const a = itemAnswers[q.ref];

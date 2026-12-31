@@ -23,7 +23,15 @@ import { WhatTheyDid } from './AssaultParts';
 import { ForceQuestion, FraudKind, TheftPart, openQuestionId, robberyBesideText, robberyText } from './CrimeParts';
 import { asksForce, asksTaken, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
-import { changedLines, typeChange, type TypeAnswers, type TypeChange, type TypeChangeResult } from './typeChange';
+import { PermissionQuestion, permissionText } from './VehiclePart';
+import {
+  changedLines,
+  offenderKnown,
+  typeChange,
+  type TypeAnswers,
+  type TypeChange,
+  type TypeChangeResult,
+} from './typeChange';
 import own from './entry.module.css';
 
 export interface ChangeTypeOnPageProps {
@@ -222,6 +230,7 @@ function ChangeTypeForm({
     whatTheyDid: '',
     kindOfFraud: '',
     force: '',
+    hadPermission: '',
   });
   const [held, setHeld] = useState<readonly OpenQuestion[]>([]);
   const [typeError, setTypeError] = useState<string>();
@@ -261,6 +270,14 @@ function ChangeTypeForm({
   const from = choices.data?.types.find((t) => t.id === typeNow?.id) ?? typeNow;
   const change = to && draft ? typeChange(draft.nibrs, to, asked, from) : undefined;
   const openQuestions = (): OpenQuestion[] => {
+    // A vehicle was taken by somebody the report names: whether they had permission, and whether it was a robbery. Either "Yes" settles
+    // that there is no offense to fill in.
+    if (crime === 'StolenVehicle' && draft && offenderKnown(draft.nibrs)) {
+      if (asked.hadPermission === 'yes' || asked.force === 'yes') return [];
+      return (['permission', 'force'] as const)
+        .filter((ask) => asked[ask === 'permission' ? 'hadPermission' : 'force'] === '')
+        .map((ask) => ({ ask }));
+    }
     if (!crime || !asksKind(crime) || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });
     if (codes.length === 0) return [{ ask: 'kind' }];
@@ -397,6 +414,23 @@ function ChangeTypeForm({
                 onChange={({ kindOfTheft, force }) => setAsked((a) => ({ ...a, kindOfTheft, force }))}
               />
             )}
+            {draft && crime === 'StolenVehicle' && offenderKnown(draft.nibrs) && (
+              <>
+                <PermissionQuestion
+                  answers={{ ...noCrimeAnswers, ...asked }}
+                  onChange={({ hadPermission }) => setAsked((a) => ({ ...a, hadPermission: hadPermission ?? '' }))}
+                  error={
+                    held.some((q) => q.ask === 'permission') ? 'Answer this before the type is changed.' : undefined
+                  }
+                />
+                <ForceQuestion
+                  crime={crime}
+                  answers={{ ...noCrimeAnswers, ...asked }}
+                  onChange={({ force }) => setAsked((a) => ({ ...a, force }))}
+                  error={held.some((q) => q.ask === 'force') ? 'Answer this before the type is changed.' : undefined}
+                />
+              </>
+            )}
             {/* Here before its first content, so that is read out as well. */}
             <div aria-live="polite">
               {change && change.why !== 'kind' && (
@@ -450,6 +484,7 @@ function WhatChanges({
       <Dd standIn>
         <Listed items={goesOn} none="Nothing" />
         {change.why === 'force' && <span className={own.quiet}>{robberyText}</span>}
+        {change.why === 'permission' && <span className={own.quiet}>{permissionText}</span>}
         {change.robberyBeside && change.why === undefined && <span className={own.quiet}>{robberyBesideText}</span>}
         {change.why === 'charge' && (
           <span className={own.quiet}>

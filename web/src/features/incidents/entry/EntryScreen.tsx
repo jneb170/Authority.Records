@@ -53,6 +53,11 @@ import {
 import { whenCell } from '../incidentSummary';
 import { LossTypes, PropertyPicklists } from '../../property/api';
 import { todayIn } from '../../property/reportFacts';
+import { VehiclePicklists } from '../../vehicles/api';
+import { vehicleTypeLabel } from '../../vehicles/display';
+import { vehicleServerFields } from '../../vehicles/vehicleForm';
+import { candidateTitle } from '../../vehicles/VehicleMatches';
+import { VehicleInvolvementRoles } from '../../vehicles/reportRules';
 import { nibrsCodeListsQuery } from '../nibrs/api';
 import { OffensesSection } from '../OffensesSection';
 import {
@@ -69,6 +74,23 @@ import styles from '../incidents.module.css';
 import { holdsAssault, joinedAssault } from './assault';
 import { holdsBurglary } from './burglary';
 import { asksIdentityLaw, fraudOf, lostFirst } from './fraud';
+import {
+  hasVehicle,
+  holdsVehicle,
+  isChargeOfAnother,
+  isFound,
+  missingVehicleRole,
+  onFileOf,
+  refusedVehicle,
+  vehicleFieldId,
+  vehicleParts,
+  vehicleProblems,
+  vehicleSearchId,
+  vehicleWords,
+  type VehicleField,
+  type VehicleProblems,
+} from './stolenVehicle';
+import { PermissionQuestion, VehiclePart, foundPlaceId, vehicleName } from './VehiclePart';
 import { DonePart, HowTheyKnow, asksWhatWasDone } from './AssaultParts';
 import { EntryPart as BurglaryEntry, PremisesPart } from './BurglaryParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
@@ -88,6 +110,7 @@ import {
 import {
   answersAfterChange,
   asksForce,
+  asksPermission,
   asksPremises,
   asksTaken,
   chargeIsOutside,
@@ -98,7 +121,9 @@ import {
   itemGoesWith,
   itemOffenses,
   itemsHeld,
+  isMotorVehicle,
   itemsSaved,
+  listsItems,
   noCrimeAnswers,
   openQuestions,
   placesOffered,
@@ -115,8 +140,8 @@ import {
   type WhoDidIt,
 } from './fills';
 import { entryPattern, type EntryPattern } from './patterns';
-import { crimeSentences, sentencesText, writtenPlace, writtenTime } from './sentences';
-import { Questions } from './Questions';
+import { crimeSentences, sentencesText, writtenDate, writtenPlace, writtenTime } from './sentences';
+import { Questions, type VehicleAnswer } from './Questions';
 import {
   answerLost,
   answeredReports,
@@ -292,6 +317,8 @@ const problemId = `${formId}-problem`;
 const savedId = `${formId}-saved`;
 /** The line that says why the items hold the save. */
 const itemRoleHoldId = `${formId}-stolen-role`;
+/** And why the vehicle does. */
+const vehicleRoleHoldId = `${formId}-vehicle-role`;
 /** Submit and open refuse a report that lacks what the agency requires; its draft lists that itself. */
 const incompleteCode = 'incident.incomplete';
 const typeOffCode = 'incident.entry-type.off';
@@ -311,6 +338,8 @@ interface Answered {
   notTheSame?: string[];
   /** The items under "What was taken", where the page has any. */
   items?: StagedItem[];
+  /** The whole of the page's crime answers, with what was answered about the vehicle in them. */
+  vehicle?: CrimeAnswers;
   withoutType?: boolean;
 }
 
@@ -393,6 +422,20 @@ function EntryForm({
   const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
   const itemKinds = useQuery({ ...picklistQuery(PropertyPicklists.description), enabled: isCrime && writesItems });
   const itemRoles = useQuery({ ...picklistQuery(PropertyPicklists.role), enabled: isCrime && writesItems });
+  const isVehicle = crime === 'StolenVehicle';
+  const vehicleRoles = useQuery({
+    ...picklistQuery(VehiclePicklists.involvementRole),
+    enabled: isVehicle && writesItems,
+  });
+  const vehicleTypeNames = useQuery({ ...picklistQuery(VehiclePicklists.type), enabled: isVehicle });
+  // Its own item and its place in the vehicle index: the one save checks both, for the vehicle as a whole.
+  const putsVehicle =
+    writesItems && hasPermission(user, Permissions.vehicleRead) && hasPermission(user, Permissions.picklistRead);
+  // What is wrong with the vehicle is said once a save was pressed, and follows what is typed from then on; a refusal of the
+  // server's stands until the vehicle is changed.
+  const [vehicleChecked, setVehicleChecked] = useState(false);
+  const [vehicleRefused, setVehicleRefused] = useState<VehicleProblems>({});
+  const [vehicleRoleHeld, setVehicleRoleHeld] = useState(false);
   const codeLists = useQuery({ ...nibrsCodeListsQuery(), enabled: isCrime });
   const roleId = (value: string) => personRoles.data?.find((r) => r.isActive && r.value === value)?.id;
   const inRole = (value: string, of: readonly StagedPerson[]) => {
@@ -405,10 +448,18 @@ function EntryForm({
   const itemRoleId = (value: string) => itemRoles.data?.find((r) => r.isActive && r.value === value)?.id;
   const lossRoleId = itemRoleId(isVandalism ? LossTypes.damaged : LossTypes.stolen);
   const recoveredRoleId = itemRoleId(LossTypes.recovered);
+  const vehicleRoleIds = {
+    stolen: itemRoleId(LossTypes.stolen),
+    recovered: recoveredRoleId,
+    victimVehicle: vehicleRoles.data?.find((r) => r.isActive && r.value === VehicleInvolvementRoles.victimVehicle)?.id,
+  };
   // The type's own charge. One the officer added is theirs, also where the type would put it on: it is never listed as filled in.
   const putOn = typeChargeOf(type);
+  // A stolen trailer is no motor vehicle, whose charge the type puts on.
+  const ofAnotherVehicle = isVehicle && putOn !== undefined && isChargeOfAnother(putOn, crimeAnswers);
   const keepsTypeCharge =
-    putOn === undefined || (!takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
+    putOn === undefined ||
+    (!ofAnotherVehicle && !takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
   const typeCharge = keepsTypeCharge ? putOn : undefined;
   // Parts the type leaves closed, each one press away under "Not on this report" (E9).
   const [numbersOpen, setNumbersOpen] = useState(false);
@@ -510,8 +561,18 @@ function EntryForm({
     : violence.held.answer !== '' ||
       (isCrime &&
         (violenceOpened || signsOfViolence(crimeAnswers, violence.asks, fillContext.victimRefs, offenderRefs)));
-  // An assault asks nothing of what was taken or damaged: what another type was told of it stays on the page, and is not saved.
-  const listing = isAssault ? undefined : crime;
+  // An assault and a stolen vehicle ask nothing of what else was taken or damaged: what another type was told of it stays on the page, and is not saved.
+  const listing = listsItems(crime) ? crime : undefined;
+  const foundAt = useQuery({
+    ...locationQuery(crimeAnswers.foundLocationId ?? ''),
+    enabled: isVehicle && isFound(crimeAnswers) && Boolean(crimeAnswers.foundLocationId),
+  });
+  const vehicleKindLabel = crimeAnswers.vehicleKind
+    ? vehicleTypeLabel(
+        crimeAnswers.vehicleKind,
+        vehicleTypeNames.data?.find((t) => t.value === crimeAnswers.vehicleKind)?.label,
+      )
+    : '';
   const savedItems = crime ? itemsSaved(crime, crimeAnswers) : [];
   /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered. */
   const lacksRole = (items: readonly StagedItem[]) =>
@@ -553,6 +614,10 @@ function EntryForm({
         whoDidIt: crimeAnswers.whoDidIt,
         gotIn: crimeAnswers.gotIn,
         kindOfFraud: fraudOf(crimeAnswers, type.kind)?.id ?? '',
+        vehicle: vehicleWords(crimeAnswers, vehicleKindLabel),
+        tookVehicle: crimeAnswers.tookVehicle,
+        foundOn: isFound(crimeAnswers) ? writtenDate(crimeAnswers.foundOn) : '',
+        foundAt: crimeAnswers.foundLocationId && foundAt.data ? writtenPlace(foundAt.data) : undefined,
         methodOfEntry: crimeAnswers.methodOfEntry,
       }),
     );
@@ -569,6 +634,8 @@ function EntryForm({
     values.occurredTo,
     settings.timeDisplayFormat,
     crimeAnswers,
+    vehicleKindLabel,
+    foundAt.data,
   ]);
   const lastMade = useRef('');
   // The sentences the box held at the officer's first keystroke. From then on it is theirs, also emptied: no later entry
@@ -649,10 +716,11 @@ function EntryForm({
           items: with_.items ?? savedItems,
           lossRoleId,
           recoveredRoleId,
+          ...(isVehicle && putsVehicle && { vehicle: vehicleParts(with_.vehicle ?? crimeAnswers, vehicleRoleIds) }),
           state: crimeState(
             crime,
             {
-              ...withItems(crime, crimeAnswers, with_.items ?? itemsHeld(crime, crimeAnswers)),
+              ...withItems(crime, with_.vehicle ?? crimeAnswers, with_.items ?? itemsHeld(crime, crimeAnswers)),
               ...joinedAssault(crimeAnswers, with_.people ?? people),
               victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
             },
@@ -676,6 +744,14 @@ function EntryForm({
     if (first !== undefined) focusOpened(personEntryId(first));
   };
 
+  /** The first field of the vehicle that something is wrong with, in the page's order. */
+  const focusVehicle = (wrong: VehicleProblems) => {
+    const fields = Object.keys(wrong) as VehicleField[];
+    const [first] = fields;
+    if (first)
+      focusOpened(fields.map(vehicleFieldId).find((id) => document.getElementById(id)) ?? vehicleFieldId(first));
+  };
+
   const fail = (error: unknown, sent: EntryPage) => {
     const asked = startQuestions(error);
     if (asked) {
@@ -689,6 +765,12 @@ function EntryForm({
       lostTries.current.push(sent);
       setMayBeSaved(true);
       showProblem({ error });
+      return;
+    }
+    const wrongVehicle = refusedVehicle(error.problem.errors, vehicleServerFields);
+    if (Object.keys(wrongVehicle).length > 0) {
+      setVehicleRefused(wrongVehicle);
+      focusVehicle(wrongVehicle);
       return;
     }
     const wrongPeople = personErrors(error.problem, sent.people);
@@ -824,9 +906,26 @@ function EntryForm({
     return id !== undefined;
   };
 
+  const vehicleDates = { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) };
+  const vehicleWrong = isVehicle && putsVehicle ? vehicleProblems(crimeAnswers, vehicleDates) : {};
+  const vehicleRole = isVehicle && putsVehicle ? missingVehicleRole(crimeAnswers, vehicleRoleIds) : undefined;
+  /** The vehicle holds any save while something of it is wrong, as an item does, and while the agency has no role for it. */
+  const heldByVehicle = () => {
+    setVehicleChecked(isVehicle);
+    setVehicleRefused({});
+    if (Object.keys(vehicleWrong).length > 0) {
+      focusVehicle(vehicleWrong);
+      return true;
+    }
+    setVehicleRoleHeld(vehicleRole !== undefined);
+    if (vehicleRole) focusWhenPresent(() => document.getElementById(vehicleRoleHoldId));
+    return vehicleRole !== undefined;
+  };
+
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
     if (!crime) return false;
+    if (heldByVehicle()) return true;
     // Not one left from before "nothing was taken": the page says that it is not saved.
     const held = savesItems(crime, crimeAnswers) && holdsTypedItem(typingItem);
     setItemHeld(held);
@@ -892,7 +991,13 @@ function EntryForm({
         // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
-          { id: searchId, label: searchLabel(people.length, listing !== undefined) },
+          { id: searchId, label: searchLabel(people.length, !isAssault && isCrime) },
+          ...(isVehicle
+            ? [
+                { id: vehicleSearchId, label: 'The vehicle' },
+                { id: foundPlaceId, label: 'Where it was found' },
+              ]
+            : []),
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
         const joined = answered.people;
@@ -908,6 +1013,14 @@ function EntryForm({
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
         if (items && crime) setCrimeAnswers((a) => withItems(crime, a, items));
+        const { vehicle } = answered;
+        if (vehicle)
+          setCrimeAnswers((a) => ({
+            ...a,
+            vehicleOnFile: vehicle.vehicleOnFile,
+            newVehicle: vehicle.newVehicle,
+            vehicleKind: vehicle.vehicleKind,
+          }));
         if (answered.withoutType) setWithoutType(true);
         await send(then, answered);
       },
@@ -927,6 +1040,8 @@ function EntryForm({
     setHeldQuestions([]);
     // It speaks of the item typed on the list of the type before.
     setItemHeld(false);
+    setVehicleChecked(false);
+    setVehicleRefused({});
     // It speaks of the sentences of the type before.
     setNarrativeError(undefined);
     setTypeSaid(`This report is now: ${next.name}. What you entered is kept.`);
@@ -1000,7 +1115,10 @@ function EntryForm({
   // A refusal of a part this page does not show is the page's own message, at the top.
   const shown = (part: EntryPart | undefined) =>
     part !== undefined &&
-    (isCrime || (part !== 'property' && part !== 'state')) &&
+    (isCrime || part !== 'state') &&
+    // A stolen vehicle's item is the vehicle's: a refusal of it is said there.
+    (part !== 'property' || listing !== undefined || isVehicle) &&
+    (part !== 'vehicles' || isVehicle) &&
     (part !== 'familyViolence' || violenceShown);
   // The section has the only field for it, and a "no" does not ask it: the article then has it in the narrative (E8).
   const militaryLaw = isAssault ? militaryToSay(violence.asks, violence.held.answer) : undefined;
@@ -1111,7 +1229,13 @@ function EntryForm({
           What kind of fraud it was is kept on this page, and is not saved with this type of report.
         </p>
       )}
-      {listing && holdsAssault(crimeAnswers) && (
+      {crime && !isVehicle && holdsVehicle(crimeAnswers) && (
+        <p className={own.quiet}>
+          The stolen vehicle, and what you answered about it, is kept on this page, and is not saved with this type of
+          report.{asksTaken(crime) && crime !== 'Theft' && ' List it under what was taken if it belongs there.'}
+        </p>
+      )}
+      {crime && !isAssault && holdsAssault(crimeAnswers) && (
         <p className={own.quiet}>
           What you answered about an assault is kept on this page, and is not saved with this type of report.
         </p>
@@ -1122,7 +1246,7 @@ function EntryForm({
           holdsTypedItem(typingItems.damaged)) && (
           <p className={own.quiet}>
             What was taken or damaged and your answers for the state report are kept on this page, and are not saved
-            with this type of report.
+            with this type of report.{holdsVehicle(crimeAnswers) && ' Neither is the stolen vehicle.'}
           </p>
         )}
     </section>
@@ -1253,7 +1377,7 @@ function EntryForm({
           typingHeld={typingHeld}
           quickRoles={isCrime ? quickRoles : undefined}
           // Only a person is the victim of an assault.
-          takesBusinesses={listing !== undefined}
+          takesBusinesses={isCrime && !isAssault}
         />
       )}
       {isCrime && (
@@ -1273,6 +1397,25 @@ function EntryForm({
             options={whoDidItChoices}
             value={crimeAnswers.whoDidIt}
             onChange={(who) => setCrimeAnswers((a) => ({ ...a, whoDidIt: who as WhoDidIt }))}
+          />
+        </div>
+      )}
+      {asksPermission(crime, crimeAnswers) && (
+        <div className={own.asked}>
+          <PermissionQuestion
+            answers={crimeAnswers}
+            onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })}
+            error={heldQuestions.some((q) => q.ask === 'permission') ? askedText : undefined}
+          />
+        </div>
+      )}
+      {crime && isVehicle && asksForce(crime, offenseCodes, crimeAnswers.force, crimeAnswers.whoDidIt) && (
+        <div className={own.asked}>
+          <ForceQuestion
+            crime={crime}
+            answers={crimeAnswers}
+            onChange={changeCrime}
+            error={heldQuestions.some((q) => q.ask === 'force') ? askedText : undefined}
           />
         </div>
       )}
@@ -1327,6 +1470,50 @@ function EntryForm({
       />
     </section>
   );
+  const vehiclePart = isVehicle && (
+    <section key="vehicle" className={styles.card} aria-labelledby="entry-vehicle-title">
+      <h2 id="entry-vehicle-title" className={styles.cardTitle} tabIndex={-1}>
+        The vehicle
+      </h2>
+      {partProblem('vehicles')}
+      {partProblem('property')}
+      {vehicleRoleHeld && vehicleRole && (
+        <p id={vehicleRoleHoldId} tabIndex={-1} className={own.entryError}>
+          Nothing is saved yet: the agency’s list of {vehicleRole}, or it could not be read. Take the vehicle off with “
+          {crimeAnswers.newVehicle ? 'Don’t enter this one: look it up' : 'Choose another vehicle'}”, save, and add it
+          on the report.
+        </p>
+      )}
+      {(vehicleRoles.error ?? itemRoles.error) && (
+        <ProblemMessage error={vehicleRoles.error ?? itemRoles.error} action="Could not load the roles of a vehicle" />
+      )}
+      {!hasVehicle(crimeAnswers) && crimeAnswers.items.some((i) => isMotorVehicle(i.descriptionCode)) && (
+        <p className={own.quiet}>
+          The vehicle you listed as an item is not this report’s vehicle by itself: look it up or enter it here.
+        </p>
+      )}
+      <VehiclePart
+        answers={crimeAnswers}
+        onChange={(changed) => {
+          setVehicleRefused({});
+          // A question about the vehicle asks of what it said then.
+          if (questions?.vehicle) setQuestions(undefined);
+          changeCrime({ ...crimeAnswers, ...changed });
+        }}
+        canPut={putsVehicle}
+        canAdd={hasPermission(user, Permissions.vehicleWrite)}
+        problems={{ ...(vehicleChecked && vehicleWrong), ...vehicleRefused }}
+        motorError={heldQuestions.some((q) => q.ask === 'kind') ? askedText : undefined}
+        asksFound={recoveredRoleId !== undefined}
+        places={{
+          canRead: hasPermission(user, Permissions.locationRead),
+          canCreate: hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead),
+          canReadPicklists: hasPermission(user, Permissions.picklistRead),
+          agencyState: settings.state,
+        }}
+      />
+    </section>
+  );
   const donePart = isAssault && asksWhatWasDone(type.kind, offenseCodes) && (
     <section key="done" className={styles.card} aria-labelledby="entry-done-title">
       <h2 id="entry-done-title" className={styles.cardTitle} tabIndex={-1}>
@@ -1355,7 +1542,7 @@ function EntryForm({
   );
   const parts = isAssault
     ? [whatPart, ...whoPart, donePart, whenPart, violenceCard]
-    : [whatPart, whenPart, ...whoPart, itemsPart, violenceCard];
+    : [vehiclePart, whatPart, whenPart, ...whoPart, itemsPart, violenceCard];
 
   return (
     <>
@@ -1462,6 +1649,12 @@ function EntryForm({
                   >
                     Take off<span className="sr-only"> {typeCharge.name}</span>
                   </Button>
+                </p>
+              )}
+              {ofAnotherVehicle && !staged.add.some((c) => c.id === putOn.id) && (
+                <p className={own.quiet}>
+                  <strong>{putOn.name}</strong> goes with a motor vehicle, so it is not put on for this one. Add the
+                  charge that fits.
                 </p>
               )}
               {!type.putsChargeOn && (
@@ -1661,6 +1854,7 @@ function EntryForm({
               questions={questions}
               people={people}
               items={savedItems}
+              vehicleName={vehicleName(crimeAnswers)}
               isSending={busy !== undefined}
               zone={zone}
               clock={settings.timeDisplayFormat}
@@ -1672,15 +1866,18 @@ function EntryForm({
                     ? 'entry-who-title'
                     : questions.items.length > 0
                       ? 'entry-taken-title'
-                      : 'entry-when-title';
+                      : questions.vehicle
+                        ? 'entry-vehicle-title'
+                        : 'entry-when-title';
                 focusWhenPresent(() => document.getElementById(asked));
               }}
-              onAnswered={(answered, otherEvents, items) =>
+              onAnswered={(answered, otherEvents, items, vehicle) =>
                 void save('draft', {
                   people: answered,
                   notTheSame: answeredReports(notTheSameReportAs, otherEvents),
                   // Only where the page has items: those listed before "nothing was taken" are kept, and not answered.
                   ...(savedItems.length > 0 && { items }),
+                  ...(vehicle && { vehicle: withVehicleAnswer(crimeAnswers, vehicle) }),
                 })
               }
             />
@@ -1735,6 +1932,28 @@ function EntryForm({
       </ConfirmDialog>
     </>
   );
+}
+
+/** The page's answers with what was answered about the new vehicle: the one on file in its place, or the review that it is another. */
+function withVehicleAnswer(a: CrimeAnswers, answer: VehicleAnswer): CrimeAnswers {
+  if ('use' in answer)
+    return {
+      ...a,
+      newVehicle: undefined,
+      vehicleOnFile: onFileOf(answer.use, candidateTitle(answer.use), answer.use.vehicleTypeCode ?? ''),
+      // Its own kind where its record has one: that says what it is, and the officer's answer does where it does not.
+      vehicleKind: answer.use.vehicleTypeCode || a.vehicleKind,
+    };
+  if (!a.newVehicle) return a;
+  const { reviewed, reason } = answer.different;
+  return {
+    ...a,
+    newVehicle: {
+      ...a.newVehicle,
+      values: { ...a.newVehicle.values, ...(answer.vinReason && { vinOverrideReason: answer.vinReason }) },
+      review: { reviewedMatchVehicleIds: reviewed, notDuplicateReason: reason },
+    },
+  };
 }
 
 /** The kinds of item a page offers, a fraud's commonest first. */

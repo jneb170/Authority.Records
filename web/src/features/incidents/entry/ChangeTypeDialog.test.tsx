@@ -40,6 +40,7 @@ const types = [
   type('t8', 'Assault', 'Assault'),
   type('t9', 'Burglary', 'Burglary'),
   type('t10', 'Fraud or identity theft', 'Fraud'),
+  type('t11', 'Stolen vehicle', 'StolenVehicle'),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -112,6 +113,7 @@ beforeEach(() => {
       { id: 'o1', offenseCode: '23F', offenseName: 'Theft From Motor Vehicle' },
       { id: 'o2', offenseCode: '290', offenseName: 'Destruction of Property' },
     ],
+    offenders: [],
     charges: [],
     filledChargeIds: [],
     property: { segments: [] },
@@ -196,6 +198,7 @@ it('lists the types that have a page, without the one the report has', async () 
     'Assault',
     'Burglary',
     'Fraud or identity theft',
+    'Stolen vehicle',
   ]);
 });
 
@@ -222,6 +225,27 @@ it('asks what they did for an assault, and says that the items taken are left wi
   await send();
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   expect(put.mock.calls[0]?.[1].body).toMatchObject({ removeOffenseIds: ['o1'], addOffenseCodes: ['13B'] });
+});
+
+it('asks about permission and force of a stolen vehicle whose offender the report has, and nothing where it has none', async () => {
+  const car = { segments: [{ lossType: '7', descriptions: [{ code: '03' }] }] };
+  nibrs = { ...nibrs, property: car, offenders: [{ isUnknown: false }] };
+  mount();
+  await chooseType('Stolen vehicle');
+  await send();
+  const permission = dialog().getByRole('radiogroup', { name: /ever have permission to use it/ });
+  await waitFor(() => expect(permission).toHaveAccessibleDescription(/Answer this before the type is changed/));
+  const force = dialog().getByRole('radiogroup', { name: /Was any force or threat used/ });
+  expect(force).toHaveAccessibleDescription(/Answer this before the type is changed/);
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(permission).getByRole('radio', { name: 'Yes' }));
+  expect(says('Goes on')).toHaveTextContent(/Nothing.*may not count this as a stolen vehicle/);
+  await user.click(within(permission).getByRole('radio', { name: 'No' }));
+  await user.click(within(force).getByRole('radio', { name: 'No' }));
+  expect(says('Goes on')).toHaveTextContent('240');
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ removeOffenseIds: ['o1'], addOffenseCodes: ['240'] });
 });
 
 it('corrects what they did on a draft that is an assault already, by its own type', async () => {

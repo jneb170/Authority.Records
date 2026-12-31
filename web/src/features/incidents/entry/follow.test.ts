@@ -86,6 +86,18 @@ describe('answersToFollow', () => {
     expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('03') }), nowhere)).toEqual(now);
   });
 
+  it('does so on a stolen vehicle once a motor vehicle was taken, by nothing else, and not beside a robbery', () => {
+    const vehicle = (over: object) => draft({ offenses: [offense('o1', '240', {}, '1')], victims: [], ...over });
+    for (const code of ['03', '05', '24', '28', '37'])
+      expect(answersToFollow(vehicle({ property: stolen(code) }), nowhere)).toEqual([
+        { answer: '7', entryId: 'o1', value: 'C' },
+        { answer: '14', entryId: 'o1', value: null },
+      ]);
+    for (const code of ['07', '78']) expect(answersToFollow(vehicle({ property: stolen(code) }), nowhere)).toEqual([]);
+    const robbery = [offense('o1', '240', {}, '1'), offense('o2', '120')];
+    expect(answersToFollow(vehicle({ offenses: robbery, property: stolen('03') }), nowhere)).toEqual([]);
+  });
+
   it('does so on a fraud, a car got by it among its items, and not beside a theft that can hold the item', () => {
     const fraud = (over: object) => draft({ offenses: [offense('o1', '26A', {}, '1')], victims: [], ...over });
     const now = [

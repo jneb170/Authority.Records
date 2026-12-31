@@ -242,6 +242,62 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Empty(await db.VehicleInvolvements.IgnoreQueryFilters().Where(l => l.OwnerId == id).ToListAsync());
     }
 
+    /// <summary>
+    /// A stolen trailer, as its page sends it (roadmap 4.13, entry by type, PR 12a): no motor vehicle, so a theft (23H) with an item
+    /// of its own that names no vehicle, and the vehicle beside it in a role; found again, the item is recovered too.
+    /// </summary>
+    [Fact]
+    public async Task A_stolen_trailer_is_a_theft_with_an_item_of_its_own_and_the_vehicle_in_a_role()
+    {
+        var scene = await SceneAsync();
+        var victimVehicle = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.VehicleInvolvementRole, VehicleInvolvementRoles.VictimVehicle, "Victim vehicle");
+        var recovered = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossRecovered, "Recovered");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var type = (await ReadAsync(await client.GetAsync("/api/v1/entry-types/for-entry"), HttpStatusCode.OK)).GetProperty("types").EnumerateArray()
+            .Single(t => t.GetProperty("pattern").GetString() == EntryPatterns.StolenVehicle).GetProperty("id").GetGuid();
+        var before = await RowsAsync(scene.Agency);
+        var facts = new { value = 4200, isValueUnknown = false };
+        object Request(object vehicle) => new
+        {
+            startKey = Guid.NewGuid(), entryTypeId = type, description = "Trailer taken from the yard", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
+            vehicles = new object[] { new { @ref = "vehicle", @new = vehicle, roles = new object[] { new { roleId = victimVehicle } } } },
+            property = new object[]
+            {
+                new
+                {
+                    @ref = "vehicle-item", @new = new { details = new { propertyDescriptionCode = "78", isIdentifiable = false, serialNumberState = "Unknown", make = "Big Tex" } },
+                    roles = new object[] { new { roleId = scene.Stolen, facts }, new { roleId = recovered, involvedOn = "2026-11-21", facts } },
+                },
+            },
+            offenses = new object[] { Offense("23H") }, unknownOffender = true,
+            filledAnswers = new object[] { new { answer = "offense", @ref = "o1", kind = "FromEntries", value = "23H" } },
+        };
+
+        // The vehicle refused: nothing of the report is saved, and the error names the vehicle's field.
+        var refused = await Problem.ReadAsync(await client.PostAsync(Route, Request(new { details = new { vinState = VehicleVinStates.Unknown, vehicleTypeCode = "Spaceship" } })), HttpStatusCode.BadRequest);
+        Assert.Contains(refused.GetProperty("errors").EnumerateObject(), e => e.Name.StartsWith("Vehicles[0].New", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(before, await RowsAsync(scene.Agency));
+
+        var started = await ReadAsync(
+            await client.PostAsync(Route, Request(new { details = new { vinState = VehicleVinStates.Unknown, vehicleTypeCode = VehicleTypes.Trailer } })), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
+        var offense = Assert.Single(nibrs.GetProperty("offenses").EnumerateArray());
+        Assert.Equal("23H", offense.GetProperty("offenseCode").GetString());
+        var segments = nibrs.GetProperty("property").GetProperty("segments").EnumerateArray().ToDictionary(s => s.GetProperty("lossType").GetString()!);
+        Assert.Equal([NibrsCodes.LossRecovered, NibrsCodes.LossStolen], segments.Keys.Order());
+        // No count of stolen vehicles: it is none for the state report.
+        Assert.Equal(JsonValueKind.Null, segments[NibrsCodes.LossStolen].GetProperty("stolenVehicles").ValueKind);
+        Assert.DoesNotContain(nibrs.GetProperty("findings").EnumerateArray(), f => f.GetProperty("segment").GetString() == "Property");
+
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var link = await db.VehicleInvolvements.IgnoreQueryFilters().SingleAsync(l => l.OwnerId == id);
+        var item = await db.PropertyItems.IgnoreQueryFilters().SingleAsync(p => p.AgencyId == scene.Agency);
+        Assert.Equal((victimVehicle, (Guid?)null), (link.RoleId, item.VehicleId));
+    }
+
     /// <summary>The parts of a burglary and of vandalism, as their pages send them (roadmap 4.13, entry by type, PR 12a).</summary>
     private static object Building(string code, string? methodOfEntry, Guid role, string kind, object facts, object[] filledAnswers) => new
     {

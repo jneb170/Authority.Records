@@ -58,6 +58,16 @@ const pages: Record<string, EntryPattern> = {
     whenLabels: { occurredOn: 'When it happened, or began', occurredTo: 'Found out' },
     addedAfter: 'Statements, messages and other files, and evidence are added after the first save.',
   },
+  // A vehicle taken, or tried for: which one, whether it was taken and found, where from, when, and whether they were ever allowed to use it.
+  StolenVehicle: {
+    narrativeHint:
+      'Whether it was locked, where the keys are, who else may use it and any payments owed on it, any cameras or tracker, and what you did.',
+    crime: 'StolenVehicle',
+    crimeName: 'a stolen vehicle',
+    whenLabels: { occurredOn: 'Last seen', occurredTo: 'Found missing' },
+    addedAfter:
+      'The stolen status on the vehicle’s own record, statements and other files are added after the first save. This page enters nothing in the state or national files.',
+  },
   // "Today's short form, with the header": a description, when, where, who.
   Information: { narrativeHint: 'In your own words, with who you spoke to.' },
   // A theft from a car: where, when, who, what was taken. How they got in has no field, so the hint asks for it.

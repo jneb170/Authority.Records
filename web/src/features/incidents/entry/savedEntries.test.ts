@@ -100,6 +100,28 @@ describe('the sentences of a saved draft', () => {
     );
   });
 
+  it('of a stolen vehicle say its kind, and the day it was found, and nothing of an attempt', () => {
+    const nibrs = { offenses: [{ offenseCode: '240', propertyLoss: null, details: {} }], offenders: [] };
+    const said = (property: ReportProperty[]) =>
+      savedSentences('StolenVehicle', draft({ property, nibrs }), 'America/Chicago', '24h');
+    const car = {
+      propertyItemId: 'p1',
+      propertyDescriptionCode: '03',
+      propertyDescriptionLabel: 'Automobiles',
+      make: null,
+      model: null,
+      color: null,
+    } as unknown as Partial<ReportProperty>;
+    // What was listed beside it is not the vehicle, nor is another item that was recovered.
+    const other = item({ propertyItemId: 'p2', roleValue: '5', involvedOn: '2026-12-26' } as Partial<ReportProperty>);
+    expect(said([item({ propertyItemId: 'p2' } as Partial<ReportProperty>), item(car), other])).toMatch(
+      /^Ana Rivera reported that an? automobiles? was taken from 100 Main St between .* at 07:30\.$/,
+    );
+    const back = item({ ...car, roleValue: '5', involvedOn: '2026-12-28' } as Partial<ReportProperty>);
+    expect(said([item(car), back])).toContain('It was found on 12/28/2026.');
+    expect(said([])).toBe('');
+  });
+
   it('of a fraud say how it was done and what was lost', () => {
     const property = [
       item({

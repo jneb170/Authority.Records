@@ -69,9 +69,9 @@ public sealed partial class EntryFillTableTests
         // The two of a theft from a car are the other page's; its victim's row names them.
         Assert.Equal(theft.Except(rows["victim-offenses"].Values), rows["victim-theft"].Values);
 
-        // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary, 23D, 23F, 23H and every fraud but a benefit claim (26D)
+        // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary, 23D, 23F, 23H, 240 and every fraud but a benefit claim (26D)
         // ask about cargo theft.
-        string[] filed = ["220", "290", .. theft, .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.Fraud).OffenseCodes];
+        string[] filed = ["220", "290", .. theft, "240", .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, .. EntryPatterns.Get(EntryPatterns.Fraud).OffenseCodes];
         Assert.Equal(filed.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
 
         // Each uses property, so "nothing taken" may be answered None on any.
@@ -192,7 +192,7 @@ public sealed partial class EntryFillTableTests
 
         // "Online" (error 205): on these offenses of the pages, and on no theft, burglary or assault with a weapon or a blow.
         Assert.Equal([NibrsCodes.CyberspaceLocationType], rows["place-online"].Values);
-        string[] filed = [.. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, "220", "290", .. EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, .. pattern.OffenseCodes];
+        string[] filed = [.. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes, "220", "240", "290", .. EntryPatterns.Get(EntryPatterns.Theft).OffenseCodes, .. pattern.OffenseCodes];
         Assert.Equal(filed.Where(NibrsOffenseFields.AllowsCyberspace), ListOf("onlineOffenses"));
 
         // Error 390 refuses a fraud no kind of item, so the page offers them all, those named first being kinds the state has.
@@ -203,6 +203,45 @@ public sealed partial class EntryFillTableTests
         Assert.Contains("Card", descriptions["09"], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Identity", descriptions["66"], StringComparison.OrdinalIgnoreCase);
         Assert.Equal(NibrsPropertySegments.FixedValues.Where(f => f.Value == 0).Select(f => f.Key).Order(), ListOf("countedAtNothing", "fraud.ts").Order());
+    }
+
+    /// <summary>
+    /// A stolen vehicle (roadmap 4.13, entry by type, PR 12a): every kind the vehicle index has is one offense with one kind of item,
+    /// a motor vehicle's going with 240 and any other's with 23H, and each is an item that offense takes.
+    /// </summary>
+    [Fact]
+    public void Each_kind_of_vehicle_is_an_offense_and_an_item_the_server_takes_together()
+    {
+        var pattern = EntryPatterns.Get(EntryPatterns.StolenVehicle);
+        Assert.Equal(["240", "23H"], pattern.OffenseCodes);
+        var rows = Rows().ToDictionary(r => r.Id);
+        Assert.Equal(["240"], rows["vehicle-type"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["vehicle-kind"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["victim-vehicle"].Values);
+
+        var source = Source("stolenVehicle.ts");
+        var kinds = Regex.Matches(source, @"id: '(?<id>\w+)', offense: '(?<offense>\w+)', description: '(?<item>\d+)'")
+            .Select(m => (Kind: m.Groups["id"].Value, Offense: m.Groups["offense"].Value, Item: m.Groups["item"].Value)).ToList();
+        Assert.Equal(VehicleTypes.All.Where(t => t != VehicleTypes.Other).Order(), kinds.Select(k => k.Kind).Order());
+        // "Other", by whether it drives on land by its own motor.
+        kinds.AddRange(Regex.Matches(source, @"(?<id>yes|no): \{ offense: '(?<offense>\w+)', description: '(?<item>\d+)'")
+            .Select(m => (m.Groups["id"].Value, m.Groups["offense"].Value, m.Groups["item"].Value)));
+        Assert.Equal(12, kinds.Count);
+
+        Assert.All(kinds, k =>
+        {
+            Assert.Equal(k.Offense == "240", NibrsCodes.MotorVehicleDescriptions.Contains(k.Item));
+            Assert.False(NibrsIncidentCheck.IllogicalDescriptions.TryGetValue(k.Offense, out var refused) && refused.Contains(k.Item), k.Kind);
+        });
+        var descriptions = NibrsCodes.PropertyDescription.Codes.ToDictionary(c => c.Code, c => c.Meaning);
+        (string Kind, string Meaning)[] means =
+        [
+            (VehicleTypes.Automobile, "Automobile"), (VehicleTypes.Truck, "Truck"), (VehicleTypes.Motorcycle, "Other Motor Vehicle"),
+            (VehicleTypes.RecreationalVehicle, "Recreational Vehicle"), (VehicleTypes.Bus, "Bus"), (VehicleTypes.Trailer, "Trailer"),
+            (VehicleTypes.ConstructionEquipment, "Construction"), (VehicleTypes.FarmEquipment, "Farm Equipment"),
+            (VehicleTypes.Aircraft, "Aircraft"), (VehicleTypes.Boat, "Watercraft"), ("yes", "Other Motor Vehicle"), ("no", "Other"),
+        ];
+        Assert.All(means, m => Assert.Contains(m.Meaning, descriptions[kinds.Single(k => k.Kind == m.Kind).Item], StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>

@@ -9,9 +9,25 @@ import type { Incident } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
 import type { ReportPerson } from '../people';
 import { entryCodes } from './burglary';
-import { codes, isPatternOffense, itemGoesWith, itemOffenses, type Crime, type WhoDidIt } from './fills';
+import {
+  codes,
+  isMotorVehicle,
+  isPatternOffense,
+  itemGoesWith,
+  itemOffenses,
+  type Crime,
+  type WhoDidIt,
+} from './fills';
 import { kindOfFraudOffense } from './fraud';
-import { crimeSentences, sentencesText, writtenPlace, writtenTime, type SentencePerson } from './sentences';
+import { isOtherVehicle } from './stolenVehicle';
+import {
+  crimeSentences,
+  sentencesText,
+  writtenDate,
+  writtenPlace,
+  writtenTime,
+  type SentencePerson,
+} from './sentences';
 import { writtenName } from './startRequest';
 
 export interface SavedDraft {
@@ -25,6 +41,18 @@ export interface SavedDraft {
 /** The values of the property roles Stolen and Damaged, as the state counts them (types of loss 7 and 4). */
 const stolenRole = '7';
 const damagedRole = '4';
+/** And of Recovered (5). */
+const recoveredRole = '5';
+
+/** A saved item's own words as a vehicle: one that names a vehicle has none but its kind, since the vehicle's record holds them. */
+const itemAsVehicle = (i: ReportProperty) => ({
+  year: '',
+  color: i.itemWithheld ? '' : (i.color ?? ''),
+  make: i.itemWithheld ? '' : (i.make ?? ''),
+  model: i.itemWithheld ? '' : (i.model ?? ''),
+  // The state's list has no motorcycle of its own: its 24 is any other motor vehicle.
+  kind: i.propertyDescriptionCode === '24' ? '' : i.propertyDescriptionLabel,
+});
 
 /**
  * A person as a sentence names them: by the pseudonym on file for them, whoever reads, since a narrative leaves the agency;
@@ -58,6 +86,18 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
   const items = draft.property.filter((i) => i.roleValue === role && itemGoesWith(i.propertyDescriptionCode, takes));
   const thefts = nibrs.offenses.filter((o) => isPatternOffense(o.offenseCode, crime));
   const nothingTaken = thefts.length > 0 && thefts.every((o) => o.propertyLoss === codes.lossNone);
+  // The first of them that is a vehicle; and the same item in the role of a recovered one, which says the day but not where it stood.
+  const vehicle =
+    crime === 'StolenVehicle'
+      ? draft.property.find(
+          (i) =>
+            i.roleValue === stolenRole &&
+            (isMotorVehicle(i.propertyDescriptionCode) || isOtherVehicle(i.propertyDescriptionCode)),
+        )
+      : undefined;
+  const found = draft.property.find(
+    (i) => vehicle && i.roleValue === recoveredRole && i.propertyItemId === vehicle.propertyItemId,
+  );
   const [burglary] = crime === 'Burglary' ? thefts : [];
   const outcome = burglary?.details.attemptedCompleted;
   const method = burglary?.details.methodOfEntry;
@@ -95,6 +135,10 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       whoDidIt,
       gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
       kindOfFraud: crime === 'Fraud' ? kindOfFraudOffense(thefts[0]?.offenseCode ?? '') : '',
+      vehicle: vehicle && itemAsVehicle(vehicle),
+      // An attempt has no item, and what they tried to take is on the report in a role: its sentence is the officer's to write.
+      tookVehicle: vehicle ? 'yes' : '',
+      foundOn: writtenDate(found?.involvedOn ?? ''),
       methodOfEntry: method === entryCodes.force || method === entryCodes.noForce ? method : '',
     }),
   );

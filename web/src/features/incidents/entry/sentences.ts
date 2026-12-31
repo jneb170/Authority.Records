@@ -7,6 +7,7 @@ import type { Location } from '../../../api/lookups';
 import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
 import { fraudWords, type FraudAnswers } from './fraud';
+import type { VehicleWords } from './stolenVehicle';
 
 export interface SentencePerson {
   /**
@@ -59,6 +60,12 @@ export interface SentenceEntries {
   methodOfEntry?: MethodOfEntry;
   /** A fraud's: what kind it was. */
   kindOfFraud?: FraudAnswers['kindOfFraud'];
+  /** A stolen vehicle's: the vehicle, whether they took it, and the day and the place it was found, if it was. */
+  vehicle?: VehicleWords | undefined;
+  tookVehicle?: '' | 'yes' | 'no';
+  /** As the sentence writes a date; empty while it was not found. */
+  foundOn?: string;
+  foundAt?: SentencePlace | undefined;
 }
 
 /**
@@ -137,6 +144,12 @@ export function writtenTime(local: string, clock: string | undefined): string {
   const time =
     clock === '12h' ? `${h % 12 === 0 ? 12 : h % 12}:${minute} ${h < 12 ? 'AM' : 'PM'}` : `${hour}:${minute}`;
   return `${month}/${day}/${year} at ${time}`;
+}
+
+/** A calendar date (`yyyy-mm-dd`) as a sentence writes it. */
+export function writtenDate(date: string): string {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(date) ?? [];
+  return year ? `${month}/${day}/${year}` : '';
 }
 
 /**
@@ -337,6 +350,43 @@ export function fraudSentences(e: SentenceEntries): string[] {
   ];
 }
 
+/** A vehicle by its year, colour, make and model, or by its kind alone: "a 2019 blue Toyota Camry", "an automobile". */
+export function vehicleInWords(v: VehicleWords): string {
+  const named = [v.color.toLowerCase(), v.make, v.model].map((p) => p.trim()).filter(Boolean);
+  const kind = v.kind.trim().toLowerCase();
+  const all = [v.year.trim(), ...named].filter(Boolean);
+  // A year or a colour alone does not say what it is.
+  const parts = v.make.trim() || v.model.trim() ? all : [...all, kind === '' || kind === 'other' ? 'vehicle' : kind];
+  return withArticle(parts.join(' '));
+}
+
+/**
+ * A stolen vehicle's sentences, in order: that it was taken, or that someone tried to take it, from where and when; and where and on
+ * what day it was found. Never its plate or its VIN, and nothing of any file it was or was not entered in.
+ */
+export function stolenVehicleSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  if (!e.vehicle || !e.tookVehicle || !place || !when) return suspectSentences(e);
+  const what = vehicleInWords(e.vehicle);
+  const speaker = speakerOf(e);
+  if (e.tookVehicle === 'no')
+    return [
+      speaker
+        ? `${speaker} reported that someone tried to take ${what} from ${place} ${when}.`
+        : `An attempt to take ${what} from ${place} ${when} was reported.`,
+      ...suspectSentences(e),
+    ];
+  const foundAt = e.foundAt?.withheld ? undefined : e.foundAt?.line.trim();
+  return [
+    speaker
+      ? `${speaker} reported that ${what} was taken from ${place} ${when}.`
+      : `${upperFirst(what)} was reported taken from ${place} ${when}.`,
+    ...(e.foundOn ? [`It was found${foundAt ? ` at ${foundAt}` : ''} on ${e.foundOn}.`] : []),
+    ...suspectSentences(e),
+  ];
+}
+
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   VehicleBurglary: vehicleBurglarySentences,
@@ -345,6 +395,7 @@ export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {
   Vandalism: vandalismSentences,
   Burglary: burglarySentences,
   Fraud: fraudSentences,
+  StolenVehicle: stolenVehicleSentences,
 };
 
 /** The sentences as the narrative box holds them: one paragraph. */

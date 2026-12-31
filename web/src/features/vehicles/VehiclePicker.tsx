@@ -14,7 +14,7 @@ import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
 import { useDebounced } from '../../components/useDebounced';
 import { typedInDigits } from '../../components/keyboardKinds';
-import { searchByPlate, searchByVin, vehicleByNumber, vehicleKeys } from './api';
+import { searchByPlate, searchByVin, vehicleByNumber, vehicleKeys, type VehicleListItem } from './api';
 import { colourText, plateText, vehicleTitle } from './display';
 import { searchIssue } from './VehicleSearch';
 import styles from './vehicles.module.css';
@@ -26,7 +26,22 @@ export interface ChosenVehicle {
   title: string;
   plate?: string | undefined;
   isIdentified: boolean;
+  /** What it is, each part by itself, in the index's words; an empty one is not recorded. */
+  described: { year: string; make: string; model: string; color: string; kind: string };
 }
+
+const describedOf = (
+  v: Pick<
+    VehicleListItem,
+    'modelYear' | 'makeLabel' | 'makeCode' | 'model' | 'primaryColorLabel' | 'primaryColorCode' | 'vehicleTypeCode'
+  >,
+): ChosenVehicle['described'] => ({
+  year: v.modelYear ? String(v.modelYear) : '',
+  make: v.makeLabel || v.makeCode || '',
+  model: v.model ?? '',
+  color: v.primaryColorLabel || v.primaryColorCode || '',
+  kind: v.vehicleTypeCode ?? '',
+});
 
 const findBy = [
   { id: 'plate', label: 'Plate' },
@@ -42,12 +57,18 @@ export function VehiclePicker({
   onChoose,
   error,
   isRequired = true,
+  onTypeNew,
+  canAdd = true,
 }: {
   id: string;
   onChoose: (vehicle: ChosenVehicle) => void;
   error?: string | undefined;
   /** False where a vehicle need not be chosen, or can be described instead. */
   isRequired?: boolean;
+  /** Where a vehicle not in the index is typed on the same page: with the plate or the VIN typed here, so it is not typed twice. */
+  onTypeNew?: ((typed: { plateNumber?: string; vin?: string }) => void) | undefined;
+  /** False where the user may not add a vehicle: nothing is offered then. */
+  canAdd?: boolean;
 }) {
   const [by, setBy] = useState<FindBy>('plate');
   const [text, setText] = useState('');
@@ -74,6 +95,7 @@ export function VehiclePicker({
           title: [vehicleTitle(v), colourText(v.primaryColorLabel || v.primaryColorCode)].filter(Boolean).join(' · '),
           plate: v.currentPlateNumber ? plateText(v.currentPlateNumber, v.currentPlateStateCode) : undefined,
           isIdentified: v.isIdentified,
+          described: describedOf(v),
         })),
       )
       .then(
@@ -116,6 +138,7 @@ export function VehiclePicker({
         title: vehicleTitle(v),
         plate: v.plates.find((p) => p.isCurrent && !p.isRemoved)?.number,
         isIdentified: v.isIdentified,
+        described: describedOf(v),
       });
       setText('');
     } catch (e) {
@@ -222,15 +245,31 @@ export function VehiclePicker({
       {answered?.error !== undefined && (
         <ProblemMessage error={answered.error} action="Could not search the vehicles" />
       )}
-      <p className={styles.muted}>
-        Not in the index yet?{' '}
-        <a href="/app/vehicles/new" target="_blank" rel="noreferrer">
-          Add a new vehicle
-          <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
-        , then find it here.
-      </p>
+      {!canAdd ? null : onTypeNew ? (
+        <p className={styles.muted}>
+          Not in the index?{' '}
+          <Button
+            variant="quiet"
+            onPress={() => {
+              // A pattern (`?`, `*`) finds a plate and is none.
+              const typed = /[?*]/.test(current) ? '' : current;
+              onTypeNew(by === 'plate' ? { plateNumber: typed } : by === 'vin' ? { vin: typed } : {});
+            }}
+          >
+            Enter it as a new vehicle
+          </Button>
+        </p>
+      ) : (
+        <p className={styles.muted}>
+          Not in the index yet?{' '}
+          <a href="/app/vehicles/new" target="_blank" rel="noreferrer">
+            Add a new vehicle
+            <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+          , then find it here.
+        </p>
+      )}
     </div>
   );
 }
