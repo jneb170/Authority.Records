@@ -1,17 +1,11 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
-using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
-using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
-using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
-using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.SearchNames;
-using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -95,28 +89,8 @@ public sealed class CourtOrderNameStaysClosedTests : CourtOrderEndingHarness
         Assert.Equal((true, true), await FindAsync(removed.NameId, "Quillfeather"));
     }
 
-    /// <summary>
-    /// The mark that keeps the name closed is no record's seal. Once a new record opens the name, what is done with it is done as with any other: a photograph put on
-    /// it is shown, and a list that names the person is no list of a sealed record.
-    /// </summary>
     [Fact]
-    public async Task A_name_that_a_new_record_opens_is_as_any_other_to_whoever_works_on_it()
-    {
-        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
-        var order = await RetainedAsync();
-        await DestroyedAsync(order.Kept.ArrestId);
-        var name = order.Kept.NameId;
-        await NewArrestAsync(name, "AR-26-NEW");
-        AsClerk();
-
-        var photograph = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, name, "new.png", "image/png", png, MakePrimary: true));
-
-        Assert.Equal([photograph], (await Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Name, name))).Select(m => m.Id));
-        Assert.NotNull(await Send(new GetMugshotContentQuery(photograph)));
-        Assert.NotNull((await Send(new GetNamesPageQuery(PageSize: 100))).Items.Single(n => n.Id == name).PrimaryMugshotUrl);
-        await using var db = CreateDb();
-        Assert.False(await db.Set<AuditEntrySubjectReadModel>().AnyAsync(x => x.RecordType == AuditSubjects.SealedRecord && x.RecordId == name));
-    }
+    public Task A_name_that_a_new_record_opens_is_as_any_other_to_whoever_works_on_it() => ReopenedNameIsAsAnyOtherAsync();
 
     /// <summary>A merge made of the records can be undone: then the name the destroyed record was written with is the one that stays closed.</summary>
     [Fact]

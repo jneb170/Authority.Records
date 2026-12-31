@@ -89,6 +89,9 @@ public sealed class PostgresCourtOrderRetainedRemovalTests : CourtOrderEndingHar
         }
     }
 
+    [PostgresFact]
+    public Task A_name_that_a_new_record_opens_is_as_any_other_on_postgres() => ReopenedNameIsAsAnyOtherAsync();
+
     /// <summary>Whether a clerk, and a custodian, finds the later order and the name of the person. Each finds both or neither.</summary>
     private async Task<(bool Clerk, bool Custodian)> FoundAsync(Guid orderId, Guid nameId)
     {
