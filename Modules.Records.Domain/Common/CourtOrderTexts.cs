@@ -53,6 +53,24 @@ public static class CourtOrderTexts
 
     public static readonly IReadOnlyList<string> Decisions = [Redact, NoReference, DeleteRequest, KeepFile, DeleteFile, JoinScope, LeftAsItIs];
 
+    /// <summary>
+    /// On the copy of a sealed record for an inspector who is not a criminal justice agency (B12): the text is printed as it is, but for what is kept from every such
+    /// reader. The record is never changed by an answer for that copy, so its three answers are none of <see cref="Decisions"/>, which the executor reads.
+    /// </summary>
+    public const string PrintWhole = "PrintWhole";
+
+    /// <summary>On the same copy: the text is printed without what somebody marked in it, besides what is kept from every such reader.</summary>
+    public const string PrintMarked = "PrintMarked";
+
+    /// <summary>On the same copy: the text is left off.</summary>
+    public const string PrintNone = "PrintNone";
+
+    /// <summary>What can be said of a text of a record that is printed for an inspector who is not a criminal justice agency.</summary>
+    public static readonly IReadOnlyList<string> InspectionDecisions = [PrintWhole, PrintMarked, PrintNone];
+
+    /// <summary>Whether a decision is about parts of the text, which somebody marks.</summary>
+    public static bool TakesMarks(string decision) => decision is Redact or PrintMarked;
+
     /// <summary>What can be said of a text beside a record an order seals: nothing that changes it.</summary>
     public static readonly IReadOnlyList<string> DecisionsBesideSeal = [NoReference, JoinScope, LeftAsItIs];
 

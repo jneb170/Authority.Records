@@ -422,6 +422,18 @@ public static class CourtOrders
     /// <summary>The refusal of a line, and of a print, where the record is not sealed: no inspection order is needed to see it, and none reaches it.</summary>
     public const string InspectionNotSealedCode = "court-order.inspection.not-sealed";
 
+    /// <summary>
+    /// The refusal of a copy for somebody who is not a criminal justice agency (B12) while nobody has said whose record a line's is, or where it is not
+    /// theirs: who on it is another juvenile is then not known.
+    /// </summary>
+    public const string InspectionPersonCode = "court-order.inspection.person";
+
+    /// <summary>The refusal of such a copy where the system cannot tell whom the law keeps out of it.</summary>
+    public const string InspectionProtectedCode = "court-order.inspection.protected";
+
+    /// <summary>The refusal of such a copy while a typed text of the record is waiting for an answer: nobody has read it, or it changed since.</summary>
+    public const string InspectionTextsCode = "court-order.inspection.texts";
+
     /// <summary>What an inspection order's close says when the system closed it: the seal on every record it lists was lifted (B12).</summary>
     public const string InspectionSealLiftedNote = "Closed by the system: the seal on every record this order lists was lifted.";
 

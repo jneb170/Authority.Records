@@ -235,4 +235,53 @@ public class CourtOrderInspectionTests
         // An order that changes records is no business of this.
         Assert.False(Logged(null, CourtOrderKinds.TexasJuvenileSealing).SealLifted(NothingSealed, Custodian, Now));
     }
+
+    [Fact]
+    public void Whose_record_a_line_is_can_be_said_while_the_order_is_open_and_stays_said()
+    {
+        var order = Logged(Details(CourtOrderKinds.TexasNamedPerson));
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Inspect, null, null, null, Custodian, Now);
+        var line = order.ScopeLines.Single();
+        var (person, another, scope) = (Guid.NewGuid(), Guid.NewGuid(), order.ScopeVersion);
+        var before = order.ContentVersion;
+
+        Assert.True(order.NamePersonOfInspectionLine(line.Id, person));
+        Assert.Equal(((Guid?)person, scope), (line.PersonNameId, order.ScopeVersion));
+        Assert.NotEqual(before, order.ContentVersion);
+        // The event says that it was said, and of nobody.
+        Assert.All(order.DomainEvents, e => Assert.DoesNotContain(person.ToString(), JsonSerializer.Serialize(e, e.GetType()), StringComparison.OrdinalIgnoreCase));
+
+        before = order.ContentVersion;
+        Assert.False(order.NamePersonOfInspectionLine(line.Id, person));
+        Assert.Equal(before, order.ContentVersion);
+
+        // Another step on the line does not forget it, and it can be corrected after the order is opened.
+        order.ChangeScopeLine(line.Id, CourtOrders.Inspect, null, null, null, null);
+        Assert.Equal(person, line.PersonNameId);
+        order.OpenInspection(order.ScopeVersion, Today, Custodian, Now);
+        Assert.True(order.NamePersonOfInspectionLine(line.Id, another));
+        Assert.Equal(another, line.PersonNameId);
+
+        Assert.Equal(CourtOrders.PersonCode, Code(() => order.NamePersonOfInspectionLine(line.Id, Guid.Empty)));
+        Assert.Throws<DomainException>(() => order.NamePersonOfInspectionLine(Guid.NewGuid(), person));
+        order.CloseInspection(null, Custodian, Now.AddHours(1));
+        Assert.Equal("court-order.status", Code(() => order.NamePersonOfInspectionLine(line.Id, person)));
+        // An order that changes records says its person another way.
+        Assert.Throws<DomainException>(() => Logged(null, CourtOrderKinds.TexasJuvenileSealing).NamePersonOfInspectionLine(line.Id, person));
+    }
+
+    [Fact]
+    public void Texts_are_read_through_only_for_an_open_order_whose_copy_goes_to_somebody_else()
+    {
+        var order = Logged(Details(CourtOrderKinds.TexasNamedPerson));
+        order.EnsureInspectionTextsCanBeReviewed();
+        order.EnsureInspectionTextsCanBeReviewed(order.ScopeVersion);
+        // The list of records changed since it was shown.
+        Assert.Equal(Code(() => order.OpenInspection(Guid.NewGuid(), Today, Custodian, Now)), Code(() => order.EnsureInspectionTextsCanBeReviewed(Guid.NewGuid())));
+
+        Assert.Equal(CourtOrders.InspectionCode, Code(() => Logged(Details()).EnsureInspectionTextsCanBeReviewed()));
+        Assert.Throws<DomainException>(() => Logged(null, CourtOrderKinds.TexasJuvenileSealing).EnsureInspectionTextsCanBeReviewed());
+        order.CloseInspection("Logged twice.", Custodian, Now);
+        Assert.Equal("court-order.status", Code(() => order.EnsureInspectionTextsCanBeReviewed()));
+    }
 }
