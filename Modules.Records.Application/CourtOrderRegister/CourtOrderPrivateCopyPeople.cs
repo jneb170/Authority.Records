@@ -320,7 +320,7 @@ internal sealed partial class CourtOrderPrivateCopyPeople
             roleOn.Where(x => IsVictimsRole(x.Role)).Select(x => (x.RecordId, x.Person, IsCertain: x.IsOn && SaysVictim(x.Role))).ToList(),
             roleOn.Where(x => !FamilyViolenceCall.IsSuspectRole(x.Role)).Select(x => (x.RecordId, x.Person)),
             linked.SelectMany(on => on.Value.Select(name => (on.Key, Person(name)))),
-            roleOn.Where(x => FamilyViolenceCall.IsSuspectRole(x.Role)).Select(x => (x.RecordId, x.Person)), Person).ToHashSet();
+            roleOn.Where(x => x.IsOn && FamilyViolenceCall.IsSuspectRole(x.Role)).Select(x => (x.RecordId, x.Person)), Person).ToHashSet();
         foreach (var person in standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => s.Key).ToList())
             // Two pseudonyms, on two reports, would tell that they are one person.
             standings[person] = pseudonymsOf[person].Take(2).Count() == 1 ? PrivateCopyStanding.Pseudonym

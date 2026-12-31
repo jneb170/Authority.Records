@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
@@ -10,6 +11,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Warrants;
 
@@ -602,6 +604,39 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
         Assert.Equal("[Victim] called.", await PrintedAsync(r));
     }
 
+    [Theory]
+    [InlineData("EntryTakenOff")]
+    [InlineData("ArrestDeleted")]
+    [InlineData("LinkRemoved")]
+    [InlineData("FilingDiscarded")]
+    public async Task Only_what_stands_now_makes_somebody_a_suspect_and_so_no_victim(string mistake)
+    {
+        var r = await SceneAsync("11A");
+        await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("VictimType", "I"));
+        var name = await AdultAsync("Harbinger", "Odalys");
+        await NameBesideAsync(r, "Owner", name);
+        switch (mistake)
+        {
+            case "EntryTakenOff":
+                var entry = await PutOnReportAsync(r.IncidentId, name, "Suspect");
+                await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, entry));
+                break;
+            case "ArrestDeleted":
+                await PlantAsync("Arrests", ("NameId", name), ("PrimaryIncidentId", r.IncidentId), ("ArrestedAt", Occurred), ("IsDeleted", true));
+                break;
+            case "LinkRemoved":
+                var arrest = await PlantAsync("Arrests", ("NameId", name), ("PrimaryIncidentId", r.IncidentId), ("ArrestedAt", Occurred));
+                await PlantAsync("IncidentArrestLinks", ("IncidentId", r.IncidentId), ("ArrestId", arrest), ("IsDeleted", true));
+                break;
+            default:
+                await PlantAsync("CaseFilings", ("IncidentId", r.IncidentId), ("DefendantNameId", name), ("DiscardedAtUtc", Occurred));
+                break;
+        }
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger spoke.");
+
+        Assert.Equal("[Victim] spoke.", await PrintedAsync(r));
+    }
+
     [Fact]
     public async Task The_victim_of_an_arrest_on_no_report_is_anybody_on_it_where_none_is_recorded()
     {
@@ -687,6 +722,12 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
     [InlineData("Mc Hollow", "Linh McHollow")]
     [InlineData("De La Holl", "Linh Delaholl")]
     [InlineData("Lee Garza", "Linh Lee")]
+    [InlineData("DeHollow", "Linh De Hollow")]
+    [InlineData("VanHollow", "Linh Van Hollow")]
+    [InlineData("Delaholl", "Linh De La Holl")]
+    [InlineData("Machollow", "Linh Mac Hollow")]
+    [InlineData("HollowTree", "Linh Hollow-Tree")]
+    [InlineData("OHollow", "Linh O'Hollow")]
     public async Task A_last_name_is_found_however_it_is_joined_or_struck(string last, string written)
     {
         var r = await SceneAsync();
@@ -694,6 +735,59 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
         await TellArrestAsync(r.ArrestId, $"{written} saw it.");
 
         Assert.Equal($"{CourtOrderTexts.Mark} saw it.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task A_last_name_typed_apart_is_found_by_itself_and_no_part_of_it_is()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await ChildAsync("DeHollow", "Linh"), "Witness");
+        await TellArrestAsync(r.ArrestId, "De Hollow and De-Hollow ran from de Ville to Hollow Road.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"{mark} and {mark} ran from de Ville to Hollow Road.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("Ines Parent")]
+    [InlineData("Parent, Ines")]
+    public async Task A_surname_that_is_also_a_word_for_a_relative_is_the_familys(string typed)
+    {
+        var r = await SceneAsync();
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", typed));
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Parent", "Odalys"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Witness");
+
+        Assert.Equal([new PrivateCopyPerson("Witness", "Vexley, Orson")], await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task The_jails_booking_number_a_seal_and_a_recordings_id_are_withheld()
+    {
+        var r = await SceneAsync();
+        await PlantAsync("InterfaceOutsideReferences", ("RecordType", RestrictableRecordTypes.Arrest), ("RecordId", r.ArrestId),
+            ("Kind", InterfaceReferenceKind.BookingNumber), ("Value", "JL-88231"));
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("TagNumber", "E-26-551"), ("SealNumber", "SL-40087"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("OldSealNumber", "SL-39001"));
+        await PlantAsync("DigitalEvidenceReferences", ("IncidentId", r.IncidentId), ("ExternalId", "BWC-90442"));
+        await TellArrestAsync(r.ArrestId, "Booked JL-88231, seal SL-40087 over SL-39001, video BWC-90442.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"Booked {mark}, seal {mark} over {mark}, video {mark}.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task Words_typed_where_a_number_goes_stay_in_a_text()
+    {
+        var r = await SceneAsync();
+        var warrant = await PlantAsync("Warrants", ("RecordNumber", 90501L), ("SubjectNameId", r.NameId), ("IncidentId", r.IncidentId));
+        await PlantAsync("WarrantLocates", ("WarrantId", warrant), ("HoldingReference", "None"));
+        var citation = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationTexasDetails", ("CitationId", citation), ("DocketNumber", "Pending"));
+        await PlantAsync("CitationOffenseDetails", ("CitationId", citation), ("ReceiptNumber", "Cash"));
+        await TellArrestAsync(r.ArrestId, "None of the cash is pending.");
+
+        Assert.Equal("None of the cash is pending.", await PrintedAsync(r));
     }
 
     [Theory]
@@ -817,6 +911,8 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
         await PlantAsync("CitationOffenseDetails", ("CitationId", citation), ("ReceiptNumber", "BR-771902"));
         var warrant = await PlantAsync("Warrants", ("RecordNumber", 90501L), ("WarrantNumber", "MC-880331"), ("SubjectNameId", r.NameId), ("IncidentId", r.IncidentId));
         await PlantAsync("WarrantCharges", ("WarrantId", warrant), ("OriginalCaseNumber", "DPD-26-4471"));
+        // The inspection order's own cause number, typed on a warrant too.
+        await PlantAsync("WarrantCharges", ("WarrantId", warrant), ("OriginalCaseNumber", "JV-2026-0091"));
         await PlantAsync("WarrantStateFileEntries", ("WarrantId", warrant), ("Number", "W412345678"));
         await PlantAsync("WarrantLocates", ("WarrantId", warrant), ("HoldingReference", "HCSO-90331"));
         var (other, _) = await AlsoArrestedAsync(r, "Dunmorrow", "Percival");
