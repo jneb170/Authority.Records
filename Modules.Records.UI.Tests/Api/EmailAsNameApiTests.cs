@@ -133,6 +133,9 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
                 // person heads the assignees.
                 if (url.EndsWith("assignees", StringComparison.Ordinal))
                     Assert.Equal(people.Values.Skip(1).Order(StringComparer.OrdinalIgnoreCase), people.Values.Skip(1));
+                // Rows that read the same are in no order an email decides.
+                else if (!told)
+                    Assert.Equal(people.Where(p => p.Value == Unnamed).Select(p => p.Key).Order(), people.Where(p => p.Value == Unnamed).Select(p => p.Key));
             }
         }
 

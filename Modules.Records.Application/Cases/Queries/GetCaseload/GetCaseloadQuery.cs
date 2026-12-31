@@ -89,6 +89,8 @@ public sealed class GetCaseloadHandler(
             })
             .OrderByDescending(r => r.Total)
             .ThenBy(r => r.InvestigatorName, StringComparer.OrdinalIgnoreCase)
+            // Rows that read the same are not left in the directory's order, which is by the email of an account with no name.
+            .ThenBy(r => r.InvestigatorUserId)
             .ToList();
     }
 }

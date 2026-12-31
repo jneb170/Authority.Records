@@ -22,7 +22,8 @@ public interface IUserDirectory
 /// </summary>
 /// <param name="DisplayName">Their first and last name as the account holds it; without one, their email, sign-in name or id instead.</param>
 /// <param name="HasName">False when <paramref name="DisplayName"/> is no person's name: that fallback, or a name that is an email
-/// (<see cref="Common.AccountNames.NameButNoEmail"/>). Such an account is offered in no picker and named on no record.</param>
+/// (<see cref="Common.AccountNames.NameButNoEmail"/>). The officer, access-list and
+/// letter signer pickers leave such an account out, and no officer of record or letter signer is named by it.</param>
 /// <param name="HasHomeAgency">
 /// False for a user with no home agency of their own, a member of the agency only (a jurisdiction admin, roadmap 1.26), whom
 /// only Super users manage (D37) and whom 1.3R's R14 does not count as the agency's administrator.
