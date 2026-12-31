@@ -132,9 +132,12 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
         var discard = await clerk.PostAsync($"{path}/discard", new { reason = "Changed my mind", expectedVersion = sent.GetProperty("version").GetString() });
         Assert.Equal("release.letter.not-open", Problem.Code(await Problem.ReadAsync(discard, HttpStatusCode.UnprocessableEntity)));
 
-        // Nothing the clerk typed, and nothing of the requester, is in any audit row.
-        foreach (var secret in new[] { requester, question, "PO Box 12", certified })
-            Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
+        // No audit row says anything the clerk typed, or anything of the requester, but among its old and new values; and where
+        // the requester is reached is not even there.
+        foreach (var typed in new[] { requester, question, certified })
+            Assert.Equal(0, await host.AuditRowsSayingAsync(typed));
+        Assert.True(await host.AuditRowsContainingAsync(certified) > 0);
+        Assert.Equal(0, await host.AuditRowsContainingAsync("PO Box 12"));
     }
 
     [Fact]

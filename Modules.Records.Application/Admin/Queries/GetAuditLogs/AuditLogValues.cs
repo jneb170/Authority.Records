@@ -105,8 +105,7 @@ internal static class AuditLogValues
 
         /// <summary>
         /// What the reader is shown of it: not where it was learned, which the record's own page tells to those who may open that report, nor by an id alone
-        /// whom it is about; and of a field the
-        /// record itself keeps from some of its readers (<see cref="AuditFieldRules.NeededFor"/>) only that it changed.
+        /// whom it is about; and of a field the record itself keeps from some of its readers (<see cref="AuditFieldRules.NeededFor"/>) only that it changed.
         /// </summary>
         public (JsonObject Json, bool Whole) Shown(Func<string, bool> holds)
         {

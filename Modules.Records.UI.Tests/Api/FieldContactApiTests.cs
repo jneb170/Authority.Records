@@ -429,7 +429,7 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
-    public async Task What_a_contact_says_is_not_in_the_audit_trail()
+    public async Task What_a_contact_says_is_in_the_audit_trail_only_as_an_old_and_a_new_value()
     {
         var (officer, account, _, _) = await AgencyAsync();
         var secret = "Zz" + Guid.NewGuid().ToString("N");
@@ -441,7 +441,9 @@ public sealed class FieldContactApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await Problem.ReadAsync(await officer.PutAsync($"{Contacts}/{id}", new { details = await DetailsAsync(officer, "Detention", "", secret, persons: [new { descriptionAtTime = secret }]) }),
             HttpStatusCode.BadRequest);
 
-        Assert.Equal(0, await host.AuditRowsContainingAsync(secret));
+        Assert.Equal(0, await host.AuditRowsSayingAsync(secret));
+        // The save alone keeps it, as the old and the new value of what it changed.
+        Assert.Equal(1, await host.AuditRowsContainingAsync(secret));
         Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.AggregateId == id && r.Outcome != "Succeeded");
     }
 

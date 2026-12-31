@@ -709,7 +709,11 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var rows = await host.AuditRowsForAsync(clerkAccount.UserId);
         Assert.Contains(rows, r => r.AggregateId == id);
         foreach (var text in new[] { number, caseNumber, asWritten })
-            Assert.Equal(0, await host.AuditRowsContainingAsync(text));
+            Assert.Equal(0, await host.AuditRowsSayingAsync(text));
+        // What somebody typed is among the attempt's values, and a number there only where they typed it into a note.
+        Assert.True(await host.AuditRowsContainingAsync(asWritten) > 0);
+        Assert.Equal(0, await host.AuditRowsContainingAsync($"\"New\":\"{number}"));
+        Assert.Equal(0, await host.AuditRowsContainingAsync($"\"New\":\"{caseNumber}"));
     }
 
     [Fact]

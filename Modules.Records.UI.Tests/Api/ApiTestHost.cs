@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Identity;
@@ -392,6 +393,25 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.CommandText = "SELECT COUNT(*) FROM AuditTrailEntries WHERE instr(Message, $text) > 0 OR instr(Payload, $text) > 0";
         command.Parameters.AddWithValue("$text", text);
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>
+    /// The same, but for the old and new values a change's row keeps beside its event (1.4, "Old and new values"): how many rows
+    /// say <paramref name="text"/> to a reader who is shown no values.
+    /// </summary>
+    public async Task<int> AuditRowsSayingAsync(string text)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Message, Payload FROM AuditTrailEntries WHERE instr(Message, $text) > 0 OR instr(Payload, $text) > 0";
+        command.Parameters.AddWithValue("$text", text);
+        await using var rows = await command.ExecuteReaderAsync();
+        var saying = 0;
+        while (await rows.ReadAsync())
+            if ((rows.GetString(0) + AuditLogValues.WithoutValues(rows.GetString(1))).Contains(text, StringComparison.Ordinal))
+                saying++;
+        return saying;
     }
 
     /// <summary>

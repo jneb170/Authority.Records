@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -97,13 +98,15 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.All(history, h => Assert.Equal(account.UserId, h.GetProperty("changedByUserId").GetGuid()));
         Assert.Equal("Paused to retired.", history[0].GetProperty("summary").GetString());
 
-        // Each change is in the audit trail, as administration, naming the connection and never its agreement's values.
+        // Each change is in the audit trail, as administration, naming the connection. Its agreement's values are among the old
+        // and new ones alone.
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Equal(["Created", "StatusChanged", "StatusChanged", "StatusChanged", "StatusChanged", "Updated", "Updated"],
             rows.Where(r => r.Category == AuditCategories.Change && r.RecordType == "InterfaceConnection" && r.AggregateId == id)
                 .Select(r => r.ActionType).Order(StringComparer.Ordinal));
         Assert.Contains(rows, r => r.RequestName == "ActivateInterfaceConnectionCommand");
-        Assert.DoesNotContain(rows, r => r.Message.Contains("TX0000000", StringComparison.Ordinal) || r.Payload.Contains("Pat Records", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, r => r.Message.Contains("TX0000000", StringComparison.Ordinal) || AuditLogValues.WithoutValues(r.Payload).Contains("Pat Records", StringComparison.Ordinal));
+        Assert.Single(rows, r => r.Payload.Contains("{\"Field\":\"AgreementKindConfirmedBy\",\"Old\":null,\"New\":\"Pat Records\"}", StringComparison.Ordinal));
     }
 
     [Fact]
