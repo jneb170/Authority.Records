@@ -18,7 +18,7 @@ import {
   type Crime,
   type WhoDidIt,
 } from './fills';
-import { vehicleTypeLabel } from '../../vehicles/display';
+import { makeName, vehicleTypeLabel } from '../../vehicles/display';
 import { foundDescriptions, foundRoleValues, weaponsFound, type FoundWords } from './found';
 import { kindOfFraudOffense } from './fraud';
 import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
@@ -47,19 +47,25 @@ const damagedRole = '4';
 const recoveredRole = '5';
 
 /**
- * A saved item as a vehicle. One under a motor vehicle's description names a vehicle record, and the report's copy of it holds that
- * record's codes ("TOYT", "BLU"), which are no words: it is said by its kind alone. One of another kind has the words typed for it.
+ * A saved item's make, model and color in words. A copy of a vehicle record holds codes ("TOYT", "BLU"), so its words are the
+ * ones the server sends with it, and a code nothing names is left out. A motor vehicle's item sent without them has none.
  */
+const itemDescribed = (i: ReportProperty) => {
+  if (i.itemWithheld) return { make: '', model: '', color: '' };
+  const words = i.vehicleWords;
+  if (!words) return { make: i.make ?? '', model: i.model ?? '', color: i.color ?? '' };
+  return { make: makeName(words.make ?? ''), model: i.model ?? '', color: (words.color ?? '').toLowerCase() };
+};
+
+/** A saved item as a vehicle: of a motor vehicle's item with no words from the server, only its kind is said. */
 const itemAsVehicle = (i: ReportProperty) => {
-  const noWords = i.itemWithheld || isMotorVehicle(i.propertyDescriptionCode);
+  const noWords = !i.vehicleWords && isMotorVehicle(i.propertyDescriptionCode);
   // The kind in the vehicle list's words, one of them: the state's list words a class ("Automobiles"), and its 24 is any other motor
   // vehicle, not a motorcycle alone.
   const kind = i.propertyDescriptionCode === '24' ? '' : kindOfDescription(i.propertyDescriptionCode);
   return {
     year: '',
-    color: noWords ? '' : (i.color ?? ''),
-    make: noWords ? '' : (i.make ?? ''),
-    model: noWords ? '' : (i.model ?? ''),
+    ...(noWords ? { make: '', model: '', color: '' } : itemDescribed(i)),
     kind: kind ? vehicleTypeLabel(kind) : '',
   };
 };
@@ -170,9 +176,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       items: items.map((i) => ({
         kind: i.propertyDescriptionLabel,
         code: i.propertyDescriptionCode,
-        make: i.itemWithheld ? '' : (i.make ?? ''),
-        model: i.itemWithheld ? '' : (i.model ?? ''),
-        color: i.itemWithheld ? '' : (i.color ?? ''),
+        ...itemDescribed(i),
         value: i.isValueUnknown || i.value === null ? '' : String(i.value),
       })),
       whoDidIt,
