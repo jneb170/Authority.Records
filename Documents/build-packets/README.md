@@ -115,6 +115,8 @@ and unlocking with no connection), were written at `b50ba45c` (27 December 2026)
 (`Documents/specs/3.10-offline-mode.md`). 3.10 is a tier 3 item, so they are not in the count above. PR 4 is built, which deleted
 its packet. The packets for its PR 5a onward are written once PR 4's results are in.
 
+Four more, for 1.29 (PRs 2a, 2b, 3 and 4), were written with its specification at `2987fbe0` (31 December 2026).
+
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
 packet proposes smaller PRs; the conductor decides whether to take the split. **After** is what must be on
@@ -234,6 +236,8 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
   deploy rolls back to must close what they close. A deploy takes all of `master`, so PR 11's route (11a) and its demo orders (11c) are
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
   24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
+  Since 31 December 2026 that deploy also holds 1.29 PRs 2a, 2b, 3 and 4 (`Documents/rulings/1.29.md`): the past values of a name are
+  one more place a sealed record can show through.
 
 ### Shared files: what cannot run blind in parallel
 
@@ -402,6 +406,17 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 | [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
 | [1.20R-pr8](1.20R-pr8.md) | carry-out over HTTP, the React screens and the demo | L | 8a Opus `xhigh`; 8b, 8c Opus `high` | 8a, 8b, 8c | 1.20R PR 6 and 7; questions 7 and 8 (8a) |
 | [1.20R-pr9](1.20R-pr9.md) | the documents | S | Sonnet `medium` |  | 1.20R PR 2 to 8 |
+
+### 1.29 History on index records
+
+Spec `Documents/specs/1.29-index-history.md`; rulings `Documents/rulings/1.29.md`. The four packets of the saving part, which comes before 1.20 PR 11. Those of PRs 5 to 8 are written once PR 2a is built.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.29-pr2a](1.29-pr2a.md) | the store, and people and organizations saved into it | L | Opus `xhigh` | 2a-1, 2a-2 if needed | 1.20 PRs 7c-2, 10d and 10e |
+| [1.29-pr2b](1.29-pr2b.md) | facts with a report behind them | L | Opus `xhigh` |  | 1.29 PR 2a |
+| [1.29-pr3](1.29-pr3.md) | vehicles, property and locations saved | M | Opus `xhigh` |  | 1.29 PR 2a |
+| [1.29-pr4](1.29-pr4.md) | a report keeps the place it named | M to L | Opus `xhigh` | 4a, 4b if needed | nothing of 1.29; one records migration at a time |
 
 ### 1.8 Attachments on any record
 
