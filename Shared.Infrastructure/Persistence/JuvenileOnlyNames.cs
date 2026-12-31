@@ -30,7 +30,8 @@ namespace Shared.Infrastructure.Persistence;
 /// their own rules; they make no name visible or hidden here.
 /// </para>
 /// <para>
-/// A name that only a disposed field contact closed stays closed (roadmap 1.17, D20), or destroying a child's contact would show the child's
+/// A name that only a disposed field contact closed stays closed (roadmap 1.17, D20), and so does one that only a record closed which a court order destroyed
+/// (roadmap 1.20 PR 7b-4), or destroying a child's contact, or a record a court had sealed, would show the
 /// name to everybody: it carries a mark of its own (<see cref="RestrictedRecord.NameStillClosed"/>), which counts here as a deleted record that
 /// closes it does, until a live record opens the name.
 /// </para>
@@ -122,7 +123,9 @@ internal static class JuvenileOnlyNames
             [
                 .. on.Select(r => new JuvenileOnlyNameRecord(member, r.RecordId, r.RecordType,
                     factsOf[r.RecordId].JurisdictionId, factsOf[r.RecordId].AgencyId, factsOf[r.RecordId].IsDeleted, now)),
-                .. byItself.Select(m => new JuvenileOnlyNameRecord(member, m.RecordId, m.RecordType, m.JurisdictionId, m.AgencyId, recordDeleted: true, now)),
+                // By the mark of a sealed record that is gone a custodian of its agency finds the name, as by the record (1.20 PR 7b-4). By any other nobody does.
+                .. byItself.Select(m => new JuvenileOnlyNameRecord(member, m.RecordId, m.RecordType, m.JurisdictionId, m.AgencyId,
+                    recordDeleted: !m.Flags.HasFlag(RecordRestrictions.Sealed), now)),
             ];
 
             foreach (var member in family)
@@ -134,7 +137,7 @@ internal static class JuvenileOnlyNames
                     db.Set<JuvenileOnlyNameRecord>().Remove(row);
                 foreach (var row in wanted)
                     if (have.TryGetValue(row.RecordId, out var there))
-                        there.SetRecordDeleted(row.RecordDeleted, now);
+                        there.Set(row.AgencyId, row.RecordDeleted, now);
                     else
                         db.Set<JuvenileOnlyNameRecord>().Add(row);
             }
@@ -161,12 +164,118 @@ internal static class JuvenileOnlyNames
                 if (mark is null)
                     db.Set<RestrictedRecord>().Add(mark = RestrictedRecord.NameStillClosed(member, by.JurisdictionId, by.AgencyId, by.Restrictions, now));
                 else
-                    mark.Set(mark.Flags | by.Restrictions, now);
+                    mark.KeepNameClosed(by.AgencyId, by.Restrictions, now);
             }
             if (mark is not null && (mark.Flags & ~held) != RecordRestrictions.None)
                 marks.Add(mark);
         }
         return marks;
+    }
+
+    /// <summary>A name that a record closes to somebody, with the marks that do, before a court order changes or destroys the record.</summary>
+    /// <param name="NameId">The name as it is on the record.</param>
+    /// <param name="Keep">
+    /// The names to keep closed once it is not on the record any more: that one, or the one the record was written with where a merge moved it since. Undoing the
+    /// merge then leaves nothing closed that never was, and nothing open that a destroyed record closed.
+    /// </param>
+    internal sealed record Closing(
+        Guid NameId, Guid RecordId, IReadOnlyCollection<Guid> Keep, Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions);
+
+    /// <summary>
+    /// Which names <paramref name="records"/> (incidents, arrests, citations) close (D15, 3.3 D18): the juvenile subjects of a Juvenile one, and everybody on one
+    /// that carries any other mark. Not the mark that holds a record for a court order, which ends with the order.
+    /// </summary>
+    /// <param name="wereSealed">Records known to have been sealed though the database, a restored backup, has them from before that.</param>
+    internal static async Task<IReadOnlyList<Closing>> ClosingsAsync(
+        AppDbContext db, IReadOnlyCollection<(string RecordType, Guid RecordId)> records, IReadOnlySet<Guid> wereSealed, CancellationToken cancellationToken)
+    {
+        var ids = records.Select(r => r.RecordId).Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+        var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().Where(r => ids.Contains(r.RecordId))
+            .ToDictionaryAsync(r => r.RecordId, r => r.Flags & ~RecordRestrictions.HeldForCourtOrder, cancellationToken);
+        foreach (var id in ids.Where(wereSealed.Contains))
+            marks[id] = marks.GetValueOrDefault(id) | RecordRestrictions.Sealed;
+        foreach (var open in marks.Where(m => m.Value == RecordRestrictions.None).Select(m => m.Key).ToList())
+            marks.Remove(open);
+        if (marks.Count == 0)
+            return [];
+
+        var names = await NamesOnAsync(db, [.. marks.Keys], cancellationToken);
+        names.Remove(Guid.Empty);
+        var on = (await AppearancesAsync(db, [.. names], cancellationToken)).Where(a => marks.ContainsKey(a.RecordId)).Distinct().ToList();
+        var cache = new RecordRestrictionStamper.FactsCache(db);
+        var facts = new Dictionary<Guid, RecordRestrictionStamper.RecordFacts>();
+        foreach (var byType in on.GroupBy(a => a.RecordType))
+            foreach (var (id, f) in await cache.GetAsync(byType.Key, byType.Select(a => a.RecordId).Distinct().ToList(), cancellationToken))
+                facts[id] = f;
+        var closing = on.Where(a => facts.TryGetValue(a.RecordId, out var f)
+            && ((marks[a.RecordId] & ~RecordRestrictions.Juvenile) != RecordRestrictions.None || f.JuvenileSubjects.Contains(a.NameId))).ToList();
+        if (closing.Count == 0)
+            return [];
+        var writtenAs = await WrittenAsAsync(db, closing, cancellationToken);
+        return closing.Select(a =>
+        {
+            var before = writtenAs.GetValueOrDefault((a.NameId, a.RecordId)) ?? [];
+            // An arrest and a citation have the person once. A report can have them by the entry a merge moved and by one of their own beside it: both stay closed.
+            var keep = before.Count > 0 && a.RecordType is RestrictableRecordTypes.Arrest or RestrictableRecordTypes.Citation ? before : [.. before, a.NameId];
+            return new Closing(a.NameId, a.RecordId, keep, facts[a.RecordId].JurisdictionId, facts[a.RecordId].AgencyId, marks[a.RecordId]);
+        }).ToList();
+    }
+
+    /// <summary>For each name on a record that a merge, still standing, moved there from another: the names the record was written with.</summary>
+    private static async Task<Dictionary<(Guid NameId, Guid RecordId), HashSet<Guid>>> WrittenAsAsync(
+        AppDbContext db, IReadOnlyCollection<Appearance> on, CancellationToken cancellationToken)
+    {
+        var records = on.Select(a => a.RecordId).Distinct().ToList();
+        // What a merge moves by its own id: the arrest or the citation itself, and what is linked to a report. A report's victim and offender rows name the report.
+        var recordOf = records.ToDictionary(id => id);
+        foreach (var link in (await db.Set<NameInvolvement>().IgnoreQueryFilters().AsNoTracking().Where(i => records.Contains(i.OwnerId))
+                     .Select(i => new { i.Id, i.OwnerId }).ToListAsync(cancellationToken))
+                 .Concat(await db.Set<PropertyInvolvement>().IgnoreQueryFilters().AsNoTracking().Where(p => records.Contains(p.OwnerId))
+                     .Select(p => new { p.Id, p.OwnerId }).ToListAsync(cancellationToken))
+                 .Concat(await db.Set<VehicleInvolvement>().IgnoreQueryFilters().AsNoTracking().Where(v => records.Contains(v.OwnerId))
+                     .Select(v => new { v.Id, v.OwnerId }).ToListAsync(cancellationToken))
+                 .Concat(await db.Set<CaseFiling>().IgnoreQueryFilters().AsNoTracking().Where(f => records.Contains(f.IncidentId))
+                     .Select(f => new { f.Id, OwnerId = f.IncidentId }).ToListAsync(cancellationToken)))
+            recordOf[link.Id] = link.OwnerId;
+        var items = recordOf.Keys.ToList();
+        var written = records.Select(id => id.ToString("D")).ToList();
+        string[] ofReport = [NameMergeEntryKinds.IncidentVictim, NameMergeEntryKinds.IncidentOffender];
+        string[] ofItem =
+        [
+            NameMergeEntryKinds.Arrest, NameMergeEntryKinds.Citation, NameMergeEntryKinds.CaseFiling, NameMergeEntryKinds.Involvement,
+            NameMergeEntryKinds.PropertyOwner, NameMergeEntryKinds.VehicleDriver, NameMergeEntryKinds.VehicleOwner,
+        ];
+        var moved = await db.Set<NameMergeEntry>().AsNoTracking()
+            .Where(e => (ofItem.Contains(e.Kind) && e.ItemId != null && items.Contains(e.ItemId.Value)) || (ofReport.Contains(e.Kind) && written.Contains(e.Detail!)))
+            .Join(db.Set<NameMerge>().Where(m => m.UnmergedAtUtc == null), e => e.MergeId, m => m.Id,
+                (e, m) => new { e.Kind, e.ItemId, e.Detail, m.RetiredNameId, m.MergedAtUtc })
+            .ToListAsync(cancellationToken);
+        var found = new Dictionary<(Guid NameId, Guid RecordId), HashSet<Guid>>();
+        if (moved.Count == 0)
+            return found;
+        var familyOf = (await FamiliesAsync(db, on.Select(a => a.NameId), cancellationToken)).Values
+            .SelectMany(family => family, (family, member) => (member, family)).ToDictionary(f => f.member, f => f.family);
+        var byRecord = moved.ToLookup(m => ofReport.Contains(m.Kind) ? Guid.Parse(m.Detail!) : recordOf[m.ItemId!.Value]);
+        foreach (var a in on)
+            // The first merge moved it from the name it was written with, unless it was given to somebody else since.
+            foreach (var line in byRecord[a.RecordId].Where(m => familyOf[a.NameId].Contains(m.RetiredNameId)).GroupBy(m => (m.Kind, m.ItemId)))
+            {
+                if (!found.TryGetValue((a.NameId, a.RecordId), out var names))
+                    found[(a.NameId, a.RecordId)] = names = [];
+                names.Add(line.MinBy(m => m.MergedAtUtc)!.RetiredNameId);
+            }
+        return found;
+    }
+
+    /// <summary>Of <paramref name="closings"/>, those whose name is not on the record any more, or whose record is gone.</summary>
+    internal static async Task<IReadOnlyList<Closing>> EndedAsync(AppDbContext db, IReadOnlyList<Closing> closings, CancellationToken cancellationToken)
+    {
+        if (closings.Count == 0)
+            return closings;
+        var still = (await AppearancesAsync(db, closings.Select(c => c.NameId).Distinct().ToList(), cancellationToken)).Select(a => (a.NameId, a.RecordId)).ToHashSet();
+        return closings.Where(c => !still.Contains((c.NameId, c.RecordId))).ToList();
     }
 
     /// <summary>

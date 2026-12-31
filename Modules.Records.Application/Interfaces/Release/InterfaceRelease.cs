@@ -46,6 +46,12 @@ public sealed record InterfaceReleaseFacts
     public required bool OrderedAway { get; init; }
 
     /// <summary>
+    /// Every such order is one to destroy a record that was kept closed (1.20 PR 7b-4), which a custodian of records alone finds in the register. It decides
+    /// nothing: only who may be told that the record is <see cref="OrderedAway"/>. True as well where no order is.
+    /// </summary>
+    public bool OrderedAwayByCustodiansAlone { get; init; }
+
+    /// <summary>
     /// It is under an order of nondisclosure: it carries the mark, or an order that is not carried out yet names it, which, as
     /// <see cref="OrderedAway"/>, only the register says.
     /// </summary>

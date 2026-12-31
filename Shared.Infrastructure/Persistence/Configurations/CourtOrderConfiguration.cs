@@ -38,6 +38,8 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Property(x => x.InspectorName).HasMaxLength(CourtOrders.InspectorNameMaxLength);
         builder.Property(x => x.InspectionPurpose).HasMaxLength(CourtOrders.InspectionPurposeMaxLength);
         builder.Property(x => x.InspectionReleasedTo).HasMaxLength(CourtOrders.InspectorNameMaxLength);
+        // The line of another order, and no foreign key: a restored backup can bring this order back without that one, and then it stays a custodian's all the same.
+        builder.Property(x => x.OfRetainedLineId);
         builder.Ignore(x => x.DisplayNumber);
         builder.Ignore(x => x.IsOnHold);
         builder.Ignore(x => x.IsOpen);

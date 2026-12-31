@@ -212,12 +212,55 @@ public class CourtOrderRetainedLineTests
     }
 
     [Fact]
-    public void End_AsRemovedIsRefusedForNow_AndTheRecordStaysClosed()
+    public void End_AsRemovedIsAnOrderOfItsOwn_AndTheRecordStaysClosed()
     {
         var (order, line, _) = CarriedOut();
-        Assert.Equal(CourtOrders.RetainedLineCode, Code(() => order.AskRetainedLineEnd(line.Id, CourtOrders.EndedAsRemoved, Charged, Custodian, Now)));
+        var refused = Assert.Throws<DomainException>(() => order.AskRetainedLineEnd(line.Id, CourtOrders.EndedAsRemoved, Charged, Custodian, Now));
+        Assert.Equal(CourtOrders.RetainedLineCode, refused.Code);
+        Assert.StartsWith("Log an order to destroy the record from this line.", refused.Message);
         Assert.True(line.KeepsClosed);
         Assert.Null(line.EndAskedAs);
+    }
+
+    private static CourtOrder Later(Guid? ofLine, string kind = CourtOrderKinds.TexasExpunction) =>
+        CourtOrder.Log(Jurisdiction, Agency, 2028, 3, CourtOrderKinds.FindAny(kind)!,
+            new CourtOrderDetails("County Court", "EX-2", "Example", Today.AddDays(-40), Today.AddDays(-5), "Jane Q. Example", null, null, false),
+            new CourtOrderReceipt(Today, CourtOrders.FromCourt, CourtOrders.SecureEmail), null, [], 30, Today, Custodian, Now, ofRetainedLineId: ofLine);
+
+    [Fact]
+    public void Log_OfARetainedLine_IsOnlyOfAnOrderThatDestroysRecords_AndIsSaidForGood()
+    {
+        var line = Guid.NewGuid();
+        var order = Later(line);
+        Assert.Equal(line, order.OfRetainedLineId);
+        Assert.Null(Later(null).OfRetainedLineId);
+        Assert.Throws<ArgumentException>(() => Later(Guid.Empty));
+        Assert.Equal("court-order.kind", Code(() => Later(line, CourtOrderKinds.GenericSeal)));
+
+        order.ProposeClose(CourtOrders.Withdrawn, "Logged by mistake.", Custodian, Now, undecidedCandidates: 0);
+        order.ConfirmClose(CourtOrders.Withdrawn, SecondCustodian, anotherUserRequired: true, Now, undecidedCandidates: 0);
+        Assert.Equal((CourtOrders.Withdrawn, line), (order.Status, order.OfRetainedLineId));
+    }
+
+    [Fact]
+    public void Removal_IsOfALineThatKeepsItsRecordClosed_AndWhoseEndNobodyAskedFor()
+    {
+        var (order, line, _) = CarriedOut();
+        order.EnsureRetainedLineCanBeRemoved(line.Id);
+        var removed = order.ScopeLines.Single(l => l.Id != line.Id).Id;
+        Assert.Equal(CourtOrders.RetainedLineCode, Code(() => order.EnsureRetainedLineCanBeRemoved(removed)));
+
+        order.AskRetainedLineEnd(line.Id, CourtOrders.EndedAsLifted, Charged, Custodian, Now);
+        Assert.Equal("court-order.status", Code(() => order.EnsureRetainedLineCanBeRemoved(line.Id)));
+        order.CancelRetainedLineEnd(line.Id);
+        order.EnsureRetainedLineCanBeRemoved(line.Id);
+
+        order.AskRetainedLineEnd(line.Id, CourtOrders.EndedAsLifted, Charged, Custodian, Now);
+        order.ConfirmRetainedLineEnd(line.Id, SecondCustodian, true, Guid.NewGuid(), Now);
+        Assert.Equal("court-order.status", Code(() => order.EnsureRetainedLineCanBeRemoved(line.Id)));
+
+        var (open, waiting) = Open();
+        Assert.Equal("court-order.status", Code(() => open.EnsureRetainedLineCanBeRemoved(waiting)));
     }
 
     [Fact]
@@ -302,6 +345,22 @@ public class CourtOrderRetainedLineTests
         order.ConfirmRetainedLineEnd(line.Id, SecondCustodian, true, again, Now);
         Assert.False(line.IsEndToRepeat);
         Assert.Equal(again, line.EndJournalEntryId);
+    }
+
+    [Fact]
+    public void Removal_WaitsForAnEndToBeDoneAgain_AndIsNotOfALineWhosePersonIsOut()
+    {
+        var (order, line, _) = CarriedOut();
+        order.NoteRetainedLineEndToRepeat(line.Id, Guid.NewGuid());
+        Assert.Equal("court-order.status", Code(() => order.EnsureRetainedLineCanBeRemoved(line.Id)));
+
+        var (left, kept, _) = CarriedOut();
+        left.RecordsRemovedElsewhere([], false, Clerk, Now, [new CourtOrderPersonOut(kept.Id, IsCertain: true)]);
+        Assert.True(kept.IsPersonOut);
+        var refused = Assert.Throws<DomainException>(() => left.EnsureRetainedLineCanBeRemoved(kept.Id));
+        Assert.Equal(CourtOrders.RetainedLineCode, refused.Code);
+        Assert.Contains("nothing of the person is left", refused.Message);
+        left.AskRetainedLineEnd(kept.Id, CourtOrders.EndedAsLifted, Charged, Custodian, Now);
     }
 
     [Fact]

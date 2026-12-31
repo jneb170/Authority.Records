@@ -99,8 +99,8 @@ internal static class RecordRestrictionStamper
         public HashSet<Guid> NameIds { get; } = [];
 
         /// <summary>
-        /// Names, each in <see cref="NameIds"/> too, that a field contact this transaction disposes of closed until now (roadmap 1.17, D20), with
-        /// whose it was and what it carried. Each keeps that as a mark of its own, which closes it as the contact did.
+        /// Names, each in <see cref="NameIds"/> too, that a field contact this transaction disposes of (roadmap 1.17, D20) or a record a court order destroys in it (1.20
+        /// PR 7b-4) closed until now, with whose it was and what it carried. Each keeps that as a mark of its own, which closes it as the record did.
         /// </summary>
         public Dictionary<Guid, (Guid JurisdictionId, Guid AgencyId, RecordRestrictions Restrictions)> ClosedByDisposed { get; } = [];
 

@@ -1,9 +1,21 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
+using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -31,6 +43,41 @@ public abstract class CourtOrderEndingHarness : CourtOrderRetainedLineHarness
         var orderId = await ConfirmedAsync([.. arrests.Select(a => (CourtOrders.ArrestRecord, a))]);
         await CarryOutAsync(orderId);
         return orderId;
+    }
+
+    /// <summary>
+    /// The mark that keeps a destroyed record's name closed is no record's seal. Once a new record opens the name, what is done with it is done as with any
+    /// other: a photograph put on it is shown, a list that names the person is no list of a sealed record, and whoever loses a lock on it is told to whom.
+    /// </summary>
+    protected async Task ReopenedNameIsAsAnyOtherAsync()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
+        var order = await RetainedAsync();
+        await DestroyedAsync(order.Kept.ArrestId);
+        var name = order.Kept.NameId;
+        await Send(new CreateArrestCommand(name, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [], "AR-26-NEW"));
+        AsClerk();
+
+        var photograph = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, name, "new.png", "image/png", png, MakePrimary: true));
+
+        Assert.Equal([photograph], (await Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Name, name))).Select(m => m.Id));
+        Assert.NotNull(await Send(new GetMugshotContentQuery(photograph)));
+        Assert.NotNull((await Send(new GetNamesPageQuery(PageSize: 100))).Items.Single(n => n.Id == name).PrimaryMugshotUrl);
+        await using (var db = CreateDb())
+            Assert.False(await db.Set<AuditEntrySubjectReadModel>().AnyAsync(x => x.RecordType == AuditSubjects.SealedRecord && x.RecordId == name));
+        await TakenOverAsync(name);
+        Assert.Equal("Shift change", (await Send(new GetLockTakeoverNoticeQuery(name)))?.Reason);
+    }
+
+    /// <summary>The clerk's lock on the name record is taken over by an administrator; the clerk is signed in after it.</summary>
+    protected async Task TakenOverAsync(Guid nameId)
+    {
+        AsClerk();
+        await Send(new AcquireNameLockCommand(nameId));
+        ActAs(UserA, AgencyA);
+        ActInRole(RoleNames.Admin, Clerk);
+        await Send(new TakeOverNameLockCommand(nameId, "Shift change"));
+        AsClerk();
     }
 
     /// <summary>An order on which nothing was found, closed by two people: the supervisor confirms it.</summary>

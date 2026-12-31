@@ -854,15 +854,20 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     /// <param name="targetDays">The agency's target (<c>CourtOrderTargetDays</c>), used where the kind's law gives no count.</param>
     /// <param name="today">Today on the agency's calendar.</param>
     /// <param name="inspection">For an inspection order, whom it names, why and until when (D19); null for every other order.</param>
+    /// <param name="ofRetainedLineId">The line of an earlier order whose record, kept closed, this one destroys (<see cref="OfRetainedLineId"/>); null for every other order.</param>
     public static CourtOrder Log(
         Guid jurisdictionId, Guid agencyId, int year, long number, CourtOrderKind kind, CourtOrderDetails details,
         CourtOrderReceipt? receipt, DateOnly? hearingOn, IEnumerable<CourtOrderMatterDetails> matters, int targetDays,
-        DateOnly today, Guid byUserId, DateTime nowUtc, CourtOrderInspectionDetails? inspection = null)
+        DateOnly today, Guid byUserId, DateTime nowUtc, CourtOrderInspectionDetails? inspection = null, Guid? ofRetainedLineId = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("A court order belongs to an agency.");
         if (year <= 0 || number <= 0)
             throw new ArgumentException("A court order needs its number.");
+        if (ofRetainedLineId == Guid.Empty)
+            throw new ArgumentException("The line whose record is destroyed is named by its id.", nameof(ofRetainedLineId));
+        if (ofRetainedLineId is not null && kind.Effect != CourtOrders.Remove)
+            throw new DomainException("court-order.kind", "Only an order that destroys records removes one that is kept closed. Choose such a kind.");
 
         var order = new CourtOrder
         {
@@ -877,6 +882,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             ScopeVersion = Guid.NewGuid(),
             LoggedAtUtc = nowUtc,
             LoggedByUserId = byUserId,
+            OfRetainedLineId = ofRetainedLineId,
         };
         order.ApplyDetails(kind, details, receipt?.From, today);
         order.ApplyInspection(kind, inspection);

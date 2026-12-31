@@ -703,6 +703,14 @@ public sealed class RecordAccess
     /// <summary>The restrictable record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
     public IReadOnlyList<string> DeletedRestrictableTypesSeen => [.. RestrictableRecordTypes.All.Where(CanSeeDeletedOwner)];
 
+    /// <summary>
+    /// The types of record by which the user finds a name that is closed to others (D15), for an <c>IN</c> list in SQL: those they read, and the name itself, where a
+    /// court had sealed the record that closed it and an order destroyed that record since (roadmap 1.20 PR 7b-4). A custodian of records of the agency whose record it
+    /// was finds the name by that, as by the record. The row of a name that stays closed for any other mark is one of a deleted record, and no such row of a name opens
+    /// it (<see cref="JuvenileOnlyNameRecord.RecordDeleted"/>): <see cref="DeletedRestrictableTypesSeen"/> has none for names.
+    /// </summary>
+    public IReadOnlyList<string> NameOpeningTypes => [.. ReadableRestrictableTypes, CourtOrders.NameRecord];
+
     [Flags]
     private enum DeletedRecordTypes
     {

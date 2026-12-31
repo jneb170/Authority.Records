@@ -111,11 +111,13 @@ internal static class CourtOrderSealing
     /// Those closed to a custodian of the caller's agency too, which none of its own records is: for a question about a record that is itself closed to the
     /// caller by its seal and that a custodian put on the order (B10), which is answered as it would be of any other record closed to them.
     /// </param>
+    /// <param name="orNames">For the ids of the rows that close a name: a name that stays closed by a mark of its own is one of them (PR 7b-4).</param>
     public static async Task<IReadOnlySet<Guid>> ClosedSealsAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken, bool evenSealed = false) =>
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, CancellationToken cancellationToken, bool evenSealed = false,
+        bool orNames = false) =>
         ids.Count == 0
             ? new HashSet<Guid>()
-            : (await db.RestrictedRecords.AsNoTracking().SealsClosedTo(access, asCustodian: evenSealed).Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+            : (await db.RestrictedRecords.AsNoTracking().SealsClosedTo(access, asCustodian: evenSealed, orNames).Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
 
     /// <summary>
     /// Where an order to seal starts each of <paramref name="shown"/> (B5, B15). From <c>Seal</c>: a record that is sealed already; an arrest of the
