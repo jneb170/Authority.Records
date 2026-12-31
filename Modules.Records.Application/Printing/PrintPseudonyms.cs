@@ -1003,10 +1003,6 @@ internal sealed class PseudonymSubstitution
     internal static bool Names(PrintPseudonyms.Victim victim, string? text) =>
         Says(text, victim.Terms.Where(t => t.IsExact && victim.FullNames.Contains(PrintPseudonyms.NameKey(t.Text))).ToList(), victim.Kept);
 
-    /// <summary>The text gives the victim's name, or a part of it that nobody else here shares.</summary>
-    internal static bool NamesInPart(PrintPseudonyms.Victim victim, string? text) =>
-        Says(text, victim.Terms.Where(t => t.IsExact && !t.IsShared).ToList(), victim.Kept);
-
     private static bool Says(string? text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlySet<string> kept) =>
         !string.IsNullOrEmpty(text) && PseudonymText.Substitute(text, terms, kept) != text;
 

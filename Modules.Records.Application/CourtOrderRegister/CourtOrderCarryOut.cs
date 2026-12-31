@@ -141,7 +141,7 @@ public sealed class CarryOutCourtOrderHandler(
         RefuseUnread(lines, readable, beside, "deleted", "Records that stay open beside one that is kept closed");
         // Once the texts are decided, so that a name somebody marked in one is no longer there.
         await RefuseAsync(db, access, lines, readable,
-            await CourtOrderVictimNames.UncoveredAsync(db, access, order, lines, plan.Texts ?? [], cancellationToken), NothingDeleted, cancellationToken);
+            await CourtOrderVictimNames.UncoveredAsync(db, access, order, lines, plan.Texts ?? [], plan.Pseudonyms, cancellationToken), NothingDeleted, cancellationToken);
 
         using var system = SystemAccess.Begin();
         // Whom the agency's other orders on those records are about is asked while the person is still on them (PR 10c).

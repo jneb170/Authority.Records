@@ -135,6 +135,33 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         Assert.Equal(["A.B."], await ReadOnArrestAsync(p.OtherArrestId));
     }
 
+    /// <summary>A telephone that only the report on the order copied is shown once it is gone, whatever else protects the victim's name.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_detail_that_only_the_destroyed_report_knows_makes_the_order_wait_though_another_report_keeps_the_name(bool marked)
+    {
+        var p = await ProtectingAsync();
+        await using (var db = CreateDb())
+        {
+            var entry = await db.NameInvolvements.SingleAsync(n => n.OwnerId == p.IncidentId && n.NameId == p.VictimId);
+            db.Entry(entry.Snapshot!).Property(s => s.Phone).CurrentValue = "972-555-0188";
+            await db.SaveChangesAsync();
+        }
+        var second = await CreateIncidentAsync();
+        await WithoutTextAsync(second);
+        await Send(new LinkArrestToIncidentCommand(p.OtherArrestId, second));
+        await ProtectAsync(second, p.VictimId);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, p.OtherArrestId, "Arrest", "Harbinger can be reached at 972-555-0188."));
+        var orderId = await DestroyingAsync(p);
+        await ReadTextsAsync(orderId, marked ? ["972-555-0188"] : []);
+
+        if (marked)
+            await AssertDestroyedAsync(orderId, p);
+        else
+            await AssertWaitsAsync(orderId, KeepReport);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -245,6 +272,91 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         await LinkAsync(contact, InvolvementOwnerTypes.Incident, p.IncidentId);
         await ReadTextsAsync(orderId);
         await CarryOutAsync(orderId);
+    }
+
+    /// <summary>Somebody else's street can be called what the victim is: their contact shows it whole today, so there is nothing to uncover.</summary>
+    [Theory]
+    [InlineData("12 Harbinger St, Plano, TX 75023", false)]
+    [InlineData("Shed behind Odalys Harbinger's house, Plano, TX 75023", true)]
+    public async Task An_address_copied_on_a_contact_holds_the_order_only_where_its_screen_replaces_it(string address, bool waits)
+    {
+        var p = await ProtectingAsync();
+        var third = await CreateNameAsync("Quillon", "Tamsin", new DateTime(1988, 4, 4));
+        var contact = await TiedAsync(third, InvolvementOwnerTypes.Arrest, p.OtherArrestId);
+        await using (var db = CreateDb())
+        {
+            var on = await db.FieldContacts.SingleAsync(c => c.Id == contact);
+            db.Entry(on.Persons.Single().Snapshot!).Property(s => s.Address).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+        var orderId = await DestroyingAsync(p);
+        await ReadTextsAsync(orderId);
+
+        if (waits)
+            await AssertWaitsAsync(orderId, KeepReport, "or take the victim off them.");
+        else
+            await AssertDestroyedAsync(orderId, p);
+    }
+
+    /// <summary>
+    /// Somebody arrested on a report can be a protected victim on it as well (a dual arrest). An order that takes them out of it takes their pseudonym with the entry as
+    /// a victim, and another arrest on that report, which stays under it, would then show their name.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Taking_a_protected_victims_entry_off_a_report_waits_while_another_arrest_shows_them(bool typed)
+    {
+        var p = await ProtectingAsync();
+        await ProtectAsync(p.IncidentId, p.PersonId);
+        var listed = Guid.Empty;
+        if (typed)
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, p.OtherArrestId, "Arrest", "Vexley was found beside Quillfeather, near the shed."));
+        else
+            listed = await ListAsync(InvolvementOwnerTypes.Arrest, p.OtherArrestId, p.PersonId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, p.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, p.IncidentId, p.PersonId, await EntriesAsync(p));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        var refused = await RefusedAsync(orderId);
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+        Assert.Contains("This line takes a victim's entry off the report, which keeps their name or details from other records that stay. Leave that entry on the report, "
+            + "put those records on the order, or take the victim off them.", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Quillfeather", refused.Message, StringComparison.OrdinalIgnoreCase);
+
+        if (typed)
+            return;
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, listed));
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal(p.VictimId, Assert.Single(await db.VictimPseudonyms.IgnoreQueryFilters().ToListAsync()).NameId);
+    }
+
+    /// <summary>With their entry as a victim left on the report, their pseudonym stays, and so does what it keeps.</summary>
+    [Fact]
+    public async Task Taking_a_protected_victim_off_a_report_as_an_offender_alone_holds_nothing()
+    {
+        var p = await ProtectingAsync();
+        await PutOnReportAsync(p.IncidentId, p.PersonId, "Suspect");
+        await ProtectAsync(p.IncidentId, p.PersonId);
+        await ListAsync(InvolvementOwnerTypes.Arrest, p.OtherArrestId, p.PersonId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, p.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, p.IncidentId, p.PersonId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        await CarryOutAsync(orderId);
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.VictimPseudonyms.CountAsync());
+    }
+
+    private async Task<Guid[]> EntriesAsync(Protecting p)
+    {
+        await using var db = CreateDb();
+        return await db.NameInvolvements.Where(n => n.OwnerId == p.IncidentId && n.NameId == p.PersonId).Select(n => n.Id).ToArrayAsync();
     }
 
     /// <summary>A closure that is no seal is no secret that anything stands in the way, only what does.</summary>

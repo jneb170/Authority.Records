@@ -169,6 +169,7 @@ internal sealed partial class CourtOrderRemoval(
         {
             Filings = _taken.Ids("CaseFilings").Select(id => (id, _taken.LineOf("CaseFilings", id))).ToList(),
             FilingsMoved = [.. _filingsMoved.Keys],
+            Pseudonyms = _taken.Ids("VictimPseudonyms").ToHashSet(),
         };
     }
 
