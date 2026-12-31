@@ -141,7 +141,8 @@ vi.mock('../../../api/client', async (original) => ({
   unwrap: async (send: () => Promise<{ data: unknown }>) => (await send()).data,
   api: {
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
-      if (path === '/api/v1/entry-types/for-entry') return answer({ types: [theft, burglary, vandalism, assault, other] });
+      if (path === '/api/v1/entry-types/for-entry')
+        return answer({ types: [theft, burglary, vandalism, assault, other] });
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path === '/api/v1/incidents/family-violence/for-entry') return answer(familyViolence);
       if (path === '/api/v1/incidents/{id}') return answer(saved);

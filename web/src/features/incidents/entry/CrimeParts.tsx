@@ -254,9 +254,7 @@ export function TakenPart({
   const ofBuilding = isStructure(kind);
   const asksSerial =
     typing !== undefined &&
-    (typing.serialNumber !== '' ||
-      stays.includes('serialNumber') ||
-      !(ofBuilding || isMotorVehicle(kind)));
+    (typing.serialNumber !== '' || stays.includes('serialNumber') || !(ofBuilding || isMotorVehicle(kind)));
   const asksOf = (field: 'make' | 'model' | 'color') => !ofBuilding || typing?.[field] !== '' || stays.includes(field);
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;

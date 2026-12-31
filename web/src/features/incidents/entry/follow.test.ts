@@ -78,9 +78,12 @@ describe('answersToFollow', () => {
     expect(answersToFollow(burglary({ offenses, property: stolen('37', '07') }), nowhere)).toEqual(now);
     // Beside a theft or a robbery an item is that offense's: an attempt to get in stays one.
     const besideRobbery = [offense('o1', '220', {}, '1'), offense('o2', '120')];
-    expect(answersToFollow(burglary({ offenses: besideRobbery, property: stolen('07') }), nowhere)).toEqual([]);
+    for (const code of ['07', '03', '37'])
+      expect(answersToFollow(burglary({ offenses: besideRobbery, property: stolen(code) }), nowhere)).toEqual([]);
     const besideTheft = [offense('o1', '220', {}, '1'), offense('o2', '23H')];
     expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('07') }), nowhere)).toEqual([]);
+    // A theft cannot hold a vehicle, so that one was taken in the burglary.
+    expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('03') }), nowhere)).toEqual(now);
   });
 
   it('leaves another offense of the report as the officer entered it', () => {

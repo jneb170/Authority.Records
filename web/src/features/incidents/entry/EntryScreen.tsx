@@ -1081,11 +1081,11 @@ function EntryForm({
         (crimeAnswers !== noCrimeAnswers ||
           holdsTypedItem(typingItems.taken) ||
           holdsTypedItem(typingItems.damaged)) && (
-        <p className={own.quiet}>
-          What was taken or damaged and your answers for the state report are kept on this page, and are not saved with
-          this type of report.
-        </p>
-      )}
+          <p className={own.quiet}>
+            What was taken or damaged and your answers for the state report are kept on this page, and are not saved
+            with this type of report.
+          </p>
+        )}
     </section>
   );
   const whenPart = (
