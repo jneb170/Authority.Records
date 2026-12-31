@@ -15,7 +15,7 @@ import type { ReportProperty } from '../property/api';
 import type { ReportVehicles } from '../vehicles/api';
 import { vehicleTitle } from '../vehicles/display';
 import type { Incident } from './api';
-import { noCrimeDraftName } from './entry/draftType';
+import { isCrimeDraft, noCrimeDraftName } from './entry/draftType';
 import { checkedOnRole, foundItemRole, missingRoleValues } from './entry/noCrime';
 import type { IncidentNibrs } from './nibrs/api';
 import { personName, type LinkedArrestee, type ReportPerson, type ReportPersons } from './people';
@@ -84,18 +84,24 @@ const levelOf = (c: ReportCharge) => Number(c.offenseLevel ?? Number.MAX_SAFE_IN
 /**
  * What a report with no offense is about, by what is on it (the type it began from is gone past Draft, E5): somebody missing,
  * or property found. `plain` is one that owes no offense: either of those, a draft begun from a type that is no crime, or any
- * report past Draft.
+ * report past Draft. An offense is a charge or one in the NIBRS part; a draft begun from a crime's type owes one too.
  */
-function noOffenseOf(incident: Incident, { charges, persons, property }: IncidentSources) {
-  if (!read(charges) || charges.data.length > 0) return undefined;
+function noOffenseOf(incident: Incident, { charges, persons, property, nibrs }: IncidentSources) {
+  if (!read(charges) || charges.data.length > 0 || isCrimeDraft(incident)) return undefined;
+  if (read(nibrs) && nibrs.data.offenses.length > 0) return undefined;
   const missing = read(persons) ? missingOf(persons.data) : [];
   const items = read(property) ? property.data : [];
   // Something taken or damaged says more than something found, and the What cell leads with it.
   const found = missing.length === 0 && lossesOf(items).length === 0 ? foundOf(items) : [];
   const draftName = noCrimeDraftName(incident);
-  const plain = missing.length > 0 || found.length > 0 || Boolean(draftName) || incident.status !== 'Draft';
+  const plain =
+    missing.length > 0 || found.length > 0 || Boolean(draftName) || (read(nibrs) && incident.status !== 'Draft');
   return { missing, found, draftName, plain };
 }
+
+/** Whether a part that says what a report with no offense is about is still on its way. */
+const awaited = ({ persons, property, nibrs }: IncidentSources) =>
+  [persons, property, nibrs].some((source) => source.status === 'loading');
 
 /** Whoever is missing, a runaway among them, each once. */
 function missingOf(persons: ReportPersons): Somebody[] {
@@ -107,12 +113,12 @@ const foundOf = (property: ReportProperty[]) => property.filter((entry) => entry
 function headlineOf(incident: Incident, sources: IncidentSources): string {
   // While the offenses are on their way the title is the plain one, never a sentence about loading. Where they
   // cannot be read, the line under it says why there is no offense to name (`sentenceOf`).
-  const { charges, persons, property } = sources;
+  const { charges, persons } = sources;
   if (!read(charges)) return 'Incident report';
   const [first, ...others] = bySeverity(charges.data);
   if (first) return others.length > 0 ? `${first.offenseName} + ${others.length} more` : first.offenseName;
   // Nothing is said of the report until the parts that could name it have arrived.
-  if (persons.status === 'loading' || property.status === 'loading') return 'Incident report';
+  if (awaited(sources)) return 'Incident report';
   const about = noOffenseOf(incident, sources);
   if (about?.missing.length) {
     const runaways = read(persons) && persons.data.people.every((p) => p.roleValue !== 'MissingPerson');
@@ -268,11 +274,14 @@ function whoCell(incident: Incident, sources: IncidentSources, reader: SummaryRe
   const notes: string[] = [];
   if (main.length > 0) notes.push(main.length === 1 ? one : many);
   if ((main === missing || main === involved) && reporting.length > 0) notes.push(`Reported by: ${firstOf(reporting)}`);
+  // A victim beside whoever is missing (a parent a child was taken from) stays in the header.
+  const others = main === missing ? victims.filter((v) => !missing.some((m) => same(m, v))) : [];
+  if (others.length > 0) notes.push(`${others.length === 1 ? 'Victim' : 'Victims'}: ${firstOf(others)}`);
   if (!reported) notes.push('Victims in the NIBRS part could not be read');
   const arrested = arrestedOf(persons.data);
   const suspects = suspectsOf(persons.data, reported);
   const accused = arrested.length > 0 ? arrested : suspects;
-  const named = main === missing || main === involved ? [...main, ...reporting] : main;
+  const named = main === missing || main === involved ? [...main, ...reporting, ...others] : main;
   if ([...named, ...accused].some((p) => p.protectedName)) notes.push('Pseudonym on file');
   if (arrested.length > 0) notes.push(`Arrested: ${firstOf(arrested)}`);
   else if (suspects.length > 0) notes.push(`Suspect: ${firstOf(suspects)}`);
@@ -335,6 +344,7 @@ function whatCell(incident: Incident, sources: IncidentSources): SummaryCell | u
   }
   if (charges.status === 'loading') return { label: 'What', loading: true };
   if (charges.status === 'notRead' && property.status === 'notRead') return undefined;
+  if (read(charges) && charges.data.length === 0 && awaited(sources)) return { label: 'What', loading: true };
   const notes: string[] = [];
   if (property.status === 'notAllowed') notes.push('Your role cannot read property');
   if (property.status === 'failed') notes.push('Property could not be read');

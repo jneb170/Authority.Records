@@ -368,6 +368,35 @@ describe('a report with no offense', () => {
     expect(summary({ charges }, draftOf('Theft', 'Theft')).headline).toBe('No offense listed yet');
   });
 
+  it('keeps its titles once opened', () => {
+    expect(summary({ charges, persons: missing }, open).headline).toBe('Missing person: Doe, Ada');
+    const property = read([item(1, 'FOUND')] as never);
+    expect(summary({ charges, property }, open).headline).toBe('Found property: Bicycles');
+  });
+
+  it('is not one where the NIBRS part lists an offense, or a draft’s type is a crime', () => {
+    const offense = nibrs({ offenses: [{}] });
+    expect(summary({ charges, nibrs: offense }, open).headline).toBe('No offense listed yet');
+    expect(summary({ charges, persons: missing }, draftOf('Theft', 'Theft')).headline).toBe('No offense listed yet');
+    expect(summary({ charges, nibrs: failed }, open).headline).toBe('No offense listed yet');
+  });
+
+  it('keeps a victim beside whoever is missing', () => {
+    const persons = people([person('Victim', 'Doe, Jo'), person('MissingPerson', 'Doe, Ada')]);
+    expect(cell('Who', { charges, persons })).toEqual(['Doe, Ada', 'Missing', 'Victim: Doe, Jo']);
+  });
+
+  it('says something was taken before something was found', () => {
+    const property = read([item(1, 'FOUND'), item(2, '7')] as never);
+    expect(summary({ charges, property }).headline).toBe('No offense listed yet');
+  });
+
+  it.each(['persons', 'property', 'nibrs'])('says nothing until %s arrives', (part) => {
+    const sources = { charges, [part]: loading };
+    expect(summary(sources, open).headline).toBe('Incident report');
+    expect(cell('What', sources, open)).toBe('loading');
+  });
+
   it('still names an offense, and says nothing until the people arrive', () => {
     expect(summary({ persons: missing }).headline).toBe('BURGLARY OF BUILDING');
     expect(summary({ charges, persons: loading }).headline).toBe('Incident report');
