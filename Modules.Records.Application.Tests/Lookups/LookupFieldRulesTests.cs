@@ -69,6 +69,18 @@ public sealed class LookupFieldRulesTests
         Assert.Contains("SerialNumber", Refused(LookupKind.Gun, new() { SerialNumber = "--", GunMake = "OWNTYPE" }, agencysOwn: "OWNTYPE"));
     }
 
+    [Fact]
+    public void A_plate_or_licence_from_outside_the_United_States_is_asked_when_the_agencys_State_list_has_it()
+    {
+        var plate = new LookupFields { PlateNumber = "A1", PlateState = "on" };
+        var licence = new LookupFields { DriversLicenseNumber = "41235678", DriversLicenseState = "ON" };
+
+        Assert.Empty(Refused(LookupKind.Vehicle, plate, agencysOwn: "ON"));
+        Assert.Empty(Refused(LookupKind.Driver, licence, agencysOwn: "ON"));
+        Assert.Equal(["PlateState"], Refused(LookupKind.Vehicle, plate));
+        Assert.Equal(["DriversLicenseState"], Refused(LookupKind.Driver, licence));
+    }
+
     /// <summary>A field that a kind is given later is refused of the others and left out of the audit trail, or this fails.</summary>
     [Fact]
     public void Every_field_is_kept_out_of_the_audit_trail_and_goes_into_the_normal_form()

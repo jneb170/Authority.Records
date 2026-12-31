@@ -116,8 +116,8 @@ public static class InterfaceApiEndpoints
                 ChangeAsync(id, new NameInterfaceDeviceCommand(id, body.DeviceName, body.ExpectedVersion), sender, ct))
             .Produces<InterfaceConnectionDto>()
             .WithSummary("Record the name the state gave this system on its switch")
-            .WithDescription("Needs interface.configure. Only for a connection to the state's system: letters, digits, periods, hyphens and underscores, and "
-                + "nothing takes it off. Each lookup carries it, and one to a real switch waits for it.");
+            .WithDescription("Needs interface.configure. Only for a connection to the state's system: letters, digits, periods, hyphens and underscores. "
+                + "An empty value takes it off. Each lookup carries it, and one to a real switch waits for it.");
 
         connections.MapPut("/{id:guid}/agreement", (Guid id, RecordInterfaceAgreementRequest body, ISender sender, CancellationToken ct) =>
                 ChangeAsync(id, new RecordInterfaceAgreementCommand(id, new InterfaceAgreementInput(

@@ -89240,7 +89240,7 @@
     },
     "/api/v1/interfaces/connections/{id}/device-name": {
       "put": {
-        "description": "Needs interface.configure. Only for a connection to the state's system: letters, digits, periods, hyphens and underscores, and nothing takes it off. Each lookup carries it, and one to a real switch waits for it.",
+        "description": "Needs interface.configure. Only for a connection to the state's system: letters, digits, periods, hyphens and underscores. An empty value takes it off. Each lookup carries it, and one to a real switch waits for it.",
         "parameters": [
           {
             "in": "path",

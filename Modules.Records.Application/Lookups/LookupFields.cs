@@ -183,8 +183,8 @@ public sealed partial class LookupFieldRules : AbstractValidator<LookupFields>
         Code(f => f.Race, PicklistTypes.Race, "Choose a race from the list.", agencyHas);
         Code(f => f.GunMake, PicklistTypes.GunMake, "Choose a gun make from the list.", agencyHas);
         Code(f => f.ArticleType, PicklistTypes.ArticleType, "Choose an article type from the list.", agencyHas);
-        State(f => f.DriversLicenseState);
-        State(f => f.PlateState);
+        State(f => f.DriversLicenseState, agencyHas);
+        State(f => f.PlateState, agencyHas);
         RuleFor(f => f.SocialSecurityNumber).Must(v => !Filled(v) || (PropertyNumbers.Normalize(v) is { Length: 9 } n && n.All(char.IsAsciiDigit)))
             .WithMessage("A Social Security number has nine digits.");
         Number(f => f.FbiNumber, 9, "An FBI number has 1 to 9 letters and digits.");
@@ -225,8 +225,11 @@ public sealed partial class LookupFieldRules : AbstractValidator<LookupFields>
                 || await agencyHas(picklist, v!.Trim().ToUpperInvariant(), cancellationToken))
             .WithMessage(message);
 
-    private void State(Expression<Func<LookupFields, string?>> field) =>
-        RuleFor(field).Must(v => !Filled(v) || UsStates.All.Any(s => s.Code.Equals(v!.Trim(), StringComparison.OrdinalIgnoreCase)))
+    /// <summary>A US state, or a code in the agency's own State list: a plate or licence from Canada or Mexico needs that list, as a vehicle's plate does.</summary>
+    private void State(Expression<Func<LookupFields, string?>> field, Func<string, string, CancellationToken, Task<bool>> agencyHas) =>
+        RuleFor(field).MustAsync(async (v, cancellationToken) => !Filled(v)
+                || UsStates.All.Any(s => s.Code.Equals(v!.Trim(), StringComparison.OrdinalIgnoreCase))
+                || await agencyHas(PicklistTypes.State, v!.Trim().ToUpperInvariant(), cancellationToken))
             .WithMessage("Choose a state from the list.");
 
     private void Number(Expression<Func<LookupFields, string?>> field, int longest, string message) =>
