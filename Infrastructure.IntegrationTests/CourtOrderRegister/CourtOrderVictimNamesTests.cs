@@ -5,6 +5,14 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
@@ -21,7 +29,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
 {
-    private const string Uncovers = "This report keeps a victim's name from other records that stay.";
+    private const string Uncovers = "This report keeps a victim's name or details from other records that stay.";
     private const string KeepReport = "Keep the report and take the person out of it";
     private const string Victim = "Harbinger";
 
@@ -165,6 +173,141 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId);
         await AssertWaitsAsync(orderId, "Take the victim off them.");
+    }
+
+    /// <summary>A contact on the other's arrest alone is joined to nothing that goes, so the clerk is shown none of it: the order reads it itself.</summary>
+    [Theory]
+    [InlineData("Odalys Harbinger was in the shed.")]
+    [InlineData("She gave her date of birth as 02/03/1971.")]
+    public async Task What_was_typed_on_a_contact_that_nobody_is_asked_to_read_makes_the_order_wait(string typed)
+    {
+        var p = await ProtectingAsync();
+        var third = await CreateNameAsync("Quillon", "Tamsin", new DateTime(1988, 4, 4));
+        var contact = await TiedAsync(third, InvolvementOwnerTypes.Arrest, p.OtherArrestId);
+        await TypeOnAsync(contact, typed);
+        var orderId = await DestroyingAsync(p);
+        await ReadTextsAsync(orderId);
+
+        await AssertWaitsAsync(orderId, KeepReport, "or take the victim off them.");
+        await TypeOnAsync(contact, "Spoke for twelve minutes");
+        await AssertDestroyedAsync(orderId, p);
+    }
+
+    [Fact]
+    public async Task A_name_marked_on_a_contact_of_the_report_holds_nothing()
+    {
+        var p = await ProtectingAsync();
+        var third = await CreateNameAsync("Quillon", "Tamsin", new DateTime(1988, 4, 4));
+        await TypeOnAsync(await TiedAsync(third, InvolvementOwnerTypes.Incident, p.IncidentId), "Harbinger was in the shed.");
+        var orderId = await DestroyingAsync(p);
+        await ReadTextsAsync(orderId, "Harbinger");
+
+        await AssertDestroyedAsync(orderId, p);
+    }
+
+    [Fact]
+    public async Task A_contact_with_the_victims_vehicle_makes_the_order_wait()
+    {
+        var p = await ProtectingAsync();
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, ModelYear = 2004, MakeCode = "HOND", Model = "Accord", StyleCode = "4D", PrimaryColorCode = "SIL",
+        }))).Id;
+        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, p.IncidentId, vehicle,
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, new ReportVehicleFactsInput { OwnerNameId = p.VictimId }));
+        var third = await CreateNameAsync("Quillon", "Tamsin", new DateTime(1988, 4, 4));
+        await TiedAsync(third, InvolvementOwnerTypes.Arrest, p.OtherArrestId, new FieldContactVehicleInput { VehicleId = vehicle, Snapshot = await CopyOfAsync(vehicle) });
+        var orderId = await DestroyingAsync(p);
+        await ReadTextsAsync(orderId);
+
+        await AssertWaitsAsync(orderId, KeepReport, "or take the victim off them.");
+    }
+
+    /// <summary>The report stays, but the arrest was all that put the contact under its pseudonyms.</summary>
+    [Fact]
+    public async Task An_order_that_removes_the_only_arrest_tying_a_contact_to_the_report_waits()
+    {
+        var p = await ProtectingAsync();
+        var contact = await TiedAsync(p.VictimId, InvolvementOwnerTypes.Arrest, p.ArrestId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, p.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, p.IncidentId, p.PersonId);
+        // The search proposes the contact as one of the person's other records, which no line can carry.
+        await Send(new SetAsideCourtOrderCandidatesCommand(orderId, null, [new(CourtOrders.FieldContactRecord, contact)], CourtOrders.HandledByHand, "Told the court."));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+
+        var refused = await RefusedAsync(orderId);
+        Assert.Contains("This arrest keeps a victim's name or details from a field contact that stays. Take the victim off it.", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Victim, refused.Message, StringComparison.OrdinalIgnoreCase);
+
+        // With a link of its own to the report, the contact stays under it.
+        await LinkAsync(contact, InvolvementOwnerTypes.Incident, p.IncidentId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+    }
+
+    /// <summary>A closure that is no seal is no secret that anything stands in the way, only what does.</summary>
+    [Fact]
+    public async Task A_sensitive_arrest_holds_the_order_and_is_not_named_to_who_cannot_open_it()
+    {
+        var p = await ProtectingAsync();
+        await ListAsync(InvolvementOwnerTypes.Arrest, p.OtherArrestId, p.VictimId);
+        var orderId = await DestroyingAsync(p);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, p.OtherArrestId, RestrictionCategories.Sensitive, "Informant."));
+        await using (var db = CreateDb()) // the reason is a text of a record that stays
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"RecordRestrictionLedger\" SET \"Reason\" = ''");
+        ActAs(UserB, AgencyA);
+        ActWith(Clerk.Where(permission => permission != Permissions.RestrictedSensitive).ToHashSet());
+
+        var refused = await RefusedAsync(orderId);
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+        Assert.Contains("Something stands in its way.", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("arrest", refused.Message.Replace("nothing was deleted", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<Guid> TiedAsync(Guid nameId, string tie, Guid recordId, params FieldContactVehicleInput[] vehicles)
+    {
+        var place = await CreateLocationAsync("Oak " + Guid.NewGuid().ToString("N")[..6]);
+        await using var db = CreateDb();
+        var contact = new FieldContactFactory().Create(JurisdictionId, AgencyA, new FieldContactDetails
+        {
+            Kind = FieldContactKind.Detention,
+            ReasonId = Guid.NewGuid(),
+            ContactedAt = AgencyLocalTime.FromLocal(
+                DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(-2).AddHours(10), DateTimeKind.Unspecified), TimeZoneInfo.Utc),
+            LocationId = place,
+            LegalBasis = "Matched the broadcast description",
+            Narrative = "Spoke for twelve minutes",
+            Persons = [TestFieldContacts.Named(await NameAsync(nameId), UserA)],
+            Vehicles = vehicles,
+        }, UserA);
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        await LinkAsync(contact.Id, tie, recordId);
+        return contact.Id;
+    }
+
+    private async Task LinkAsync(Guid contactId, string tie, Guid recordId)
+    {
+        await Send(new AcquireFieldContactLockCommand(contactId));
+        await Send(new LinkFieldContactCommand(contactId, tie, recordId, "Same evening."));
+        await Send(new ReleaseFieldContactLockCommand(contactId));
+    }
+
+    private async Task<ReportVehicleSnapshot> CopyOfAsync(Guid vehicleId)
+    {
+        await using var db = CreateDb();
+        return ReportVehicleSnapshot.Of(await db.Vehicles.SingleAsync(v => v.Id == vehicleId), null, UserA);
+    }
+
+    private async Task TypeOnAsync(Guid contactId, string typed)
+    {
+        await using var db = CreateDb();
+        var contact = await db.FieldContacts.SingleAsync(c => c.Id == contactId);
+        db.Entry(contact).Property(c => c.Narrative).CurrentValue = typed;
+        await db.SaveChangesAsync();
     }
 
     /// <summary>To say that the order waits for the sake of a sealed arrest would say that it is there (3.3 D21).</summary>

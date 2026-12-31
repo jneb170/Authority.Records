@@ -279,6 +279,15 @@ internal static class FieldContactPseudonyms
         .SelectMany(h => new[] { h.Reason, h.ReleaseReason }, (h, reason) => (h.FieldContactId, reason))
         .Where(r => !string.IsNullOrEmpty(r.reason)).ToLookup(r => r.FieldContactId, r => r.reason!);
 
+    /// <summary>What is typed on the contact and its lines, which a screen shows with a victim's details replaced.</summary>
+    internal static IEnumerable<string?> TextsOn(FieldContact contact) =>
+    [
+        contact.LocationDetail, contact.LegalBasis, contact.Narrative, contact.ReturnReason, contact.DeleteReason,
+        contact.StopData?.ContrabandDescription, contact.StopData?.OffenseText,
+        .. contact.Persons.Select(p => p.DescriptionAtTime), .. contact.Actions.Select(a => a.Basis),
+        .. contact.Vehicles.SelectMany(v => new[] { v.Description, v.Snapshot?.Features }),
+    ];
+
     /// <summary>
     /// Whether the contact, shown under <paramref name="screen"/>, keeps anything from the caller: a person, a vehicle, or a victim's details in a
     /// text or on someone else's copy.
@@ -288,14 +297,7 @@ internal static class FieldContactPseudonyms
     {
         if (screen.IsNothing || screen.SeesTrueName)
             return false;
-        string?[] texts =
-        [
-            contact.LocationDetail, contact.LegalBasis, contact.Narrative, contact.ReturnReason, contact.DeleteReason,
-            contact.StopData?.ContrabandDescription, contact.StopData?.OffenseText,
-            .. contact.Persons.Select(p => p.DescriptionAtTime), .. contact.Actions.Select(a => a.Basis),
-            .. contact.Vehicles.SelectMany(v => new[] { v.Description, v.Snapshot?.Features }),
-            .. reasonsBeside,
-        ];
+        var texts = TextsOn(contact).Concat(reasonsBeside);
         return texts.Any(screen.MatchesText)
             || contact.Persons.Any(p => ShownAs(screen, p) is { Hide: true }
                 // As the copy is shown (GetReportPersonsHandler.Screen): an address that is not the victim's may be shown in part.

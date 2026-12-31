@@ -91,6 +91,8 @@ public sealed class ReadToDecideCoverageTests
     private static readonly IReadOnlyDictionary<string, (string[] Flags, string Reason)> FlaggedReadsAllowed =
         new Dictionary<string, (string[], string)>(StringComparer.Ordinal)
         {
+            ["CourtOrderRegister/CourtOrderVictimNames.cs"] = (["whole rows: ToList"],
+                "Whole field contacts, with their lines and what is typed on them, to tell whether one would name a victim: a yes or no on each, never shown."),
             ["Release/Copies/IncidentReleaseBuilder.cs"] = (["named: new SnapshotFacts", "named: new SnapshotFacts"],
                 "ReleaseDecideReads.SnapshotFacts: an arrest's or citation's name snapshot, held internally as the terms a release "
                 + "copy redacts and the age it protects; never a field of the copy. Its callers are listed in Uses (Helpers)."),
@@ -326,6 +328,9 @@ public sealed class ReadToDecideCoverageTests
                 "The person's names, dates and numbers (ReleaseDecideReads), and what a report they are taken out of copied of them: which places "
                 + "are marked in a text the clerk can already open, for a reader of name records only, and whether they made a records request. "
                 + "No value of them goes out."),
+            ["CourtOrderRegister/CourtOrderVictimNames.cs"] = (1,
+                "The field contacts that stay beside what an order removes: whether one would name a victim once it is gone (roadmap 1.20 PR 10d). Only a "
+                + "refusal leaves it, which names no contact and no person, and says only that something stands in its way to who cannot open one."),
             ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
                 "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
             // The copy of a sealed record for somebody who is not a criminal justice agency (1.20 PR 7c-2, B12): what is read here is told to a custodian of records alone,
