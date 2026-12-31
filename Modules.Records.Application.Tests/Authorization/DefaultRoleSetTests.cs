@@ -11,9 +11,9 @@ namespace Modules.Records.Application.Tests.Authorization;
 public sealed class DefaultRoleSetTests
 {
     [Fact]
-    public void There_are_fourteen_agency_roles_each_with_a_display_name_and_a_description()
+    public void There_are_fifteen_agency_roles_each_with_a_display_name_and_a_description()
     {
-        Assert.Equal(14, RoleNames.Agency.Count);
+        Assert.Equal(15, RoleNames.Agency.Count);
         Assert.Equal(RoleNames.All.Count, RoleNames.All.Distinct(StringComparer.Ordinal).Count());
         Assert.All(RoleNames.All, r => Assert.False(string.IsNullOrWhiteSpace(RoleNames.DisplayName(r))));
         Assert.Equal(RoleNames.All.Count, RoleNames.All.Select(RoleNames.DisplayName).Distinct(StringComparer.Ordinal).Count());

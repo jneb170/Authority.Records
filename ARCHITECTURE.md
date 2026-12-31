@@ -15,6 +15,7 @@ relevant area map (`Documents/area-maps/`), not here. Read files by range: `grep
 | `Vehicle` | `Documents/architecture/vehicles.md` |
 | `ProtectionOrder`, `Warrant` | `Documents/architecture/protection-orders-and-warrants.md` |
 | Records release, victim pseudonyms, `CourtOrder` | `Documents/architecture/records-release-and-court-orders.md` |
+| Records retention: the agency's schedule, a record's standing on it (`Retention/`, roadmap 1.20R) | `Documents/specs/1.20R-records-retention.md`, its "As built" section |
 | `NibrsSubmission` | `Documents/architecture/nibrs-submission.md` (and `Documents/area-maps/nibrs-reporting.md`) |
 | `Case`, its activity, tasks, screening, approvals | `Documents/architecture/cases.md` |
 | A command, query, validator, read model, projection or pipeline behavior | `Documents/architecture/application.md` |

@@ -25,24 +25,12 @@ internal static class EvidenceStateChange
     /// The <see cref="ConfigurationKeys.EvidenceFormerStates"/> to store when an agency that holds evidence moves to
     /// <paramref name="to"/>: the state it leaves, where that has evidence rules, and the ones it left before whose time has not run out.
     /// </summary>
-    public static string? FormerStatesAfter(AgencySettings settings, StateProfile to)
-    {
-        var former = settings.FormerStates.Where(s => s.Code != settings.State.Code && s.Code != to.Code);
-        if (settings.State.HasEvidenceRules)
-            former = former.Append(new FormerState(settings.State.Code, settings.ReadAtUtc + SettingWaits.Wait));
-        return FormerState.Write(former);
-    }
+    public static string? FormerStatesAfter(AgencySettings settings, StateProfile to) =>
+        FormerState.After(settings.FormerStates, settings, settings.State.HasEvidenceRules, to);
 
     /// <summary>Writes <see cref="FormerStatesAfter"/>, for the caller to save with the state itself.</summary>
-    public static async Task KeepAsync(
+    public static Task KeepAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, AgencySettings settings, StateProfile to, bool imported,
-        CancellationToken cancellationToken)
-    {
-        var rows = await db.AgencyConfigurations
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.EvidenceFormerStates)
-            .OrderBy(c => c.IsDeleted)
-            .ToListAsync(cancellationToken);
-        SettingWaits.Put(db, jurisdictionId, agencyId, userId, ConfigurationKeys.EvidenceFormerStates, FormerStatesAfter(settings, to), rows, imported);
-    }
+        CancellationToken cancellationToken) =>
+        FormerState.KeepAsync(db, jurisdictionId, agencyId, userId, ConfigurationKeys.EvidenceFormerStates, FormerStatesAfter(settings, to), imported, cancellationToken);
 }

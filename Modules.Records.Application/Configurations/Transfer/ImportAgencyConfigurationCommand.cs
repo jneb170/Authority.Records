@@ -11,6 +11,7 @@ using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence;
+using Modules.Records.Application.Retention;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -520,13 +521,16 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (changes.Count == 0)
             return;
 
-        // Roadmap 1.11, D27: the state the agency leaves keeps its evidence rules for a while, and what the file loosens of how
-        // evidence is kept waits, judged under the state the agency will be in, as the plan judged it.
+        // Roadmap 1.11, D27, and 1.20R, D6: the state the agency leaves keeps its evidence rules and records schedule for a while, and
+        // what the file loosens of how evidence and records are kept waits, judged under the state the agency will be in, as the plan judged it.
         var state = changes.Find(r => r.Key == ConfigurationKeys.AgencyState)?.IncomingValue is { } incoming
             ? StateProfile.FromConfigValue(incoming)
             : target.Settings.State;
         if (target.HoldsEvidence && state.Code != target.Settings.State.Code)
             await EvidenceStateChange.KeepAsync(
+                _dbContext, jurisdictionId, agencyId, userId, target.Settings, state, imported: true, cancellationToken);
+        if (state.Code != target.Settings.State.Code && RetentionStateChange.LetsRecordsGo(target.Settings))
+            await RetentionStateChange.KeepAsync(
                 _dbContext, jurisdictionId, agencyId, userId, target.Settings, state, imported: true, cancellationToken);
         await ApplyDelayedAsync(changes, state, jurisdictionId, agencyId, userId, cancellationToken);
         changes.RemoveAll(r => SettingsCatalog.Get(r.Key).Loosening is not null);

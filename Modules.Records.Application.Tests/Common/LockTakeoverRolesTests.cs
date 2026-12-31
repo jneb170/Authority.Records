@@ -51,7 +51,8 @@ public sealed class LockTakeoverRolesTests
     public void TheDefaultReadOnlyRolesDoNotEditRecords()
     {
         Assert.Equal(
-            [RoleNames.Command, RoleNames.Dispatcher, RoleNames.EvidenceTechnician, RoleNames.Analyst, RoleNames.Auditor, RoleNames.CustodianOfRecords],
+            [RoleNames.Command, RoleNames.Dispatcher, RoleNames.EvidenceTechnician, RoleNames.Analyst, RoleNames.Auditor, RoleNames.CustodianOfRecords,
+                RoleNames.RecordsManagementOfficer],
             LockTakeoverRoles.NotEditingRecords(RoleNames.Agency, new Infrastructure.DefaultAgencyRoles(), Guid.NewGuid()));
     }
 

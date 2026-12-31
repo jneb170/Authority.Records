@@ -13,6 +13,7 @@ internal static class RestrictedAccessTexts
     private const string CourtOrders = "Court orders";
     private const string Evidence = "Evidence custody";
     private const string Release = "Release copies";
+    private const string Retention = "Destroying old records";
 
     private static readonly IReadOnlyDictionary<string, (string Category, string Text)> Texts =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
@@ -34,6 +35,9 @@ internal static class RestrictedAccessTexts
             [Permissions.CourtOrderWrite] = (CourtOrders, "Logs court orders and decides which records each covers."),
             [Permissions.CourtOrderConfirm] = (CourtOrders, "Confirms, as the second person, the records a court order covers."),
             [Permissions.CourtOrderCarryOut] = (CourtOrders, "Carries out a court order; records it removes cannot be brought back."),
+            [Permissions.RetentionApprove] = (Retention,
+                "Sets how long records are kept and approves the destruction of those whose time has passed, a duty kept apart from proposing it."),
+            [Permissions.RetentionCarryOut] = (Retention, "Carries out an approved destruction; records it removes cannot be brought back."),
             [Permissions.ReportsOfficer] = ("Officers' figures", "Opens figures for each officer or investigator, which are personnel information."),
             [Permissions.ReportsPublic] = ("Public outputs", "Issues the media blotter and public statistics, which cannot be recalled."),
             [Permissions.EvidenceCustody] = (Evidence, "Handles evidence as its custodian, a duty kept apart from managing users."),

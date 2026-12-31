@@ -715,7 +715,7 @@ public sealed class DemoVisitTests
     {
         foreach (var role in DemoVisitorRoles.All.Select(r => r.ProductRole).OfType<string>())
         {
-            Assert.DoesNotContain(role, new[] { RoleNames.Admin, RoleNames.Super, RoleNames.CustodianOfRecords, RoleNames.Auditor });
+            Assert.DoesNotContain(role, new[] { RoleNames.Admin, RoleNames.Super, RoleNames.CustodianOfRecords, RoleNames.RecordsManagementOfficer, RoleNames.Auditor });
             Assert.Empty(RolePermissions.For(role).Intersect([Permissions.AdminUsers, Permissions.AdminRoles, Permissions.AdminConfig,
                 Permissions.AdminAgencies, Permissions.AdminMaintenance, Permissions.AuditRead, Permissions.AuditManage]));
         }

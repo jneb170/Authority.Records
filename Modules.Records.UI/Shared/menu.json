@@ -619,6 +619,7 @@
       "/app/names/duplicates"
     ],
     "CustodianOfRecords": [],
+    "RecordsManagementOfficer": [],
     "EvidenceTechnician": [
       "/app/evidence",
       "/app/property",

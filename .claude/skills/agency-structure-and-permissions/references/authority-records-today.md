@@ -73,6 +73,10 @@ Supervisor and Admin read and log, Command reads; prepare and issue are restrict
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
 module `court-orders`; Records holds all four and nobody else does, the administrator included: all four are
 restricted access, because the register names people a court has ordered the agency to forget or to shield),
+`retention.read`, `.hold`, `.write`, `.approve` and `.carry-out` for the records schedule (1.20R PR 2, module `retention`,
+switchable; approve and carry-out are restricted access; Records holds all but approve, the records management officer
+read, hold and approve, Admin read, hold and write, Command and Supervisor read and hold; the schedule's settings take
+`retention.approve` beside `admin.config`),
 `nibrs.report` (record the state's acceptance or deletion of a NIBRS report, the work queue) and `nibrs.submit` (the
 monthly NIBRS submission: prepare, download, send, load the state's responses; 1.15 PR 3; restricted access and
 agency-wide only, since the file carries every reported record's data whoever may open it; held by Records and the
@@ -116,7 +120,8 @@ audit log only, and evidence audits since 1.11; the evidence technician is the e
 restricted-access ones and the officer's `evidence.read@own`). The custodian of records (3.3 D18) holds
 `restricted.sealed` and the four `court-order.*` and reads no record type by itself, so it is given beside another role; it has
 no members by default, and no other role can hold `restricted.sealed` (`RolePermissions.HeldOnlyBy`: refused on every write of a
-role, dropped from a stored one). An agency that had data before PR 6 keeps each of
+role, dropped from a stored one). Since 1.20R PR 2 there is a fifteenth, RecordsManagementOfficer ("Records management officer": `retention.read`,
+`retention.hold` and `retention.approve`), which reads no record type by itself either and has no members by default. An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
 agency-wide) together with its current default, and the role's screen shows it as changed until it is reset. A permission is

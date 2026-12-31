@@ -30,8 +30,9 @@ export const placesOfRole: Readonly<Record<string, readonly string[]>> = {
   InvestigationsSupervisor: ['/cases', '/incidents', '/arrests', '/names', '/warrants', '/reports'],
   Records: recordsUnit,
   RecordsSupervisor: recordsUnit,
-  // Held beside a role that reads records, normally Records: its own work has no entry in the menu.
+  // Each held beside a role that reads records, normally Records: its own work has no entry in the menu.
   CustodianOfRecords: [],
+  RecordsManagementOfficer: [],
   EvidenceTechnician: ['/evidence', '/property', '/incidents', '/names'],
   Command: ['/reports', '/analytics', '/reports/public', '/incidents', '/cases'],
   Analyst: ['/reports', '/analytics', '/incidents', '/calls', '/field-contacts', '/admin/areas'],

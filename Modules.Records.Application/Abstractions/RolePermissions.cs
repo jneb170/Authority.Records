@@ -109,6 +109,12 @@ public static partial class RolePermissions
     /// <summary>Reviewing field contacts, and deleting those entered in error (roadmap 1.17, D10, D11).</summary>
     private static readonly string[] FieldContactOversight = [Permissions.FieldContactReview, Permissions.FieldContactDelete];
 
+    /// <summary>
+    /// Seeing where a record stands on the retention schedule and holding it (roadmap 1.20R, D24): whoever may know of a claim, a request or
+    /// an inquiry that must keep a record.
+    /// </summary>
+    private static readonly string[] RetentionHolding = [Permissions.RetentionRead, Permissions.RetentionHold];
+
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
@@ -140,6 +146,9 @@ public static partial class RolePermissions
         Permissions.RestrictedJuvenile, Permissions.RestrictedNondisclosure,
         // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
         Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
+        // The records unit proposes a scheduled destruction and carries it out (roadmap 1.20R, D24); the records management officer, a
+        // person the agency names, approves it.
+        .. RetentionHolding, Permissions.RetentionWrite, Permissions.RetentionCarryOut,
         .. ReportBuilding,
         // Records staff take evidence in as officers do; the custodian is the evidence technician (roadmap 1.11; the owner's
         // decision 8 of 6 December 2026 made Records the custodian only until 1.3 PR 6 added that role).
@@ -171,6 +180,8 @@ public static partial class RolePermissions
                 // The interface engine (roadmap 1G.0, D35): set-up, activation, keys, replay and content are the
                 // administrator's; a call's remarks are restricted access.
                 .. InterfaceAdministration,
+                // Records retention (roadmap 1.20R, D24): approving and carrying out a destruction are restricted access.
+                .. RetentionHolding, Permissions.RetentionWrite,
                 .. FieldContactWork, .. FieldContactOversight, Permissions.FieldContactManage]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
@@ -184,7 +195,7 @@ public static partial class RolePermissions
                 // Oversight of the property room (roadmap 1.11, D23): holds, approving dispositions, and audits.
                 .. EvidenceOversight, Permissions.EvidenceAudit,
                 // The interface engine (roadmap 1G.0, D35): connections, the monitor and what left the agency, and the calls.
-                .. InterfaceOversight, Permissions.CallRead, Permissions.FieldContactRead]),
+                .. InterfaceOversight, Permissions.CallRead, Permissions.FieldContactRead, .. RetentionHolding]),
             // Cases are screened, assigned and supervised by the investigations supervisor (PR 6): a patrol supervisor works
             // the cases they are assigned to.
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
@@ -198,6 +209,7 @@ public static partial class RolePermissions
                 .. EvidenceIntake, .. EvidenceOversight,
                 // The interface engine (roadmap 1G.0, D35): the review queue, and the calls with their remarks.
                 Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks,
+                .. RetentionHolding,
                 .. FieldContactWork, .. FieldContactOversight]),
             // The calls for service (roadmap 1G.0, D35): an officer starts a report from one; an investigator reads its remarks.
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake, Permissions.CallRead, .. FieldContactWork]),
@@ -242,6 +254,9 @@ public static partial class RolePermissions
             // record type's read: a custodian holds a role that reads records as well, normally Records.
             [RoleNames.CustodianOfRecords] = Set(Permissions.RestrictedSealed,
                 Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut),
+            // The records management officer (roadmap 1.20R, D24): decides how long records are kept and approves a destruction, which the
+            // records unit proposes and carries out. No record type's read and no settings: the officer holds a role with those as well.
+            [RoleNames.RecordsManagementOfficer] = Set([.. RetentionHolding, Permissions.RetentionApprove]),
         };
 
     /// <summary>
@@ -348,6 +363,10 @@ public static partial class RolePermissions
         Permissions.CourtOrderWrite,
         Permissions.CourtOrderConfirm,
         Permissions.CourtOrderCarryOut,
+        // Records retention (roadmap 1.20R, D24): what may be destroyed is decided by the person the agency named, and carried out by the
+        // records unit, so whoever creates accounts can do neither.
+        Permissions.RetentionApprove,
+        Permissions.RetentionCarryOut,
         // Reports (roadmap 1.21, D27): figures per officer or investigator are personnel information, and a public
         // output, once issued, has left the agency and cannot be recalled.
         Permissions.ReportsOfficer,
