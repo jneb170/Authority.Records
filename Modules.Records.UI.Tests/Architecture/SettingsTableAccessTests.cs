@@ -32,7 +32,6 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "Writes: imports a configuration.",
         ["Modules.Records.Application/Configurations/Setup/AgencyDefaults.cs"] = "Writes: a new agency's missing rows.",
         ["Modules.Records.Application/Configurations/Settings/SettingWaits.cs"] = "Writes: a setting whose loosening waits, and the change that waits.",
-        ["Modules.Records.Application/Evidence/EvidenceStateChange.cs"] = "Writes: the states whose evidence rules outlast the agency's leaving them.",
         ["Modules.Records.Application/Interfaces/Connections/InterfaceSecondPersonRequests.cs"] =
             "Writes: a second person ends the agency's requirement of one for its interfaces; the proposal is on the row.",
 
@@ -202,6 +201,8 @@ public sealed partial class SettingsTableAccessTests
             "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
         ["Modules.Records.Application/Geofile/AreaLayerRequests.cs"] =
             "Asks the same: every boundary file would be far from the middle of the country.",
+        ["Modules.Records.Application/Retention/RetentionStateChange.cs"] =
+            "Asks whether the agency wrote a rule that lets records go: the value in use hides one that its present state overrules.",
     };
 
     [Fact]

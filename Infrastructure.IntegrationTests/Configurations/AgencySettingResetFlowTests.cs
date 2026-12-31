@@ -97,11 +97,16 @@ public sealed class AgencySettingResetFlowTests : IDisposable
         // without the sealed-warrant permission see of sealed warrants (roadmap 1.16) is changed only by one who holds
         // it, the court order register's two-person rule (roadmap 1.20) only by one who may confirm in it, and the
         // public outputs' settings (roadmap 1.21, D40 and D41: the two-person rule, who prepares, and whether public
-        // statistics count restricted records) only by one who may prepare and issue them.
+        // statistics count restricted records) only by one who may prepare and issue them. The records schedule (roadmap
+        // 1.20R, D6) is changed only by one who may approve destroying what it lets go.
         string[] stricter =
         [
             ConfigurationKeys.SealedWarrantNotice, ConfigurationKeys.CourtOrderConfirmation, ConfigurationKeys.PublicOutputIssueSeparation,
             ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords,
+            ConfigurationKeys.RecordsRetentionRulesIncidents, ConfigurationKeys.RecordsRetentionRulesArrests,
+            ConfigurationKeys.RecordsRetentionRulesCitations, ConfigurationKeys.RecordsRetentionRulesOther,
+            ConfigurationKeys.RetentionOffenseBands, ConfigurationKeys.RetentionApproval, ConfigurationKeys.RetentionReviewDays,
+            ConfigurationKeys.RetentionHoldReviewMonths,
         ];
         Assert.All(settings.Values.Where(s => !stricter.Contains(s.Key)), s => Assert.True(s.CanChange));
         Assert.All(stricter, key => Assert.False(settings[key].CanChange));

@@ -328,6 +328,16 @@ internal static class EvidenceHoldFacts
             (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.CoversFilingsUntilUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
     }
 
+    /// <summary>
+    /// Whether any of these reports leads to a prosecution nobody recorded as concluded, by the rules above, for the retention of the reports
+    /// themselves (roadmap 1.20R, D12). Decided from every record, whoever asks.
+    /// </summary>
+    internal static async Task<bool> AnyProsecutionPendingAsync(IApplicationDbContext db,
+        IReadOnlyCollection<Guid> incidentIds, IReadOnlyCollection<Guid> arrestIds, IReadOnlyCollection<Guid> citationIds, CancellationToken cancellationToken) =>
+        await PendingArrests(db).AnyAsync(a => arrestIds.Contains(a.Id), cancellationToken)
+        || await PendingCitations(db).AnyAsync(c => citationIds.Contains(c.Id), cancellationToken)
+        || await PendingFilings(db).AnyAsync(f => incidentIds.Contains(f.IncidentId), cancellationToken);
+
     /// <summary>The agency's entries of property on its reports, in any role; one taken off its report is deleted.</summary>
     internal static IQueryable<PropertyInvolvement> Listed(IApplicationDbContext db) =>
         db.PropertyInvolvements.AsNoTracking().Where(p => !p.IsDeleted && p.AgencyId == db.Access.AgencyId);

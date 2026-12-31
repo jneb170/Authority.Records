@@ -48,6 +48,7 @@ public static class ModuleCatalog
     public const string Audit = "audit";
     public const string Release = "release";
     public const string CourtOrders = "court-orders";
+    public const string Retention = "retention";
     public const string Reports = "reports";
     public const string Interfaces = "interfaces";
     public const string FieldContacts = "field-contacts";
@@ -81,6 +82,8 @@ public static class ModuleCatalog
         new(Release, "Records release", ["release"], Switchable: true, [], "Public information requests, their deadlines and redacted release copies."),
         // Not switchable: the queue carries statutory dates, and an order's effect never depends on a module being on.
         new(CourtOrders, "Court orders", ["court-order"], Switchable: false, [], "Expunction, nondisclosure and sealing orders the agency received, the records each covers and what was done."),
+        // Roadmap 1.20R (D24). Switched off, nobody can see, propose, approve or carry out anything of it, so every record is kept.
+        new(Retention, "Records retention", ["retention"], Switchable: true, [], "How long the agency keeps its records, holds on them, and their scheduled destruction."),
         // Roadmap 1.21 and 1.28 (D27). Depends on no module: a report over a switched-off module's records leaves that part out.
         new(Reports, "Reports and statistics", ["reports"], Switchable: true, [], "Standard reports, the analytics page, custom reports, and the media blotter and public statistics."),
         // Roadmap 1G.0 (D35). Switchable, depending on none: what other systems sent is accepted through the records' own

@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 51-319 | `CreateFromDomainEvent` (51), `ScrubTypedTextPayload` (177) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 52-336 | `CreateFromDomainEvent` (52), `ScrubTypedTextPayload` (178) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-129 | `MaskProperties` (94) | What a row's payload keeps of its event: identifiers masked by name, the few kept on purpose, and what is said to have been given alone (`Withheld`). |
 | `Audit/AuditRecordStamp.cs` | 27-165 | `ApplyAsync` (40), `MarkSealedAsync` (143) | Stamps `RestrictedRecordId`, and marks a list's or an export's row with the sealed records it held; the viewer withholds by both. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
@@ -70,9 +70,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-425 | `AuditRead` (344), `AuditManage` (351), `All` (386), `Retired` (421) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-441 | `AuditRead` (359), `AuditManage` (366), `All` (401), `Retired` (437) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-231 | `AllowedFor` (158), `Grant` (186) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-437 | `RestrictedAccess` (319), `For` (371), `ScopeFor` (379), `LockedFor` (383) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-456 | `RestrictedAccess` (334), `For` (390), `ScopeFor` (398), `LockedFor` (402) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 17-74 | `Handle` (32) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density, shortcuts, starting screen and lists (`OwnAccountRequestAttribute`, roadmap 3.11). First of all, a call with an outside system's key sends only what is marked `InterfaceCallerRequestAttribute`, and nobody else sends that (1G.0 PR 3). |

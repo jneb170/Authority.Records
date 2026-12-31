@@ -49,7 +49,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/NibrsReportState.cs` | 17-370 | `RecordAcceptance` (104), `RecordDeletion` (245), `ApplyCurrent` (294), `WithoutArresteeDetail` (348) | One agency-owned row per accepted report; writes only itself. |
 | `Entities/NibrsSubmission.cs` | 26-619 | `IncludedReports` (77), `AddItem` (182), `MarkPrepared` (219), `RecordSent` (317), `RecordOutcome` (461), `EnsureLinesFit` (565) | A month's batch, with the clerk's additions kept (1.15 PR 4b); transitions in the comment at 11-25. |
 | `Entities/NibrsSubmission.cs` | 623-941 | `NibrsSubmissionItem`, `Held` (647), `HeldRules` (649), `NibrsSubmissionEntry` (915) | An item: written with lines, or held with reasons and no line. |
-| `Common/AgencyStates.cs` | 52-117 | `StateProfile`, `HasTexasNibrsAddendum` (100), `NibrsSubmissionFormat` (106), `DefaultNibrsDrugPriority` (116) | The state switch. Settings: `NibrsSettings`, keys in `ConfigurationKeys` (`Modules.Records.Domain/Common/ConfigurationKeys.cs`, the `Nibrs` ones), declared in `SettingsCatalog`. |
+| `Common/AgencyStates.cs` | 53-118 | `StateProfile`, `HasTexasNibrsAddendum` (101), `NibrsSubmissionFormat` (107), `DefaultNibrsDrugPriority` (117) | The state switch. Settings: `NibrsSettings`, keys in `ConfigurationKeys` (`Modules.Records.Domain/Common/ConfigurationKeys.cs`, the `Nibrs` ones), declared in `SettingsCatalog`. |
 
 Under `Modules.Records.Application/`:
 
@@ -80,7 +80,7 @@ Under `Modules.Records.Application/`:
 | `Nibrs/Submissions/GetNibrsSubmissionResultsQuery.cs` | 34-133 | `GetNibrsSubmissionResultsQuery`, `NibrsSubmissionResultsDto` (45), `GetNibrsSubmissionResultsHandler` (82), `EnsureListNamesFit` (126) | The response lines matched to no item (1.15 PR 6a): `nibrs.submit`, a list naming what the response's download names for those lines, refused past `MaxListSubjects`. |
 | `Nibrs/Submissions/NibrsSubmissionOutcomes.cs` | 34-255 | `RecordAcceptanceAsync` (42), `RecordReplacementReportAcceptedAsync` (61), `RecordDeletionAsync` (109), `RecordStateCopyAsync` (129), `NibrsReportStateWrite` (252) | **D14 on the report state**, for 5b's outcomes by hand and 5c's responses: the report as the file held it, then the current one applied (system mode); a delete (an accepted one, or a rejected replacement's D half only); a rejected replacement's report half; a copy; idempotent (D16); then `MarkReportStateUpdated`. |
 | `Nibrs/Arrestees/NibrsArresteeViews.cs` | 99-179 | `CanOpen` (102), `Redact` (137), `Neutral` (170) | An arrestee the reader may not open: sequence number only. |
-| `Abstractions/Permissions.cs` | 219-233 | `NibrsReport` (225), `NibrsSubmit` (233) | `nibrs.submit` is restricted access, agency-wide only. |
+| `Abstractions/Permissions.cs` | 234-248 | `NibrsReport` (240), `NibrsSubmit` (248) | `nibrs.submit` is restricted access, agency-wide only. |
 
 Report rows are filtered by `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs:389-421` (`WhereVisibleTo`, `NibrsReportState`).
 

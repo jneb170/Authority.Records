@@ -325,6 +325,7 @@ public static class RecordsApi
         api.MapPublicOutputApi();
         api.MapReleaseApi();
         api.MapCourtOrderApi();
+        api.MapRetentionApi();
         api.MapAuditApi();
         api.MapSearchApi();
         api.MapInterfaceApi();
