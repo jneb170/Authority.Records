@@ -55,6 +55,14 @@ public sealed class SetupStructureRulesTests
         Assert.Equal("Roles[0].Role", Assert.Single(RoleRefusals([null!])).Field);
     }
 
+    [Fact]
+    public void A_list_longer_than_the_default_roles_gets_one_answer()
+    {
+        Assert.Empty(RoleRefusals([.. RoleNames.Agency.Select(role => new SetupRole(role))]));
+        var (field, message) = Assert.Single(RoleRefusals([.. Enumerable.Repeat(new SetupRole("Reserve", Retire: true), RoleNames.Agency.Count + 1)]));
+        Assert.Equal(("Roles", $"Setup names each of the {RoleNames.Agency.Count} default roles at most once."), (field, message));
+    }
+
     [Theory]
     [InlineData("A")]
     [InlineData("Super")]

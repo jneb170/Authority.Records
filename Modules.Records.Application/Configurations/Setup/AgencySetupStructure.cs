@@ -156,6 +156,14 @@ internal static class SetupStructureRules
 
     private static IEnumerable<ValidationFailure> Roles(IReadOnlyList<SetupRole> roles)
     {
+        // More entries than there are roles name one twice: one answer, not one for each entry of a list of any length.
+        if (roles.Count > RoleNames.Agency.Count)
+        {
+            yield return new ValidationFailure(nameof(SetUpAgencyCommand.Roles),
+                $"Setup names each of the {RoleNames.Agency.Count} default roles at most once.");
+            yield break;
+        }
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < roles.Count; i++)
@@ -226,7 +234,8 @@ internal static class SetupStructureRules
     /// </summary>
     private static IEnumerable<ValidationFailure> Administrator(SetUpAgencyCommand command)
     {
-        if (command.Administrator is not { Roles: { } given })
+        // A list too long to be right is refused as one (Roles), and not read here.
+        if (command.Administrator is not { Roles: { } given } || command.Roles is { Count: var count } && count > RoleNames.Agency.Count)
             yield break;
         var retired = (command.Roles ?? []).Where(r => r is { Retire: true } && r.Role != RoleNames.Admin && given.Contains(r.Role, StringComparer.Ordinal))
             .Select(r => AgencySetupStructure.NameOf(r) ?? RoleNames.DisplayName(r.Role))
