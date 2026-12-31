@@ -188,7 +188,7 @@ internal static class RecordValueCapture
 
     private sealed record Row(
         string Entity, string Id, string Root, IReadOnlyList<string> Of, string Act, IReadOnlyList<Field> Fields, IReadOnlyList<Guid> AggregateIds, Guid? AgencyId,
-        IReadOnlyList<string> From, bool IsSetting)
+        IReadOnlyList<string> From, IReadOnlyList<Guid> About, bool IsSetting)
     {
         /// <summary>The list it is one of: two rows of one place can be the same part, taken out and put back.</summary>
         public string Place => $"{Root}/{Entity}";
@@ -207,7 +207,7 @@ internal static class RecordValueCapture
             var fields = before.Keys.Union(after.Keys)
                 .Select(name => new Field(name, before.GetValueOrDefault(name)?.Old, after.GetValueOrDefault(name)?.New))
                 .Where(f => !JsonNode.DeepEquals(f.Old, f.New)).ToList();
-            return added with { Act = Changed, Fields = fields };
+            return added with { Act = Changed, Fields = fields, About = [.. About.Union(added.About)] };
         }
 
         public Change Listed()
@@ -219,6 +219,8 @@ internal static class RecordValueCapture
             json["Act"] = Act;
             if (From.Count > 0)
                 json["From"] = new JsonArray([.. From.Select(o => (JsonNode?)o)]);
+            if (About.Count > 0)
+                json["About"] = new JsonArray([.. About.Select(o => (JsonNode?)o.ToString("D"))]);
             json["Fields"] = new JsonArray([.. Fields.Select(f => (JsonNode?)f.Listed(Act))]);
             return new Change(AggregateIds, AgencyId, IsSetting, Entity, Of.Count > 0 ? Of[0] : Root, json);
         }
@@ -263,7 +265,27 @@ internal static class RecordValueCapture
             owners.Count > 0 ? [.. owners.Select(o => $"{o.Type}:{o.Id}")] : [self],
             act, fields,
             [.. new[] { Guid.TryParse(rootId, out var id) ? id : Guid.Empty }.Concat(owners.Select(o => o.Id)).Where(i => i != Guid.Empty).Distinct()],
-            AgencyOf(root), [.. ReportsBehind(entry).Distinct()], rule.Class == AuditValueClass.Setting);
+            AgencyOf(root), [.. ReportsBehind(entry).Distinct()],
+            [.. (part ? PeopleOn(entry) : []).Concat(entry != root && rule.Class == AuditValueClass.Part ? PeopleOn(root) : []).Distinct()
+                .Where(id => !owners.Exists(o => o.Id == id))],
+            rule.Class == AuditValueClass.Setting);
+    }
+
+    /// <summary>
+    /// The person a part of a report is about (somebody on it, a victim of an offense), before and after, by their name record or their line on the report.
+    /// It is never shown: a report's readers are not all told of everybody on it, and the change of an injury alone names nobody.
+    /// </summary>
+    private static IEnumerable<Guid> PeopleOn(EntityEntry entry)
+    {
+        foreach (var name in new[] { "NameId", "InvolvementId" })
+        {
+            if (entry.Metadata.FindProperty(name) is not { } property || AuditFieldRules.RuleOf(entry.Metadata.ClrType, name, property.ClrType).Form != AuditFieldForm.Key)
+                continue;
+            if (entry.Property(property).CurrentValue is Guid now && now != Guid.Empty)
+                yield return now;
+            if (entry.State != EntityState.Added && entry.Property(property).OriginalValue is Guid before && before != Guid.Empty)
+                yield return before;
+        }
     }
 
     /// <summary>

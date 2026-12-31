@@ -838,6 +838,19 @@ internal static class AuditLogQueryExecutor
                 Candidate(row.Id, id);
             byValuesAlone[row.Id] = inValues;
         }
+        // Somebody on a report whose name record is closed to the reader is not among its people for them: a value that names their line names them.
+        if (byValuesAlone.Count > 0)
+        {
+            var inAnyValues = byValuesAlone.Values.SelectMany(ids => ids).ToHashSet();
+            var people = (await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(i => inAnyValues.Contains(i.Id)).Select(i => new { i.Id, i.NameId }).ToListAsync(cancellationToken)).ToDictionary(i => i.Id, i => i.NameId);
+            foreach (var (rowId, ids) in byValuesAlone)
+                foreach (var nameId in ids.Where(people.ContainsKey).Select(id => people[id]).Where(id => !recordOf[rowId].Contains(id)).ToList())
+                {
+                    Candidate(rowId, nameId);
+                    ids.Add(nameId);
+                }
+        }
         var byNumber = new List<AuditLogReadModel>();
         var parts = new List<AuditLogReadModel>();
         foreach (var row in rows)

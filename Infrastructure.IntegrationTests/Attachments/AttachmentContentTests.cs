@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
@@ -150,10 +151,10 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
         Assert.Equal($"{file.Reference}-{recordNumber}.pdf", download.FileName);
         Assert.Equal(TestUploads.Pdf(), await ReadAllAsync(download));
 
-        // Neither the original name nor the title is written to any row (D22).
+        // Neither the original name nor the title is written to any row (D22), but among the values of the file's own change (1.4, "Old and new values").
         await using var db = CreateDb();
-        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Message + a.Payload).ToListAsync();
-        Assert.DoesNotContain(rows, row => row.Contains("Alma", StringComparison.Ordinal));
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => new { a.Message, a.Payload }).ToListAsync();
+        Assert.DoesNotContain(rows, row => (row.Message + AuditLogValues.WithoutValues(row.Payload)).Contains("Alma", StringComparison.Ordinal));
     }
 
     [Fact]
