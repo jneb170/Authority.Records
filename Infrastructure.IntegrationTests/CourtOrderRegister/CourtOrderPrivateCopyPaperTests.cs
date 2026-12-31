@@ -8,6 +8,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Picklists.Commands.UpdatePicklistItem;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -524,9 +525,12 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
         Assert.Contains("Person: Quillfeather, Marlowe Ray", Lines(await PaperAsync(orderId, r.ArrestId)));
     }
 
-    /// <summary>An agency's own word for a role can say whose relative somebody is, and so that a child is on the report. The roles every agency starts with say no such thing.</summary>
+    /// <summary>
+    /// An agency's own word for a role can say whose relative somebody is, and so that a child is on the report: the word for a role that it added, and its word for one that
+    /// every agency starts with and that it renamed. The built-in words say no such thing.
+    /// </summary>
     [Fact]
-    public async Task A_role_that_the_agency_added_is_not_named()
+    public async Task A_role_is_never_named_by_the_agencys_own_word()
     {
         var r = await SceneAsync();
         await PutOnReportAsync(r.IncidentId, r.NameId, "Suspect");
@@ -542,13 +546,19 @@ public sealed class CourtOrderPrivateCopyPaperTests : CourtOrderPrivateCopyHarne
             foreach (var (role, added) in new[] { ("Runaway", "Foster parent"), ("Passenger", "Next of kin") })
                 await db.PicklistItems.Where(p => p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == role)
                     .ExecuteUpdateAsync(s => s.SetProperty(p => p.Value, added.Replace(" ", "")).SetProperty(p => p.Label, added));
+        await using (var db = CreateDb())
+        {
+            var driver = await db.PicklistItems.Where(p => p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Driver").Select(p => p.Id).SingleAsync();
+            await Send(new UpdatePicklistItemCommand(driver, "Grandparent", SortOrder: 1));
+        }
 
         var paper = Lines(await PaperAsync(await ReadyAsync(r.NameId, (CourtOrders.IncidentRecord, r.IncidentId)), r.IncidentId));
 
         Assert.Equal(
             ["| Driver | Vexley, Orson", "| Person | Jordan Pine", "| Person | Vexley, Orson", "| Suspect | Quillfeather, Marlowe", "| Victim | Jordan Pine"],
             paper.SkipWhile(l => l != "# Persons").Skip(2).TakeWhile(l => l.StartsWith("| ", StringComparison.Ordinal)));
-        Assert.DoesNotContain(paper, l => l.Contains("Foster", StringComparison.OrdinalIgnoreCase) || l.Contains("Next of kin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(paper, l => l.Contains("Foster", StringComparison.OrdinalIgnoreCase) || l.Contains("Next of kin", StringComparison.OrdinalIgnoreCase)
+            || l.Contains("Grandparent", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

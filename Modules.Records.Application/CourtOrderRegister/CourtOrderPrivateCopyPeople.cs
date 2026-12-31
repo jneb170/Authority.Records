@@ -193,11 +193,12 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         var roleIds = entries.Select(x => x.RoleId).Distinct().ToList();
         // Reference data: a deleted role still says which it was.
         var roles = await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => roleIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.Value, x.Label }).ToDictionaryAsync(x => x.Id, cancellationToken);
+            .Select(x => new { x.Id, x.Value }).ToDictionaryAsync(x => x.Id, cancellationToken);
         string? RoleOf(Guid roleId) => roles.GetValueOrDefault(roleId)?.Value;
-        // What an agency calls a role it added can say whose relative somebody is ("Foster parent"), and so that a child is on the report.
-        var known = PicklistDefaults.For(PicklistTypes.NameInvolvementRole, settings.State).Select(x => x.Value).ToHashSet(StringComparer.Ordinal);
-        string LabelOf(Guid roleId) => roles.GetValueOrDefault(roleId) is { } role && known.Contains(role.Value) ? role.Label : AnyRoleLabel;
+        // What an agency calls a role can say whose relative somebody is ("Foster parent"), and so that a child is on the report: one that it added, and one of the built-in
+        // ones that it renamed. So the built-in word is printed, and never the agency's.
+        var builtIn = PicklistDefaults.For(PicklistTypes.NameInvolvementRole, settings.State).ToDictionary(x => x.Value, x => x.Label, StringComparer.Ordinal);
+        string LabelOf(Guid roleId) => builtIn.GetValueOrDefault(RoleOf(roleId) ?? string.Empty) ?? AnyRoleLabel;
 
         var reportIds = records.Reports.Keys.ToList();
         var arrestIds = records.Arrests.Keys.ToList();
