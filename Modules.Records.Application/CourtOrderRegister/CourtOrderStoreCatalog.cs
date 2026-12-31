@@ -228,7 +228,7 @@ public static class CourtOrderStoreCatalog
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
         // that is gone, or that a removed record was a juvenile's. A case carries one mark, that it is held (D29); a name that one,
-        // or the one that keeps it closed when the field contact that closed it was disposed of (1.17, D20).
+        // or the one that keeps it closed when the field contact that closed it was disposed of (1.17, D20) or an order destroyed the record that did (1.20 PR 7b-4).
         Row("RestrictedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", [.. Reports, "Cases", Names]),
         Row("RecordAccessGrants", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Reports),
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.

@@ -48,6 +48,13 @@ public static class CourtOrderStoreRules
     /// <summary>The table of the marks records carry (<see cref="Domain.Entities.RestrictedRecord"/>).</summary>
     public const string RestrictionMarks = "RestrictedRecords";
 
+    /// <summary>
+    /// Of a name record, the rows that say for whom it is closed, by the mark it keeps from a record that is gone (<see cref="Domain.Entities.RestrictedRecord.NameStillClosed"/>)
+    /// or by the records it is on. They go with the name record, and no order counts them as found: whoever prints the certificate reads the name as any other once a
+    /// live record opens it, and the count would tell them that a closed one stands behind it (PR 7b-4).
+    /// </summary>
+    public static bool SaysForWhomANameIsClosed(string table) => table is RestrictionMarks or "JuvenileOnlyNameRecords";
+
     /// <summary>The table of the name records: one stays in use when a record it is on is sealed, less what a custodian decided it does not keep (B7).</summary>
     public const string NamesOfSealedRecords = "Names";
 

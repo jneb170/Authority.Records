@@ -97,20 +97,33 @@ public sealed class CourtOrderRetainedRemovalRestoreTests : CourtOrderEndingHarn
         return (line.EndedAs, line.KeepsClosed);
     }
 
-    /// <summary>An order that never touched a record kept closed at the time is anybody's who reads the register, as it was.</summary>
+    public enum KeptClosed
+    {
+        Never,
+        UntilItsLineEnded,
+        UntilThisOrder,
+    }
+
+    /// <summary>
+    /// An order that was not logged from the line is anybody's who reads the register, as it was: also one that removed a record while an earlier order kept it closed.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_ordinary_order_written_again_is_found_as_any(bool wasKeptClosedOnce)
+    [InlineData(KeptClosed.Never)]
+    [InlineData(KeptClosed.UntilItsLineEnded)]
+    [InlineData(KeptClosed.UntilThisOrder)]
+    public async Task An_ordinary_order_written_again_is_found_as_any(KeptClosed was)
     {
         var (removed, kept) = await TwoArrestsAsync();
         Guid later;
-        if (wasKeptClosedOnce)
+        if (was != KeptClosed.Never)
         {
             var order = await ConfirmedRetainingAsync(removed, kept);
             await CarryOutAsync(order.OrderId);
-            await AskEndAsync(order);
-            await ConfirmEndAsync(order);
+            if (was == KeptClosed.UntilItsLineEnded)
+            {
+                await AskEndAsync(order);
+                await ConfirmEndAsync(order);
+            }
             BackUp();
             later = await LogAsync(ofLine: null);
             await ScopedAsync(later, kept.ArrestId);
@@ -131,6 +144,47 @@ public sealed class CourtOrderRetainedRemovalRestoreTests : CourtOrderEndingHarn
         await IsGoneAsync(kept.ArrestId);
         Assert.Null((await OrderInDbAsync(later)).OfRetainedLineId);
         Assert.True(await ClerkFindsAsync(later));
+    }
+
+    /// <summary>
+    /// Another order destroyed the record first, so the one logged from the line ended with no record, or with another one alone. What it removed does not say what it
+    /// was of: the journal does, and it stays the custodians' alone.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_order_that_did_not_remove_the_record_itself_stays_the_custodians_alone(bool removesAnother)
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        var order = await ConfirmedRetainingAsync(removed, kept);
+        await CarryOutAsync(order.OrderId);
+        var other = await QuietArrestAsync("AR-26-OTHER", "Harrowgate", "Linus");
+        BackUp();
+        var later = await LogAsync(order.LineId);
+        await DestroyedAsync(kept.ArrestId);
+        if (removesAnother)
+        {
+            await ScopedAsync(later, other.ArrestId);
+            await CarryOutAsync(later);
+        }
+        else
+        {
+            await Send(new ProposeCourtOrderCloseCommand(later, null, CourtOrders.NoRecords, "Another order removed it."));
+            var asker = Acting;
+            ActAs(Supervisor, AgencyA);
+            await Send(new ConfirmCourtOrderCloseCommand(later, CourtOrders.NoRecords, await VersionAsync(later)));
+            ActAs(asker.UserId, asker.AgencyId);
+        }
+        await EndAsync(later);
+        Assert.True((await OrderInDbAsync(later)).IsReduced);
+        Assert.False(await ClerkFindsAsync(later));
+
+        await RestoreAsync();
+        await CheckAsync();
+        await CheckAsync();
+
+        Assert.Equal(order.LineId, (await OrderInDbAsync(later)).OfRetainedLineId);
+        Assert.False(await ClerkFindsAsync(later));
     }
 
     /// <summary>

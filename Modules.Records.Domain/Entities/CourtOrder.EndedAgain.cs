@@ -135,7 +135,7 @@ public sealed partial class CourtOrder
     /// </param>
     /// <param name="carriedOutAtUtc">When the journal says that it was carried out; null for one that found no records, or was withdrawn.</param>
     /// <param name="ofRetainedLineId">
-    /// The line of another order that the journal says kept one of the removed records closed until then (<see cref="OfRetainedLineId"/>), or null.
+    /// The line of another order from which the journal says this one was logged, to destroy a record kept closed (<see cref="OfRetainedLineId"/>), or null.
     /// </param>
     public static CourtOrder WriteEndedAgain(
         Guid id, Guid jurisdictionId, Guid agencyId, int year, long number, CourtOrderKind kind, IReadOnlyCollection<CourtOrderMarkedLine> lines,

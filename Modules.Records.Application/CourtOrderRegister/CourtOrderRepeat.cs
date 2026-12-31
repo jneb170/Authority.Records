@@ -132,7 +132,7 @@ public sealed class CourtOrderRepeat
     /// Writes an order that had ended again that the backup does not have (PR 10b, <see cref="CourtOrder.WriteEndedAgain"/>). It keeps its number unless another
     /// order was given that one since. The caller saves.
     /// </summary>
-    /// <param name="ofRetainedLineId">The line of an earlier order that kept a record closed which this one removed (PR 7b-4): custodians alone find it.</param>
+    /// <param name="ofRetainedLineId">The line of an earlier order from which this one was logged, to destroy a record kept closed (PR 7b-4): custodians alone find it.</param>
     /// <returns>The order, and whether it kept its number.</returns>
     public static async Task<(CourtOrder Order, bool KeptNumber)> WriteEndedAgainAsync(
         IApplicationDbContext db, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CourtOrderKind kind,

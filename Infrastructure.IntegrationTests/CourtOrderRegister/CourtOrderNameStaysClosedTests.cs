@@ -2,10 +2,12 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -91,6 +93,78 @@ public sealed class CourtOrderNameStaysClosedTests : CourtOrderEndingHarness
 
     [Fact]
     public Task A_name_that_a_new_record_opens_is_as_any_other_to_whoever_works_on_it() => ReopenedNameIsAsAnyOtherAsync();
+
+    /// <summary>Two people with a new arrest each: a sealed arrest of the first was destroyed, and the second never had another.</summary>
+    private async Task<((Guid NameId, Guid ArrestId) Marked, (Guid NameId, Guid ArrestId) Plain)> TwoReopenedAsync(DateTime? bornOn = null)
+    {
+        AsCustodian();
+        var gone = await ArrestAsync("AR-26-GONE", "Fennimore", "Tobias", bornOn);
+        await WithoutTextAsync(gone.IncidentId);
+        await SealedAsync((CourtOrders.ArrestRecord, gone.ArrestId));
+        await DestroyedAsync(gone.ArrestId);
+        Assert.True((await MarksOfAsync(gone.NameId)).HasFlag(Sealed));
+        var marked = await QuietNewArrestAsync(gone.NameId);
+        var other = await CreateNameAsync("Vexley", "Orson", bornOn ?? new DateTime(1979, 4, 5));
+        Assert.Equal(None, await MarksOfAsync(other));
+        return ((gone.NameId, marked), (other, await QuietNewArrestAsync(other)));
+
+        async Task<Guid> QuietNewArrestAsync(Guid nameId)
+        {
+            await NewArrestAsync(nameId, $"AR-26-{nameId.ToString("N")[..8]}");
+            await using var db = CreateDb();
+            return await db.Arrests.IgnoreQueryFilters().Where(a => a.NameId == nameId).Select(a => a.Id).SingleAsync();
+        }
+    }
+
+    /// <summary>
+    /// A certificate counts what the system held of each record, and a clerk prints it: of a name that a new record opened it says no more than of any other. A child's
+    /// is closed by the new arrest too, so that the name has a row for each of the two.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_certificate_of_a_later_order_does_not_say_that_the_name_had_a_mark(bool isAChild)
+    {
+        var (marked, plain) = await TwoReopenedAsync(isAChild ? DateTime.UtcNow.Date.AddYears(-14).AddDays(-10) : null);
+        async Task<string> CertificateAsync((Guid NameId, Guid ArrestId) person)
+        {
+            AsClerk();
+            var orderId = await LogAsync(Today.AddDays(-5));
+            foreach (var (type, id) in ((string, Guid)[])[(CourtOrders.ArrestRecord, person.ArrestId), (CourtOrders.NameRecord, person.NameId)])
+                await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            AsCustodian();
+            await ConfirmAsync(orderId);
+            AsClerk();
+            await ReadTextsAsync(orderId);
+            await CarryOutAsync(orderId);
+            var done = (await Send(new PrintCourtOrderCertificateCommand(orderId))).Sections.Single(s => s.Code == "records");
+            return string.Join("\n", done.Blocks.OfType<ReportTable>().Last().Rows.Select(r => string.Join(" | ", r)));
+        }
+
+        var ofAnybody = await CertificateAsync(plain);
+
+        Assert.Contains("2 | ", ofAnybody);
+        Assert.Equal(ofAnybody, await CertificateAsync(marked));
+    }
+
+    /// <summary>Somebody whose lock on the name is taken over is told by whom and why, as with any name; and of one they do not find any more, nothing.</summary>
+    [Fact]
+    public async Task Who_took_over_the_lock_of_a_reopened_name_is_said_as_of_any_other()
+    {
+        var (marked, plain) = await TwoReopenedAsync();
+        foreach (var name in new[] { plain.NameId, marked.NameId })
+        {
+            await TakenOverAsync(name);
+            Assert.Equal("Shift change", (await Send(new GetLockTakeoverNoticeQuery(name)))?.Reason);
+        }
+
+        AsCustodian();
+        await SealedAsync((CourtOrders.ArrestRecord, marked.ArrestId));
+        AsClerk();
+        Assert.Null(await Send(new GetNameByIdQuery(marked.NameId)));
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(marked.NameId)));
+        Assert.NotNull(await Send(new GetLockTakeoverNoticeQuery(plain.NameId)));
+    }
 
     /// <summary>A merge made of the records can be undone: then the name the destroyed record was written with is the one that stays closed.</summary>
     [Fact]

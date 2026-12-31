@@ -692,7 +692,9 @@ internal sealed partial class CourtOrderRemoval(
         await ForgetReviewsAsync(cancellationToken);
         var emptied = await EmptyAuditAsync(cancellationToken);
 
+        var names = _lines.Where(l => l.RecordType == CourtOrders.NameRecord).Select(l => l.Id).ToHashSet();
         var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
+            .Where(r => !(names.Contains(r.Line) && CourtOrderStoreRules.SaysForWhomANameIsClosed(r.Table)))
             .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))
             .GroupBy(x => x).ToDictionary(g => g.Key, g => (Found: g.Count(), Cleared: g.Count()));
         foreach (var (at, found) in _notCleared)

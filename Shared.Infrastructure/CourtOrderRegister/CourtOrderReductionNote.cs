@@ -51,7 +51,8 @@ internal sealed class CourtOrderReductionNote
         [.. order.Letters.OrderBy(l => l.Kind, StringComparer.Ordinal).Select(l => new CourtOrderJournalLetter(l.Kind, l.SentOn, l.Method, l.IsOfEarlierReceipt))],
         // One of a record kept closed that the check wrote again may not name its entry yet. Of an order that was never carried out nothing was done to any line,
         // and an entry that listed one would not be understood.
-        order.CarriedOutAtUtc is null ? [] : LinesOf(order, l => l.JournalEntryId is not null || l is { Disposition: CourtOrders.Retain, RetainClosed: true }));
+        order.CarriedOutAtUtc is null ? [] : LinesOf(order, l => l.JournalEntryId is not null || l is { Disposition: CourtOrders.Retain, RetainClosed: true }),
+        order.OfRetainedLineId);
 
     private static List<Guid> LinesOf(CourtOrder order, Func<CourtOrderScopeLine, bool> which) => [.. order.ScopeLines.Where(which).Select(l => l.Id).Order()];
 

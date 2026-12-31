@@ -29,12 +29,6 @@ public sealed partial class CourtOrderRestoreCheck
     {
         public CourtOrderJournalReduction? Said => Note?.Content!.Reduction;
 
-        /// <summary>
-        /// The line of an earlier order that kept one of its records closed until this one took it away (PR 7b-4). It alone tells that this order is found by
-        /// custodians of records only.
-        /// </summary>
-        public Guid? OfRetainedLineId { get; init; }
-
         /// <summary>The order took records away, or people out of them. Any other ended because another order took its records.</summary>
         public bool Removes => Said is { KindCode: { } kind } && CourtOrderKinds.FindAny(kind)?.Effect is CourtOrders.Remove or CourtOrders.ReIdentify;
 
@@ -62,7 +56,6 @@ public sealed partial class CourtOrderRestoreCheck
         Func<Guid, bool> isWhole)
     {
         var ofOrder = entries.ToLookup(e => e.Entry!.OrderId);
-        var ofRetained = ofOrder.SelectMany(o => o).Where(IsOfRetainedLine).ToList();
         static CourtOrderJournalEntry By(CourtOrderJournaled note) => note.Entry ?? note.Copies[0];
         return notes.Where(n => n.Copies.Count > 0).GroupBy(n => By(n).OrderId).ToDictionary(g => g.Key, g =>
         {
@@ -76,27 +69,8 @@ public sealed partial class CourtOrderRestoreCheck
             // kept closed ended is an entry of its own under the line's id, and does not say that the record was closed.
             var said = ofOrder[g.Key].Where(e => !CourtOrderJournalEntry.OfWholeOrder.Contains(e.Entry!.Disposition)).Select(e => e.Entry!.LineId).ToHashSet();
             return new EndedOrder(By(note ?? g.First()), note, lines, isWhole(g.Key) && !ofOrder[g.Key].Any(e => doubted.Contains(e.Id))
-                && note?.Content!.Reduction!.Lines.All(said.Contains) != false)
-            {
-                OfRetainedLineId = RetainedLineOf(g.Key, lines, ofRetained),
-            };
+                && note?.Content!.Reduction!.Lines.All(said.Contains) != false);
         });
-    }
-
-    /// <summary>
-    /// The line of another order that kept a record closed which this one removed, by what the journal says: the record was closed on that line when it was
-    /// removed. An order that was not logged from the line, and removed such a record all the same, is taken for one that was: the journal does not tell them
-    /// apart, and it is about a record that only a custodian could find.
-    /// </summary>
-    private static Guid? RetainedLineOf(Guid orderId, IReadOnlyCollection<CourtOrderJournaled> lines, IReadOnlyCollection<CourtOrderJournaled> ofRetained)
-    {
-        var removedAt = lines.Where(e => !IsOfRetainedLine(e) && CourtOrders.TakesAway(e.Entry!.Disposition))
-            .ToLookup(e => e.Content!.RecordId, e => e.Entry!.WrittenAtUtc);
-        return ofRetained.Where(kept => kept.Entry!.Disposition == CourtOrders.Seal && kept.Entry.OrderId != orderId
-                && removedAt[kept.Content!.RecordId].Any(at => kept.Entry.WrittenAtUtc < at && !ofRetained.Any(end =>
-                    end.Entry!.Disposition == CourtOrderJournalEntry.Lifted && end.Entry.LineId == kept.Entry.LineId
-                    && end.Entry.WrittenAtUtc > kept.Entry.WrittenAtUtc && end.Entry.WrittenAtUtc < at)))
-            .OrderBy(kept => kept.Entry!.WrittenAtUtc).ThenBy(kept => kept.Id).FirstOrDefault()?.Entry!.LineId;
     }
 
     /// <summary>
@@ -292,7 +266,7 @@ public sealed partial class CourtOrderRestoreCheck
         var (isNew, wasCarriedOut, keptNumber) = (order is null, order is null or { CarriedOutAtUtc: not null }, true);
         if (order is null)
             (order, keptNumber) = await CourtOrderRepeat.WriteEndedAgainAsync(db, (of.OrderId, of.JurisdictionId, of.AgencyId), (said.Year, said.Number),
-                CourtOrderKinds.FindAny(said.KindCode)!, lines, ended.CarriedOutAtUtc, end, today, cancellationToken, ended.OfRetainedLineId);
+                CourtOrderKinds.FindAny(said.KindCode)!, lines, ended.CarriedOutAtUtc, end, today, cancellationToken, said.OfRetainedLineId);
         else
         {
             if (fromJournal)
