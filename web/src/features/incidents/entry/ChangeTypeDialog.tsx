@@ -411,10 +411,19 @@ function ChangeTypeForm({
               />
             )}
             {draft && crime === 'DrugsOrWeapon' && (
-              <fieldset id={foundTitleId} tabIndex={-1} className={own.activities}>
+              <fieldset
+                id={foundTitleId}
+                tabIndex={-1}
+                className={own.activities}
+                aria-describedby={
+                  held.some((q) => q.ask === 'kind') && change?.why === 'kind' ? `${foundTitleId}-error` : undefined
+                }
+              >
                 <legend>What was found?</legend>
                 {held.some((q) => q.ask === 'kind') && change?.why === 'kind' && (
-                  <p className={own.entryError}>Answer this before the type is changed.</p>
+                  <p id={`${foundTitleId}-error`} className={own.entryError}>
+                    Answer this before the type is changed.
+                  </p>
                 )}
                 {kindsFound.map(({ id: kind }) => {
                   const now = asked.kindsFound ?? kindsOnReport(draft.nibrs);

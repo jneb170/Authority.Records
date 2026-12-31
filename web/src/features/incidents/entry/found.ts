@@ -268,9 +268,12 @@ export function drugInWords(drug: Pick<DrugFound, 'typeCode' | 'measurementCode'
   if (!measure || drug.amount.trim() === '' || !Number.isFinite(amount)) return what;
   return `${amount.toLocaleString('en-US', { maximumFractionDigits: 3 })} ${measure[amount === 1 ? 0 : 1]} of ${what}`;
 }
+/** Whether a drug's words say how much there was. */
+export const isMeasured = (drug: Pick<DrugFound, 'measurementCode' | 'amount'> | undefined) =>
+  drug !== undefined && measureWords[drug.measurementCode] !== undefined && drug.amount.trim() !== '';
 /** Whether a drug's words take "were". */
 export const isSeveral = (drug: Pick<DrugFound, 'measurementCode' | 'amount'>) =>
-  measureWords[drug.measurementCode] !== undefined && drug.amount.trim() !== '' && Number(drug.amount) !== 1;
+  isMeasured(drug) && Number(drug.amount) !== 1;
 
 /** Several of those whose words do not just take an "s". */
 const severalOf: Readonly<Record<string, string>> = {

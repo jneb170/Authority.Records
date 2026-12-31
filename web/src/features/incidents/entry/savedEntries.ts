@@ -19,7 +19,7 @@ import {
   type WhoDidIt,
 } from './fills';
 import { vehicleTypeLabel } from '../../vehicles/display';
-import { foundDescriptions, foundRoleValues, type FoundWords } from './found';
+import { foundDescriptions, foundRoleValues, weaponsFound, type FoundWords } from './found';
 import { kindOfFraudOffense } from './fraud';
 import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
 import {
@@ -87,10 +87,18 @@ export function savedPerson(p: ReportPerson): SentencePerson {
 
 /**
  * What a draft holds as found: each seized drug with its amount, seized drug equipment, and the weapons its 520 names. The state's
- * answer says what kind each weapon is, which the item, "Firearms", does not.
+ * answer says what kind each weapon is, which the item, "Firearms", does not; how many there are of a kind, the items in evidence say
+ * where no other kind of the answer has their description.
  */
 const foundOf = (property: readonly ReportProperty[], offenses: IncidentNibrs['offenses']): FoundWords[] => {
   const seized = property.filter((i) => i.roleValue === foundRoleValues.seized);
+  const weapons = offenses.filter((o) => o.offenseCode === '520').flatMap((o) => o.details.weapons ?? []);
+  const itemOf = (code: string) => weaponsFound.find((w) => w.code === code)?.description;
+  const countOf = (code: string) =>
+    weapons.filter((w) => itemOf(w.code) === itemOf(code)).length > 1
+      ? 1
+      : property.filter((i) => i.roleValue === foundRoleValues.evidence && i.propertyDescriptionCode === itemOf(code))
+          .length || 1;
   return [
     ...seized
       .filter((i) => i.propertyDescriptionCode === foundDescriptions.drug)
@@ -104,10 +112,9 @@ const foundOf = (property: readonly ReportProperty[], offenses: IncidentNibrs['o
     ...(seized.some((i) => i.propertyDescriptionCode === foundDescriptions.equipment)
       ? [{ kind: 'equipment' as const }]
       : []),
-    ...offenses
-      .filter((o) => o.offenseCode === '520')
-      .flatMap((o) => o.details.weapons ?? [])
-      .map((w) => ({ kind: 'weapon' as const, code: w.code, make: '', model: '' })),
+    ...weapons.flatMap((w) =>
+      Array.from({ length: countOf(w.code) }, () => ({ kind: 'weapon' as const, code: w.code, make: '', model: '' })),
+    ),
   ];
 };
 

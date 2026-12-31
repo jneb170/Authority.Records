@@ -242,6 +242,9 @@ const computerOffenses: readonly string[] = ['26E', '26G'];
  */
 export const usedComputer = (offenseCode: string, locationType: string | null | undefined) =>
   computerOffenses.includes(offenseCode) || locationType === codes.cyberspace;
+/** The same of "Used it" said of drugs or of their equipment (data element 12, U): whoever it was used drugs, seen or not. */
+export const usedDrugs = (offenseCode: string, activities: readonly string[] | null | undefined) =>
+  (offenseCode === '35A' || offenseCode === '35B') && (activities ?? []).includes('U');
 
 /**
  * Whether the state report takes that kind of place for these offenses. "Online" said of a fraud is not filed on the theft the report
@@ -753,7 +756,9 @@ export function crimeState(crime: Crime, a: CrimeAnswers, ctx: FillContext): Sta
   const premises = asksPremises(crime, a, ctx) ? Number(a.premisesEntered) : 0;
   const nobody = a.whoDidIt === 'nobody';
   const usingFilled =
-    nobody && !('suspectedOfUsing' in a.own) && !offenseCodes.some((code) => usedComputer(code, locationType));
+    nobody &&
+    !('suspectedOfUsing' in a.own) &&
+    !offenseCodes.some((code) => usedComputer(code, locationType) || usedDrugs(code, activityOf(a, code)));
   const using = usingFilled ? [codes.notUsing] : [...(a.own.suspectedOfUsing ?? [])];
 
   const offenses = offenseCodes.map((code) => {

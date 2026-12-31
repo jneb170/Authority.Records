@@ -6,7 +6,7 @@
 import type { components } from '../../../api/schema.gen';
 import { meaningOf } from '../nibrs/forms';
 import type { IncidentNibrs, NibrsCodeLists } from '../nibrs/api';
-import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith, usedComputer } from './fills';
+import { codes, isMotorVehicle, isPatternOffense, isTheft, itemGoesWith, usedComputer, usedDrugs } from './fills';
 import { vehicleTheft } from './stolenVehicle';
 
 export type AnswerToFollow = components['schemas']['FilledAnswerToFollow'];
@@ -29,6 +29,10 @@ const robbery = '120';
 
 /** The offenses a page puts on together, with one victim for all: the two of a theft from a car, and those of what was found. */
 const putTogether = ['VehicleBurglary', 'DrugsOrWeapon'] as const;
+
+/** Whether an offense of the report says that they used the drugs: it is so of them on every offense of it. */
+const saysUsedDrugs = (nibrs: Pick<IncidentNibrs, 'offenses'>) =>
+  nibrs.offenses.some((o) => usedDrugs(o.offenseCode, o.details.criminalActivities));
 
 const isFraud = (offenseCode: string) => isPatternOffense(offenseCode, 'Fraud');
 
@@ -99,10 +103,13 @@ export function answersToFollow(
       const taken = takesItems(offense.offenseCode) && itemsTaken(nibrs, offense.offenseCode);
       if (answer === '7' && taken) follow(answer, entryId, now.attemptedCompleted ?? null, codes.completed);
       if (answer === '14' && taken) follow(answer, entryId, offense.propertyLoss ?? null, null);
-      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16) and no phone or computer was the means: else it is asked.
+      // "Not suspected of using" is a usual answer only while nobody saw anyone (E16), no phone or computer was the means and nobody is
+      // said to have used the drugs: else it is asked.
       if (
         answer === '8' &&
-        (!nibrs.offenders.some((o) => o.isUnknown) || usedComputer(offense.offenseCode, now.locationType))
+        (!nibrs.offenders.some((o) => o.isUnknown) ||
+          usedComputer(offense.offenseCode, now.locationType) ||
+          saysUsedDrugs(nibrs))
       )
         follow(answer, entryId, (now.offenderSuspectedOfUsing ?? []).join(',') || null, null);
       if (answer === '9') {
@@ -155,7 +162,9 @@ export function followedText(
         case '8':
           return offense && usedComputer(offense.offenseCode, offense.details.locationType)
             ? 'what the offender is suspected of using is no longer answered, since a phone or computer was used to do it'
-            : 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
+            : saysUsedDrugs(before)
+              ? 'what the offender is suspected of using is no longer answered, since the report says that they used the drugs'
+              : 'what the offender is suspected of using is no longer answered, since the report no longer says that nobody was seen';
         case '9':
           return a.value
             ? `the kind of place is now ${meaningOf(lists.locationType, a.value)}`

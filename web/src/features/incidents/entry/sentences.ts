@@ -6,7 +6,7 @@
 import type { Location } from '../../../api/lookups';
 import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
-import { drugInWords, isSeveral, weaponWords, type FoundWords } from './found';
+import { drugInWords, isMeasured, isSeveral, weaponWords, type FoundWords } from './found';
 import { fraudWords, type FraudAnswers } from './fraud';
 import type { VehicleWords } from './stolenVehicle';
 
@@ -413,7 +413,9 @@ export function foundSentences(e: SentenceEntries): string[] {
   const sentence = (what: readonly string[], several: boolean, where: string) =>
     `${upperFirst(listed(what))} ${what.length > 1 || several ? 'were' : 'was'} found${who}${where}.`;
   const at = ` at ${place} ${when}`;
-  const first = [...drugs.map(drugInWords), ...(hasEquipment ? ['drug equipment'] : [])];
+  // A drug listed twice with no amount yet is said once; two amounts of one drug are two things.
+  const drugWords = drugs.map(drugInWords).filter((words, i, all) => isMeasured(drugs[i]) || all.indexOf(words) === i);
+  const first = [...drugWords, ...(hasEquipment ? ['drug equipment'] : [])];
   // Two that read alike are counted: "2 handguns", not "a handgun and a handgun".
   const alike = new Map<string, { code: string; named: string; count: number }>();
   for (const w of weapons) {

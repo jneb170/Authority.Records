@@ -122,6 +122,17 @@ describe('the offenses of what was found', () => {
     expect(biasAskedOf('DrugsOrWeapon', ['35A', '35B', '520'])).toEqual(['35A']);
   });
 
+  it('never answer "not suspected of using" where somebody used the drugs or their equipment', () => {
+    const using = (activities: CrimeAnswers['activities'], over: Partial<CrimeAnswers> = {}) => {
+      const s = state(page([marijuana, pipe, weapon('12')], { whoDidIt: 'nobody', activities, ...over }));
+      return [s.offenses.map((o) => o.details.offenderSuspectedOfUsing), s.filled.some((f) => f.answer === '8')];
+    };
+    expect(using({ '35A': ['P'], '35B': ['P'], '520': ['U'] })).toEqual([[['N'], ['N'], ['N']], true]);
+    expect(using({ '35A': ['P', 'U'] })).toEqual([[[], [], []], false]);
+    expect(using({ '35B': ['U'] })).toEqual([[[], [], []], false]);
+    expect(using({ '35A': ['U'] }, { own: { suspectedOfUsing: ['D'] } })).toEqual([[['D'], ['D'], ['D']], false]);
+  });
+
   it('are the drug or weapon page’s alone: a theft saves none of what was found', () => {
     expect(itemsSaved('Theft', page([marijuana]))).toEqual([]);
     expect(itemsSaved('DrugsOrWeapon', page([marijuana]))).toEqual([marijuana]);

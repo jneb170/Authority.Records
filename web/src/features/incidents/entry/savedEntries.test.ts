@@ -65,6 +65,26 @@ describe('the sentences of a saved draft', () => {
     expect(said).toContain('2.5 grams of marijuana and drug equipment were found with Lee Fox at 100 Main St');
     expect(said).toContain('A handgun was found with Lee Fox.');
     expect(said).not.toContain('9 grams');
+
+    // Two firearms in evidence are two of the one kind the state's answer names; with two kinds nobody says how many of each.
+    const guns = [1, 2, 3].map(() => item({ roleValue: 'EVIDENCE', propertyDescriptionCode: '13' }));
+    const of = (...codes: string[]) =>
+      savedSentences(
+        'DrugsOrWeapon',
+        draft({
+          ...over,
+          property: guns,
+          nibrs: {
+            offenses: [{ offenseCode: '520', details: { weapons: codes.map((code) => ({ code, automatic: false })) } }],
+            offenders: [{ isUnknown: false }],
+          },
+        }),
+        'America/Chicago',
+        '24h',
+      );
+    expect(of('12')).toContain('3 handguns were found with Lee Fox');
+    expect(of('12', '13')).toContain('A handgun and a rifle were found with Lee Fox');
+    expect(of('20')).toContain('A knife or other blade was found with Lee Fox');
   });
 
   it('are those the entry page made, by the agency’s clock, with no serial number', () => {

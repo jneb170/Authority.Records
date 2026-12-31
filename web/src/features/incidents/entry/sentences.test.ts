@@ -408,6 +408,12 @@ describe('the sentences of drugs or a weapon found', () => {
     ]);
     expect(found({ found: [{ ...pistol, make: '', model: '' }] })).toEqual([`A handgun was found with Lee Fox${at}`]);
   });
+  it('say a drug with no amount once, and two amounts of one drug as two', () => {
+    expect(found({ found: [heroin, heroin] })).toEqual([`Heroin was found with Lee Fox${at}`]);
+    expect(found({ found: [marijuana, marijuana] })).toEqual([
+      `2.5 grams of marijuana and 2.5 grams of marijuana were found with Lee Fox${at}`,
+    ]);
+  });
   it('count two weapons that read alike, and no two that do not', () => {
     const plain = { ...pistol, make: '', model: '' };
     expect(found({ found: [plain, plain] })).toEqual([`2 handguns were found with Lee Fox${at}`]);

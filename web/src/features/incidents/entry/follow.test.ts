@@ -139,6 +139,23 @@ describe('answersToFollow', () => {
     expect(answersToFollow(nibrs, nowhere)).toEqual([]);
   });
 
+  it('empties it on every offense once one says that they used the drugs, and says why', () => {
+    const with_ = (...criminalActivities: string[]) =>
+      draft({
+        offenses: [offense('o1', '35A', { criminalActivities }), offense('o2', '520', { criminalActivities: ['U'] })],
+        victims: [],
+        filledAnswers: { answers: [...on('o1', '8'), ...on('o2', '8')] },
+      });
+    expect(answersToFollow(with_('P'), nowhere)).toEqual([]);
+    const wanted = answersToFollow(with_('P', 'U'), nowhere);
+    expect(wanted).toEqual([
+      { answer: '8', entryId: 'o1', value: null },
+      { answer: '8', entryId: 'o2', value: null },
+    ]);
+    const done = wanted.map((a) => ({ ...a, outcome: 'Followed' })) as FollowedAnswer[];
+    expect(followedText(done, with_('P', 'U'), {} as NibrsCodeLists)).toContain('says that they used the drugs');
+  });
+
   it('empties "not suspected of using" once the report no longer says that nobody was seen', () => {
     for (const offenders of [[], [{ id: 'f1', isUnknown: false }]])
       expect(answersToFollow(draft({ offenders }), nowhere)).toEqual([{ answer: '8', entryId: 'o1', value: null }]);
