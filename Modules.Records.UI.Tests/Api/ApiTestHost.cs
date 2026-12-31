@@ -734,7 +734,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/>, without the
     /// vehicle API's checks (for other areas' tests); its id. With no VIN it is the agency's only (1.9 D1).
     /// </summary>
-    public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord")
+    public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord",
+        string? primaryColorCode = null, string? secondaryColorCode = null)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -749,7 +750,9 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             Vin = vin,
             ModelYear = modelYear,
             MakeCode = makeCode,
-            Model = model
+            Model = model,
+            PrimaryColorCode = primaryColorCode,
+            SecondaryColorCode = secondaryColorCode
         });
         db.Vehicles.Add(vehicle);
         await db.SaveChangesAsync();
