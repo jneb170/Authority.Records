@@ -247,7 +247,7 @@ internal static class SetupStructureRules
         // A list too long to be right is refused as one (Roles), and not read here.
         if (command.Administrator is not { Roles: { } given } || command.Roles is { Count: var count } && count > AgencyRoleNames.DefaultCount)
             yield break;
-        var retired = (command.Roles ?? []).Where(r => r is { Retire: true } && r.Role != RoleNames.Admin && given.Contains(r.Role, StringComparer.Ordinal))
+        var retired = (command.Roles ?? []).Where(r => r is { Retire: true, Role: not null } && r.Role != RoleNames.Admin && given.Contains(r.Role, StringComparer.Ordinal))
             .Select(r => AgencySetupStructure.NameOf(r) ?? RoleNames.DisplayName(r.Role))
             .ToList();
         if (retired.Count > 0)

@@ -122,6 +122,17 @@ public sealed class SetupStructureRulesTests
     }
 
     [Fact]
+    public void An_entry_and_an_administrators_role_both_left_blank_are_refused_and_not_an_error()
+    {
+        var refusals = Refusals(Plain with
+        {
+            Roles = [new SetupRole(null!, Retire: true)],
+            Administrator = new("Dana", "Rivera", "dana.rivera@agency.example", [RoleNames.Admin, null!]),
+        });
+        Assert.Contains(refusals, r => r.Field == "Roles[0].Role");
+    }
+
+    [Fact]
     public void What_the_request_can_say_of_a_role_is_its_name_and_that_it_is_retired()
     {
         // D37: setup is an exception that must not widen. A property for permissions, a scope or a role to copy would be one.
