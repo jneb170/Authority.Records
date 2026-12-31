@@ -95,9 +95,12 @@ internal sealed class RetentionFacts
     }
 
     /// <summary>The family of a report of the active agency.</summary>
-    /// <param name="mayReadEvidence">Whether the caller reads evidence, where the conclusion of a prosecution is recorded and told.</param>
+    /// <param name="mayReadConclusions">
+    /// Whether the caller holds <c>evidence.hold</c>: the conclusion of a prosecution is recorded with it, and told to nobody else
+    /// (<see cref="EvidenceReportHoldsDto"/>).
+    /// </param>
     public static async Task<RetentionFacts> ReadAsync(
-        IApplicationDbContext db, AgencyRetention schedule, RetentionClockRecord type, Guid id, bool mayReadEvidence, CancellationToken cancellationToken)
+        IApplicationDbContext db, AgencyRetention schedule, RetentionClockRecord type, Guid id, bool mayReadConclusions, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var (incidentIds, arrestIds, citationIds, links) = await FamilyAsync(db, type, id, cancellationToken);
@@ -162,12 +165,17 @@ internal sealed class RetentionFacts
         var cases = ofCases.Select(c => new CaseEnd(c.IncidentId,
             RetentionClock.OfCase(c.Status, c.IsDeleted, c.ClosedAtUtc, c.ModifiedAt, schedule.Zone), seenCases.Contains(c.Id))).ToList();
 
-        // An incident's conclusion may be of a filing for an arrest hidden from the caller, and would tell of it.
-        var hiddenArrests = arrestIds.Where(a => !seen.Contains(a)).ToList();
-        var filedForHidden = hiddenArrests.Count == 0
+        // An incident's conclusion may be of a filing the caller may not see: one of a case hidden from them, or for an arrest hidden from them,
+        // linked to the incident still or not. It would tell of the filing.
+        var filed = await EvidenceHoldFacts.SentFilings(db).Where(f => f.ArrestId != null && incidentIds.Contains(f.IncidentId))
+            .Select(f => new { f.IncidentId, ArrestId = f.ArrestId!.Value }).Distinct().ToListAsync(cancellationToken);
+        var filedArrests = filed.Select(f => f.ArrestId).Distinct().ToList();
+        var openArrests = filedArrests.Count == 0
             ? []
-            : (await EvidenceHoldFacts.SentFilings(db).Where(f => f.ArrestId != null && hiddenArrests.Contains(f.ArrestId.Value))
-                .Select(f => f.IncidentId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+            : (await db.Arrests.WhereVisibleTo(access).Where(a => filedArrests.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var filingsHidden = filed.Where(f => !openArrests.Contains(f.ArrestId)).Select(f => f.IncidentId)
+            .Concat(ofCases.Where(c => !seenCases.Contains(c.Id)).Select(c => c.IncidentId))
+            .ToHashSet();
         var ids = new List<Guid>([.. incidentIds, .. arrestIds, .. citationIds]);
         var conclusions = (await EvidenceHoldFacts.Conclusions(db).AsNoTracking().Where(r => r.OwnerId != null && ids.Contains(r.OwnerId.Value))
                 .Select(r => new { OwnerId = r.OwnerId!.Value, r.ProsecutionConcludedOn }).ToListAsync(cancellationToken))
@@ -175,7 +183,7 @@ internal sealed class RetentionFacts
                 r.ProsecutionConcludedOn is { } on
                     ? new RetentionClock(on, members.First(m => m.Id == r.OwnerId).Type, RetentionClockEvent.ProsecutionConcluded)
                     : null,
-                mayReadEvidence && !filedForHidden.Contains(r.OwnerId)))
+                mayReadConclusions && !filingsHidden.Contains(r.OwnerId)))
             .ToList();
 
         var pending = await EvidenceHoldFacts.AnyProsecutionPendingAsync(db, incidentIds, arrestIds, citationIds, cancellationToken);

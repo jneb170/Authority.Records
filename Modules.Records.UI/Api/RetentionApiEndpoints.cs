@@ -21,8 +21,8 @@ public static class RetentionApiEndpoints
             .Produces<RecordRetentionStatusDto>()
             .WithSummary("Where a record stands on the agency's retention schedule")
             .WithDescription("Needs retention.read and sight of the record. A record is kept with everything it is linked to, so the answer is "
-                + "that of the whole family. standing is Kept, NotYet or PeriodEnded. Kept says nothing else, whatever keeps the record, so that "
-                + "it never tells of a record the caller can't see. Otherwise periodEndsOn is the first day after the period, countsFrom the day "
+                + "that of the whole family. standing is Kept, NotYet or PeriodEnded. Kept says nothing of what "
+                + "keeps the record, which may be one the caller can't see. Otherwise periodEndsOn is the first day after the period, countsFrom the day "
                 + "it counts from and countsFromRecord and countsFromEvent what happened then, all on the agency's calendar. PeriodEnded does "
                 + "not mean that the record may be destroyed: holds are asked separately.");
 

@@ -38,6 +38,9 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
     private static readonly IReadOnlySet<string> Custodian =
         new HashSet<string>([.. RolePermissions.For(RoleNames.Records), .. RolePermissions.For(RoleNames.CustodianOfRecords)]);
 
+    /// <summary>A clerk who also places evidence holds, and so records and reads the conclusions of prosecutions.</summary>
+    private static readonly IReadOnlySet<string> WithHolds = new HashSet<string>([.. RolePermissions.For(RoleNames.Records), Permissions.EvidenceHold]);
+
     private readonly TestCustodyKeys _keys = new();
     private int _serials;
 
@@ -340,12 +343,73 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         var arrest = await ArrestAsync(EightYears + 10, OffenseLevel.MisdemeanorUnspecified);
         AssertKept(await AskAsync(InvolvementOwnerTypes.Arrest, arrest));
         await ConcludedAsync(InvolvementOwnerTypes.Arrest, arrest, 40);
+        // The day of the conclusion is told where it is recorded, with evidence.hold: a clerk is not told that it is what the period counts from.
+        Assert.DoesNotContain(Permissions.EvidenceHold, Clerk);
+        AssertKept(await AskAsync(InvolvementOwnerTypes.Arrest, arrest));
+        ActWith(WithHolds);
         var told = await AskAsync(InvolvementOwnerTypes.Arrest, arrest);
         Assert.Equal(("NotYet", Today().AddDays(-40), "Arrest", "ProsecutionConcluded"), (told!.Standing, told.CountsFrom, told.CountsFromRecord, told.CountsFromEvent));
+    }
 
-        // The conclusion is told on the evidence pages: without evidence.read the day would tell of it.
-        ActWith(Clerk.Except([Permissions.EvidenceRead]).ToHashSet());
-        AssertKept(await AskAsync(InvolvementOwnerTypes.Arrest, arrest));
+    /// <summary>
+    /// A conclusion recorded on an incident may be that of a filing its reader may not see: for an arrest sealed since, still on the incident or
+    /// taken off it before, or of a case they do not read.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_conclusion_of_a_filing_hidden_from_the_reader_is_not_told(bool stillLinked)
+    {
+        await ScheduleAsync();
+        var incident = await IncidentAsync(1000);
+        var arrest = await ArrestAsync(950, OffenseLevel.MisdemeanorUnspecified, incident, concluded: 900);
+        await FiledAsync(incident, arrest, sentDaysAgo: 940, caseClosedDaysAgo: 930);
+        await ConcludedAsync(InvolvementOwnerTypes.Incident, incident, 100);
+
+        ActWith(WithHolds);
+        var told = await OfIncidentAsync(incident);
+        Assert.Equal((Today().AddDays(-100), "Incident", "ProsecutionConcluded"), (told.CountsFrom, told.CountsFromRecord, told.CountsFromEvent));
+        // Without the case its filing is on, the day would tell of it.
+        ActWith(WithHolds.Except([Permissions.CaseRead]).ToHashSet());
+        AssertKept(await OfIncidentAsync(incident));
+
+        ActWith(WithHolds);
+        if (!stillLinked)
+        {
+            await using var db = CreateDb();
+            Assert.Equal(1, await db.IncidentArrestLinks.Where(l => l.ArrestId == arrest).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsDeleted, true)));
+            Assert.Equal(Today().AddDays(-100), (await OfIncidentAsync(incident)).CountsFrom);
+        }
+        await SealAsync(RestrictableRecordTypes.Arrest, arrest);
+        AssertKept(await OfIncidentAsync(incident));
+        ActWith(new HashSet<string>([.. Custodian, .. WithHolds]));
+        Assert.Equal("ProsecutionConcluded", (await OfIncidentAsync(incident)).CountsFromEvent);
+    }
+
+    /// <summary>A case on the incident, closed since, with a filing for the arrest sent to the prosecutor.</summary>
+    private async Task FiledAsync(Guid incident, Guid arrest, int sentDaysAgo, int caseClosedDaysAgo)
+    {
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incident));
+        ActWith(Clerk);
+        var (sent, closed) = (DaysAgo(sentDaysAgo), DaysAgo(caseClosedDaysAgo));
+        await using (var db = CreateDb())
+        {
+            var c = await db.Cases.SingleAsync(x => x.Id == caseId);
+            db.Entry(c).Property(x => x.Status).CurrentValue = CaseStatus.Unassigned;
+            c.Assign(UserA, null, null, UserA, sent);
+            db.Entry(c).Property(x => x.Status).CurrentValue = CaseStatus.Active;
+            var filing = c.StartFiling(1, new CaseFilingDetails(Guid.NewGuid(), arrest, Guid.NewGuid(), CaseFilings.OnBond,
+                [new CaseFilingChargeDetails(Guid.NewGuid(), 1, "Theft", null, null, null)]), UserA, sent);
+            db.CaseFilings.Add(filing);
+            c.File(filing, CaseFilings.Portal, null, true, [new CaseDisclosedItemRef(CaseFilings.NarrativeItem, Guid.NewGuid(), "f")], false, UserA, sent);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = CreateDb())
+            await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaseStatus.Closed)
+                .SetProperty(c => c.ClosedAtUtc, closed).SetProperty(c => EF.Property<DateTime?>(c, "ModifiedAt"), closed));
+        await EndedAsync<Incident>(incident, 1000);
+        await EndedAsync<Arrest>(arrest, 950);
     }
 
     [Fact]
@@ -363,7 +427,7 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         var uncleared = await IncidentAsync(EightYears + 10, "13B");
         AssertKept(await OfIncidentAsync(uncleared));
         // Somebody arrested on the report but not for it clears nothing.
-        var other = await ArrestAsync(EightYears + 10, OffenseLevel.MisdemeanorUnspecified, uncleared, asArrestee: false, concluded: EightYears);
+        var other = await ArrestAsync(EightYears + 10, OffenseLevel.MisdemeanorUnspecified, uncleared, asArrestee: false, concluded: EightYears + 10);
         AssertKept(await OfIncidentAsync(uncleared));
         await using (var db = CreateDb())
             await db.IncidentArrestLinks.Where(l => l.ArrestId == other).ExecuteUpdateAsync(s => s.SetProperty(l => l.ReportAsArrestee, true));

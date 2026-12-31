@@ -24,8 +24,8 @@ public sealed record GetRecordRetentionStatusQuery(string RecordType, Guid Recor
 }
 
 /// <summary>
-/// The answer. A record that is kept says that alone, whatever keeps it: a rule, an open case, a prosecution, or a record its reader may not
-/// see, so that "kept" never tells of one.
+/// The answer. A record that is kept says that alone, never what keeps it: a rule, an open case, a prosecution, evidence, or a record its
+/// reader may not see.
 /// </summary>
 /// <param name="Standing">A <see cref="RetentionStanding"/>: <c>Kept</c>, <c>NotYet</c> or <c>PeriodEnded</c>, which says nothing of holds.</param>
 /// <param name="Series">The part of the schedule it falls under (<see cref="RetentionSeries"/>).</param>
@@ -67,7 +67,7 @@ public sealed class GetRecordRetentionStatusHandler(IApplicationDbContext db, IC
 
         var schedule = AgencyRetention.Of(await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken));
         var facts = await RetentionFacts.ReadAsync(
-            db, schedule, type, request.RecordId, currentUser.HasPermission(Permissions.EvidenceRead), cancellationToken);
+            db, schedule, type, request.RecordId, currentUser.HasPermission(Permissions.EvidenceHold), cancellationToken);
         var told = facts.ToldToReader();
         return new RecordRetentionStatusDto(request.RecordType, request.RecordId, told.Standing.ToString(), told.Series, told.Band?.ToString(),
             told.Clock?.On, told.Clock?.Record.ToString(), told.Clock?.Event.ToString(), told.EligibleOn, told.ScheduleItem);
