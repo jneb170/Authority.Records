@@ -247,7 +247,7 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
     }
 
     /// <summary>The records that can be restricted, or have a victim with a pseudonym, and the read that opens each.</summary>
-    private static readonly IReadOnlyDictionary<string, (string Subject, string Request)> OpenedAs = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    internal static readonly IReadOnlyDictionary<string, (string Subject, string Request)> OpenedAs = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
     {
         ["Incidents"] = (AuditSubjects.Incident, nameof(GetIncidentByIdQuery)),
         ["Arrests"] = (AuditSubjects.Arrest, nameof(GetArrestByIdQuery)),
