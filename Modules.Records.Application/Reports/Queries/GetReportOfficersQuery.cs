@@ -3,6 +3,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Standard;
@@ -134,6 +136,16 @@ internal static class ReportPeople
     }
 
     /// <summary>
+    /// The investigators' names as a report tells them. An account whose name is an email has no name to tell, but it is
+    /// somebody to be found, not "A former user": it is <see cref="OrganizationDtos.UserWithoutName"/>. An id left out of
+    /// the answer is the caller's "A former user".
+    /// </summary>
+    public static async Task<Dictionary<Guid, string>> InvestigatorNamesAsync(
+        IUserLookupService users, IEnumerable<Guid> ids, Guid jurisdictionId, CancellationToken cancellationToken) =>
+        (await users.GetNamesAsHeldAsync(ids, jurisdictionId, cancellationToken))
+            .ToDictionary(n => n.Key, n => AccountNames.NameButNoEmail(n.Value) ?? OrganizationDtos.UserWithoutName);
+
+    /// <summary>
     /// The values in label order, no two read alike, so a choice never stands for another unseen: where labels are shared,
     /// <paramref name="told"/> may say what tells the values apart (an officer on a name record, or by badge only), and
     /// any still shared are numbered.
@@ -261,7 +273,7 @@ public sealed class GetReportInvestigatorsHandler(
         if (ids.Count == 0)
             return [];
 
-        var names = await users.GetNamesInJurisdictionAsync(ids, reader.JurisdictionId, cancellationToken);
+        var names = await ReportPeople.InvestigatorNamesAsync(users, ids, reader.JurisdictionId, cancellationToken);
         // Two users of one name, or several former users, are numbered (ReportPeople.Distinguished).
         return ReportPeople.Distinguished(ids.Select(id => new ReportFilterPersonDto(id.ToString("D"), names.GetValueOrDefault(id, FormerUser))
         {

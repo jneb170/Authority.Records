@@ -135,6 +135,19 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
             .GetProperty("summary").GetProperty("id").GetGuid();
         await JsonAsync(await admin.PostAsync($"/api/v1/cases/{caseId}/assign", new { investigatorUserId = former.UserId }));
         await host.RemoveMembershipAsync(former.UserId, agency);
+        var ownIncidentId = await ApiRecords.CreateCompleteIncidentAsync(admin, "Criminal mischief");
+        await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{ownIncidentId}/open"));
+        var ownCaseId = (await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{ownIncidentId}/case"), HttpStatusCode.Created))
+            .GetProperty("summary").GetProperty("id").GetGuid();
+        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{ownCaseId}/assign", new { investigatorUserId = old.UserId }));
+
+        // A report's investigator choices name them the same for every reader: somebody still to be found, not "A former user".
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        await host.BuildReportFactsAsync();
+        var chosen = (await ListAsync(sergeant, "/api/v1/reports/investigators"))
+            .Single(p => p.GetProperty("key").GetString() == old.UserId.ToString("D"));
+        // Numbered where another investigator reads the same.
+        Assert.StartsWith(Unnamed, chosen.GetProperty("label").GetString(), StringComparison.Ordinal);
 
         foreach (var (client, told) in new[] { (admin, true), (supervisor, false) })
         {
@@ -198,6 +211,21 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
             var listed = (await JsonAsync(await client.GetAsync($"{url}/restrictions"))).GetProperty("users").EnumerateArray()
                 .Single(u => u.GetProperty("userId").GetGuid() == old.UserId);
             Assert.Equal(told ? name : "Unknown user", listed.GetProperty("name").GetString());
+        }
+
+        // Somebody on the list who has since left: the refusal names them as the list does.
+        var leaving = await host.CreateUserAsync(RoleNames.Officer, await AgencyAsync());
+        var leavingName = $"gone-{leaving.Email}";
+        await host.NameUserAsync(leaving.UserId, leavingName, string.Empty);
+        await host.AddMembershipAsync(leaving.UserId, agency);
+        var list = new { userIds = new[] { old.UserId, supervisorAccount.UserId, managerAccount.UserId, leaving.UserId }, unitIds = Array.Empty<Guid>() };
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"{url}/access-list", list)).StatusCode);
+        await host.RemoveMembershipAsync(leaving.UserId, agency);
+        foreach (var (client, told) in new[] { (manager, true), (supervisor, false) })
+        {
+            var refused = await Problem.ReadAsync(await client.PutAsync($"{url}/access-list", list), HttpStatusCode.BadRequest);
+            Assert.Contains($"{(told ? leavingName : "Somebody on the list")} is no longer a user of your agency.", refused.GetRawText());
+            Assert.Equal(told, refused.GetRawText().Contains(leavingName, StringComparison.OrdinalIgnoreCase));
         }
     }
 }

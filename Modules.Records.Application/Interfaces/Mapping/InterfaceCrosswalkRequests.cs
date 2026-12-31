@@ -102,10 +102,10 @@ public sealed class GetInterfaceCrosswalksHandler(
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var lists = registry.Find(connection.ConnectorKey) is { } connector ? InterfaceMappingRules.CodeLists(connector) : [];
-        var showsEmails = currentUser.HasPermission(Permissions.AdminUsers);
-        var offered = (await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: true, cancellationToken, showsEmails))
+        Guid? emailsIn = currentUser.HasPermission(Permissions.AdminUsers) ? tenant.GetJurisdictionId() : null;
+        var offered = (await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: true, cancellationToken, emailsIn))
             .ToDictionary(l => l.Key, StringComparer.Ordinal);
-        lists = await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: false, cancellationToken, showsEmails);
+        lists = await InterfaceAgencyCodes.FillAsync(lists, db, directory, agencyId, currentOnly: false, cancellationToken, emailsIn);
         var entries = await db.InterfaceCrosswalkEntries.AsNoTracking()
             .Where(e => e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection && e.ConnectionOrProjectId == connection.Id && e.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
