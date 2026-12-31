@@ -188,7 +188,9 @@ public sealed class PersonnelReading(
                 RoleEndsOn: managesUsers ? p.HeldFromToday.Min(h => h.EndsOn) : null,
                 Affiliation: markers is not null && markers.TryGetValue(p.UserId, out var marker) ? marker : null,
                 HasHomeAgency: managesUsers ? p.HasHomeAgency : null);
-        }).ToList();
+        })
+        // By the name shown: the directory's order would place a row with no name by the email it does not show.
+        .OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.UserId).ToList();
     }
 }
 

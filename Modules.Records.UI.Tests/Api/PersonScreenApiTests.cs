@@ -58,13 +58,19 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await host.AddMembershipAsync(jurisdictionAdmin.UserId, agency);
         await MarkAsync(admin, own, "Agency");
         await MarkAsync(admin, contractor, "NonAgency");
+        // An old account's name can be an email, which would sort before every other name here.
+        await host.NameUserAsync(unsaid.UserId, "0" + unsaid.Email, string.Empty);
         await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/personnel/{contractor.UserId}/roles",
             new { role = RoleNames.Supervisor, startsOn = today, endsOn = today.AddDays(5), confirmRestrictedAccess = true }), HttpStatusCode.Created);
 
         // The list and one person of it are the same row, for each reader.
         foreach (var (client, told) in new[] { (admin, true), (structure, false) })
         {
-            var list = (await ReadAsync(client, "/api/v1/personnel")).EnumerateArray().ToDictionary(p => p.GetProperty("userId").GetGuid());
+            var rows = (await ReadAsync(client, "/api/v1/personnel")).EnumerateArray().ToList();
+            // In the order of the names told, so a row with no name is not placed by the email it does not show.
+            var names = rows.Select(p => p.GetProperty("displayName").GetString()!).ToList();
+            Assert.Equal(names.Order(StringComparer.OrdinalIgnoreCase), names);
+            var list = rows.ToDictionary(p => p.GetProperty("userId").GetGuid());
             Assert.Equal(told ? "Agency" : null, list[own.UserId].GetProperty("affiliation").GetString());
             Assert.Equal(told ? "NonAgency" : null, list[contractor.UserId].GetProperty("affiliation").GetString());
             Assert.Null(list[unsaid.UserId].GetProperty("affiliation").GetString());
@@ -134,6 +140,8 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
                  {
                      (admin, $"/api/v1/personnel/{nameless.UserId}/roles", formerEmail),
                      (command, $"/api/v1/access-review/people/{nameless.UserId}/roles", null),
+                     // The review's read names nobody by an email, to a reader who also manages users too.
+                     (admin, $"/api/v1/access-review/people/{nameless.UserId}/roles", null),
                  })
         {
             var assignment = Assert.Single((await ReadAsync(client, url)).GetProperty("assignments").EnumerateArray());
