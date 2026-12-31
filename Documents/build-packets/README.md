@@ -237,7 +237,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
   24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
   Since 31 December 2026 that deploy also holds 1.29 PRs 2a, 2b, 3 and 4 (`Documents/rulings/1.29.md`): the past values of a name are
-  one more place a sealed record can show through.
+  one more place a sealed record can show through. And 1.20 PR 10f, after 1.29 PR 2a: its packet is written then.
 
 ### Shared files: what cannot run blind in parallel
 
