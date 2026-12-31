@@ -11,6 +11,7 @@ import {
 import { dateIssues, factLimits } from '../../property/reportFacts';
 import { SerialStates } from '../../property/api';
 import { VinStates, type VehicleMatchCandidate } from '../../vehicles/api';
+import { makeName } from '../../vehicles/display';
 import {
   emptyValues,
   toCreateRequest,
@@ -204,20 +205,17 @@ export interface VehicleWords {
   kind: string;
 }
 
-/** NCIC's note to whoever looks a make up, "FORD (ALSO SEE …)", is no part of its name. */
-const makeWords = (label: string) => label.replace(/\s*\((?:also )?see [^)]*\)$/i, '').trim();
-
 export function vehicleWords(a: VehicleAnswers, kindLabel: string): VehicleWords | undefined {
   if (a.vehicleOnFile) {
     const { year, color, make, model } = a.vehicleOnFile;
-    return { year, color, make: makeWords(make), model, kind: kindLabel };
+    return { year, color, make: makeName(make).trim(), model, kind: kindLabel };
   }
   if (!a.newVehicle) return undefined;
   const { values, makeLabel, colorLabel } = a.newVehicle;
   return {
     year: values.modelYear.trim(),
     color: colorLabel.trim(),
-    make: makeWords(makeLabel),
+    make: makeName(makeLabel).trim(),
     model: values.model.trim(),
     kind: kindLabel,
   };

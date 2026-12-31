@@ -937,6 +937,17 @@ test.describe('on a phone', () => {
     const trailer = page.getByRole('option', { name: /^Trailer/ });
     await standsStill(trailer);
     await trailer.tap();
+    // The makes run to thousands. Low on the page the list opens upwards, behind the header: the page must stay where it is, or the
+    // list closes and what was typed goes with it.
+    const make = vehicle.getByRole('combobox', { name: 'Make' });
+    await make.evaluate((box) => window.scrollBy(0, box.getBoundingClientRect().top - 450));
+    await make.tap();
+    await page.keyboard.type('ford');
+    await expect(make).toHaveValue('ford');
+    const ford = page.getByRole('option', { name: 'FORD (ALSO SEE' });
+    await standsStill(ford);
+    await ford.tap();
+    await expect(make).toHaveValue(/^FORD/);
     await chooseIn('Did they take the vehicle?', 'Yes');
     await chooseIn('Has it been found?', 'Yes');
     await vehicle.getByLabel(/^Date it was found/).fill('2026-01-02');

@@ -11,7 +11,7 @@ import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { typedInCapitals, typedInDigits } from '../../../components/keyboardKinds';
 import { LocationPicker, type LocationPickerProps } from '../../../components/LocationPicker';
 import { VehiclePicklists } from '../../vehicles/api';
-import { vehicleTypeLabel, vehicleTypes } from '../../vehicles/display';
+import { makeName, vehicleTypeLabel, vehicleTypes } from '../../vehicles/display';
 import { codeOptions, useCodeList } from '../../vehicles/VehicleFields';
 import { VehiclePicker } from '../../vehicles/VehiclePicker';
 import { pendingVinWarnings, vehicleLimits, type VehicleFormValues } from '../../vehicles/vehicleForm';
@@ -416,7 +416,7 @@ export function PermissionQuestion({ answers, onChange, error }: PartProps & { e
 export const vehicleName = (a: VehicleAnswers) => {
   const v = a.newVehicle;
   if (!v) return 'the vehicle';
-  const name = [v.values.modelYear, v.makeLabel, v.values.model, v.colorLabel.toLowerCase()]
+  const name = [v.values.modelYear, makeName(v.makeLabel), v.values.model, v.colorLabel.toLowerCase()]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(' ');

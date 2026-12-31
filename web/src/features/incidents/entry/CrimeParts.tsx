@@ -938,7 +938,7 @@ export function StateBlock({
             {crime === 'StolenVehicle' && answers.tookVehicle === 'yes' && (
               <div>
                 <dt>Property</dt>
-                <Dd standIn>
+                <Dd standIn={!(vehicle && hasVehicle(answers))}>
                   {vehicle && hasVehicle(answers) ? (
                     <>
                       <strong>
