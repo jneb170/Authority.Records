@@ -87,10 +87,11 @@ public static class AuditValueCatalog
         [typeof(CitationVehicle)] = PartOf("Citation:CitationId"),
         [typeof(CitationVehicleLink)] = PartOf("Citation:CitationId"),
         [typeof(FieldContact)] = Record(),
-        [typeof(FieldContactHold)] = PartOf("FieldContact:FieldContactId"),
+        // Why a contact is kept is for who manages the contacts' retention, as in the contact's view (1.17, D19).
+        [typeof(FieldContactHold)] = PartNeeding(Permissions.FieldContactManage, "FieldContact:FieldContactId"),
         [typeof(FieldContactDisposal)] = Record(Permissions.FieldContactManage),
-        [typeof(NameInvolvement)] = PartOf("Owner"),
-        [typeof(LocationInvolvement)] = PartOf("Owner"),
+        [typeof(NameInvolvement)] = PartNeeding(Permissions.NameRead, "Owner"),
+        [typeof(LocationInvolvement)] = PartNeeding(Permissions.LocationRead, "Owner"),
         [typeof(PropertyInvolvement)] = PartNeeding(Permissions.PropertyRead, "Owner"),
         [typeof(PropertyInvolvementDrug)] = PartNeeding(Permissions.PropertyRead, "PropertyInvolvement:PropertyInvolvementId"),
         [typeof(VehicleInvolvement)] = PartNeeding(Permissions.VehicleRead, "Owner"),
@@ -128,7 +129,7 @@ public static class AuditValueCatalog
         [typeof(PremiseNote)] = PartOf("Location:LocationId"),
         [typeof(PropertyItem)] = Record(),
         [typeof(Vehicle)] = Record(),
-        [typeof(VehiclePersonLink)] = PartOf("Vehicle:VehicleId"),
+        [typeof(VehiclePersonLink)] = PartNeeding(Permissions.NameRead, "Vehicle:VehicleId"),
         [typeof(VehiclePlate)] = PartOf("Vehicle:VehicleId"),
         [typeof(VehicleStatusEntry)] = PartOf("Vehicle:VehicleId"),
 
@@ -146,7 +147,8 @@ public static class AuditValueCatalog
         [typeof(EvidenceDispositionSignOff)] = PartNeeding(Permissions.EvidenceApproveDisposition, "EvidenceItem:EvidenceItemId"),
         [typeof(EvidenceInventory)] = Record(Permissions.EvidenceAudit),
         [typeof(ReleaseRequest)] = Record(),
-        [typeof(ReleaseCopy)] = PartOf("ReleaseRequest:RequestId"),
+        // A copy is of an incident: its decisions are for who may read the request and that report.
+        [typeof(ReleaseCopy)] = PartNeeding(Permissions.IncidentRead, "ReleaseRequest:RequestId", "Incident:RecordId"),
         [typeof(ReleaseLetter)] = PartOf("ReleaseRequest:RequestId"),
         [typeof(ReleaseFeeStatement)] = PartOf("ReleaseRequest:RequestId"),
         [typeof(ReleasePayment)] = PartOf("ReleaseRequest:RequestId"),

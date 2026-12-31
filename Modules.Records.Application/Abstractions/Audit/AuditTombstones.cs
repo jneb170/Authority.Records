@@ -56,6 +56,13 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// </summary>
     public IReadOnlyDictionary<Guid, Guid> Changed { get; init; } = new Dictionary<Guid, Guid>();
 
+    /// <summary>
+    /// Rows whose text somebody read and left as it is, with the line of each: an entry from before <see cref="ChangedBeforeUtc"/> that holds old and new
+    /// values of one is emptied as a change of a record of <see cref="Changed"/> is. The words read are the row's now; what it said before a rewording is
+    /// in the trail alone, where nobody reads it for the order (1.20, D23).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, Guid> Read { get; init; } = new Dictionary<Guid, Guid>();
+
     /// <summary>When it changed. Later changes to it are kept whole.</summary>
     public DateTime ChangedBeforeUtc { get; init; } = DateTime.MaxValue;
 

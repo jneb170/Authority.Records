@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Custody;
@@ -278,6 +279,28 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         Assert.Equal(["past", "past"], corrected.Clocks.Select(c => c.State));
         Assert.Equal([arrestId], await PastAsync());
     }
+
+    /// <summary>The names stay with those who may see juveniles' records in the audit log's old and new values, too.</summary>
+    [Fact]
+    public async Task The_relatives_names_in_the_audit_logs_values_are_for_who_may_see_juveniles()
+    {
+        var arrestId = await JuvenileAsync();
+        Now = ArrestedAt.AddHours(9);
+        ActWith(Permissions.All.ToHashSet());
+        var names = new JuvenileCustodyInput(ParentName: "Quillon Parentname", ParentRelation: JuvenileAdults.Parent, ParentToldAt: After(1));
+        await SaveAsync(arrestId, Home with { ReleasedAt = After(3), Juvenile = names });
+        await BornAsync(arrestId, new DateTime(1980, 1, 1));
+
+        Assert.Contains("Quillon Parentname", await ValuesShownAsync());
+        ActWith(Permissions.All.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        var shown = await ValuesShownAsync();
+        Assert.DoesNotContain("Quillon", shown);
+        Assert.Contains("\"Field\":\"ParentName\",\"Withheld\":true", shown);
+    }
+
+    private async Task<string> ValuesShownAsync() =>
+        string.Concat((await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200, FromUtc = DateTime.UtcNow.AddDays(-1), ToUtc = DateTime.UtcNow.AddDays(1) })))
+            .Items.Select(r => r.Payload));
 
     /// <summary>
     /// The arrest opens to everybody who reads arrests once it is no juvenile's: a date was corrected, or another person put on it. The names of

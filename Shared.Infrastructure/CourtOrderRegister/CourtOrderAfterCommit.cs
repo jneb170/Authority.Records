@@ -430,6 +430,7 @@ public sealed class CourtOrderAfterCommit(
             Removed = await CourtOrderTrail.GoneAsync(tables, rows, cancellationToken),
             Numbers = known?.Numbers ?? new Dictionary<(string, long), Guid>(),
             Changed = await CourtOrderTrail.ChangedAsync(db, walk, orderId, said, cancellationToken),
+            Read = CourtOrderTrail.Read(said),
             People = [.. (await CourtOrderTrail.PeopleAsync(db, entries[0].AgencyId, orderId, said, cancellationToken)).People.Union(known?.People ?? [])],
             ChangedBeforeUtc = ended,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,

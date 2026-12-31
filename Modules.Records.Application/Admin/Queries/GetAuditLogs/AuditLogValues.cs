@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit.Values;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -21,8 +22,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// report it was learned from; and hold the permission its kind needs besides. A field that the record keeps from some who may open it is shown to who holds
 /// what shows it there (<see cref="AuditFieldRules.NeededFor"/>). While a victim's name is protected from the reader in their agency
 /// (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), no value of any record is shown: a text can name the victim, and values missing from one entry alone
-/// would say which it is about. A change to a setting is
-/// shown to whoever reads the log. A kind nobody listed is shown to nobody.
+/// would say which it is about. A permission is taken as held only where it reaches the whole agency. What the record's own pages show to some only, a row
+/// taken off or put aside among it, goes by their rule (<see cref="KeptRowsAsync"/>). A change to a setting is
+/// shown to whoever reads the log, but for a saved report or a code group that its pages keep to its owner. A kind nobody listed is shown to nobody.
 /// </remarks>
 internal static class AuditLogValues
 {
@@ -55,23 +57,70 @@ internal static class AuditLogValues
 
         var aboutRecords = access is not null && !aNameIsProtected && Holds(Permissions.RecordsRead) ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
         var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, user, cancellationToken);
+        var kept = await KeptRowsAsync(db, held.SelectMany(h => h.Values), access, user, aNameIsProtected, Holds, cancellationToken);
 
         var shown = new Dictionary<Guid, string>(held.Count);
         foreach (var (row, properties, values) in held)
         {
-            var kept = values.Where(v => v.Rule is { Class: not AuditValueClass.Left } rule
-                                         && (rule.Permission is null || Holds(rule.Permission))
-                                         && (!v.IsOfARecord || (openable.Count > 0 && v.Records.All(openable.Contains)))).ToList();
-            var read = kept.ConvertAll(v => v.Shown(Holds));
+            var allowed = values.Where(v => v.Rule is { Class: not AuditValueClass.Left } rule
+                                            && (rule.Permission is null || Holds(rule.Permission))
+                                            && !kept.Contains(v.Row)
+                                            && (!v.IsOfARecord || (openable.Count > 0 && v.Records.All(openable.Contains)))).ToList();
+            var read = allowed.ConvertAll(v => v.Shown(Holds));
             if (read.Count > 0)
                 properties[AuditLogReadModel.ValuesProperty] = new JsonArray([.. read.Select(v => (JsonNode?)v.Json)]);
-            if (kept.Count < values.Count || read.Exists(v => !v.Whole))
+            if (allowed.Count < values.Count || read.Exists(v => !v.Whole))
                 properties[WithheldProperty] = WithheldMessage;
             shown[row.Id] = properties.ToJsonString();
         }
         return shown;
 
-        bool Holds(string permission) => user?.HasPermission(permission) == true;
+        // Held for the whole agency, as the value may be any record's: the juvenile category by the reader's reach (a unit's holder is decided record by
+        // record on the record's page), any other permission by its scope.
+        bool Holds(string permission) => user?.HasPermission(permission) == true
+                                         && (permission == Permissions.RestrictedJuvenile
+                                             ? access?.QualifiesForJuvenile == true
+                                             : access?.ScopeFor(permission) is null or PermissionScope.Agency);
+    }
+
+    /// <summary>
+    /// Those of the rows in <paramref name="values"/> that the record's own pages do not show this reader, as <c>Entity:id</c>: a removed file (1.8, D8), a
+    /// hazard note removed or past its review day (1.12), and another user's saved report or code group that is not shared with the whole agency (one shared
+    /// with units is left to its own page). A saved report's name and description are typed, so none is shown while a name is protected from the reader. A row that is no
+    /// longer there is kept from everybody.
+    /// </summary>
+    private static async Task<HashSet<string>> KeptRowsAsync(
+        IApplicationDbContext db, IEnumerable<Listed> values, RecordAccess? access, ICurrentUserContext? user, bool aNameIsProtected,
+        Func<string, bool> holds, CancellationToken cancellationToken)
+    {
+        var rows = values.Select(v => v.Row.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[1], out _))
+            .GroupBy(p => p[0], p => Guid.Parse(p[1])).ToDictionary(g => g.Key, g => g.ToHashSet());
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+
+        if (access?.CanSeeDeletedAttachments != true)
+            await KeepAllButAsync(nameof(Attachment), ids => db.Attachments.Where(a => ids.Contains(a.Id) && a.RemovedAtUtc == null).Select(a => a.Id));
+        if (!holds(Permissions.LocationWrite))
+        {
+            // By the UTC day, which is the agency's or a day ahead of it: a note may be taken as past a little early, never late.
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            await KeepAllButAsync(nameof(PremiseNote), ids => StandingPremiseNotes.Among(db, ids, today));
+        }
+        var admin = holds(Permissions.AdminConfig);
+        var reader = access?.UserId;
+        const string agency = ReportSharings.Agency;
+        await KeepAllButAsync(nameof(SavedReport), ids => db.SavedReports.Where(r => !aNameIsProtected && ids.Contains(r.Id)
+            && (admin || r.OwnerUserId == reader || r.Sharing == agency)).Select(r => r.Id));
+        await KeepAllButAsync(nameof(ReportCodeGroup), ids => db.ReportCodeGroups.Where(r => !aNameIsProtected && ids.Contains(r.Id)
+            && (admin || r.OwnerUserId == reader || r.Sharing == agency)).Select(r => r.Id));
+        return kept;
+
+        async Task KeepAllButAsync(string entity, Func<HashSet<Guid>, IQueryable<Guid>> shown)
+        {
+            if (!rows.TryGetValue(entity, out var ids))
+                return;
+            var open = await shown(ids).ToListAsync(cancellationToken);
+            kept.UnionWith(ids.Except(open).Select(id => $"{entity}:{id}"));
+        }
     }
 
     private static (JsonObject? Event, JsonArray? Values) Read(string payload)
@@ -93,14 +142,16 @@ internal static class AuditLogValues
 
     /// <param name="Rule">Its kind's rule; null for a kind that is on no list, which is shown to nobody.</param>
     /// <param name="Records">What it belongs to and the report it was learned from, as <c>Type:id</c>.</param>
-    private sealed record Listed(JsonObject Json, AuditValueRule? Rule, IReadOnlyList<string> Records)
+    /// <param name="Row">The row itself, as <c>Entity:id</c>.</param>
+    private sealed record Listed(JsonObject Json, AuditValueRule? Rule, IReadOnlyList<string> Records, string Row)
     {
         public bool IsOfARecord => Rule is not { Class: AuditValueClass.Setting };
 
         public static Listed Of(JsonObject json)
         {
             var kind = Text(json["In"]) ?? Text(json["Entity"]) ?? string.Empty;
-            return new(json, AuditValueCatalog.ByName.GetValueOrDefault(kind), [.. Texts(json["Of"]).Concat(Texts(json["From"]))]);
+            return new(json, AuditValueCatalog.ByName.GetValueOrDefault(kind), [.. Texts(json["Of"]).Concat(Texts(json["From"]))],
+                $"{Text(json["Entity"])}:{Text(json["Id"])}");
         }
 
         /// <summary>
@@ -145,9 +196,13 @@ internal static class AuditLogValues
         // Narratives, photos and lines of property are opened through what they hang on.
         var through = new List<(string Record, string Owner)>();
         if (asked.Remove(nameof(Narrative), out var narratives))
-            through.AddRange((await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(l => narratives.Contains(l.NarrativeId))
+        {
+            // A deleted narrative's words are its record's readers' no longer (D30): for who may see deleted narratives only, as on the record.
+            var theirs = await Deleted(db.Narratives).WhereVisibleTo(access).Where(n => narratives.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken);
+            through.AddRange((await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(l => theirs.Contains(l.NarrativeId))
                 .Select(l => new { l.NarrativeId, l.OwnerType, l.OwnerId }).ToListAsync(cancellationToken))
                 .Select(l => ($"{nameof(Narrative)}:{l.NarrativeId}", $"{l.OwnerType}:{l.OwnerId}")));
+        }
         if (asked.Remove(nameof(Mugshot), out var photos))
             through.AddRange((await db.MugshotLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(l => photos.Contains(l.MugshotId))
                 .Select(l => new { l.MugshotId, l.OwnerType, l.OwnerId }).ToListAsync(cancellationToken))

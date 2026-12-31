@@ -942,6 +942,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 {
                     Removed = await CourtOrderTrail.GoneAsync(tables, CourtOrderTrail.RowsOf(lines), cancellationToken),
                     Changed = await CourtOrderTrail.ChangedAsync(db, new CourtOrderWalk(tables), of.OrderId, lines, cancellationToken),
+                    Read = CourtOrderTrail.Read(lines),
                     People = people,
                     ChangedBeforeUtc = of.WrittenAtUtc,
                     PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,

@@ -23,6 +23,13 @@ namespace Modules.Records.Application.Locations.PremiseNotes;
 [Audited(AuditKind.View, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record GetPremiseNotesQuery(Guid LocationId, bool IncludePast = false) : IRequest<PremiseNotesDto?>;
 
+/// <summary>Which of the agency's own notes still stand, by id and nothing they say, for the audit log's values of them.</summary>
+internal static class StandingPremiseNotes
+{
+    public static IQueryable<Guid> Among(IApplicationDbContext db, HashSet<Guid> ids, DateOnly today) =>
+        db.PremiseNotes.Where(n => ids.Contains(n.Id) && n.RemovedAtUtc == null && n.ReviewOn > today).Select(n => n.Id);
+}
+
 public sealed class GetPremiseNotesHandler : IRequestHandler<GetPremiseNotesQuery, PremiseNotesDto?>
 {
     private readonly IApplicationDbContext _db;

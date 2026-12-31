@@ -109,8 +109,15 @@ public static partial class AuditFieldRules
         [(nameof(ArrestReview), nameof(ArrestReview.Comments))] = [Permissions.ArrestApprove],
         [(nameof(IncidentReopenRequest), nameof(IncidentReopenRequest.DeclineReason))] = [Permissions.IncidentReopen],
         [(nameof(IncidentRecordsCheck), nameof(IncidentRecordsCheck.Note))] = [Permissions.IncidentRecordsCheck],
-        // A copy of the vehicle index on another record goes with that index's permission.
+        // A copy of the vehicle index on another record goes with that index's permission, and one of the name index with that one's.
         [(nameof(ReportVehicleSnapshot), Every)] = [Permissions.VehicleRead],
+        [(nameof(ReportPersonSnapshot), Every)] = [Permissions.NameRead],
+        [(nameof(FieldContactPerson), Every)] = [Permissions.NameRead],
+        [(nameof(FieldContactVehicle), Every)] = [Permissions.VehicleRead],
+        // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests (1.3).
+        [(nameof(ArrestCustody), nameof(ArrestCustody.ParentName))] = [Permissions.RestrictedJuvenile],
+        [(nameof(ArrestCustody), nameof(ArrestCustody.ParentNote))] = [Permissions.RestrictedJuvenile],
+        [(nameof(ArrestCustody), nameof(ArrestCustody.ReleasedToName))] = [Permissions.RestrictedJuvenile],
     };
 
     private const string Every = "*";

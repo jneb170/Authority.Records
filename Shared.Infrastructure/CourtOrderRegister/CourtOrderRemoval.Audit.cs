@@ -52,10 +52,15 @@ internal sealed partial class CourtOrderRemoval
         var lines = _lines.Where(l => l.AreRowsBack).Select(l => l.Id).ToHashSet();
         var changed = _rowsCleared.Select(r => KeyValuePair.Create(r.Key, r.Value.Line)).Concat(_changedByText.Select(c => KeyValuePair.Create(c.Key.Id, c.Value)))
             .Where(c => lines.Contains(c.Value)).DistinctBy(c => c.Key).ToDictionary();
+        var read = CourtOrderTrail.Read(_textsJournaled.Where(t => lines.Contains(t.Line)).Select(t => (t.Line, t.Text)));
         if (order.Again)
-            foreach (var (id, line) in await CourtOrderTrail.ChangedAsync(db, _walk, order.OrderId,
-                         _lines.Where(l => l.AreRowsBack).SelectMany(l => l.Journaled!.Contents.Select(c => new CourtOrderTrail.Line(l.Id, l.Disposition, c))).ToList(), cancellationToken))
+        {
+            // Nobody reads anything the second time: the journal says which texts were read.
+            var journaled = _lines.Where(l => l.AreRowsBack).SelectMany(l => l.Journaled!.Contents.Select(c => new CourtOrderTrail.Line(l.Id, l.Disposition, c))).ToList();
+            foreach (var (id, line) in await CourtOrderTrail.ChangedAsync(db, _walk, order.OrderId, journaled, cancellationToken))
                 changed.TryAdd(id, line);
+            read = CourtOrderTrail.Read(journaled);
+        }
         _peopleTakenOut = await CourtOrderTrail.WithNumbersAsync(db, _reportsCleared.Values.SelectMany(r => r.People.Select(name => new AuditPersonOnRecord(name, r.Incident, r.Line)))
             .Concat(_casesCleared.SelectMany(c => c.Value.People.Select(name => new AuditPersonOnRecord(name, c.Key, c.Value.Line))))
             .Concat(_identities.Values.SelectMany(i => i.People.Select(name => new AuditPersonOnRecord(name, i.Record, i.Line.Id))))
@@ -67,6 +72,7 @@ internal sealed partial class CourtOrderRemoval
             Removed = await CourtOrderTrail.GoneAsync(_tables, _taken, cancellationToken),
             Numbers = _numbers,
             Changed = changed,
+            Read = read,
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,

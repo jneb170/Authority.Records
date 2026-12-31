@@ -59,6 +59,34 @@ public sealed class CourtOrderValuesInTrailTests : CourtOrderSharedReportHarness
         Assert.DoesNotContain(await PlacesOfPersonAsync(r), p => p.StartsWith("AuditTrailEntries", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A record that stays and that nobody is taken out of, whose text named the person and was reworded by hand before the order: the review reads it as it
+    /// is now and finds nobody, and what it said before goes from the trail all the same.
+    /// </summary>
+    [Fact]
+    public async Task What_a_text_said_before_it_was_reworded_goes_though_it_names_nobody_now()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await TellAsync(r.IncidentId, "Statement", "Wexcombe was booked.");
+        Guid narrativeId;
+        await using (var db = CreateDb())
+        {
+            var narrative = await db.Narratives.Select(n => new { n.Id, n.ContentVersion }).SingleAsync();
+            narrativeId = narrative.Id;
+            await Send(new UpdateNarrativeContentCommand(narrative.Id, "Statement", "The suspect was booked.", narrative.ContentVersion));
+        }
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        await CarryOutAsync(orderId);
+
+        Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+        await using var after = CreateDb();
+        Assert.Equal("The suspect was booked.", (await after.Narratives.SingleAsync(n => n.Id == narrativeId)).Content);
+    }
+
     /// <summary>What the order itself changes on records that stay is not written down beside it: its own entries say what was done, and quote nothing.</summary>
     [Fact]
     public async Task The_carrying_out_keeps_no_values()

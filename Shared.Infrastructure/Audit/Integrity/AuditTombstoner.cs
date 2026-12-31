@@ -49,7 +49,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             throw new InvalidOperationException("Content is replaced in the transaction that removes what it names.");
         if (context.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Save what was changed first: replacing content saves the context.");
-        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0)
+        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0 && request.Read.Count == 0)
             return [];
 
         var judge = new Judge(request, await NumbersAsync(context, request, cancellationToken));
@@ -241,7 +241,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         {
             (_request, Numbers) = (request, numbers);
             _peopleOf = request.People.ToLookup(p => p.RecordId);
-            _ids = request.Removed.Keys.Concat(request.Changed.Keys).Concat(request.People.Select(p => p.RecordId)).ToHashSet();
+            _ids = request.Removed.Keys.Concat(request.Changed.Keys).Concat(request.Read.Keys).Concat(request.People.Select(p => p.RecordId)).ToHashSet();
             Ids = _ids.ToList();
         }
 
@@ -280,7 +280,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             var stamped = row.RestrictedRecordId is { } record ? Gone(record) : null;
             var text = inText.Select(Gone).FirstOrDefault(key => key is not null);
             var ofChanged = isBefore ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null) : null;
-            var changed = row.Category == AuditCategories.Change ? ofChanged : null;
+            var changed = row.Category == AuditCategories.Change ? ofChanged ?? (isBefore ? ValuesOfARead(row.Payload) : null) : null;
             // Their name can have been typed into a search that found no more of them than the record they were on.
             var foundIt = Finds.Contains(row.ActionType) && _request.WithWhatWasAsked && row.Payload != NothingAsked ? ofChanged : null;
 
@@ -309,6 +309,17 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             return parts == AuditContentParts.None && lost.Count == 0
                 ? null
                 : new Loss(own ?? stamped ?? text ?? changed ?? lost.Select(l => (Guid?)l.Value).FirstOrDefault() ?? foundIt ?? Guid.Empty, parts, lost);
+        }
+
+        /// <summary>The line of a row of <see cref="AuditTombstoneRequest.Read"/> whose old and new values the payload holds, or null.</summary>
+        private Guid? ValuesOfARead(string payload)
+        {
+            if (_request.Read.Count == 0 || !payload.Contains($"\"{AuditLogReadModel.ValuesProperty}\":[", StringComparison.Ordinal))
+                return null;
+            foreach (var (row, key) in _request.Read)
+                if (payload.Contains($"\"Id\":\"{row:D}\"", StringComparison.Ordinal))
+                    return key;
+            return null;
         }
 
         /// <summary>Whether the text has the number standing by itself, as a message or a search does that names a record by it.</summary>

@@ -29,6 +29,13 @@ internal static class CourtOrderTrail
     /// <summary>What the journal says of one line.</summary>
     internal readonly record struct Line(Guid Id, string Disposition, CourtOrderJournalContent Content);
 
+    /// <summary>The rows of the texts somebody read for the order, by row, with their line (<see cref="AuditTombstoneRequest.Read"/>).</summary>
+    public static Dictionary<Guid, Guid> Read(IEnumerable<Line> lines) =>
+        Read(lines.SelectMany(l => (l.Content.Texts ?? []).Select(t => (l.Id, t))));
+
+    public static Dictionary<Guid, Guid> Read(IEnumerable<(Guid Line, CourtOrderJournalText Text)> texts) =>
+        texts.Where(t => Guid.TryParse(t.Text.Id, out _)).DistinctBy(t => Guid.Parse(t.Text.Id)).ToDictionary(t => Guid.Parse(t.Text.Id), t => t.Line);
+
     public static CourtOrderRows RowsOf(IEnumerable<Line> lines)
     {
         var rows = new CourtOrderRows();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -89,6 +90,24 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
 
     private Task<string> DecideAsync(Guid copyId, IReadOnlyList<ReleaseDecisionEntry> decisions, IReadOnlyList<ReleaseConfirmationEntry>? confirmations = null) =>
         Send(new SetReleaseCopyDecisionsCommand(copyId, null, decisions, confirmations));
+
+    /// <summary>A copy is of a report: what was typed on its decisions is shown in the audit log to who may read the report, as on the request.</summary>
+    [Fact]
+    public async Task A_copys_decision_in_the_audit_logs_values_is_for_who_may_read_the_report()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+        await DecideAsync(copyId, [Include("incident.number") with { Note = "Quillfeather checked" }]);
+        var reader = new HashSet<string>(Clerk) { Permissions.AuditRead };
+        ActWith(reader);
+        Assert.Contains("Quillfeather", await PayloadsAsync());
+        ActWith(new HashSet<string>(reader.Except([Permissions.IncidentRead])));
+        Assert.DoesNotContain("Quillfeather", await PayloadsAsync());
+
+        async Task<string> PayloadsAsync() =>
+            string.Concat((await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200, FromUtc = DateTime.UtcNow.AddDays(-1), ToUtc = DateTime.UtcNow.AddDays(1) })))
+                .Items.Select(r => r.Payload));
+    }
 
     [Fact]
     public async Task A_basic_information_copy_starts_with_its_basic_elements_included_but_the_complainants_name_and_the_description()
