@@ -100,6 +100,40 @@ describe('the sentences of a saved draft', () => {
     );
   });
 
+  it.each<[string, Partial<ReportProperty>, string]>([
+    [
+      'known codes are said in words',
+      { make: 'TOYT', color: 'BLU', vehicleWords: { make: 'TOYOTA', color: 'BLUE' } },
+      'a blue TOYOTA Camry (automobile)',
+    ],
+    [
+      'a code nothing names is left out',
+      { make: 'ZZZZ', color: 'BLU', vehicleWords: { make: null, color: 'Blue' } },
+      'a blue Camry (automobile)',
+    ],
+    [
+      'a missing make and model leave the color with the kind',
+      { make: null, model: null, color: 'BLU', vehicleWords: { make: null, color: 'Blue' } },
+      'a blue automobile',
+    ],
+    ['nothing known is the kind alone', { make: null, model: null, color: null, vehicleWords: null }, 'an automobile'],
+  ])('of an item that is a vehicle on file: %s', (_, over, words) => {
+    const car = item({
+      propertyDescriptionCode: '03',
+      propertyDescriptionLabel: 'Automobiles',
+      model: 'Camry',
+      ...over,
+    });
+    // A burglary's: a theft's sentences list no motor vehicle.
+    const nibrs = {
+      offenses: [{ offenseCode: '220', propertyLoss: null, details: { attemptedCompleted: 'C' } }],
+      offenders: [],
+    };
+    const said = savedSentences('Burglary', draft({ property: [car], nibrs }), 'America/Chicago', '24h');
+    expect(said).toContain(`${words.charAt(0).toUpperCase()}${words.slice(1)} was reported taken.`);
+    expect(said).not.toMatch(/TOYT\b|BLU\b|ZZZZ/);
+  });
+
   it('of a stolen vehicle say its kind, and the day it was found, and nothing of an attempt', () => {
     const nibrs = { offenses: [{ offenseCode: '240', propertyLoss: null, details: {} }], offenders: [] };
     const said = (property: ReportProperty[]) =>
@@ -120,6 +154,15 @@ describe('the sentences of a saved draft', () => {
     // The report's copy of the item holds the vehicle record's codes, which are no words of a sentence.
     const coded = item({ ...car, make: 'TOYT', model: 'Camry', color: 'BLU' } as Partial<ReportProperty>);
     expect(said([coded])).toMatch(/^Ana Rivera reported that an automobile was taken from /);
+    // With the server's words for them it is said as the entry page says it.
+    const worded = item({
+      ...car,
+      make: 'TOYT',
+      model: 'Camry',
+      color: 'BLU',
+      vehicleWords: { make: 'Toyota', color: 'Blue' },
+    } as Partial<ReportProperty>);
+    expect(said([worded])).toMatch(/^Ana Rivera reported that a blue Toyota Camry was taken from /);
     // Of a kind that is no motor vehicle, the item is one of its own, with the words typed for it.
     const trailer = item({
       ...car,

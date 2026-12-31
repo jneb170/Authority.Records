@@ -53946,6 +53946,16 @@
           "vehicleWithheld": {
             "default": false,
             "type": "boolean"
+          },
+          "vehicleWords": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPropertyVehicleWordsDto"
+              }
+            ]
           }
         },
         "required": [
@@ -54119,6 +54129,27 @@
           "involvedOn",
           "value",
           "isValueUnknown"
+        ],
+        "type": "object"
+      },
+      "ReportPropertyVehicleWordsDto": {
+        "properties": {
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "make",
+          "color"
         ],
         "type": "object"
       },
