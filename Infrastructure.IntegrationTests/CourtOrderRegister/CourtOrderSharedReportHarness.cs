@@ -31,6 +31,12 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
 {
+    /// <summary>What is said where the crime data lists an offender without a name: the same whether an entry, an arrest or a vehicle on the report names the person.</summary>
+    protected const string OffenderWithoutAName =
+        "lists somebody and does not say who it is: this person, or somebody else. Link that entry to their name record, or list this person there as an entry of their own. "
+        + "If they were never on the report as an offender, and no arrest or citation of theirs is on it, you can put them on it in the role they had instead, and say on the "
+        + "line that they are taken off it.";
+
     /// <param name="Suspect">The person's entry in an offender's role.</param>
     /// <param name="Witness">Their entry on the same report as a witness.</param>
     protected sealed record SharedReport(
@@ -154,6 +160,14 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentOffenders\" WHERE \"IncidentId\" = {r.IncidentId} AND \"NameId\" = {r.PersonId}");
         await db.Database.ExecuteSqlAsync($"DELETE FROM \"IncidentTexasSexOffenses\" WHERE \"IncidentId\" = {r.IncidentId} AND \"OffenderSequenceNumber\" = 1");
         await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = '02ST' WHERE \"IncidentId\" = {r.IncidentId}");
+    }
+
+    /// <summary>As if the report's vehicle had never named the person: it names nobody.</summary>
+    protected async Task WithoutTheirVehicleAsync(SharedReport r)
+    {
+        await using var db = CreateDb();
+        await db.VehicleInvolvements.Where(v => v.OwnerId == r.IncidentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.DriverNameId, (Guid?)null).SetProperty(v => v.OwnerNameId, (Guid?)null));
     }
 
     protected async Task TellAsync(Guid incidentId, string title, string content) =>

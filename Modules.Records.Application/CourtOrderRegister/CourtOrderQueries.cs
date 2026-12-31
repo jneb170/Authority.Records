@@ -334,7 +334,7 @@ public sealed record CourtOrderCandidatePersonDto(
 /// <param name="RecordType">Arrest, Citation, Incident or Case; under an order to seal, FieldContact too.</param>
 /// <param name="RecordNumber">The record's number; null for a case, which is shown by its incident's.</param>
 /// <param name="On">The record's date (arrested, issued, occurred) on the agency's calendar; null for a case, where none was recorded, or for a deleted record the caller may not see in the ordinary way.</param>
-/// <param name="Reasons">Why it was proposed: Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData (the report's crime data names the person as an offender or a victim, whether or not its people do).</param>
+/// <param name="Reasons">Why it was proposed: Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData (the report's crime data names the person as an offender or a victim, whether or not its people do), Vehicle (a vehicle on it names them as its driver or its owner), Property (an item on it names them as its owner). Linked too for one of the last two that the caller may not read.</param>
 /// <param name="Roles">For a field contact, how it names a matched person (Contacted, Driver, Passenger or Companion); empty for any other record.</param>
 /// <param name="PersonNameIds">The matched name records on the record (see <c>persons</c>); null when the caller cannot read name records.</param>
 /// <param name="SuggestedDisposition">Where the order's effect would start this record (D14): never applied by itself; null for someone else's arrest or citation, and under an order to seal for whatever is not plainly one of the person's juvenile matters (B5).</param>
