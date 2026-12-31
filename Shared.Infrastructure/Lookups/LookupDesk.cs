@@ -124,12 +124,13 @@ public sealed class LookupDesk(IServiceScopeFactory scopes, TimeProvider clock, 
         try
         {
             await listening.CancelAsync();
+            // As a task without a result: only such a one can be waited for without its error, and with one this would throw before the connector is let go of.
             if (next is not null)
-                await next.WaitAsync(LastWord).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+                await ((Task)next).WaitAsync(LastWord).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
             // An enumerator that is still working cannot be disposed.
             if (parts is not null && next is null or { IsCompleted: true })
                 await parts.DisposeAsync().AsTask().WaitAsync(LastWord);
-            else
+            else if (parts is not null)
                 logger.LogWarning("The connector of lookup {LookupId} did not stop when it was told to.", lookupId);
         }
         catch (Exception exception)

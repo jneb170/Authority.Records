@@ -70,6 +70,7 @@ public sealed class HeldLookup
     private DateTime? _waitEndedAtUtc;
     private DateTime? _lastAnswerAtUtc;
     private string? _stateReason;
+    private bool _handedOver;
     private bool _taken;
     private bool _dropped;
     private int _answers;
@@ -93,7 +94,7 @@ public sealed class HeldLookup
     public LookupKind Kind { get; }
     public DateTime AskedAtUtc { get; }
 
-    /// <summary>When it was given to the connector; the clocks of D25 run from it.</summary>
+    /// <summary>When it was given to the connector; the clocks of D25 run from it, and none runs before: until then nothing was asked, however long the log takes.</summary>
     public DateTime HandedOverAtUtc { get; private set; }
 
     /// <summary>When a source that is silent until then reads "no answer in time".</summary>
@@ -130,7 +131,7 @@ public sealed class HeldLookup
     public void HandedOver(DateTime atUtc)
     {
         lock (_gate)
-            HandedOverAtUtc = atUtc;
+            (HandedOverAtUtc, _handedOver) = (atUtc, true);
     }
 
     /// <summary>One part came. An answer counts whenever it comes: late, it is marked so; after the answers were let go of, only its time is noted.</summary>
@@ -275,6 +276,8 @@ public sealed class HeldLookup
 
     private bool RunClocks(DateTime nowUtc)
     {
+        if (!_handedOver)
+            return false;
         var changed = false;
         if (!_taken && _outcome == LookupOutcome.Asked && nowUtc >= HandedOverAtUtc + LookupClocks.Taken)
         {

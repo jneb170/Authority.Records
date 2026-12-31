@@ -25,11 +25,11 @@ log line or error (D11, D12). Only a signed-in person asks (D5). No product conn
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `RunLookup.cs` | 30-288 | `RunLookupCommand` (30), `RunLookupValidator` (55), `ILookupDesk` (100), `RunLookupHandler` (110), `IsRepeatedAsync` (196), `EnsureNamedAsync` (210), `LogAsync` (224), `RefusedAsync` (250) | The ask, in the order of D17; the three answers to an id used before (D10). |
+| `RunLookup.cs` | 30-295 | `RunLookupCommand` (30), `RunLookupValidator` (55), `ILookupDesk` (100), `RunLookupHandler` (110), `IsRepeatedAsync` (198), `EnsureNamedAsync` (217), `LogAsync` (231), `RefusedAsync` (257) | The ask, in the order of D17; the three answers to an id used before (D10). |
 | `LookupFields.cs` | 17-269 | `LookupFields` (17), `LookupAskedText` (114), `LookupFieldRules` (130) | What is typed for each kind, what is stored of it (encrypted) and its rules. |
 | `LookupConnections.cs` | 12-44 | `LiveSwitch` (12), `LookupConnections` (23) | The one live switch, with the checks shared with the delivery worker (D33). |
 | `IInterfaceAsker.cs` | 17-96 | `IInterfaceAsker` (17), `LookupAsk` (38), `LookupPart` (45), `LookupStateRefusal` (51), `LookupReading` (70), `LookupAnswer` (86) | The port. No message key, tag or layout of a switch appears above it (D2). |
-| `LookupHold.cs` | 8-443 | `LookupOwner` (8), `LookupClocks` (11), `HeldLookup` (60), `LookupHold` (403) | The answers in memory, for one person, session and agency; the clocks (D12, D25). |
+| `LookupHold.cs` | 8-446 | `LookupOwner` (8), `LookupClocks` (11), `HeldLookup` (60), `LookupHold` (406) | The answers in memory, for one person, session and agency; the clocks (D12, D25). |
 | `GetLookup.cs` | 24-193 | `GetLookupQuery` (24), `LookupAnswersDto` (32), `GetLookupHandler` (57), `RecordShownAsync` (125), `LookupWords` (183) | Reading one's own; "shown at" and the view's audit row come first (D17). |
 | `GetLookupSetup.cs` | 16-51 | `GetLookupSetupQuery` (16), `LookupSetupDto` (24) | What the form needs before anything is typed. |
 | `LookupOperatorRequests.cs` | 18-201 | `GetLookupOperatorsQuery` (18), `RecordLookupOperatorCommand` (28), `ChangeLookupOperatorCommand` (36), `EndLookupOperatorCommand` (44), `LookupOperatorRules` (99) | The operator records; never one's own. |
@@ -41,7 +41,7 @@ log line or error (D11, D12). Only a signed-in person asks (D5). No product conn
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Lookups/LookupDesk.cs` | 23-225 | `LookupDesk` (23), `Carry` (39) | A singleton that carries the ask outside the request, files what comes in the hold and writes how each source ended. |
+| `Lookups/LookupDesk.cs` | 23-226 | `LookupDesk` (23), `Carry` (39) | A singleton that carries the ask outside the request, files what comes in the hold and writes how each source ended. |
 | `Lookups/LookupSweeper.cs` | 20-149 | `LookupSweeper` (20) | At a start, ends what the last run left open: "not sent" or "may have been searched" (D28). |
 | `Persistence/EditedRoleLookupGrant.cs` | 24-57 | `EditedRoleLookupGrant` (24) | What a role an agency edited gets of the new permissions, once. |
 
@@ -61,7 +61,10 @@ one live switch is in `InterfaceConnectionConfigurations.cs`, on `SystemKind`.
 ## Tests
 
 - `Infrastructure.IntegrationTests/Lookups/`: `LookupHarness` (sessions, a clock moved by hand, saves that fail on request), `ScriptedSwitch` (the fake),
-  `RunLookupTests`, `LookupAnswerTests`, `LookupSweepTests`, `LookupOperatorFlowTests`, `AuditLogLookupTests`, `LookupAskerContract`.
+  `RunLookupTests`, `LookupConnectionTests` (each need of D33, at the ask and between the two saves), `LookupAnswerTests`, `LookupSweepTests`,
+  `LookupOperatorFlowTests`, `AuditLogLookupTests`, `LookupAskerContract`. That a session's end, a change of agency and a clear drop what is held is
+  `Identity/UserSessionTests`, with the real `SessionStore`.
 - `Modules.Records.Domain.Tests/Entities/LookupTests.cs`; `Modules.Records.Application.Tests/Lookups/` (`LookupFieldRulesTests`, `LookupGuardTests`);
+  `Modules.Records.Application.Tests/Authorization/LookupPermissionDefaultsTests` (which role holds which of the eight, written out);
   `Modules.Records.UI.Tests/Api/StateLookupApiTests.cs`.
 - The harness shares one SQLite connection: wait for the desk (`FinishAsync`, `HearAsync`) before the next request, or the two saves collide.

@@ -42,6 +42,38 @@ public sealed class AuditLogLookupTests : LookupHarness
         // Nor does any filter find one.
         Assert.Equal(0, (await ReadAsync(Reader, new AuditLogSearchRequest(ActionType: "LookupAsked", PageSize: 200))).TotalCount);
         Assert.Equal(0, (await ReadAsync(Reader, new AuditLogSearchRequest(RecordType: AuditSubjects.Lookup, PageSize: 200))).TotalCount);
+        // Each row that is told to who may be told, looked for by what else it holds: the request, the person with the category, the words.
+        var (from, to) = (told.Items.Min(i => i.OccurredOnUtc).AddHours(-1), told.Items.Max(i => i.OccurredOnUtc).AddHours(1));
+        foreach (var row in told.Items.Where(IsOfALookup))
+        {
+            foreach (var search in new AuditLogSearchRequest[]
+                     {
+                         new(CorrelationId: row.CorrelationId ?? Guid.NewGuid(), PageSize: 200), new(UserId: row.UserId, Category: row.Category, Outcome: row.Outcome, PageSize: 200),
+                         new(SearchText: "lookup", FromUtc: from, ToUtc: to, PageSize: 200),
+                     })
+            {
+                Assert.DoesNotContain((await ReadAsync(Reader, search)).Items, i => i.Id == row.Id);
+            }
+        }
+        Assert.Contains((await ReadAsync(Told, new AuditLogSearchRequest(SearchText: "lookup", FromUtc: from, ToUtc: to, PageSize: 200))).Items, IsOfALookup);
+    }
+
+    [Fact]
+    public async Task The_platforms_own_log_tells_nobody_who_was_looked_up()
+    {
+        await SetUpAsync();
+        var held = await RunAsync();
+        await HearAsync(held, ScriptedSwitch.Hit(ScriptedSwitch.National, "ncic.vehicle", "STOLEN KZR4471"));
+        await Send(new GetLookupQuery(held.Id));
+
+        ActAs(UserB, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        var read = await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)));
+
+        Assert.NotEmpty(read.Items);
+        Assert.DoesNotContain(read.Items, IsOfALookup);
+        Assert.Equal(read.Items.Count, read.TotalCount);
+        Assert.DoesNotContain(AuditSubjects.Lookup, read.AvailableRecordTypes);
     }
 
     /// <summary>A request about a lookup that is added later is left out too, or this fails.</summary>

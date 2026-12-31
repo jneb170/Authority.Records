@@ -14,10 +14,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Lookups;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -59,6 +61,7 @@ public sealed class UserSessionTests : IDisposable
         services.AddSingleton<IAuditWriter>(_audit);
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(_auth));
         // The real store, behind a switch that can make its writes fail.
+        services.AddSingleton<LookupHold>();
         services.AddSingleton<SessionStore>();
         services.AddSingleton<SwitchableStore>();
         services.Replace(ServiceDescriptor.Singleton<ISessionStore>(sp => sp.GetRequiredService<SwitchableStore>()));
@@ -538,6 +541,47 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
         // The uncached read sees the row as it is.
         Assert.True((await _store.ReadAsync(sid))!.Ended);
+    }
+
+    /// <summary>The state system's answers that this host holds go at the session's end and at its switch of agency, not at a later pass of anything (roadmap 1G.1, D12).</summary>
+    [Fact]
+    public async Task A_session_that_ends_or_works_elsewhere_lets_go_of_the_state_systems_answers_at_once()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var sid = SessionOf(Cookie())!;
+        await PasswordSignInAsync("officer@example.com");
+        var other = SessionOf(Cookie())!;
+        Assert.NotEqual(sid, other);
+        var hold = _provider.GetRequiredService<LookupHold>();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var me = Guid.Parse(user.Id);
+
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, first, expected: null));
+        var (here, elsewhere) = (Held(sid, first), Held(other, first));
+        // Not one's own session, or a switch that did not happen.
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, second, expected: Guid.NewGuid()));
+        Assert.False(here.Dropped);
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, second, expected: first));
+        Assert.Equal((true, false), (here.Dropped, elsewhere.Dropped));
+
+        var after = Held(sid, second);
+        Assert.True(await _store.ClearActiveAgencyAsync(sid, user.Id, second));
+        Assert.Equal((true, false), (after.Dropped, elsewhere.Dropped));
+
+        after = Held(sid, first);
+        await _store.EndUserSessionsAsync(user.Id, SessionEndReasons.SignOut, exceptSessionId: other);
+        Assert.Equal((true, false), (after.Dropped, elsewhere.Dropped));
+        Assert.True(await _store.EndAsync(other, SessionEndReasons.SignOut));
+        Assert.True(elsewhere.Dropped);
+
+        HeldLookup Held(string session, Guid agency)
+        {
+            var held = new HeldLookup(Guid.NewGuid(), user.JurisdictionId, new LookupOwner(me, session, agency), LookupKind.Vehicle, StateProfile.Texas, Start.UtcDateTime,
+                TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15), [new LookupSourceName("national", "NCIC")]);
+            Assert.True(hold.TryTake(held));
+            return held;
+        }
     }
 
     [Fact]

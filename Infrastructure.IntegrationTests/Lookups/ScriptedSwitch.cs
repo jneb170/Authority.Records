@@ -38,7 +38,7 @@ public sealed class ScriptedSwitch : IInterfaceAsker
     private readonly ConcurrentDictionary<Guid, Channel<LookupPart>> _lines = new();
     private readonly ConcurrentQueue<LookupAsk> _asked = new();
 
-    public InterfaceConnectorDescriptor Descriptor => Declared;
+    public InterfaceConnectorDescriptor Descriptor { get; init; } = Declared;
 
     /// <summary>What was asked, in the order it came.</summary>
     public IReadOnlyList<LookupAsk> Asked => [.. _asked];

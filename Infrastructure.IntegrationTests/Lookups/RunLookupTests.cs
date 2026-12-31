@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Lookups;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -94,9 +95,13 @@ public sealed class RunLookupTests : LookupHarness
             await RunAsync(command);
             return;
         }
+        // The same form sent again is told the same, and never that its lookup is under way: nothing was sent, and nothing of that id will be.
+        await Assert.ThrowsAsync<LookupNotLoggedException>(() => Send(command));
         // The row that was left says so once the sweep has been: it was never sent.
         Time.Advance(TimeSpan.FromMinutes(3));
         await SweepAsync();
+        await Assert.ThrowsAsync<LookupNotLoggedException>(() => Send(command));
+        Assert.Empty(Switch.Asked);
         var row = await RowAsync(command.Id);
         Assert.Equal(LookupOutcome.NotLogged, row.Outcome);
         Assert.All(row.Sources, s => Assert.Equal(LookupSourceState.NotAsked, s.State));
@@ -145,6 +150,28 @@ public sealed class RunLookupTests : LookupHarness
     }
 
     [Fact]
+    public async Task An_operators_record_that_ended_or_is_another_agencys_is_none_here()
+    {
+        await SetAsync(ConfigurationKeys.AgencyOri, Ori);
+        await ConnectAsync();
+        await OperatorAsync(UserA, "TX-A100", AgencyB);
+        await RefusedAsync(LookupRefusal.NotAnOperator, LookupRefusedException.NotAnOperatorCode, "You are not recorded as an operator of the state system.");
+
+        var ended = await OperatorAsync(UserA, "TX-A100");
+        await using (var db = CreateDb())
+        {
+            (await db.LookupOperators.SingleAsync(o => o.Id == ended)).End(UserB, Now);
+            await db.SaveChangesAsync();
+        }
+        await RefusedAsync(LookupRefusal.NotAnOperator, LookupRefusedException.NotAnOperatorCode, "You are not recorded as an operator of the state system.");
+
+        // Recorded anew, beside the one that ended.
+        await OperatorAsync(UserA, "TX-A101");
+        await RunAsync();
+        Assert.Equal("TX-A101", Assert.Single(Switch.Asked).StateUserId);
+    }
+
+    [Fact]
     public async Task Without_an_ORI_of_its_own_or_a_live_connection_the_agency_asks_nothing()
     {
         await OperatorAsync(UserA, "TX-A100");
@@ -174,8 +201,13 @@ public sealed class RunLookupTests : LookupHarness
     [Fact]
     public async Task Past_the_agencys_hourly_limit_a_person_waits_and_a_colleague_does_not()
     {
-        await SetUpAsync();
+        await OperatorAsync(UserA, "TX-A100");
+        await SetAsync(ConfigurationKeys.AgencyOri, Ori);
         await SetAsync(ConfigurationKeys.LookupsPerHour, "10");
+        // One that was refused was not run, and takes none of the hour's.
+        for (var i = 0; i < 3; i++)
+            await RefusedAsync(LookupRefusal.NotConnected, LookupRefusedException.SwitchDownCode, LookupRefusedException.NotConnected);
+        await ConnectAsync();
         for (var i = 0; i < 10; i++)
             await FinishAsync(await RunAsync());
 
@@ -184,7 +216,7 @@ public sealed class RunLookupTests : LookupHarness
         await OperatorAsync(UserB, "TX-B200");
         ActAsUser(UserB);
         await FinishAsync(await RunAsync());
-        // An hour on, the first ones no longer count; a refused one never did.
+        // An hour on, the first ones no longer count.
         ActAsUser(UserA);
         Time.Advance(TimeSpan.FromMinutes(61));
         await RunAsync();
@@ -199,6 +231,11 @@ public sealed class RunLookupTests : LookupHarness
             await RunAsync();
 
         await RefusedAsync(LookupRefusal.AgencyBusy, LookupRefusedException.LimitCode, "Your agency has 10 lookups under way.");
+        // The places are the agency's: another's lookups wait for none of them.
+        await SetUpAsync(AgencyB);
+        ActAs(UserA, AgencyB);
+        await RunAsync();
+        ActAs(UserA, AgencyA);
 
         await HearAsync(first, ScriptedSwitch.NoRecord(ScriptedSwitch.National, "ncic.vehicle"), ScriptedSwitch.NoRecord(ScriptedSwitch.State, "tcic.stolen-vehicle"),
             ScriptedSwitch.NoRecord(ScriptedSwitch.Records, "tx.vehicle-registration"));
@@ -224,6 +261,12 @@ public sealed class RunLookupTests : LookupHarness
         Assert.Equal(malformed.Errors.Single().PropertyName, another.Errors.Single().PropertyName);
         // The switch still hears of it only once, and the agency's own rows are one.
         Assert.Single(Switch.Asked);
+        // Nor is it one's own in another agency of one's own.
+        await SetUpAsync(AgencyB);
+        ActAs(UserA, AgencyB);
+        Session = SessionA;
+        another = await Assert.ThrowsAsync<ValidationException>(() => Send(command));
+        Assert.Equal(malformed.Errors.Single().ErrorMessage, another.Errors.Single().ErrorMessage);
         // An id that a refusal used is refused again.
         ActAsUser(UserC);
         var refused = Ask();
@@ -290,6 +333,25 @@ public sealed class RunLookupTests : LookupHarness
 
         var unseen = await Assert.ThrowsAsync<ValidationException>(() => Send(Ask(reason: null) with { RecordType = AuditSubjects.Incident, RecordId = Guid.NewGuid() }));
         Assert.Equal("Choose a record you can open.", unseen.Errors.Single().ErrorMessage);
+        // Nor one there is that this person may not open: the same words, and nothing is sent or logged as asked.
+        var sent = Switch.Asked.Count;
+        await SealAsync(AuditSubjects.Incident, incident);
+        ActAs(UserA, AgencyB);
+        var elsewhere = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        foreach (var hidden in new[] { incident, elsewhere })
+        {
+            var command = Ask(reason: null) with { RecordType = AuditSubjects.Incident, RecordId = hidden };
+            Assert.Equal("Choose a record you can open.", (await Assert.ThrowsAsync<ValidationException>(() => Send(command))).Errors.Single().ErrorMessage);
+            Assert.Empty((await AuditRowsAsync(command.Id)).Where(r => r.EventType == "LookupAsked"));
+        }
+        // Nor one that a dispatcher, who may run a lookup and may read no report, happens to know the id of.
+        var open = await CreateIncidentAsync();
+        ActInRole(RoleNames.Dispatcher);
+        Assert.Equal("Choose a record you can open.", (await Assert.ThrowsAsync<ValidationException>(
+            () => Send(Ask(reason: null) with { RecordType = AuditSubjects.Incident, RecordId = open }))).Errors.Single().ErrorMessage);
+        ActInRole(RoleNames.Officer);
+        Assert.Equal(sent, Switch.Asked.Count);
 
         await SetAsync(ConfigurationKeys.LookupReasonRequired, "Off");
         await RunAsync(Ask(reason: null));
@@ -303,7 +365,9 @@ public sealed class RunLookupTests : LookupHarness
         await RunAsync(forColleague);
         Assert.Equal(UserB, (await RowAsync(forColleague.Id)).RunForUserId);
 
-        await Assert.ThrowsAsync<ValidationException>(() => Send(Ask() with { RunForUserId = Guid.NewGuid() }));
+        foreach (var nobodyHere in new[] { Guid.NewGuid(), LeftTheAgency, OfAgencyB })
+            Assert.Equal(nameof(RunLookupCommand.RunForUserId),
+                (await Assert.ThrowsAsync<ValidationException>(() => Send(Ask() with { RunForUserId = nobodyHere }))).Errors.Single().PropertyName);
         await Assert.ThrowsAsync<ValidationException>(() => Send(Ask() with { RunForUserId = UserB, RunForName = "Reserve officer Dale" }));
 
         var forName = Ask() with { RunForName = "Reserve officer Dale" };
@@ -360,6 +424,10 @@ public sealed class RunLookupTests : LookupHarness
             db.InterfaceConnections.Add(second);
             await db.SaveChangesAsync();
         }
+        ActAs(UserB, AgencyA);
+        ActWith(new HashSet<string> { Permissions.InterfaceActivate });
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ActivateInterfaceConnectionCommand(second.Id, second.Version)));
+        Assert.Equal("interface.connection.one-switch", refused.Code);
         // Past the handler's own look, the database holds it.
         await using var racing = CreateDb();
         var stored = await racing.InterfaceConnections.SingleAsync(c => c.Id == second.Id);

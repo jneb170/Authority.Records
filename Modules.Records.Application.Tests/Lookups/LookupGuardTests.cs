@@ -47,6 +47,17 @@ public sealed partial class LookupGuardTests
         }
     }
 
+    /// <summary>Each kind of record a lookup may be run for is found only among those the person may see: one that came without that would say that a hidden record is there.</summary>
+    [Fact]
+    public void Every_kind_of_record_that_is_a_reason_is_looked_for_as_its_own_page_does()
+    {
+        var code = Sources().Single(f => f.Name == "LookupReasonRecords.cs").Code;
+        var arms = code.Split('\n').Where(l => l.Contains(" => db.", StringComparison.Ordinal)).ToList();
+        Assert.Equal(LookupReasonRecords.Types.Count, arms.Count);
+        Assert.All(arms, a => Assert.Contains(".WhereVisibleTo(access", a, StringComparison.Ordinal));
+        Assert.All(arms, a => Assert.DoesNotContain("IgnoreQueryFilters", a, StringComparison.Ordinal));
+    }
+
     /// <summary>A person's own act in this module needs the permission; a request that needs none, or another system's, would be a way round it.</summary>
     [Fact]
     public void Every_request_of_the_module_needs_one_of_its_permissions()

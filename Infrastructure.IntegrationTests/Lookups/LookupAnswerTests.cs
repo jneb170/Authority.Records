@@ -290,6 +290,64 @@ public sealed class LookupAnswerTests : LookupHarness
     }
 
     [Fact]
+    public async Task A_read_that_waited_hands_nothing_to_somebody_who_may_not_ask_any_more()
+    {
+        await SetUpAsync();
+        var held = await RunAsync();
+        await HearAsync(held, new LookupTaken());
+        var version = (await Send(new GetLookupQuery(held.Id))).Version;
+        var may = new HashSet<string>(RolePermissions.For(RoleNames.Officer));
+        ActWith(may);
+        var waiting = Send(new GetLookupQuery(held.Id, version));
+        await UntilAsync(() => Time.IsWaitedForAt(Now + LookupClocks.LongestRead), "the read waits");
+        // The role is changed while the session goes on, and no pass of the sweep has been.
+        may.Remove(Permissions.LookupRun);
+        await HearAsync(held, ScriptedSwitch.Hit(ScriptedSwitch.National, "ncic.vehicle", "STOLEN KZR4471"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => waiting);
+        Assert.Null((await RowAsync(held.Id)).Sources.First().ShownAtUtc);
+    }
+
+    [Fact]
+    public async Task No_clock_runs_before_the_hand_over_however_long_the_log_takes()
+    {
+        await SetUpAsync();
+        var asked = Now;
+        // The save that says it is about to be handed over takes longer than the switch has to take an ask, and the sweep passes meanwhile.
+        Saves.Meanwhile = async db =>
+        {
+            if (!db.ChangeTracker.Entries<Lookup>().Any(e => e.State == EntityState.Modified))
+                return;
+            Saves.Meanwhile = null;
+            Time.Advance(LookupClocks.Taken + TimeSpan.FromSeconds(5));
+            await SweepAsync();
+        };
+
+        var held = await RunAsync();
+
+        var row = await RowAsync(held.Id);
+        Assert.Equal((LookupOutcome.Asked, asked), (row.Outcome, row.HandedOverAtUtc!.Value));
+        var answers = await Send(new GetLookupQuery(held.Id));
+        Assert.Equal((LookupOutcome.Asked, (string?)null, Now.AddSeconds(60)), (answers.Outcome, answers.Message, answers.WaitEndsAtUtc));
+    }
+
+    [Fact]
+    public async Task A_connector_is_let_go_of_once_nothing_more_is_listened_for()
+    {
+        await SetUpAsync();
+        var held = await RunAsync();
+        await HearAsync(held, ScriptedSwitch.NoRecord(ScriptedSwitch.National, "ncic.vehicle"));
+
+        await PassAsync(held.AskedAtUtc + LookupClocks.Listening);
+        await UntilAsync(() => !Desk.IsCarrying(held.Id) && !held.Unkept, "the desk let go of it");
+
+        Assert.Equal(held.Id, Assert.Single(Switch.LeftBy));
+        // It stopped as it was told to, and nothing went wrong in telling it.
+        Assert.DoesNotContain(Logs.Lines, l => l.Contains("did not end well", StringComparison.Ordinal) || l.Contains("did not stop", StringComparison.Ordinal)
+            || l.Contains("broke off", StringComparison.Ordinal));
+        Assert.Equal(LookupOutcome.Ended, (await RowAsync(held.Id)).Outcome);
+    }
+
+    [Fact]
     public async Task A_switch_that_did_not_say_it_took_the_ask_is_told_so_and_an_answer_that_comes_all_the_same_counts()
     {
         await SetUpAsync();

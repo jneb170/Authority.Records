@@ -5,6 +5,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces;
@@ -37,8 +38,23 @@ public abstract class LookupHarness : MasterIndexHarness
     /// <summary>In agency A beside the two of the base; an active account without an operator record.</summary>
     protected static readonly Guid UserC = Guid.NewGuid();
 
+    /// <summary>An account of agency A that is no longer active, and one of agency B.</summary>
+    protected static readonly Guid LeftTheAgency = Guid.NewGuid(), OfAgencyB = Guid.NewGuid();
+
     private protected readonly ManualClock Time = new(new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.Zero));
     protected readonly ScriptedSwitch Switch = new();
+
+    /// <summary>The same, declared as what a real switch of Texas would be: before it is asked anything the host and the agency have to give it all it takes.</summary>
+    protected readonly ScriptedSwitch RealSwitch = new()
+    {
+        Descriptor = ScriptedSwitch.Declared with
+        {
+            Key = "scripted-real-switch", Name = "Scripted switch beyond this server", Transport = InterfaceTransport.HttpsOut, ReachesRealSystem = true, NeedsAgreement = true,
+            SignsRequests = true, State = "TX",
+        },
+    };
+
+    protected readonly InterfaceHostOptions Host = new();
     protected readonly InterfaceConnectorContract.CapturingLogs Logs = new();
     protected readonly GivenUserAgencyRoles Roles = new();
     private protected readonly GivenSessions Sessions = new();
@@ -62,11 +78,15 @@ public abstract class LookupHarness : MasterIndexHarness
         services.AddSingleton(Logs.Factory);
         services.AddInterfaceConnectors();
         services.AddSingleton<IInterfaceConnector>(Switch);
+        services.AddSingleton<IInterfaceConnector>(RealSwitch);
+        services.AddSingleton(Options.Create(Host));
+        services.AddSingleton<IOptionsMonitor<InterfaceHostOptions>>(new FixedMonitor(Host));
         services.AddSingleton<IFieldProtector>(_fieldKeys.Protector);
         services.AddSingleton<IAuditIdentifierTokenizer>(new HashingTokenizer());
         services.AddSingleton<IUserRoleStore>(new GivenAccounts(
             GivenAccounts.Of(UserA, JurisdictionId, AgencyA, RoleNames.Officer), GivenAccounts.Of(UserB, JurisdictionId, AgencyA, RoleNames.Officer),
-            GivenAccounts.Of(UserC, JurisdictionId, AgencyA, RoleNames.Officer)));
+            GivenAccounts.Of(UserC, JurisdictionId, AgencyA, RoleNames.Officer), GivenAccounts.Of(LeftTheAgency, JurisdictionId, AgencyA, RoleNames.Officer) with { IsActive = false },
+            GivenAccounts.Of(OfAgencyB, JurisdictionId, AgencyB, RoleNames.Officer)));
         services.AddSingleton<IUserAgencyRoles>(Roles);
         services.AddSingleton<ISessionStore>(Sessions);
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor>(Saves);
@@ -95,9 +115,9 @@ public abstract class LookupHarness : MasterIndexHarness
         return await ConnectAsync(agency);
     }
 
-    protected async Task<InterfaceConnection> ConnectAsync(Guid? agencyId = null)
+    protected async Task<InterfaceConnection> ConnectAsync(Guid? agencyId = null, string connectorKey = ScriptedSwitch.ConnectorKey)
     {
-        var connection = InterfaceConnection.Create(JurisdictionId, agencyId ?? AgencyA, ScriptedSwitch.ConnectorKey, "State switch", UserB, Now, InterfaceSystemKind.StateSwitch);
+        var connection = InterfaceConnection.Create(JurisdictionId, agencyId ?? AgencyA, connectorKey, "State switch", UserB, Now, InterfaceSystemKind.StateSwitch);
         connection.NameDevice(DeviceName, UserB, Now);
         connection.StartTesting([], UserB, Now);
         connection.Activate(new InterfaceActivation(false, InterfaceDestinationKind.StateSwitch, false, false, false, UserB, DateOnly.FromDateTime(Now), Now));
@@ -133,7 +153,7 @@ public abstract class LookupHarness : MasterIndexHarness
     {
         command ??= Ask();
         await Send(command);
-        await UntilAsync(() => Switch.Asked.Any(a => a.LookupId == command.Id), "the switch was asked");
+        await UntilAsync(() => Switch.Asked.Concat(RealSwitch.Asked).Any(a => a.LookupId == command.Id), "the switch was asked");
         return Hold.Find(command.Id)!;
     }
 

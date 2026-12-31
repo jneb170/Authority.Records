@@ -176,7 +176,8 @@ public sealed class RunLookupHandler(
             if (!await SavedAsync("that it was about to be handed over", CancellationToken.None))
                 throw new LookupNotLoggedException();
 
-            held.HandedOver(now);
+            // The row says when it was about to go; the switch's time runs from when it does, so a slow save takes none of it.
+            held.HandedOver(clock.GetUtcNow().UtcDateTime);
             carried = true;
             desk.Carry(held, ask, fit.Asker, fit.Context);
             return again;
@@ -190,20 +191,26 @@ public sealed class RunLookupHandler(
 
     /// <summary>
     /// The three answers to an id that was used (D10): the caller's own lookup stands as it is, and nothing is sent again; somebody else's is refused as a malformed one; and one
-    /// whose first try left no row is new. An own one that was refused is refused again, in the same words.
+    /// whose first try left no row is new. An own one that was refused is refused again, in the same words, and one that was logged and never handed over was not sent: it is
+    /// never said to be under way, for no answer will come.
     /// </summary>
     /// <param name="but">The place this very press holds, which is no earlier one.</param>
     private async Task<bool> IsRepeatedAsync(Guid id, LookupOwner owner, CancellationToken cancellationToken, HeldLookup? but = null)
     {
         // The id is unique across the table, whoever used it and in whatever agency, so the table is asked past its filters: for whose it is, and nothing else.
         var used = await db.Lookups.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency, QueryFilterNames.SoftDelete]).AsNoTracking()
-            .Where(l => l.Id == id).Select(l => new { l.AskedByUserId, l.AgencyId, l.Refusal }).SingleOrDefaultAsync(cancellationToken);
+            .Where(l => l.Id == id).Select(l => new { l.AskedByUserId, l.AgencyId, l.Refusal, l.HandedOverAtUtc }).SingleOrDefaultAsync(cancellationToken);
+        // The row first: a press that is on its way holds its place until its row says that it was handed over.
         var held = hold.Find(id);
-        if (used is null && (held is null || held == but))
+        if (held == but)
+            held = null;
+        if (used is null && held is null)
             return false;
         if (used is not null ? used.AskedByUserId != owner.UserId || used.AgencyId != owner.AgencyId : held!.Owner.UserId != owner.UserId || held.Owner.AgencyId != owner.AgencyId)
             throw new ValidationException([new ValidationFailure(nameof(RunLookupCommand.Id), RunLookupValidator.BadId)]);
-        return used is null || used.Refusal == LookupRefusal.None ? true : throw LookupRefusedException.For(used.Refusal);
+        if (used is { Refusal: not LookupRefusal.None })
+            throw LookupRefusedException.For(used.Refusal);
+        return used is not { HandedOverAtUtc: null } || held is not null ? true : throw new LookupNotLoggedException();
     }
 
     /// <summary>The record, the colleague and the earlier lookup it names are ones this person may name. Refused as a field in error: nothing is logged but the refusal itself.</summary>
