@@ -48,7 +48,7 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Users**, open the person, clear **Active** and choose **Save**. Do this on their last day. It signs them out and keeps their name on their records.',
         'Open the person again. If they kept narrative templates of their own, choose **Delete their templates**, then **Delete**. They are deleted without being shown to you.',
-        'Choose **Personnel**, tick **Include inactive accounts** and open the person. End each open unit assignment with **End**, and each role they have for dates with **Revoke now**.',
+        'Choose **Personnel**, tick **Include inactive accounts** and open the person. End each open unit assignment with **End**, and each role they have for dates with **Revoke now**, or with **Cancel** if it has not started.',
       ],
       notes: [
         'If they may come back to writing reports, leave their templates.',
@@ -88,7 +88,7 @@ export const administratorGuide: Guide = {
       steps: [
         'Choose **Personnel** and open the person.',
         'Under **Roles**, choose **Give a role**. Pick the **Role**, its **First day** and, if it should stop by itself, its **Last day**. Read the line under them, then choose **Give the role**.',
-        'To stop it earlier, choose **End sooner** beside the role. To take it away at once, choose **Revoke now**.',
+        'To stop it earlier, choose **End sooner** beside the role, or **Set last day** where it has none. To take it away at once, choose **Revoke now**, or **Cancel** if it has not started.',
       ],
       notes: [
         'A role given from today signs the person out, and so does revoking one: they sign in again. A role that starts or stops by its date signs nobody out.',

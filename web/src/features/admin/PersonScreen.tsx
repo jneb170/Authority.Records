@@ -162,6 +162,8 @@ export function PersonScreen({ userId: address }: { userId: string }) {
               // Told by the review where the reader may read it, by the personnel row otherwise.
               isJurisdictionAdministrator={(roles?.hasHomeAgency ?? person?.hasHomeAgency) === false}
               canManageUsers={canUsers}
+              // With no review to read instead, the answer that they are not the reader's to manage is the last there is.
+              isUnread={!canAudit && isNotFound(managed.error)}
               self={self}
             />
           )}
@@ -195,6 +197,7 @@ function RolesSection({
   canChange,
   isJurisdictionAdministrator,
   canManageUsers,
+  isUnread,
   self,
 }: {
   roles: PersonRolesDto | undefined;
@@ -205,6 +208,8 @@ function RolesSection({
   canChange: boolean;
   isJurisdictionAdministrator: boolean;
   canManageUsers: boolean;
+  /** No read the reader may make will tell the roles. */
+  isUnread: boolean;
   self: boolean;
 }) {
   const settings = useAgencySettings();
@@ -215,7 +220,7 @@ function RolesSection({
       ? 'Nobody changes their own roles: another administrator does.'
       : roles?.isProtectedDemoAccount
         ? 'A demo account keeps its roles while the demo is on.'
-        : isManaged || (!roles && !isJurisdictionAdministrator)
+        : isManaged || (!roles && !isJurisdictionAdministrator && !isUnread)
           ? undefined
           : isJurisdictionAdministrator
             ? 'A jurisdiction administrator, whose roles only a Super user manages.'

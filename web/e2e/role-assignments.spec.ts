@@ -176,7 +176,6 @@ test('a role is given for some days, follows the unit limit of its module, and i
     await theirs.goto('/app/');
     await expect(h1(theirs, 'Home')).toBeVisible();
     await openWholeMenu(theirs);
-    await openWholeMenu(theirs);
     await expect(requests).toHaveCount(0);
     noErrors();
   } finally {

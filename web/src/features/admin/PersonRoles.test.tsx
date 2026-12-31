@@ -316,6 +316,16 @@ describe('who reads what', () => {
     expect(mock.roles).toHaveBeenCalledTimes(1);
   });
 
+  it('does not wait for roles the reader is not to manage and may not review', async () => {
+    mock.permissions = ['admin.org', 'admin.users'];
+    mock.roles.mockRejectedValue(notFound());
+    show();
+    await waitFor(async () =>
+      expect(await section('Roles')).toHaveTextContent('You do not manage this person’s roles.'),
+    );
+    expect(screen.queryByText('Loading the roles…')).toBeNull();
+  });
+
   it('shows a demo account the structure’s list leaves out, with why its roles stay', async () => {
     mock.permissions = ['admin.org', 'admin.users'];
     mock.person.mockRejectedValue(notFound());
