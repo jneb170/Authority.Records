@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -440,7 +441,7 @@ internal static class StandardReportEvaluators
         if (choices.Rows == ReportDimensions.Investigator)
         {
             var ids = rowKeys.Where(k => k != NotRecorded).Distinct().Select(Guid.Parse).ToList();
-            var names = await run.Users.GetNamesInJurisdictionAsync(ids, run.JurisdictionId, cancellationToken);
+            var names = await ReportPeople.InvestigatorNamesAsync(run.Users, ids, run.JurisdictionId, cancellationToken);
             rowLabels = ids.ToDictionary(id => id.ToString("D"), id => names.TryGetValue(id, out var name) ? name : "A former user");
             captions.Add("Caseload is not comparable across case types: twelve homicides and twelve bicycle thefts are not equal work.");
         }

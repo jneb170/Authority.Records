@@ -207,7 +207,8 @@ public static class ReportApiEndpoints
             .Produces<IReadOnlyList<ReportFilterPersonDto>>()
             .WithSummary("The investigators a custom report's investigator filter may choose")
             .WithDescription("The investigators of the cases you may open (the cases source: incident.read and case.read). key is the "
-                + "investigator filter's value (a user id), label the user's name, or A former user. " + people
+                + "investigator filter's value (a user id), label the user's name, User without a name "
+                + "(an account whose name is an email) or A former user. " + people
                 + "Audited as a List naming each investigator.");
 
         reports.MapGet("/saved", (ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportsQuery(), ct))
