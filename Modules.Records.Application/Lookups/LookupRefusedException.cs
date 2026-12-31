@@ -62,3 +62,13 @@ public sealed class LookupEndedException()
 {
     public const string EndedCode = "lookup-ended";
 }
+
+/// <summary>
+/// What was asked in a lookup is withheld from this reader (D18, D32). A refusal of access, so the audit row says that it was refused; it says no more than the lookup's line in the log does.
+/// </summary>
+public sealed class LookupWithheldException(LookupWithheld withheld) : UnauthorizedAccessException(withheld == LookupWithheld.RestrictedRecord
+    ? "What was asked is withheld from you: it was asked for a restricted record."
+    : "What was asked is withheld from you: it may tell a protected name.")
+{
+    public const string Code = "lookup-withheld";
+}

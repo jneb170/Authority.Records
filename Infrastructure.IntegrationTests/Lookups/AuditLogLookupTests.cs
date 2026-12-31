@@ -52,8 +52,10 @@ public sealed class AuditLogLookupTests : LookupHarness
             .Where(t => t is { IsClass: true, IsAbstract: false, Namespace: "Modules.Records.Application.Lookups" } && typeof(IBaseRequest).IsAssignableFrom(t))
             .Where(t => t.GetCustomAttributes(typeof(AuditedAttribute), false).Cast<AuditedAttribute>().Any(a => a.Subject == AuditSubjects.Lookup))
             .Select(t => t.Name).Order().ToList();
-        Assert.Equal([nameof(GetLookupQuery), nameof(RunLookupCommand)], requests);
-        Assert.All(requests, r => Assert.Contains(r, AuditLogLookups.OfALookup));
+        Assert.Equal([nameof(GetLookupQuery), nameof(OpenLookupAskedQuery), nameof(RunLookupCommand)], requests);
+        // The lists, the log and its copies name no lookup by themselves, and their rows are left out as well.
+        string[] others = [nameof(GetMyLookupsQuery), nameof(GetRecordLookupsQuery), nameof(GetLookupLogQuery), nameof(PrintLookupLogCommand), nameof(ExportLookupLogCommand)];
+        Assert.All(requests.Concat(others), r => Assert.Contains(r, AuditLogLookups.OfALookup));
         Assert.Contains(AuditEventTypeFormatter.FromType(typeof(LookupAskedDomainEvent)), AuditLogLookups.OfALookup);
     }
 

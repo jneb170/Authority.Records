@@ -35,4 +35,32 @@ internal static class LookupReasonRecords
             _ => Task.FromResult(false),
         };
     }
+
+    /// <summary>
+    /// What each of <paramref name="records"/> leads to: a warrant's report, citation and case, the record an evidence item is on, a call's reports and a case's own report; and first
+    /// itself. Read to decide, whoever may see them, and told to nobody.
+    /// </summary>
+    public static async Task<List<(string Type, Guid Id, string LinkType, Guid LinkId)>> LinksAsync(
+        IApplicationDbContext db, IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        List<Guid> Of(string type) => records.Where(r => r.Type == type).Select(r => r.Id).ToList();
+        var links = records.Select(r => (r.Type, r.Id, r.Type, r.Id)).ToList();
+        if (Of(AuditSubjects.Case) is { Count: > 0 } cases)
+            links.AddRange((await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => cases.Contains(c.Id)).Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken))
+                .Select(c => (AuditSubjects.Case, c.Id, AuditSubjects.Incident, c.IncidentId)));
+        if (Of(AuditSubjects.Warrant) is { Count: > 0 } warrants)
+            foreach (var w in await db.Warrants.AsNoTracking().ReadToDecide(access).Where(w => warrants.Contains(w.Id))
+                         .Select(w => new { w.Id, w.IncidentId, w.CitationId, w.CaseId }).ToListAsync(cancellationToken))
+                foreach (var (type, id) in new[] { (AuditSubjects.Incident, w.IncidentId), (AuditSubjects.Citation, w.CitationId), (AuditSubjects.Case, w.CaseId) })
+                    if (id is { } linked)
+                        links.Add((AuditSubjects.Warrant, w.Id, type, linked));
+        if (Of(AuditSubjects.EvidenceItem) is { Count: > 0 } items)
+            links.AddRange((await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == access.AgencyId && items.Contains(i.Id))
+                .Select(i => new { i.Id, i.OwnerType, i.OwnerId }).ToListAsync(cancellationToken)).Select(i => (AuditSubjects.EvidenceItem, i.Id, i.OwnerType, i.OwnerId)));
+        if (Of(AuditSubjects.CallForService) is { Count: > 0 } calls)
+            links.AddRange((await db.CallIncidentLinks.AsNoTracking().Where(l => l.AgencyId == access.AgencyId && calls.Contains(l.CallId))
+                .Select(l => new { l.CallId, l.IncidentId }).ToListAsync(cancellationToken)).Select(l => (AuditSubjects.CallForService, l.CallId, AuditSubjects.Incident, l.IncidentId)));
+        return links;
+    }
 }

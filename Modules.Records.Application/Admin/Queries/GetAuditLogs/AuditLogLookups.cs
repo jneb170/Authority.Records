@@ -17,6 +17,12 @@ internal static class AuditLogLookups
     [
         nameof(RunLookupCommand),
         nameof(GetLookupQuery),
+        nameof(GetMyLookupsQuery),
+        nameof(GetRecordLookupsQuery),
+        nameof(GetLookupLogQuery),
+        nameof(OpenLookupAskedQuery),
+        nameof(PrintLookupLogCommand),
+        nameof(ExportLookupLogCommand),
         GetLookupHandler.AnswerShownAction,
         AuditEventTypeFormatter.FromType(typeof(LookupAskedDomainEvent)),
     ];

@@ -28,8 +28,8 @@ public sealed partial class LookupGuardTests
     public void An_ask_is_made_of_a_request_and_never_of_a_row()
     {
         var files = Sources();
-        // What was asked is opened by nobody yet: the log's own page (the next part) is the first.
-        Assert.Empty(Naming(files, "LookupAskedText.From("));
+        // What was asked is opened in one place, which decides first what the reader may be told (D18, D32).
+        Assert.Equal(["LookupLogReading.cs"], Naming(files, "LookupAskedText.From("));
         Assert.DoesNotContain("RevealAsync", files.Single(f => f.Name == "LookupDesk.cs").Code, StringComparison.Ordinal);
         Assert.DoesNotContain("RevealAsync", files.Single(f => f.Name == "LookupSweeper.cs").Code, StringComparison.Ordinal);
         Assert.DoesNotContain("AskAsync", files.Single(f => f.Name == "LookupSweeper.cs").Code, StringComparison.Ordinal);
@@ -53,9 +53,11 @@ public sealed partial class LookupGuardTests
     {
         var requests = typeof(RunLookupCommand).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false, Namespace: "Modules.Records.Application.Lookups" } && typeof(IBaseRequest).IsAssignableFrom(t)).ToList();
-        Assert.True(requests.Count >= 9);
+        Assert.True(requests.Count >= 15);
+        // A record's own lookups are for whoever sees the record: its handler asks whether they do, and whether the agency uses the module.
         Assert.All(requests, r => Assert.Contains(r.GetCustomAttributes(typeof(RequiresPermissionAttribute), false).Cast<RequiresPermissionAttribute>(),
-            a => a.Permission.StartsWith("lookup.", StringComparison.Ordinal) || r == typeof(NameInterfaceDeviceCommand) && a.Permission == Permissions.InterfaceConfigure));
+            a => a.Permission.StartsWith("lookup.", StringComparison.Ordinal) || r == typeof(NameInterfaceDeviceCommand) && a.Permission == Permissions.InterfaceConfigure
+                || r == typeof(GetRecordLookupsQuery) && a.Permission == Permissions.RecordsRead));
     }
 
     /// <summary>A record prints its properties unless it says otherwise, and one that holds what is typed, answered or the state's ID must not, wherever it lands.</summary>
