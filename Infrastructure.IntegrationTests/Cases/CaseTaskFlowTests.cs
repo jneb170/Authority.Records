@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
 using Modules.Records.Application.Cases.Commands.CancelCaseTask;
@@ -65,10 +66,11 @@ public sealed partial class CaseManagementFlowTests
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         Assert.Empty(await Send(new GetMyCaseTasksQuery()));
 
-        // The instructions name a witness; the audit trail carries only the type and due date.
+        // The instructions name a witness; the audit trail carries the type and due date, and them only among its values, for who may open the case.
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "TaskAssigned");
-        Assert.DoesNotContain("Alvarez", audit.Payload);
+        Assert.DoesNotContain("Alvarez", AuditLogValues.WithoutValues(audit.Payload));
+        Assert.Contains("Alvarez", audit.Payload);
         Assert.DoesNotContain("Alvarez", audit.Message);
         Assert.Contains("Canvass", audit.Message);
         Assert.True(await db.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.ActionType == "TaskCompleted"));

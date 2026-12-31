@@ -153,7 +153,7 @@ Arrest/ArrestAmendment	FirstChangedAtUtc	Left
 Arrest/ArrestAmendment	Reason	Text
 Arrest/ArrestAmendment	StartedAtUtc	Kept
 Arrest/ArrestAmendment	UserId	Key
-Arrest/ArrestReview	Comments	Text
+Arrest/ArrestReview	Comments	Text	arrest.approve
 Arrest/ArrestReview	DecidedAtUtc	Kept
 Arrest/ArrestReview	DecidedByUserId	Key
 Arrest/ArrestReview	IsSelfApproval	Kept
@@ -737,7 +737,7 @@ EvidenceDispositionDecision	DecidedByUserId	Key
 EvidenceDispositionDecision	EvidenceDispositionRequestId	Key
 EvidenceDispositionDecision	EvidenceItemId	Key
 EvidenceDispositionDecision	JurisdictionId	Left
-EvidenceDispositionDecision	Note	Text
+EvidenceDispositionDecision	Note	Said
 EvidenceDispositionDecision	TermsVersion	Kept
 EvidenceDispositionItem	AddedAtUtc	Left
 EvidenceDispositionItem	AddedByUserId	Left
@@ -764,7 +764,7 @@ EvidenceDispositionOutcome	WitnessConfirmedAtUtc	Kept
 EvidenceDispositionOutcome	WitnessName	Text
 EvidenceDispositionOutcome	WitnessUserId	Key
 EvidenceDispositionRequest	AgencyId	Left
-EvidenceDispositionRequest	CancelReason	Text
+EvidenceDispositionRequest	CancelReason	Said
 EvidenceDispositionRequest	CancelledAtUtc	Kept
 EvidenceDispositionRequest	CancelledByName	Text
 EvidenceDispositionRequest	CancelledByUserId	Key
@@ -775,7 +775,7 @@ EvidenceDispositionRequest	JurisdictionId	Left
 EvidenceDispositionRequest	Kind	Kept
 EvidenceDispositionRequest	ModifiedAt	Left
 EvidenceDispositionRequest	ModifiedBy	Left
-EvidenceDispositionRequest	RecipientNameId	Key
+EvidenceDispositionRequest	RecipientNameId	Said
 EvidenceDispositionRequest	RecordNumber	Kept
 EvidenceDispositionRequest	RequestedAtUtc	Kept
 EvidenceDispositionRequest	RequestedByName	Text
@@ -785,51 +785,51 @@ EvidenceDispositionRequest	Status	Kept
 EvidenceDispositionRequest	TermsVersion	Kept
 EvidenceDispositionRequest	Version	Left
 EvidenceDispositionSignOff	AgencyId	Left
-EvidenceDispositionSignOff	AttestsGround	Kept
-EvidenceDispositionSignOff	DocumentReference	Text
-EvidenceDispositionSignOff	EvidenceDispositionRequestId	Key
-EvidenceDispositionSignOff	EvidenceItemId	Key
-EvidenceDispositionSignOff	ForOfficerWhoLeft	Kept
+EvidenceDispositionSignOff	AttestsGround	Said
+EvidenceDispositionSignOff	DocumentReference	Said
+EvidenceDispositionSignOff	EvidenceDispositionRequestId	Said
+EvidenceDispositionSignOff	EvidenceItemId	Said
+EvidenceDispositionSignOff	ForOfficerWhoLeft	Said
 EvidenceDispositionSignOff	JurisdictionId	Left
-EvidenceDispositionSignOff	Kind	Kept
-EvidenceDispositionSignOff	ProsecutorName	Text
-EvidenceDispositionSignOff	ProsecutorOffice	Text
+EvidenceDispositionSignOff	Kind	Said
+EvidenceDispositionSignOff	ProsecutorName	Said
+EvidenceDispositionSignOff	ProsecutorOffice	Said
 EvidenceDispositionSignOff	RecordedAtUtc	Left
-EvidenceDispositionSignOff	RecordedByName	Text
+EvidenceDispositionSignOff	RecordedByName	Said
 EvidenceDispositionSignOff	RecordedByUserId	Left
-EvidenceDispositionSignOff	SignedOn	Kept
-EvidenceDispositionSignOff	TermsVersion	Kept
+EvidenceDispositionSignOff	SignedOn	Said
+EvidenceDispositionSignOff	TermsVersion	Said
 EvidenceDispositionTermsVersion	AgencyId	Left
-EvidenceDispositionTermsVersion	AttorneyNoticeMailedOn	Kept
-EvidenceDispositionTermsVersion	CourtNoticeMailedOn	Kept
-EvidenceDispositionTermsVersion	CourtOrderId	Key
-EvidenceDispositionTermsVersion	DefendantNoticeProvedOn	Kept
-EvidenceDispositionTermsVersion	DestructionMethodCode	Text
-EvidenceDispositionTermsVersion	EvidenceDispositionRequestId	Key
-EvidenceDispositionTermsVersion	FairMarketValue	Kept
-EvidenceDispositionTermsVersion	Ground	Kept
+EvidenceDispositionTermsVersion	AttorneyNoticeMailedOn	Said
+EvidenceDispositionTermsVersion	CourtNoticeMailedOn	Said
+EvidenceDispositionTermsVersion	CourtOrderId	Said
+EvidenceDispositionTermsVersion	DefendantNoticeProvedOn	Said
+EvidenceDispositionTermsVersion	DestructionMethodCode	Said
+EvidenceDispositionTermsVersion	EvidenceDispositionRequestId	Said
+EvidenceDispositionTermsVersion	FairMarketValue	Said
+EvidenceDispositionTermsVersion	Ground	Said
 EvidenceDispositionTermsVersion	JurisdictionId	Left
-EvidenceDispositionTermsVersion	OrderCondition	Text
-EvidenceDispositionTermsVersion	OrderCourt	Text
-EvidenceDispositionTermsVersion	OrderDirectsDisposition	Kept
-EvidenceDispositionTermsVersion	OrderNumber	Number:CourtDocumentNumber
-EvidenceDispositionTermsVersion	OwnerNotice	Kept
-EvidenceDispositionTermsVersion	OwnerNoticeOn	Kept
-EvidenceDispositionTermsVersion	OwnershipContested	Kept
-EvidenceDispositionTermsVersion	PartyCode	Text
-EvidenceDispositionTermsVersion	PartyReference	Text
-EvidenceDispositionTermsVersion	Reason	Text
-EvidenceDispositionTermsVersion	RecipientName	Text
-EvidenceDispositionTermsVersion	RecipientNameId	Key
+EvidenceDispositionTermsVersion	OrderCondition	Said
+EvidenceDispositionTermsVersion	OrderCourt	Said
+EvidenceDispositionTermsVersion	OrderDirectsDisposition	Said
+EvidenceDispositionTermsVersion	OrderNumber	Said
+EvidenceDispositionTermsVersion	OwnerNotice	Said
+EvidenceDispositionTermsVersion	OwnerNoticeOn	Said
+EvidenceDispositionTermsVersion	OwnershipContested	Said
+EvidenceDispositionTermsVersion	PartyCode	Said
+EvidenceDispositionTermsVersion	PartyReference	Said
+EvidenceDispositionTermsVersion	Reason	Said
+EvidenceDispositionTermsVersion	RecipientName	Said
+EvidenceDispositionTermsVersion	RecipientNameId	Said
 EvidenceDispositionTermsVersion	RecordedAtUtc	Left
-EvidenceDispositionTermsVersion	RecordedByName	Text
+EvidenceDispositionTermsVersion	RecordedByName	Said
 EvidenceDispositionTermsVersion	RecordedByUserId	Left
-EvidenceDispositionTermsVersion	RelinkReason	Text
-EvidenceDispositionTermsVersion	RetentionNoticeOn	Kept
-EvidenceDispositionTermsVersion	ReturnNoticeOn	Kept
-EvidenceDispositionTermsVersion	ReturnRequestedOn	Kept
-EvidenceDispositionTermsVersion	ReviewOn	Kept
-EvidenceDispositionTermsVersion	SaleNoticeOn	Kept
+EvidenceDispositionTermsVersion	RelinkReason	Said
+EvidenceDispositionTermsVersion	RetentionNoticeOn	Said
+EvidenceDispositionTermsVersion	ReturnNoticeOn	Said
+EvidenceDispositionTermsVersion	ReturnRequestedOn	Said
+EvidenceDispositionTermsVersion	ReviewOn	Said
+EvidenceDispositionTermsVersion	SaleNoticeOn	Said
 EvidenceDispositionTermsVersion	Version	Left
 EvidenceHold	AgencyId	Left
 EvidenceHold	Court	Text
@@ -1090,27 +1090,27 @@ FieldContact/ReportPersonSnapshot	SuffixId	Key
 FieldContact/ReportPersonSnapshot	WeightLbs	Kept
 FieldContact/ReportVehicleSnapshot	CopiedAtUtc	Left
 FieldContact/ReportVehicleSnapshot	CopiedByUserId	Left
-FieldContact/ReportVehicleSnapshot	Features	Text
-FieldContact/ReportVehicleSnapshot	MakeCode	Text
-FieldContact/ReportVehicleSnapshot	Model	Text
-FieldContact/ReportVehicleSnapshot	ModelCode	Text
-FieldContact/ReportVehicleSnapshot	ModelYear	Kept
-FieldContact/ReportVehicleSnapshot	OwnerAppliedNumber	Number:SerialNumber
-FieldContact/ReportVehicleSnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber
-FieldContact/ReportVehicleSnapshot	PlateExpiryYear	Kept
-FieldContact/ReportVehicleSnapshot	PlateId	Key
-FieldContact/ReportVehicleSnapshot	PlateIsNonExpiring	Kept
-FieldContact/ReportVehicleSnapshot	PlateNumber	Number:PlateNumber
-FieldContact/ReportVehicleSnapshot	PlateStateCode	Text
-FieldContact/ReportVehicleSnapshot	PlateTypeCode	Text
-FieldContact/ReportVehicleSnapshot	PrimaryColorCode	Text
-FieldContact/ReportVehicleSnapshot	SecondaryColorCode	Text
+FieldContact/ReportVehicleSnapshot	Features	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	MakeCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	Model	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	ModelCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	ModelYear	Kept	vehicle.read
+FieldContact/ReportVehicleSnapshot	OwnerAppliedNumber	Number:SerialNumber	vehicle.read
+FieldContact/ReportVehicleSnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateExpiryYear	Kept	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateId	Key	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateIsNonExpiring	Kept	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateNumber	Number:PlateNumber	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateStateCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	PlateTypeCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	PrimaryColorCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	SecondaryColorCode	Text	vehicle.read
 FieldContact/ReportVehicleSnapshot	SourceRecordNumber	Left
-FieldContact/ReportVehicleSnapshot	StyleCode	Text
-FieldContact/ReportVehicleSnapshot	VehicleTypeCode	Text
-FieldContact/ReportVehicleSnapshot	Vin	Number:SerialNumber
-FieldContact/ReportVehicleSnapshot	VinState	Text
-FieldContact/ReportVehicleSnapshot	VinWarnings	Text
+FieldContact/ReportVehicleSnapshot	StyleCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	VehicleTypeCode	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	Vin	Number:SerialNumber	vehicle.read
+FieldContact/ReportVehicleSnapshot	VinState	Text	vehicle.read
+FieldContact/ReportVehicleSnapshot	VinWarnings	Text	vehicle.read
 FieldContactDisposal	AgencyId	Left
 FieldContactDisposal	ContactCount	Kept
 FieldContactDisposal	ContentVersion	Left
@@ -1124,7 +1124,7 @@ FieldContactDisposal	ModifiedAt	Left
 FieldContactDisposal	ModifiedBy	Left
 FieldContactDisposal	ProposedAtUtc	Kept
 FieldContactDisposal	ProposedByUserId	Key
-FieldContactDisposal	Reason	Text
+FieldContactDisposal	Reason	Said
 FieldContactDisposal	RequiresAnotherUser	Kept
 FieldContactDisposal	RowVersion	Left
 FieldContactDisposal	ScheduleItem	Text
@@ -1235,12 +1235,12 @@ Incident/IncidentOffense	PropertyLoss	Text
 Incident/IncidentOffense	Weapons	Text
 Incident/IncidentReopenRequest	DecidedAtUtc	Kept
 Incident/IncidentReopenRequest	DecidedByUserId	Key
-Incident/IncidentReopenRequest	DeclineReason	Text
+Incident/IncidentReopenRequest	DeclineReason	Text	incident.reopen
 Incident/IncidentReopenRequest	Outcome	Text
 Incident/IncidentReopenRequest	Reason	Text
 Incident/IncidentReopenRequest	RequestedAtUtc	Kept
 Incident/IncidentReopenRequest	RequestedByUserId	Key
-Incident/IncidentReview	Comments	Text
+Incident/IncidentReview	Comments	Text	incident.approve
 Incident/IncidentReview	DecidedAtUtc	Kept
 Incident/IncidentReview	DecidedByUserId	Key
 Incident/IncidentReview	IsSelfApproval	Kept
@@ -1361,7 +1361,7 @@ IncidentRecordsCheck	BasisUtc	Kept
 IncidentRecordsCheck	ByUserId	Key
 IncidentRecordsCheck	IncidentId	Key
 IncidentRecordsCheck	JurisdictionId	Left
-IncidentRecordsCheck	Note	Text
+IncidentRecordsCheck	Note	Text	incident.records-check
 IncidentRecordsCheck	Outcome	Text
 IncidentRecordsCheck	StepNumber	Kept
 InterfaceConnection	AcceptanceCountedFromUtc	Kept
@@ -1837,7 +1837,7 @@ NarrativeLink	OwnerType	Text
 NarrativeLink	ReviewStatus	Text
 NarrativeLink	RowVersion	Left
 NarrativeLink	Version	Left
-NarrativeLink/SupplementReview	Comments	Text
+NarrativeLink/SupplementReview	Comments	Text	incident.approve
 NarrativeLink/SupplementReview	DecidedAtUtc	Kept
 NarrativeLink/SupplementReview	DecidedByUserId	Key
 NarrativeLink/SupplementReview	IsSelfApproval	Kept
@@ -2124,13 +2124,13 @@ ProtectionOrder	OtherTerms	Text
 ProtectionOrder	ReceivedFrom	Kept
 ProtectionOrder	ReceivedOn	Kept
 ProtectionOrder	RecordNumber	Kept
-ProtectionOrder	RestrainedCity	Text
-ProtectionOrder	RestrainedCounty	Text
-ProtectionOrder	RestrainedCountyCode	Text
+ProtectionOrder	RestrainedCity	Text	protection-order.confidential restricted.juvenile
+ProtectionOrder	RestrainedCounty	Text	protection-order.confidential restricted.juvenile
+ProtectionOrder	RestrainedCountyCode	Text	protection-order.confidential restricted.juvenile
 ProtectionOrder	RestrainedPersonIsJuvenile	Kept
-ProtectionOrder	RestrainedState	Text
-ProtectionOrder	RestrainedStreet	Text
-ProtectionOrder	RestrainedZip	Text
+ProtectionOrder	RestrainedState	Text	protection-order.confidential restricted.juvenile
+ProtectionOrder	RestrainedStreet	Text	protection-order.confidential restricted.juvenile
+ProtectionOrder	RestrainedZip	Text	protection-order.confidential restricted.juvenile
 ProtectionOrder	RowVersion	Left
 ProtectionOrder	Status	Kept
 ProtectionOrder	TypeId	Key
@@ -2211,7 +2211,7 @@ ProtectionOrder/ProtectionOrderServiceEntry	MethodId	Key
 ProtectionOrder/ProtectionOrderServiceEntry	ModificationId	Key
 ProtectionOrder/ProtectionOrderServiceEntry	Notes	Text
 ProtectionOrder/ProtectionOrderServiceEntry	Outcome	Kept
-ProtectionOrder/ProtectionOrderServiceEntry	Place	Text
+ProtectionOrder/ProtectionOrderServiceEntry	Place	Text	protection-order.confidential
 ProtectionOrder/ProtectionOrderServiceEntry	RecordedAtUtc	Left
 ProtectionOrder/ProtectionOrderServiceEntry	RecordedByUserId	Left
 ProtectionOrder/ProtectionOrderServiceEntry	ServedAtTime	Kept
@@ -2579,27 +2579,27 @@ VehicleInvolvement	VehicleNumber	Kept
 VehicleInvolvement	Version	Left
 VehicleInvolvement/ReportVehicleSnapshot	CopiedAtUtc	Left
 VehicleInvolvement/ReportVehicleSnapshot	CopiedByUserId	Left
-VehicleInvolvement/ReportVehicleSnapshot	Features	Text
-VehicleInvolvement/ReportVehicleSnapshot	MakeCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	Model	Text
-VehicleInvolvement/ReportVehicleSnapshot	ModelCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	ModelYear	Kept
-VehicleInvolvement/ReportVehicleSnapshot	OwnerAppliedNumber	Number:SerialNumber
-VehicleInvolvement/ReportVehicleSnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber
-VehicleInvolvement/ReportVehicleSnapshot	PlateExpiryYear	Kept
-VehicleInvolvement/ReportVehicleSnapshot	PlateId	Key
-VehicleInvolvement/ReportVehicleSnapshot	PlateIsNonExpiring	Kept
-VehicleInvolvement/ReportVehicleSnapshot	PlateNumber	Number:PlateNumber
-VehicleInvolvement/ReportVehicleSnapshot	PlateStateCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	PlateTypeCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	PrimaryColorCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	SecondaryColorCode	Text
+VehicleInvolvement/ReportVehicleSnapshot	Features	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	MakeCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	Model	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	ModelCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	ModelYear	Kept	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	OwnerAppliedNumber	Number:SerialNumber	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateExpiryYear	Kept	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateId	Key	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateIsNonExpiring	Kept	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateNumber	Number:PlateNumber	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateStateCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PlateTypeCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	PrimaryColorCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	SecondaryColorCode	Text	vehicle.read
 VehicleInvolvement/ReportVehicleSnapshot	SourceRecordNumber	Left
-VehicleInvolvement/ReportVehicleSnapshot	StyleCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	VehicleTypeCode	Text
-VehicleInvolvement/ReportVehicleSnapshot	Vin	Number:SerialNumber
-VehicleInvolvement/ReportVehicleSnapshot	VinState	Text
-VehicleInvolvement/ReportVehicleSnapshot	VinWarnings	Text
+VehicleInvolvement/ReportVehicleSnapshot	StyleCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	VehicleTypeCode	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	Vin	Number:SerialNumber	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	VinState	Text	vehicle.read
+VehicleInvolvement/ReportVehicleSnapshot	VinWarnings	Text	vehicle.read
 VehiclePersonLink	Basis	Text
 VehiclePersonLink	FromDate	Kept
 VehiclePersonLink	JurisdictionId	Left
@@ -2721,7 +2721,7 @@ Warrant	PaperLocation	Text
 Warrant	ReceivedOn	Kept
 Warrant	RecordNumber	Kept
 Warrant	RowVersion	Left
-Warrant	SealedReason	Text
+Warrant	SealedReason	Text	warrant.confidential
 Warrant	StateFileOwner	Kept
 Warrant	Status	Kept
 Warrant	SubjectDateOfBirthOnWarrant	Number:DateOfBirth

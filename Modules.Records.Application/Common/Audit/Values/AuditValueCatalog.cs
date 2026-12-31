@@ -56,6 +56,8 @@ public static class AuditValueCatalog
 
     private static AuditValueRule PartOf(params string[] owners) => new(AuditValueClass.Part, owners);
 
+    private static AuditValueRule PartNeeding(string permission, params string[] owners) => new(AuditValueClass.Part, owners, permission);
+
     private static AuditValueRule Setting(string? permission = null) => new(AuditValueClass.Setting, [], permission);
 
     private static AuditValueRule Left(string why) => new(AuditValueClass.Left, [], Why: why);
@@ -89,16 +91,16 @@ public static class AuditValueCatalog
         [typeof(FieldContactDisposal)] = Record(Permissions.FieldContactManage),
         [typeof(NameInvolvement)] = PartOf("Owner"),
         [typeof(LocationInvolvement)] = PartOf("Owner"),
-        [typeof(PropertyInvolvement)] = PartOf("Owner"),
-        [typeof(PropertyInvolvementDrug)] = PartOf("PropertyInvolvement:PropertyInvolvementId"),
-        [typeof(VehicleInvolvement)] = PartOf("Owner"),
+        [typeof(PropertyInvolvement)] = PartNeeding(Permissions.PropertyRead, "Owner"),
+        [typeof(PropertyInvolvementDrug)] = PartNeeding(Permissions.PropertyRead, "PropertyInvolvement:PropertyInvolvementId"),
+        [typeof(VehicleInvolvement)] = PartNeeding(Permissions.VehicleRead, "Owner"),
         [typeof(OfficerOfRecord)] = PartOf("Owner"),
         [typeof(Narrative)] = Record(),
         [typeof(NarrativeLink)] = PartOf("Owner"),
         [typeof(Attachment)] = PartOf("Owner"),
         [typeof(Mugshot)] = Record(),
         [typeof(MugshotLink)] = PartOf("Owner"),
-        [typeof(VictimPseudonym)] = PartOf("Owner"),
+        [typeof(VictimPseudonym)] = PartNeeding(Permissions.RecordsPseudonym, "Owner"),
         [typeof(DigitalEvidenceReference)] = PartOf("Incident:IncidentId"),
 
         // ---- Cases ----
@@ -138,10 +140,10 @@ public static class AuditValueCatalog
         [typeof(EvidenceHoldRelease)] = Record(Permissions.EvidenceHold),
         [typeof(EvidenceDispositionRequest)] = Record(Permissions.EvidenceApproveDisposition),
         [typeof(EvidenceDispositionTermsVersion)] = PartOf("EvidenceDispositionRequest:EvidenceDispositionRequestId"),
-        [typeof(EvidenceDispositionItem)] = PartOf("EvidenceItem:EvidenceItemId"),
-        [typeof(EvidenceDispositionDecision)] = PartOf("EvidenceItem:EvidenceItemId"),
-        [typeof(EvidenceDispositionOutcome)] = PartOf("EvidenceItem:EvidenceItemId"),
-        [typeof(EvidenceDispositionSignOff)] = PartOf("EvidenceItem:EvidenceItemId"),
+        [typeof(EvidenceDispositionItem)] = PartNeeding(Permissions.EvidenceApproveDisposition, "EvidenceItem:EvidenceItemId"),
+        [typeof(EvidenceDispositionDecision)] = PartNeeding(Permissions.EvidenceApproveDisposition, "EvidenceItem:EvidenceItemId"),
+        [typeof(EvidenceDispositionOutcome)] = PartNeeding(Permissions.EvidenceApproveDisposition, "EvidenceItem:EvidenceItemId"),
+        [typeof(EvidenceDispositionSignOff)] = PartNeeding(Permissions.EvidenceApproveDisposition, "EvidenceItem:EvidenceItemId"),
         [typeof(EvidenceInventory)] = Record(Permissions.EvidenceAudit),
         [typeof(ReleaseRequest)] = Record(),
         [typeof(ReleaseCopy)] = PartOf("ReleaseRequest:RequestId"),
@@ -149,7 +151,7 @@ public static class AuditValueCatalog
         [typeof(ReleaseFeeStatement)] = PartOf("ReleaseRequest:RequestId"),
         [typeof(ReleasePayment)] = PartOf("ReleaseRequest:RequestId"),
         [typeof(PreparedPublicOutput)] = Record(Permissions.ReportsPublic),
-        [typeof(CallIncidentLink)] = PartOf("Incident:IncidentId"),
+        [typeof(CallIncidentLink)] = PartNeeding(Permissions.CallRead, "Incident:IncidentId"),
 
         // ---- What an agency or the region set up ----
         [typeof(AddedField)] = Setting(),

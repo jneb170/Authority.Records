@@ -476,7 +476,7 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
     // ---- Who sees it ----
 
     [Fact]
-    public async Task One_who_may_not_see_a_juveniles_records_finds_nothing_of_it_and_the_audit_log_keeps_no_name()
+    public async Task One_who_may_not_see_a_juveniles_records_finds_nothing_of_it_and_the_audit_log_shows_no_name()
     {
         var arrestId = await JuvenileAsync();
         Now = ArrestedAt.AddHours(9);
@@ -495,7 +495,9 @@ public sealed class JuvenileCustodyFlowTests : ArrestCustodyHarness
         {
             var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.AggregateId == arrestId || r.RestrictedRecordId == arrestId).ToListAsync();
             Assert.Contains(rows, r => r.ActionType == "CustodyUpdated" && r.Message.Contains("Parent or guardian", StringComparison.Ordinal));
-            Assert.All(rows, r => Assert.DoesNotContain("Quillon", $"{r.Message} {r.Payload}"));
+            // The names are among the old and new values alone, which take opening the arrest: below, one who may not is shown none of the entry.
+            Assert.All(rows, r => Assert.DoesNotContain("Quillon", $"{r.Message} {AuditLogValues.WithoutValues(r.Payload)}"));
+            Assert.Contains("Quillon Parentname", Assert.Single(rows, r => r.ActionType == "CustodyUpdated").Payload, StringComparison.Ordinal);
             Assert.All(await db.OutboxMessages.IgnoreQueryFilters().AsNoTracking().Select(m => m.Content).ToListAsync(), m => Assert.DoesNotContain("Quillon", m));
         }
 

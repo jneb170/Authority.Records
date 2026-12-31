@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ReopenCase;
@@ -121,13 +122,14 @@ public sealed partial class CaseManagementFlowTests
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Screening)));
         Assert.Single(await Send(new GetCasesQuery(CaseQueue.Closed)));
 
-        // The explanation names the victim: it stays in the case's history, not the audit trail.
+        // The explanation names the victim: it is in the case's history, and in the audit trail only among the values of the change, for who may open the case.
         await using (var db = CreateDb())
         {
             var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Screened");
             Assert.Contains("No workable solvability factors", audit.Message);
             Assert.DoesNotContain("Okonjo", audit.Message);
-            Assert.DoesNotContain("Okonjo", audit.Payload);
+            Assert.DoesNotContain("Okonjo", AuditLogValues.WithoutValues(audit.Payload));
+            Assert.Contains("Okonjo", audit.Payload);
         }
 
         // A reopened screened-out case goes back to be screened again.

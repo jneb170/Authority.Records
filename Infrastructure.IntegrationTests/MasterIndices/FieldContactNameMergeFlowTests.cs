@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -54,7 +55,7 @@ public sealed class FieldContactNameMergeFlowTests : FieldContactHarness
         {
             Assert.Contains(merged.MergeId.ToString(), r.Payload);
             foreach (var told in new[] { retired.ToString(), survivor.ToString(), "Retired", "Survivor" })
-                Assert.DoesNotContain(told, r.Payload + r.Message);
+                Assert.DoesNotContain(told, AuditLogValues.WithoutValues(r.Payload) + r.Message);
         });
     }
 
@@ -206,7 +207,9 @@ public sealed class FieldContactNameMergeFlowTests : FieldContactHarness
         Assert.Equal((right, "Wrong"), (moved.NameId!.Value, moved.Snapshot!.FirstName));
         var row = Assert.Single(await ChangeRowsAsync(contact.Id), r => r.EventType.Contains("Person"));
         Assert.Contains("Wrong person linked", row.Payload);
-        Assert.DoesNotContain(right.ToString(), row.Payload);
+        Assert.DoesNotContain(right.ToString(), AuditLogValues.WithoutValues(row.Payload));
+        // The record they were linked to and the one they are linked to now are among its values, for who may open the contact.
+        Assert.Contains($"\"Field\":\"NameId\",\"Old\":\"{wrong}\",\"New\":\"{right}\"", row.Payload);
         // Asked again, the person is no longer who the reviewer thought.
         await Assert.ThrowsAnyAsync<Exception>(() => RelinkAsync(there));
     }

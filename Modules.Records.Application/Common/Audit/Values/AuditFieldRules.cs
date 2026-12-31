@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Entities;
 
@@ -42,6 +43,8 @@ public static partial class AuditFieldRules
 
     private static AuditFieldRule Number(AuditIdentifier kind) => new(AuditFieldForm.Number, kind);
 
+    private static readonly string[] RestrainedAddress = [Permissions.ProtectionOrderConfidential, Permissions.RestrictedJuvenile];
+
     /// <summary>The fields decided one by one, before the rules by name.</summary>
     private static readonly Dictionary<(Type Owner, string Field), AuditFieldRule> Named = new()
     {
@@ -62,6 +65,12 @@ public static partial class AuditFieldRules
         // Where the requester is reached: on the request and its letter alone.
         [(typeof(ReleaseRequest), nameof(ReleaseRequest.RequesterContact))] = Said,
         [(typeof(ReleaseLetter), nameof(ReleaseLetter.Address))] = Said,
+        // What was typed about contacts to be disposed of may say what one of them held: the proposal shows it to who may open every one of them.
+        [(typeof(FieldContactDisposal), nameof(FieldContactDisposal.Reason))] = Said,
+        // Whom evidence goes back to and what was typed on the request, which the request shows only to who may see that person and every item (1.11).
+        [(typeof(EvidenceDispositionRequest), nameof(EvidenceDispositionRequest.RecipientNameId))] = Said,
+        [(typeof(EvidenceDispositionRequest), nameof(EvidenceDispositionRequest.CancelReason))] = Said,
+        [(typeof(EvidenceDispositionDecision), nameof(EvidenceDispositionDecision.Note))] = Said,
 
         [(typeof(NameIdentifier), nameof(NameIdentifier.Value))] = Number(AuditIdentifier.MiscellaneousNumber),
         [(typeof(NameEmail), nameof(NameEmail.Address))] = Number(AuditIdentifier.Email),
@@ -73,8 +82,43 @@ public static partial class AuditFieldRules
         [(typeof(Mugshot), nameof(Mugshot.CapturedAtUtc))] = new(AuditFieldForm.Kept),
     };
 
-    /// <summary>Kinds of row of which only that a field changed is written.</summary>
-    private static readonly HashSet<Type> OnlySaid = [typeof(ProtectionOrderProtectedContact)];
+    /// <summary>Kinds of row of which only that a field changed is written. A disposition's terms and sign-offs are never edited: the request keeps each version.</summary>
+    private static readonly HashSet<Type> OnlySaid =
+        [typeof(ProtectionOrderProtectedContact), typeof(EvidenceDispositionTermsVersion), typeof(EvidenceDispositionSignOff)];
+
+    /// <summary>
+    /// The fields that a reader who may open the record is not always shown on it, and the permissions that show them there whatever the record says. Their
+    /// values are kept and shown to a holder; anybody else is told only that the field changed. <see cref="Every"/> stands for every field of a part.
+    /// </summary>
+    private static readonly Dictionary<(string Entity, string Field), string[]> Closed = new()
+    {
+        // A protected person's address (1.16, D11), and a juvenile's (1.3).
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedStreet))] = RestrainedAddress,
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedCity))] = RestrainedAddress,
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedState))] = RestrainedAddress,
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedZip))] = RestrainedAddress,
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedCounty))] = RestrainedAddress,
+        [(nameof(ProtectionOrder), nameof(ProtectionOrder.RestrainedCountyCode))] = RestrainedAddress,
+        [(nameof(ProtectionOrderServiceEntry), nameof(ProtectionOrderServiceEntry.Place))] = [Permissions.ProtectionOrderConfidential],
+        [(nameof(Warrant), nameof(Warrant.SealedReason))] = [Permissions.WarrantConfidential],
+        // What a reviewer or Records wrote to a report's author is for them and for who decides.
+        [(nameof(IncidentReview), nameof(IncidentReview.Comments))] = [Permissions.IncidentApprove],
+        [(nameof(SupplementReview), nameof(SupplementReview.Comments))] = [Permissions.IncidentApprove],
+        [(nameof(ArrestReview), nameof(ArrestReview.Comments))] = [Permissions.ArrestApprove],
+        [(nameof(IncidentReopenRequest), nameof(IncidentReopenRequest.DeclineReason))] = [Permissions.IncidentReopen],
+        [(nameof(IncidentRecordsCheck), nameof(IncidentRecordsCheck.Note))] = [Permissions.IncidentRecordsCheck],
+        // A copy of the vehicle index on another record goes with that index's permission.
+        [(nameof(ReportVehicleSnapshot), Every)] = [Permissions.VehicleRead],
+    };
+
+    private const string Every = "*";
+
+    /// <summary>The permissions a reader needs for <paramref name="field"/> of <paramref name="entity"/>, besides those the record needs.</summary>
+    public static IReadOnlyList<string> NeededFor(string entity, string field) =>
+        Closed.GetValueOrDefault((entity, field)) ?? Closed.GetValueOrDefault((entity, Every)) ?? [];
+
+    /// <summary>The fields <see cref="NeededFor"/> names, by the names an entry gives them.</summary>
+    public static IEnumerable<(string Entity, string Field)> ClosedFields => Closed.Keys;
 
     private static readonly ConcurrentDictionary<(Type, string, Type), AuditFieldRule> Cache = new();
 

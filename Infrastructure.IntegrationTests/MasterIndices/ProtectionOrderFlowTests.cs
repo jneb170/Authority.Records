@@ -1071,7 +1071,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task History_changes_reach_the_audit_trail_by_kind_and_never_with_their_text()
+    public async Task History_changes_reach_the_audit_trail_by_kind_and_with_their_text_only_in_the_values()
     {
         var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Trail"), await CreateNameAsync("Doe", "Trail"));
         ActWith(RecordsClerk);
@@ -1083,14 +1083,26 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
-            .Where(a => a.AggregateId == created.Id).Select(a => a.Message + " " + a.Payload).ToListAsync();
+            .Where(a => a.AggregateId == created.Id).Select(a => new { a.Message, a.Payload }).ToListAsync();
         var outbox = await db.OutboxMessages.Where(o => o.AggregateId == created.Id).Select(o => o.Content).ToListAsync();
 
-        Assert.Contains(rows, r => r.Contains("Protection order service entry recorded."));
-        Assert.Contains(rows, r => r.Contains("Protection order custody notice recorded."));
-        foreach (var text in rows.Concat(outbox))
-            foreach (var secret in new[] { "Ortiz", "Hidden Way", "Victim present", "sister" })
+        Assert.Contains(rows, r => r.Message.Contains("Protection order service entry recorded."));
+        Assert.Contains(rows, r => r.Message.Contains("Protection order custody notice recorded."));
+        string[] typed = ["Ortiz", "Hidden Way", "Victim present", "sister"];
+        foreach (var text in rows.Select(r => r.Message + " " + AuditLogValues.WithoutValues(r.Payload)).Concat(outbox))
+            foreach (var secret in typed)
                 Assert.DoesNotContain(secret, text);
+
+        // The values are shown to who may read the order (1.4, "Old and new values"), but for where it was served: that can be a protected person's
+        // address, which the order itself shows with its confidential details alone (D11).
+        ActWith(new HashSet<string>([.. RecordsClerk.Where(p => p != Permissions.ProtectionOrderConfidential), Permissions.AuditRead]));
+        var shown = string.Join('\n', (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items.Select(r => r.Payload));
+        Assert.All(typed.Except(["Hidden Way"]), t => Assert.Contains(t, shown));
+        Assert.DoesNotContain("Hidden Way", shown);
+        Assert.Contains("""{"Field":"Place","Withheld":true}""", shown);
+        ActWith(new HashSet<string>([.. RecordsClerk, Permissions.ProtectionOrderConfidential, Permissions.AuditRead]));
+        shown = string.Join('\n', (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items.Select(r => r.Payload));
+        Assert.Contains("Hidden Way", shown);
     }
 
     [Fact]

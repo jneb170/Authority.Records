@@ -84,7 +84,7 @@ public sealed class AuditValueCoverageTests
             + string.Join('\n', now.Except(committed).Select(l => "+ " + l).Concat(committed.Except(now).Select(l => "- " + l))));
     }
 
-    /// <summary>One line for each field of each kind of row whose values are kept: what holds it, its name, and how it is written.</summary>
+    /// <summary>One line for each field of each kind of row whose values are kept: what holds it, its name, how it is written, and what a reader needs besides the record.</summary>
     private static IEnumerable<string> Fields() =>
         (from type in Model.GetEntityTypes()
          where AuditValueCatalog.RuleOf(RootOf(type).ClrType) is { Class: not AuditValueClass.Left } && !AuditValueCatalog.LeftParts.Contains(type.ClrType)
@@ -92,8 +92,17 @@ public sealed class AuditValueCoverageTests
          from property in type.GetProperties()
          where !property.IsShadowProperty() && !property.IsPrimaryKey() && !property.GetContainingForeignKeys().Any(k => k.IsOwnership)
          let rule = AuditFieldRules.RuleOf(type.ClrType, property.Name, property.ClrType)
-         select $"{holder}\t{property.Name}\t{(property.IsConcurrencyToken ? AuditFieldForm.Left : rule.Form)}{(rule.Form == AuditFieldForm.Number ? $":{rule.Kind}" : "")}")
+         select $"{holder}\t{property.Name}\t{(property.IsConcurrencyToken ? AuditFieldForm.Left : rule.Form)}{(rule.Form == AuditFieldForm.Number ? $":{rule.Kind}" : "")}"
+                + (AuditFieldRules.NeededFor(type.ClrType.Name, property.Name) is { Count: > 0 } needed && rule.Form != AuditFieldForm.Left ? $"\t{string.Join(' ', needed)}" : ""))
         .Distinct().Order(StringComparer.Ordinal);
+
+    /// <summary>A field shown only to holders of a permission is one that is written: a rule for a field renamed since would close nothing.</summary>
+    [Fact]
+    public void Every_field_that_needs_a_permission_is_a_field_that_is_written()
+    {
+        var written = Fields().Select(l => l.Split('\t')).Where(l => l[2] != nameof(AuditFieldForm.Left)).Select(l => (Entity: l[0].Split('/')[^1], Field: l[1])).ToHashSet();
+        Assert.All(AuditFieldRules.ClosedFields, c => Assert.Contains(written, w => w.Entity == c.Entity && (c.Field == "*" || w.Field == c.Field)));
+    }
 
     /// <summary>What the masking rules of the log's other rows call an identifier or a secret is never written as it is.</summary>
     [Fact]

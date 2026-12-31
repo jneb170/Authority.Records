@@ -5,6 +5,7 @@ using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Exceptions;
@@ -524,7 +525,7 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     // ---- Audit (D21, D22) ----
 
     [Fact]
-    public async Task Each_request_writes_its_rows_and_no_file_name_or_byte_reaches_any()
+    public async Task Each_request_writes_its_rows_and_no_byte_reaches_any_and_a_file_name_only_the_values()
     {
         var incidentId = await CreateIncidentAsync();
         var added = await AddAsync(incidentId, "Front door", fileName: "Doe_Jane_statement.jpg");
@@ -556,9 +557,11 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         Assert.All(rows, r =>
         {
             Assert.DoesNotContain("Doe_Jane", r.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("Doe_Jane", r.Payload, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Doe_Jane", AuditLogValues.WithoutValues(r.Payload), StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("JFIF", r.Payload, StringComparison.Ordinal);
         });
+        // The name is among the values of its adding and its removal, which take opening the record and seeing any protected name.
+        Assert.All([changes[0], changes[2]], r => Assert.Contains("Doe_Jane", r.Payload, StringComparison.Ordinal));
         Assert.NotEqual(added.Version, changed.Version);
     }
 

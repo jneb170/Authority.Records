@@ -3,7 +3,9 @@ using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Release.Fees;
@@ -561,7 +563,7 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task What_the_clerk_typed_and_who_paid_never_reach_the_audit_trail()
+    public async Task What_the_clerk_typed_and_who_paid_reach_the_audit_trail_only_among_its_values()
     {
         await ConfirmRatesAsync();
         var requestId = await LogAsync();
@@ -579,7 +581,9 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         Assert.DoesNotContain(audit, a => a.Message.Contains("R-77", StringComparison.Ordinal));
         Assert.Contains((await RequestAsync(requestId)).Entries, e => e.Kind == ReleaseRequests.PaymentRecorded && e.Note!.Contains("$5.15") && e.Note.Contains("R-77"));
         string[] typed = ["Quillfeather", "front desk", "sister"];
-        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);
+        // Among the old and new values, which take opening the request, and nowhere else.
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit.Select(a => new { a.Message, Payload = AuditLogValues.WithoutValues(a.Payload) })), typed);
+        Assert.Contains(audit, a => a.RecordType == AuditSubjects.ReleaseRequest && a.Payload.Contains("\"Zebedee Quillfeather\"", StringComparison.Ordinal));
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(
             await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync()), typed);
     }

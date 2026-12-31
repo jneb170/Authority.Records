@@ -185,7 +185,8 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         var row = (await ChangeRowsAsync(contact.Id)).Last();
         Assert.Equal("Field contact updated: narrative.", row.Message);
         Assert.Contains("The officer has left the agency", row.Payload);
-        Assert.DoesNotContain("Rewritten", row.Payload);
+        Assert.DoesNotContain("Rewritten", AuditLogValues.WithoutValues(row.Payload));
+        Assert.Contains("Rewritten", row.Payload);
     }
 
     [Fact]
@@ -524,7 +525,7 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         Assert.All(rows, r =>
         {
             foreach (var name in new[] { "Oscar", "Olga", "Officer Officer" })
-                Assert.DoesNotContain(name, r.Payload + r.Message);
+                Assert.DoesNotContain(name, AuditLogValues.WithoutValues(r.Payload) + r.Message);
         });
     }
 
@@ -716,7 +717,7 @@ public sealed class FieldContactFlowTests : FieldContactHarness
     // ---- What the audit trail keeps ----
 
     [Fact]
-    public async Task No_audit_row_says_what_a_contact_says_or_who_was_on_it()
+    public async Task No_audit_row_says_what_a_contact_says_or_who_was_on_it_but_among_its_values()
     {
         var name = await CreateNameAsync("Zyzzyva", "Quillon", dob: new DateTime(1990, 5, 20));
         var contact = await CreateAsync(await EntryAsync(FieldContactKind.Detention, "Basisword", Named(name)) with
@@ -734,8 +735,10 @@ public sealed class FieldContactFlowTests : FieldContactHarness
         Assert.All(rows, r =>
         {
             foreach (var told in new[] { "Zyzzyva", "Quillon", name.ToString(), "Basisword", "Narrativeword", "Secondword", "Cornerword", "green jacket", "Olga" })
-                Assert.DoesNotContain(told, r.Payload + r.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(told, AuditLogValues.WithoutValues(r.Payload) + r.Message, StringComparison.OrdinalIgnoreCase);
         });
+        // What it said and says now is among the values of the change, which are shown to who may open the contact (1.4, "Old and new values").
+        Assert.Contains(rows, r => r.Payload.Contains("Narrativeword") && r.Payload.Contains("Secondword"));
         // The reason someone gave is kept, on its own row.
         Assert.Contains("Reasonword", Assert.Single(rows, r => r.Message == "Field contact returned to its officer.").Payload);
     }

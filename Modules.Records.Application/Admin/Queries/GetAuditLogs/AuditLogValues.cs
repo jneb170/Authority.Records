@@ -18,7 +18,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// </summary>
 /// <remarks>
 /// A value is content of the record, so it takes what the record takes: the reader must be able to open every record the changed row belongs to, and the
-/// report it was learned from; and hold the permission its kind needs besides. While a victim's name is protected from the reader in their agency
+/// report it was learned from; and hold the permission its kind needs besides. A field that the record keeps from some who may open it is shown to who holds
+/// what shows it there (<see cref="AuditFieldRules.NeededFor"/>). While a victim's name is protected from the reader in their agency
 /// (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), no value of any record is shown: a text can name the victim, and values missing from one entry alone
 /// would say which it is about. A change to a setting is
 /// shown to whoever reads the log. A kind nobody listed is shown to nobody.
@@ -30,7 +31,9 @@ internal static class AuditLogValues
 
     /// <summary>The text of <see cref="WithheldProperty"/>.</summary>
     public const string WithheldMessage =
-        "Old and new values are left out here. They are shown to those who may open the record, and see any protected name.";
+        "Old and new values are left out here. They are shown to those who may see them on the record itself.";
+
+    private const string Values = AuditLogReadModel.ValuesProperty;
 
     /// <summary>How a payload that holds values is told from one that does not, in a query too.</summary>
     internal const string Marker = "\"" + AuditLogReadModel.ValuesProperty + "\":[";
@@ -50,22 +53,25 @@ internal static class AuditLogValues
         if (held.Count == 0)
             return [];
 
-        var aboutRecords = access is not null && !aNameIsProtected ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
+        var aboutRecords = access is not null && !aNameIsProtected && Holds(Permissions.RecordsRead) ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
         var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, user, cancellationToken);
 
         var shown = new Dictionary<Guid, string>(held.Count);
         foreach (var (row, properties, values) in held)
         {
             var kept = values.Where(v => v.Rule is { Class: not AuditValueClass.Left } rule
-                                         && (rule.Permission is null || user?.HasPermission(rule.Permission) == true)
+                                         && (rule.Permission is null || Holds(rule.Permission))
                                          && (!v.IsOfARecord || (openable.Count > 0 && v.Records.All(openable.Contains)))).ToList();
-            if (kept.Count > 0)
-                properties[AuditLogReadModel.ValuesProperty] = new JsonArray([.. kept.Select(v => (JsonNode?)v.Shown())]);
-            if (kept.Count < values.Count)
+            var read = kept.ConvertAll(v => v.Shown(Holds));
+            if (read.Count > 0)
+                properties[AuditLogReadModel.ValuesProperty] = new JsonArray([.. read.Select(v => (JsonNode?)v.Json)]);
+            if (kept.Count < values.Count || read.Exists(v => !v.Whole))
                 properties[WithheldProperty] = WithheldMessage;
             shown[row.Id] = properties.ToJsonString();
         }
         return shown;
+
+        bool Holds(string permission) => user?.HasPermission(permission) == true;
     }
 
     private static (JsonObject? Event, JsonArray? Values) Read(string payload)
@@ -76,7 +82,7 @@ internal static class AuditLogValues
         {
             if (JsonNode.Parse(payload) is not JsonObject properties || properties[AuditLogReadModel.ValuesProperty] is not JsonArray values)
                 return default;
-            properties.Remove(AuditLogReadModel.ValuesProperty);
+            properties.Remove(Values);
             return (properties, values);
         }
         catch (JsonException)
@@ -97,12 +103,26 @@ internal static class AuditLogValues
             return new(json, AuditValueCatalog.ByName.GetValueOrDefault(kind), [.. Texts(json["Of"]).Concat(Texts(json["From"]))]);
         }
 
-        /// <summary>What the reader is shown of it: not where it was learned, which the record's own page tells to those who may open that report.</summary>
-        public JsonObject Shown()
+        /// <summary>
+        /// What the reader is shown of it: not where it was learned, which the record's own page tells to those who may open that report, and of a field the
+        /// record itself keeps from some of its readers (<see cref="AuditFieldRules.NeededFor"/>) only that it changed.
+        /// </summary>
+        public (JsonObject Json, bool Whole) Shown(Func<string, bool> holds)
         {
+            var whole = true;
             var shown = (JsonObject)Json.DeepClone();
             shown.Remove("From");
-            return shown;
+            var entity = Text(Json["Entity"]) ?? string.Empty;
+            foreach (var field in (shown["Fields"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (AuditFieldRules.NeededFor(entity, Text(field["Field"]) ?? string.Empty).All(holds))
+                    continue;
+                foreach (var name in field.Select(p => p.Key).Where(k => k != "Field").ToList())
+                    field.Remove(name);
+                field["Withheld"] = true;
+                whole = false;
+            }
+            return (shown, whole);
         }
 
         private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
