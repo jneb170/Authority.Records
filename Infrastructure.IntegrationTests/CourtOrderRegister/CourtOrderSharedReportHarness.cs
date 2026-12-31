@@ -173,6 +173,17 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
     protected async Task TellAsync(Guid incidentId, string title, string content) =>
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, title, content));
 
+    /// <summary>A vehicle on the incident, with what was typed of its damage; answers the entry of it.</summary>
+    protected async Task<Guid> VehicleOnReportAsync(Guid incidentId, string damage)
+    {
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, MakeCode = "HOND", VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+        return await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, vehicle,
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, new ReportVehicleFactsInput { Damage = damage }));
+    }
+
     /// <summary>Puts on the order that the person is taken out of the report.</summary>
     protected async Task<Guid> TakeOutAsync(Guid orderId, string type, Guid recordId, Guid personId, params Guid[] entries) =>
         await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.Obliterate, personId, "The report is the victim's too.",

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
@@ -225,6 +226,50 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
     }
 
     /// <summary>An export of a case lists the people on it by number, and a search for somebody can find no more than the report they were on.</summary>
+    /// <summary>
+    /// The old and new values of a text go by the record that was asked for its texts, though there is none to read now: it was cleared, or the part of the
+    /// record that held it was deleted. What holds no text of it stays, and so do another record's and a later change.
+    /// </summary>
+    [Fact]
+    public async Task A_text_that_is_no_longer_there_goes_from_the_values_of_the_record_that_was_asked_for_it()
+    {
+        var (incident, part, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var at = DateTime.UtcNow.AddHours(-1);
+        static string Values(string entity, Guid id, Guid of, string act, string field, string? old, string? now) =>
+            $$"""{"Changes":[{"Entity":"{{entity}}","Id":"{{id}}","Of":["Incident:{{of}}"],"Act":"{{act}}","Fields":[{"Field":"{{field}}","Old":{{JsonSerializer.Serialize(old)}},"New":{{JsonSerializer.Serialize(now)}}}]}]}""";
+        async Task<Guid> ChangeAsync(string payload, int minutes, Guid? about = null) =>
+            await _h.ChangeAsync(about ?? incident, payload, AuditSubjects.Incident, "Incident changed.", "Closed", at.AddMinutes(minutes), about ?? incident);
+        var cleared = await ChangeAsync(Values("Incident", incident, incident, "Changed", "Description", "Marlow broke in", null), -9);
+        var deleted = await ChangeAsync(Values("Remark", part, incident, "Removed", "Words", "Marlow again", null), -8);
+        string[] kept =
+        [
+            Values("Incident", incident, incident, "Changed", "Status", "Open", "Closed"), // not a text
+            Values("Remark", part, incident, "Changed", "Words", null, null), // nothing said
+            Values("Remark", part, other, "Removed", "Words", "Of another report", null),
+            """{"Changes":["Description"],"Description":"The event's own"}""",
+        ];
+        var stay = new List<Guid>();
+        foreach (var payload in kept)
+            stay.Add(await ChangeAsync(payload, -7, other));
+        var later = Values("Incident", incident, incident, "Changed", "Description", null, "Rewritten");
+        stay.Add(await ChangeAsync(later, 1));
+
+        var counts = await _h.TombstoneAsync(new AuditTombstoneRequest(AuditIntegrityHarness.Jurisdiction)
+        {
+            Asked = new Dictionary<Guid, Guid> { [incident] = Line },
+            Texts = new HashSet<(string, string)> { ("Incident", "Description"), ("Remark", "Words") },
+            ChangedBeforeUtc = at,
+            PlainMessages = new HashSet<string> { "Closed" },
+        });
+
+        Assert.Equal([new AuditTombstoneCount(Line, 2, 0)], counts);
+        foreach (var id in new[] { cleared, deleted })
+            Assert.Equal(("Incident changed.", AuditTombstone.Payload), await WordsAsync(id));
+        foreach (var (id, payload) in stay.Zip(kept.Append(later)))
+            Assert.Equal(("Incident changed.", payload), await WordsAsync(id));
+        await AssertVerifiesAsync();
+    }
+
     [Fact]
     public async Task Somebody_taken_out_of_a_record_goes_by_number_too_and_from_what_was_typed_to_find_it()
     {

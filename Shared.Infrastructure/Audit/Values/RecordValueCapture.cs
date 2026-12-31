@@ -207,7 +207,7 @@ internal static class RecordValueCapture
             var fields = before.Keys.Union(after.Keys)
                 .Select(name => new Field(name, before.GetValueOrDefault(name)?.Old, after.GetValueOrDefault(name)?.New))
                 .Where(f => !JsonNode.DeepEquals(f.Old, f.New)).ToList();
-            return added with { Act = Changed, Fields = fields, About = [.. About.Union(added.About)] };
+            return added with { Act = Changed, Fields = fields, From = [.. From.Union(added.From)], About = [.. About.Union(added.About)] };
         }
 
         public Change Listed()
@@ -290,10 +290,18 @@ internal static class RecordValueCapture
 
     /// <summary>
     /// The report a detail of a shared record was learned from (an alias from an arrest), before and after. It is never shown: the detail is closed to who may
-    /// not open that report, and an order that removes the report finds this entry by it and empties it.
+    /// not open that report, and an order that removes the report finds this entry by it and empties it. So is an arrest or a citation that something was
+    /// decided of on a report's release copy, though the change is of the decision's note alone: it can be sealed when the report is not (3.3, D25).
     /// </summary>
     private static IEnumerable<string> ReportsBehind(EntityEntry entry)
     {
+        if (entry.Entity is ReleaseCopyDecision or ReleaseCopyConfirmation)
+        {
+            var key = entry.Entity is ReleaseCopyDecision decision ? decision.ElementKey : ((ReleaseCopyConfirmation)entry.Entity).Key;
+            if (key.Split('.') is [var kind and ("arrest" or "citation"), var record, ..] && Guid.TryParse(record, out var about))
+                yield return $"{(kind == "arrest" ? nameof(Arrest) : nameof(Citation))}:{about:D}";
+            yield break;
+        }
         if (entry.Metadata.FindProperty("SourceOwnerId") is not { } id || entry.Metadata.FindProperty("SourceOwnerType") is not { } type)
             yield break;
         if (entry.Property(id).CurrentValue is Guid now)

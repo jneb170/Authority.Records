@@ -103,11 +103,35 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Contains("Quillfeather", await PayloadsAsync());
         ActWith(new HashSet<string>(reader.Except([Permissions.IncidentRead])));
         Assert.DoesNotContain("Quillfeather", await PayloadsAsync());
-
-        async Task<string> PayloadsAsync() =>
-            string.Concat((await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200, FromUtc = DateTime.UtcNow.AddDays(-1), ToUtc = DateTime.UtcNow.AddDays(1) })))
-                .Items.Select(r => r.Payload));
     }
+
+    /// <summary>
+    /// What was decided of an arrest on the copy is for who may open the arrest: a later change of the note alone names it nowhere else, and it can be sealed
+    /// since, when the report is not (3.3, D25).
+    /// </summary>
+    [Fact]
+    public async Task A_decision_about_an_arrest_in_the_audit_logs_values_is_for_who_may_open_the_arrest()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-LOG1", last: "Sealedson");
+        var copyId = await CopyAsync(report);
+        foreach (var note in new[] { "Quillfeather checked", "Wexcombe checked" })
+            await DecideAsync(copyId, [new($"arrest.{arrestId}.when", ReleaseCopies.Withheld, ReleaseReasons.TexasLawEnforcementInterference, note, false, null)]);
+        var reader = new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])) { Permissions.AuditRead };
+        ActWith(reader);
+        Assert.Contains("Wexcombe checked", await PayloadsAsync());
+        ActWith(new HashSet<string>(reader.Except([Permissions.ArrestRead])));
+        Assert.DoesNotContain("checked", await PayloadsAsync());
+
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+
+        ActWith(reader);
+        Assert.DoesNotContain("checked", await PayloadsAsync());
+    }
+
+    private async Task<string> PayloadsAsync() =>
+        string.Concat((await Send(new GetJurisdictionAuditLogsQuery(new() { PageSize = 200, FromUtc = DateTime.UtcNow.AddDays(-1), ToUtc = DateTime.UtcNow.AddDays(1) })))
+            .Items.Select(r => r.Payload));
 
     [Fact]
     public async Task A_basic_information_copy_starts_with_its_basic_elements_included_but_the_complainants_name_and_the_description()

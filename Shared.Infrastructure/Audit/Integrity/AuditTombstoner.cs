@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -49,7 +50,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             throw new InvalidOperationException("Content is replaced in the transaction that removes what it names.");
         if (context.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Save what was changed first: replacing content saves the context.");
-        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0 && request.Read.Count == 0)
+        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0 && request.Read.Count == 0 && request.Asked.Count == 0)
             return [];
 
         var judge = new Judge(request, await NumbersAsync(context, request, cancellationToken));
@@ -103,7 +104,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         await foreach (var row in entries.Select(r => new { r.Id, r.AggregateId, r.RestrictedRecordId, r.Message, r.Payload })
                            .AsAsyncEnumerable().WithCancellation(cancellationToken))
             if (judge.Knows(row.AggregateId) || (row.RestrictedRecordId is { } stamped && judge.Knows(stamped))
-                || IdsIn(row.Payload).Exists(judge.Knows) || IdsIn(row.Message).Exists(judge.Knows))
+                || IdsIn(row.Payload).Exists(judge.Knows) || IdsIn(row.Message).Exists(judge.Knows) || judge.TextOfAnAsked(row.Payload) is not null)
                 found.Add(row.Id);
 
         var subjects = db.Set<AuditEntrySubjectReadModel>().AsNoTracking();
@@ -280,7 +281,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             var stamped = row.RestrictedRecordId is { } record ? Gone(record) : null;
             var text = inText.Select(Gone).FirstOrDefault(key => key is not null);
             var ofChanged = isBefore ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null) : null;
-            var changed = row.Category == AuditCategories.Change ? ofChanged ?? (isBefore ? ValuesOfARead(row.Payload) : null) : null;
+            var changed = row.Category == AuditCategories.Change ? ofChanged ?? (isBefore && !IsOfAChain(row.Payload) ? ValuesOfARead(row.Payload) ?? TextOfAnAsked(row.Payload) : null) : null;
             // Their name can have been typed into a search that found no more of them than the record they were on.
             var foundIt = Finds.Contains(row.ActionType) && _request.WithWhatWasAsked && row.Payload != NothingAsked ? ofChanged : null;
 
@@ -314,13 +315,62 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         /// <summary>The line of a row of <see cref="AuditTombstoneRequest.Read"/> whose old and new values the payload holds, or null.</summary>
         private Guid? ValuesOfARead(string payload)
         {
-            if (_request.Read.Count == 0 || !payload.Contains($"\"{AuditLogReadModel.ValuesProperty}\":[", StringComparison.Ordinal))
+            if (_request.Read.Count == 0 || !HoldsValues(payload))
                 return null;
             foreach (var (row, key) in _request.Read)
                 if (payload.Contains($"\"Id\":\"{row:D}\"", StringComparison.Ordinal))
                     return key;
             return null;
         }
+
+        /// <summary>
+        /// The line of a row of <see cref="AuditTombstoneRequest.Asked"/> of which the payload holds the old or new value of a text, or of which it holds that of
+        /// a part: the text was cleared since, or the part was deleted with it. Null for none.
+        /// </summary>
+        public Guid? TextOfAnAsked(string payload)
+        {
+            if (_request.Asked.Count == 0 || !HoldsValues(payload))
+                return null;
+            try
+            {
+                using var read = JsonDocument.Parse(payload);
+                if (!read.RootElement.TryGetProperty(AuditLogReadModel.ValuesProperty, out var values))
+                    return null;
+                foreach (var row in values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.Object))
+                    if (LineOf(row) is { } line && TextOf(row, "Entity") is { } entity && row.TryGetProperty("Fields", out var fields) && fields.ValueKind == JsonValueKind.Array
+                        && fields.EnumerateArray().Any(f => TextOf(f, "Field") is { } field && _request.Texts.Contains((entity, field))
+                                                            && (!string.IsNullOrEmpty(TextOf(f, "Old")) || !string.IsNullOrEmpty(TextOf(f, "New")))))
+                        return line;
+                return null;
+            }
+            catch (JsonException)
+            {
+                return null; // no payload this application wrote: found by the ids in it, if by anything
+            }
+
+            Guid? LineOf(JsonElement row)
+            {
+                var of = row.TryGetProperty("Of", out var owners) && owners.ValueKind == JsonValueKind.Array
+                    ? owners.EnumerateArray().Where(o => o.ValueKind == JsonValueKind.String).Select(o => o.GetString()!).Select(o => o[(o.IndexOf(':') + 1)..])
+                    : [];
+                foreach (var id in of.Prepend(TextOf(row, "Id")))
+                    if (Guid.TryParse(id, out var asked) && _request.Asked.TryGetValue(asked, out var line))
+                        return line;
+                return null;
+            }
+
+            static string? TextOf(JsonElement from, string name) =>
+                from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+
+        /// <summary>
+        /// Whether the entry is what an act of a chain of custody is checked by. It is emptied for a text that was redacted and not for one that was only read:
+        /// the evidence can be another case's, and its chain would read "Could not be checked". What an act changed of its item is in the act itself, which is
+        /// never rewritten and is read with it, and a redaction there empties what the trail says of the whole item.
+        /// </summary>
+        private static bool IsOfAChain(string payload) => payload.Contains($"\"{CustodyDigest.DigestProperty}\":\"", StringComparison.Ordinal);
+
+        private static bool HoldsValues(string payload) => payload.Contains($"\"{AuditLogReadModel.ValuesProperty}\":[", StringComparison.Ordinal);
 
         /// <summary>Whether the text has the number standing by itself, as a message or a search does that names a record by it.</summary>
         private static bool Mentions(string text, long number)

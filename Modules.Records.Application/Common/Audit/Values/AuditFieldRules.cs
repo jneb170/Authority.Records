@@ -114,6 +114,21 @@ public static partial class AuditFieldRules
         [(nameof(ReportPersonSnapshot), Every)] = [Permissions.NameRead],
         [(nameof(FieldContactPerson), Every)] = [Permissions.NameRead],
         [(nameof(FieldContactVehicle), Every)] = [Permissions.VehicleRead],
+        // So do these of a property's copy where it was taken from a vehicle record (1.9, D24): a change does not say that it was, so of any.
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.Make))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.Model))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.Color))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.SerialNumber))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.SerialNumberAsMarked))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.SerialNumberState))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.OwnerAppliedNumber))] = [Permissions.VehicleRead],
+        [(nameof(ReportPropertySnapshot), nameof(ReportPropertySnapshot.OwnerAppliedNumberAsMarked))] = [Permissions.VehicleRead],
+        // The link itself, where the record that has it does not show it either to who may not read the other (1.9, D24; 1.16; 1.3).
+        [(nameof(PropertyItem), nameof(PropertyItem.VehicleId))] = [Permissions.VehicleRead],
+        [(nameof(Arrest), nameof(Arrest.PrimaryIncidentId))] = [Permissions.IncidentRead],
+        [(nameof(ArrestChargeSuffix), Every)] = [Permissions.ChargeRead],
+        [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.FromNameId))] = [Permissions.NameRead],
+        [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.ToNameId))] = [Permissions.NameRead],
         // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests (1.3).
         [(nameof(ArrestCustody), nameof(ArrestCustody.ParentName))] = [Permissions.RestrictedJuvenile],
         [(nameof(ArrestCustody), nameof(ArrestCustody.ParentNote))] = [Permissions.RestrictedJuvenile],

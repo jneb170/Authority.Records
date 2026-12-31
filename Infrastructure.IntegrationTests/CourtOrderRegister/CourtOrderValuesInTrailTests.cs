@@ -1,10 +1,13 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -85,6 +88,29 @@ public sealed class CourtOrderValuesInTrailTests : CourtOrderSharedReportHarness
         Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
         await using var after = CreateDb();
         Assert.Equal("The suspect was booked.", (await after.Narratives.SingleAsync(n => n.Id == narrativeId)).Content);
+    }
+
+    /// <summary>
+    /// The same of a text that was taken out altogether: there is nothing left to read, so nobody was shown it for the order, and what it said is in the trail
+    /// alone. An entry that holds no text of the report keeps its values: nothing of the person's is in it.
+    /// </summary>
+    [Fact]
+    public async Task What_a_text_said_before_it_was_cleared_goes_though_there_is_none_to_read()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var vehicle = await VehicleOnReportAsync(r.IncidentId, "Wexcombe drove it");
+        await Send(new UpdateVehicleInvolvementCommand(vehicle, new ReportVehicleFactsInput { IsCommercial = true }));
+        await Send(new UpdateVehicleInvolvementCommand(vehicle, new ReportVehicleFactsInput { IsCommercial = false }));
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        await CarryOutAsync(orderId);
+
+        Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+        await using var db = CreateDb();
+        Assert.Single(await db.AuditLogReadModels.AsNoTracking().Where(a => a.Payload.Contains(vehicle.ToString())).Select(a => a.Payload).ToListAsync(),
+            p => p.Contains($"\"Field\":\"{nameof(VehicleInvolvement.IsCommercial)}\"", StringComparison.Ordinal));
     }
 
     /// <summary>What the order itself changes on records that stay is not written down beside it: its own entries say what was done, and quote nothing.</summary>

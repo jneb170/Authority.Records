@@ -242,6 +242,50 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
     }
 
     /// <summary>
+    /// An item of a report that stays, whose words somebody read for the order and found to name nobody: the evidence is another case's, and its chain is checked
+    /// as before, by the entries of its acts. What was typed in its notes and reworded since is not in the trail any more, as of any text that was read.
+    /// </summary>
+    [Fact]
+    public async Task A_chain_whose_words_were_read_and_left_is_checked_as_before()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new SeedEvidenceDefaultsCommand());
+        var locations = await LocationsAsync();
+        var item = await TakenInAsync(r.IncidentId, locations["MAIN-DROP"]);
+        var submitter = Acting;
+        ActAs(Supervisor, AgencyA); // whoever submitted it does not accept it
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Accepted, ItemIds: [item]) { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        await DeliverOutboxAsync();
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, ItemIds: [item])
+        {
+            Party = new EvidenceOutsidePartyInput("CrimeLaboratory", "Dana Whitlock", "L-55"), PurposeCode = "LaboratoryAnalysis", DueOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+        });
+        await DeliverOutboxAsync();
+        ActAs(submitter.UserId, submitter.AgencyId);
+        foreach (var notes in new[] { "Wexcombe's", "The suspect's" })
+            await Send(new UpdateEvidenceNotesCommand(item, notes, await VersionAsync()));
+        await SetStatusAsync(item, EvidenceStatus.Disposed);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Nobody of this name");
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var check = await _custodyKeys.Verification().CheckAsync(db, await db.EvidenceItems.SingleAsync(i => i.Id == item),
+            await db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence).ToListAsync(), CancellationToken.None);
+        Assert.Equal(3, check.Events.Count);
+        Assert.All(check.Events.Values, e => Assert.Equal(EvidenceEventCheck.Verified, e));
+        Assert.DoesNotContain(await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == item).Select(a => a.Payload).ToListAsync(),
+            p => p.Contains("Wexcombe", StringComparison.Ordinal));
+
+        async Task<long> VersionAsync()
+        {
+            await using var read = CreateDb();
+            return (await read.EvidenceItems.SingleAsync(i => i.Id == item)).Version;
+        }
+    }
+
+    /// <summary>
     /// What an entry of the chain said at the time is vouched for by the audit trail, and a redaction changes the entry and empties what the trail kept of it. So
     /// the check that a chain of custody for court prints says of the entry that it could not be checked, and never that somebody altered it.
     /// </summary>

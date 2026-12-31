@@ -73,6 +73,8 @@ internal sealed partial class CourtOrderRemoval
             Numbers = _numbers,
             Changed = changed,
             Read = read,
+            Asked = _asked.Where(a => lines.Contains(a.Value)).ToDictionary(),
+            Texts = CourtOrderTrail.TextFields(db, _tables),
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,

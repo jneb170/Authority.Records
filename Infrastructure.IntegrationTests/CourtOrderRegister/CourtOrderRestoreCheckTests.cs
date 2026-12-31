@@ -8,6 +8,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -105,6 +107,25 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         }
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "Quillfeather");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        Assert.Contains("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+
+        await CheckAsync();
+
+        Assert.DoesNotContain("AuditTrailEntries.Payload", await TracesAsync(["Wexcombe"]));
+    }
+
+    /// <summary>And of one that was cleared before the order, which the journal says nothing of: the report is asked for its texts again.</summary>
+    [Fact]
+    public async Task What_a_restored_backup_brings_back_of_a_cleared_text_is_emptied_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var vehicle = await VehicleOnReportAsync(r.IncidentId, "Wexcombe drove it");
+        await Send(new UpdateVehicleInvolvementCommand(vehicle, new ReportVehicleFactsInput()));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         BackUp();
         await CarryOutAsync(orderId);
         await RestoreAsync();

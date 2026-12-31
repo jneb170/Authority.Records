@@ -63,6 +63,16 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// </summary>
     public IReadOnlyDictionary<Guid, Guid> Read { get; init; } = new Dictionary<Guid, Guid>();
 
+    /// <summary>
+    /// Every row that was asked for its texts, with the line of each, whether or not it holds one now: an entry from before <see cref="ChangedBeforeUtc"/> that
+    /// holds what a text (<see cref="Texts"/>) of one said or came to say, or of a part taken off one, is emptied as one of <see cref="Read"/> is. A text that
+    /// was cleared, or went with its part, is in the trail alone, and nobody was shown it for the order.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, Guid> Asked { get; init; } = new Dictionary<Guid, Guid>();
+
+    /// <summary>The fields that hold such a text, as the old and new values name them: the kind of row, and the field.</summary>
+    public IReadOnlySet<(string Entity, string Field)> Texts { get; init; } = new HashSet<(string, string)>();
+
     /// <summary>When it changed. Later changes to it are kept whole.</summary>
     public DateTime ChangedBeforeUtc { get; init; } = DateTime.MaxValue;
 

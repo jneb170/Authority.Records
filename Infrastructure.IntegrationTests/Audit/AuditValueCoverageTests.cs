@@ -104,6 +104,19 @@ public sealed class AuditValueCoverageTests
         Assert.All(AuditFieldRules.ClosedFields, c => Assert.Contains(written, w => w.Entity == c.Entity && (c.Field == "*" || w.Field == c.Field)));
     }
 
+    /// <summary>A part that a record's page reads with a permission of its own takes it here.</summary>
+    [Theory]
+    [InlineData(typeof(IncidentChargeLink), Permissions.ChargeRead)]
+    [InlineData(typeof(ArrestChargeLink), Permissions.ChargeRead)]
+    [InlineData(typeof(CitationChargeLink), Permissions.ChargeRead)]
+    [InlineData(typeof(CitationVehicleLink), Permissions.VehicleRead)]
+    [InlineData(typeof(NameInvolvement), Permissions.NameRead)]
+    [InlineData(typeof(LocationInvolvement), Permissions.LocationRead)]
+    [InlineData(typeof(PropertyInvolvement), Permissions.PropertyRead)]
+    [InlineData(typeof(VehicleInvolvement), Permissions.VehicleRead)]
+    public void A_part_read_with_a_permission_of_its_own_takes_it_in_the_log(Type part, string permission) =>
+        Assert.Equal(permission, AuditValueCatalog.RuleOf(part)?.Permission);
+
     /// <summary>What the masking rules of the log's other rows call an identifier or a secret is never written as it is.</summary>
     [Fact]
     public void An_identifier_or_a_secret_is_never_kept_as_it_is_but_for_where_something_is()

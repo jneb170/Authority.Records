@@ -56,7 +56,7 @@ internal static class AuditLogValues
             return [];
 
         var aboutRecords = access is not null && !aNameIsProtected && Holds(Permissions.RecordsRead) ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
-        var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, user, cancellationToken);
+        var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, Holds, cancellationToken);
         var kept = await KeptRowsAsync(db, held.SelectMany(h => h.Values), access, user, aNameIsProtected, Holds, cancellationToken);
 
         var shown = new Dictionary<Guid, string>(held.Count);
@@ -187,7 +187,7 @@ internal static class AuditLogValues
     /// that type's deleted records. A type with no rule here cannot be opened.
     /// </summary>
     private static async Task<HashSet<string>> OpenableAsync(
-        IApplicationDbContext db, IEnumerable<string> records, RecordAccess access, ICurrentUserContext? user, CancellationToken cancellationToken)
+        IApplicationDbContext db, IEnumerable<string> records, RecordAccess access, Func<string, bool> holds, CancellationToken cancellationToken)
     {
         var asked = records.Distinct(StringComparer.Ordinal).Select(r => r.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[1], out _))
             .GroupBy(p => p[0], p => Guid.Parse(p[1])).ToDictionary(g => g.Key, g => g.ToHashSet());
@@ -236,7 +236,7 @@ internal static class AuditLogValues
             if (visible is not null)
                 open.UnionWith((await visible.Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).Select(id => $"{type}:{id}"));
             // What has no rule by record is decided by the permission its kind needs, which the entry's own agency's readers alone are asked for.
-            else if (AuditValueCatalog.ByName.GetValueOrDefault(type)?.Permission is { } permission && user?.HasPermission(permission) == true)
+            else if (AuditValueCatalog.ByName.GetValueOrDefault(type)?.Permission is { } permission && holds(permission))
                 open.UnionWith(ids.Select(id => $"{type}:{id}"));
         }
 

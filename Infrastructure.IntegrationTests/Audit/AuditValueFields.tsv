@@ -141,7 +141,7 @@ Arrest	NibrsResidentStatus	Text
 Arrest	NibrsSex	Text
 Arrest	NibrsTypeOfArrest	Text
 Arrest	OwningUnitId	Key
-Arrest	PrimaryIncidentId	Key
+Arrest	PrimaryIncidentId	Key	incident.read
 Arrest	RecordNumber	Kept
 Arrest	ReviewStatus	Text
 Arrest	RowVersion	Left
@@ -314,8 +314,8 @@ ArrestTracking	RowVersion	Left
 ArrestTracking	StateIdNumber	Number:StateIdNumber
 ArrestTracking	StateTrackingNumber	Number:MiscellaneousNumber
 ArrestTracking	Version	Left
-ArrestTracking/ArrestChargeSuffix	ArrestChargeLinkId	Key
-ArrestTracking/ArrestChargeSuffix	Suffix	Text
+ArrestTracking/ArrestChargeSuffix	ArrestChargeLinkId	Key	charge.read
+ArrestTracking/ArrestChargeSuffix	Suffix	Text	charge.read
 Attachment	AgencyId	Left
 Attachment	ClearedOfProtectedNamesAtUtc	Kept
 Attachment	ClearedOfProtectedNamesByUserId	Key
@@ -958,21 +958,21 @@ EvidenceItem	WeightUnit	Text
 EvidenceItem/ReportPropertySnapshot	ArticleTypeCode	Text
 EvidenceItem/ReportPropertySnapshot	BarrelLength	Kept
 EvidenceItem/ReportPropertySnapshot	Caliber	Text
-EvidenceItem/ReportPropertySnapshot	Color	Text
+EvidenceItem/ReportPropertySnapshot	Color	Text	vehicle.read
 EvidenceItem/ReportPropertySnapshot	CopiedAtUtc	Left
 EvidenceItem/ReportPropertySnapshot	CopiedByUserId	Left
 EvidenceItem/ReportPropertySnapshot	Description	Text
 EvidenceItem/ReportPropertySnapshot	GunMakeCode	Text
 EvidenceItem/ReportPropertySnapshot	GunTypeCode	Text
 EvidenceItem/ReportPropertySnapshot	IsIdentifiable	Kept
-EvidenceItem/ReportPropertySnapshot	Make	Text
-EvidenceItem/ReportPropertySnapshot	Model	Text
-EvidenceItem/ReportPropertySnapshot	OwnerAppliedNumber	Number:SerialNumber
-EvidenceItem/ReportPropertySnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber
+EvidenceItem/ReportPropertySnapshot	Make	Text	vehicle.read
+EvidenceItem/ReportPropertySnapshot	Model	Text	vehicle.read
+EvidenceItem/ReportPropertySnapshot	OwnerAppliedNumber	Number:SerialNumber	vehicle.read
+EvidenceItem/ReportPropertySnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber	vehicle.read
 EvidenceItem/ReportPropertySnapshot	PropertyDescriptionCode	Text
-EvidenceItem/ReportPropertySnapshot	SerialNumber	Number:SerialNumber
-EvidenceItem/ReportPropertySnapshot	SerialNumberAsMarked	Number:SerialNumber
-EvidenceItem/ReportPropertySnapshot	SerialNumberState	Text
+EvidenceItem/ReportPropertySnapshot	SerialNumber	Number:SerialNumber	vehicle.read
+EvidenceItem/ReportPropertySnapshot	SerialNumberAsMarked	Number:SerialNumber	vehicle.read
+EvidenceItem/ReportPropertySnapshot	SerialNumberState	Text	vehicle.read
 EvidenceItem/ReportPropertySnapshot	Size	Text
 EvidenceItem/ReportPropertySnapshot	SourceRecordNumber	Left
 EvidenceItem/ReportPropertySnapshot	TakenFromVehicle	Kept
@@ -2032,21 +2032,21 @@ PropertyInvolvement	Version	Left
 PropertyInvolvement/ReportPropertySnapshot	ArticleTypeCode	Text
 PropertyInvolvement/ReportPropertySnapshot	BarrelLength	Kept
 PropertyInvolvement/ReportPropertySnapshot	Caliber	Text
-PropertyInvolvement/ReportPropertySnapshot	Color	Text
+PropertyInvolvement/ReportPropertySnapshot	Color	Text	vehicle.read
 PropertyInvolvement/ReportPropertySnapshot	CopiedAtUtc	Left
 PropertyInvolvement/ReportPropertySnapshot	CopiedByUserId	Left
 PropertyInvolvement/ReportPropertySnapshot	Description	Text
 PropertyInvolvement/ReportPropertySnapshot	GunMakeCode	Text
 PropertyInvolvement/ReportPropertySnapshot	GunTypeCode	Text
 PropertyInvolvement/ReportPropertySnapshot	IsIdentifiable	Kept
-PropertyInvolvement/ReportPropertySnapshot	Make	Text
-PropertyInvolvement/ReportPropertySnapshot	Model	Text
-PropertyInvolvement/ReportPropertySnapshot	OwnerAppliedNumber	Number:SerialNumber
-PropertyInvolvement/ReportPropertySnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber
+PropertyInvolvement/ReportPropertySnapshot	Make	Text	vehicle.read
+PropertyInvolvement/ReportPropertySnapshot	Model	Text	vehicle.read
+PropertyInvolvement/ReportPropertySnapshot	OwnerAppliedNumber	Number:SerialNumber	vehicle.read
+PropertyInvolvement/ReportPropertySnapshot	OwnerAppliedNumberAsMarked	Number:SerialNumber	vehicle.read
 PropertyInvolvement/ReportPropertySnapshot	PropertyDescriptionCode	Text
-PropertyInvolvement/ReportPropertySnapshot	SerialNumber	Number:SerialNumber
-PropertyInvolvement/ReportPropertySnapshot	SerialNumberAsMarked	Number:SerialNumber
-PropertyInvolvement/ReportPropertySnapshot	SerialNumberState	Text
+PropertyInvolvement/ReportPropertySnapshot	SerialNumber	Number:SerialNumber	vehicle.read
+PropertyInvolvement/ReportPropertySnapshot	SerialNumberAsMarked	Number:SerialNumber	vehicle.read
+PropertyInvolvement/ReportPropertySnapshot	SerialNumberState	Text	vehicle.read
 PropertyInvolvement/ReportPropertySnapshot	Size	Text
 PropertyInvolvement/ReportPropertySnapshot	SourceRecordNumber	Left
 PropertyInvolvement/ReportPropertySnapshot	TakenFromVehicle	Kept
@@ -2092,7 +2092,7 @@ PropertyItem	SerialNumberAsMarked	Number:SerialNumber
 PropertyItem	SerialNumberState	Text
 PropertyItem	Size	Text
 PropertyItem	Status	Kept
-PropertyItem	VehicleId	Key
+PropertyItem	VehicleId	Key	vehicle.read
 PropertyItem	Version	Left
 ProtectionOrder	AgencyId	Left
 ProtectionOrder	ArrestId	Key
@@ -2816,11 +2816,11 @@ Warrant/WarrantStatusEntry	SupersededByWarrantId	Key
 Warrant/WarrantStatusEntry	WithdrawReason	Text
 Warrant/WarrantStatusEntry	WithdrawnAtUtc	Kept
 Warrant/WarrantStatusEntry	WithdrawnByUserId	Key
-Warrant/WarrantSubjectRelink	FromNameId	Key
+Warrant/WarrantSubjectRelink	FromNameId	Key	name.read
 Warrant/WarrantSubjectRelink	Reason	Text
 Warrant/WarrantSubjectRelink	RecordedAtUtc	Left
 Warrant/WarrantSubjectRelink	RecordedByUserId	Left
-Warrant/WarrantSubjectRelink	ToNameId	Key
+Warrant/WarrantSubjectRelink	ToNameId	Key	name.read
 Warrant/WarrantSubjectRelink	WithdrawReason	Text
 Warrant/WarrantSubjectRelink	WithdrawnAtUtc	Kept
 Warrant/WarrantSubjectRelink	WithdrawnByUserId	Key

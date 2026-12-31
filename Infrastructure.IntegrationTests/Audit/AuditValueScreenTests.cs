@@ -9,14 +9,21 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Saved;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
@@ -142,6 +149,40 @@ public sealed class AuditValueScreenTests : AuditLogOfRecordsHarness, IAsyncLife
         Assert.Contains(nameof(NameInvolvement), (await ShownAsync()).Kinds);
         AsReaderWithout(Permissions.NameRead);
         Assert.DoesNotContain(nameof(NameInvolvement), (await ShownAsync()).Kinds);
+    }
+
+    /// <summary>
+    /// A stolen vehicle is property on the report, whose copy takes the vehicle's make, model and numbers (1.9, D24): the property's screens keep them, and
+    /// which vehicle it is, from somebody who may not read vehicles.
+    /// </summary>
+    [Fact]
+    public async Task A_vehicle_entered_as_property_takes_the_permission_that_shows_vehicles()
+    {
+        AsEditor();
+        var (first, second) = (await CarAsync("ACCORD"), await CarAsync("CIVIC"));
+        var incidentId = await CreateIncidentAsync();
+        var item = (await Send(new CreatePropertyItemCommand(Stolen(first)))).Id;
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null, new ReportPropertyFactsInput { Remarks = "Taken overnight" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Stolen(second))));
+
+        AsCustodian();
+        var all = (await ShownAsync()).Text;
+        Assert.All(["ACCORD", second.ToString(), "Taken overnight"], said => Assert.Contains(said, all));
+        AsReaderWithout(Permissions.VehicleRead);
+        var some = (await ShownAsync()).Text;
+        Assert.Contains("Taken overnight", some);
+        Assert.All(["ACCORD", "CIVIC", first.ToString(), second.ToString()], said => Assert.DoesNotContain(said, some));
+
+        async Task<Guid> CarAsync(string model) => (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, MakeCode = "HOND", Model = model, VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+
+        static PropertyItemDetailsInput Stolen(Guid vehicleId) => new()
+        {
+            PropertyDescriptionCode = "03", IsIdentifiable = false, SerialNumberState = PropertySerialStates.Unknown, VehicleId = vehicleId,
+        };
     }
 
     [Fact]
