@@ -239,7 +239,12 @@ public sealed class AuditValueTests : AuditLogOfRecordsHarness
         Assert.DoesNotContain(rows, r => r.Payload.Contains(incidentId.ToString(), StringComparison.OrdinalIgnoreCase));
         // Nor does the correction say on the name's own entry that something there is closed: it reads as a sealed record's, which names nothing.
         Assert.DoesNotContain(rows, r => r.Payload.Contains(AuditLogValues.WithheldProperty, StringComparison.Ordinal));
-        Assert.Equal(2, (await RowsAsync()).Count(r => r.RecordType == AuditLogQueryExecutor.SealedRecordType && r.UserId == UserA));
+        await using (var db = CreateDb())
+        {
+            var ofTheAlias = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == nameId && a.EventType.StartsWith("NameProfileItem")).Select(a => a.Id).ToListAsync();
+            Assert.Equal(2, ofTheAlias.Count);
+            Assert.All((await RowsAsync()).Where(r => ofTheAlias.Contains(r.Id)), r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, r.RecordType));
+        }
 
         AsCustodian();
         Assert.Contains(await ShownAsync(AuditSubjects.Name), c => Text(c).Contains("VOSS", StringComparison.Ordinal));

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Common.Audit.Values;
 
@@ -67,8 +68,9 @@ public static partial class AuditFieldRules
         [(typeof(ReleaseLetter), nameof(ReleaseLetter.Address))] = Said,
         // What was typed about contacts to be disposed of may say what one of them held: the proposal shows it to who may open every one of them.
         [(typeof(FieldContactDisposal), nameof(FieldContactDisposal.Reason))] = Said,
-        // Whom evidence goes back to and what was typed on the request, which the request shows only to who may see that person and every item (1.11).
-        [(typeof(EvidenceDispositionRequest), nameof(EvidenceDispositionRequest.RecipientNameId))] = Said,
+        // What was typed on a request to dispose of evidence, which the request shows only to who may see whom it goes back to and every item (1.11). Whom
+        // is a key like any other: the entry is withheld where that person's record is closed to the reader.
+        [(typeof(EvidenceDispositionTermsVersion), nameof(EvidenceDispositionTermsVersion.RecipientNameId))] = new(AuditFieldForm.Key),
         [(typeof(EvidenceDispositionRequest), nameof(EvidenceDispositionRequest.CancelReason))] = Said,
         [(typeof(EvidenceDispositionDecision), nameof(EvidenceDispositionDecision.Note))] = Said,
 
@@ -77,7 +79,7 @@ public static partial class AuditFieldRules
         [(typeof(VehiclePlate), nameof(VehiclePlate.Number))] = Number(AuditIdentifier.PlateNumber),
         [(typeof(WarrantStateFileEntry), nameof(WarrantStateFileEntry.Number))] = Number(AuditIdentifier.MiscellaneousNumber),
         // An evidence tag is the agency's label on a package.
-        [(typeof(Domain.Entities.Evidence.EvidenceItem), nameof(Domain.Entities.Evidence.EvidenceItem.TagNumber))] = new(AuditFieldForm.Text),
+        [(typeof(EvidenceItem), nameof(EvidenceItem.TagNumber))] = new(AuditFieldForm.Text),
         // A photograph's time is a fact of it, unlike the time a copy of a person was taken.
         [(typeof(Mugshot), nameof(Mugshot.CapturedAtUtc))] = new(AuditFieldForm.Kept),
     };

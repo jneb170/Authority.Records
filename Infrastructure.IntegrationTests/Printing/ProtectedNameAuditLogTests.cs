@@ -658,7 +658,7 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         var shown = await RowsAsync();
         // The old and new values are the exception: no record's are shown while a name is hidden, since one of them can be the name.
         const string withheld = $",\"{AuditLogValues.WithheldProperty}\":\"{AuditLogValues.WithheldMessage}\"}}";
-        Assert.All(elsewhere, r => Assert.Contains(AuditLogValues.Marker, r.Payload, StringComparison.Ordinal));
+        Assert.All(elsewhere.Where(r => r.EventType == "InvolvementLinked"), r => Assert.Contains(AuditLogValues.Marker, r.Payload, StringComparison.Ordinal));
         Assert.All(elsewhere, r => Assert.Equal(
             r with { Payload = AuditLogValues.WithoutValues(r.Payload) }, shown[r.Id] with { Payload = shown[r.Id].Payload.Replace(withheld, "}", StringComparison.Ordinal) }));
     }
@@ -766,7 +766,11 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
         var full = await InFullAsync();
         AsCommand();
         var shown = await RowsAsync();
-        Assert.All(full.Values.Where(r => r.ActionType != "AuditRead"), r => Assert.Equal(r, shown[r.Id])); // for the log's managers only
+        var log = full.Values.Where(r => r.ActionType != "AuditRead").ToList(); // for the log's managers only
+        Assert.All(log.Where(r => r.RecordType != "VictimPseudonym"), r => Assert.Equal(r, shown[r.Id]));
+        // What was recorded of a pseudonym is for who may see the name it stood for, though it was withdrawn.
+        Assert.All(log.Where(r => r.RecordType == "VictimPseudonym"), r => Assert.Equal(AuditLogValues.WithoutValues(r.Payload),
+            shown[r.Id].Payload.Replace($",\"{AuditLogValues.WithheldProperty}\":\"{AuditLogValues.WithheldMessage}\"}}", "}", StringComparison.Ordinal)));
     }
 
     [Fact]

@@ -775,7 +775,7 @@ EvidenceDispositionRequest	JurisdictionId	Left
 EvidenceDispositionRequest	Kind	Kept
 EvidenceDispositionRequest	ModifiedAt	Left
 EvidenceDispositionRequest	ModifiedBy	Left
-EvidenceDispositionRequest	RecipientNameId	Said
+EvidenceDispositionRequest	RecipientNameId	Key
 EvidenceDispositionRequest	RecordNumber	Kept
 EvidenceDispositionRequest	RequestedAtUtc	Kept
 EvidenceDispositionRequest	RequestedByName	Text
@@ -820,7 +820,7 @@ EvidenceDispositionTermsVersion	PartyCode	Said
 EvidenceDispositionTermsVersion	PartyReference	Said
 EvidenceDispositionTermsVersion	Reason	Said
 EvidenceDispositionTermsVersion	RecipientName	Said
-EvidenceDispositionTermsVersion	RecipientNameId	Said
+EvidenceDispositionTermsVersion	RecipientNameId	Key
 EvidenceDispositionTermsVersion	RecordedAtUtc	Left
 EvidenceDispositionTermsVersion	RecordedByName	Said
 EvidenceDispositionTermsVersion	RecordedByUserId	Left

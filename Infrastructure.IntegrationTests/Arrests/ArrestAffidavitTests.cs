@@ -4,6 +4,7 @@ using Infrastructure.IntegrationTests.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Custody;
