@@ -2,7 +2,15 @@
 // page, and the one save. Driven by role and name, by the keyboard alone, and again on a phone's width.
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { antiforgery, chooseFirst, fillDateTime, focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import {
+  antiforgery,
+  chooseFirst,
+  fillDateTime,
+  focusInView,
+  signInAsVisitor,
+  standsStill,
+  watchForErrors,
+} from './helpers';
 import { keepsLayoutRules } from './interfaceHelpers';
 
 /** The saves the page sent, with each answer's status: a second press must not send a second one. */
@@ -742,10 +750,11 @@ test.describe('on a phone', () => {
     const add = property.getByRole('region', { name: 'Add property to the report' });
     await focusInView(add.getByRole('combobox', { name: /Item in the property index/ }));
     await page.keyboard.type(serial);
-    await page
-      .getByRole('option', { name: /Lenovo/ })
-      .first()
-      .tap();
+    // The list widens and moves as its answer arrives. A tap tried meanwhile scrolls the page and tries again, and a scroll
+    // closes the list.
+    const laptop = page.getByRole('option', { name: /Lenovo/ }).first();
+    await standsStill(laptop);
+    await laptop.tap();
     await add.getByRole('button', { name: /Role on this report/ }).tap();
     await page.getByRole('option', { name: 'Stolen' }).tap();
     await add.getByRole('button', { name: 'Put on the report' }).tap();
