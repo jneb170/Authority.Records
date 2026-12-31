@@ -809,7 +809,7 @@ function EntryForm({
   };
 
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
-  const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
+  const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
     if (!crime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
     const held = savesItems(crime, crimeAnswers) && holdsTypedItem(typingItem);
@@ -830,7 +830,7 @@ function EntryForm({
     const unanswered: OpenQuestion[] = [
       // Not where the question could not be read: the report asks it once it is saved.
       ...(isAssault && violence.held.answer === '' && !violence.loadError ? [{ ask: 'familyViolence' } as const] : []),
-      ...openQuestions(crime, crimeAnswers, fillContext),
+      ...openQuestions(crime, crimeAnswers, context),
     ];
     setHeldQuestions(unanswered);
     const [first] = unanswered;
@@ -853,7 +853,18 @@ function EntryForm({
       async () => {
         if (heldByTyping()) return;
         if (heldByViolence()) return;
-        if (heldByCrime(then, answered.items ?? savedItems)) return;
+        // A place still being read may be a hotel, whose rooms are asked before the submit; a draft waits for no question.
+        let context = fillContext;
+        if (then === 'finish' && crime === 'Burglary' && location.value && !place.data) {
+          // As while it is being sent: what is typed meanwhile would not be in this save.
+          if (inFlight.current) return;
+          inFlight.current = true;
+          setBusy(then);
+          context = contextOf(people, await premiseTypeOfPlace());
+          inFlight.current = false;
+          setBusy(undefined);
+        }
+        if (heldByCrime(then, answered.items ?? savedItems, context)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
           const what = (p: StagedPerson) => (p.organization ? 'business' : 'person');
@@ -898,6 +909,8 @@ function EntryForm({
     setProblem(undefined);
     setWithoutType(false);
     setHeldQuestions([]);
+    // It speaks of the item typed on the list of the type before.
+    setItemHeld(false);
     // It speaks of the sentences of the type before.
     setNarrativeError(undefined);
     setTypeSaid(`This report is now: ${next.name}. What you entered is kept.`);
@@ -1230,6 +1243,8 @@ function EntryForm({
         <ProblemMessage error={itemKinds.error ?? itemRoles.error} action="Could not load the lists for an item" />
       )}
       <TakenPart
+        // What is wrong with an item typed on one list is never said of the other's.
+        key={itemList}
         crime={listing}
         canAdd={writesItems}
         answers={crimeAnswers}

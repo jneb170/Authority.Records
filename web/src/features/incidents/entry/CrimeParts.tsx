@@ -247,11 +247,15 @@ export function TakenPart({
   const serialId = useId();
   const recoveredId = useId();
   // A vehicle's VIN is on its own record and a building has no such facts, so neither is asked for them. What was typed before
-  // the kind was chosen stays in view: it is never dropped unsaid.
+  // the kind was chosen stays in view: it is never dropped unsaid, and its field does not go from under the cursor once emptied.
+  const [stays, setStays] = useState<readonly string[]>([]);
   const ofBuilding = typing !== undefined && isStructure(typing.descriptionCode);
   const asksSerial =
-    typing !== undefined && (typing.serialNumber !== '' || !(ofBuilding || isMotorVehicle(typing.descriptionCode)));
-  const asksOf = (field: 'make' | 'model' | 'color') => !ofBuilding || typing?.[field] !== '';
+    typing !== undefined &&
+    (typing.serialNumber !== '' ||
+      stays.includes('serialNumber') ||
+      !(ofBuilding || isMotorVehicle(typing.descriptionCode)));
+  const asksOf = (field: 'make' | 'model' | 'color') => !ofBuilding || typing?.[field] !== '' || stays.includes(field);
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;
     if (wrong?.field === field) setWrong(undefined);
@@ -275,7 +279,8 @@ export function TakenPart({
 
   const add = () => {
     if (!typing) return;
-    if (!typing.descriptionCode)
+    // One chosen under another type of report may be off this one's list: the field then shows nothing chosen.
+    if (!descriptions.some((d) => d.value === typing.descriptionCode))
       return refuse(
         'descriptionCode',
         damaged ? 'Choose what kind of thing it is.' : 'Choose what kind of item it is.',
@@ -459,7 +464,10 @@ export function TakenPart({
                   options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
                   selectedKey={typing.descriptionCode || null}
                   placeholder="Choose"
-                  onSelectionChange={set('descriptionCode')}
+                  onSelectionChange={(code) => {
+                    setStays((['serialNumber', 'make', 'model', 'color'] as const).filter((f) => typing[f] !== ''));
+                    set('descriptionCode')(code);
+                  }}
                   {...errorOf('descriptionCode')}
                 />
                 {asksOf('make') && (

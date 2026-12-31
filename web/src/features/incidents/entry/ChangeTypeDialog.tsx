@@ -454,6 +454,12 @@ function WhatChanges({
             NIBRS part, or take the items off.
           </span>
         )}
+        {change.itemsOfAnotherKind && (
+          <span className={own.quiet}>
+            An item taken is of a kind that the new offense does not take, such as a vehicle on a theft. Add the offense
+            it belongs to in the NIBRS part, or take the item off.
+          </span>
+        )}
         {change.damageWithNoOffense && (
           <span className={own.quiet}>
             The damaged items stay too, with no offense that takes them. If something was damaged on purpose, add

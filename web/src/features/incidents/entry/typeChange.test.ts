@@ -129,6 +129,13 @@ describe('typeChange', () => {
   it('is 220 on a burglary and 290 on vandalism, and says which items are left with no offense that takes them', () => {
     const burglary = typeChange(report(), theft({ pattern: 'Burglary' }), asked);
     expect(burglary).toMatchObject({ addCodes: ['220'], why: undefined, itemsWithNoOffense: false });
+    // A truck taken in a burglary goes with no theft, but with a vehicle theft somebody added.
+    const truck = { property: { segments: [{ lossType: '7', descriptions: [{ code: '37' }] }] } };
+    const other = theft({ kind: 'Other' });
+    expect(typeChange(report(truck), other, asked).itemsOfAnotherKind).toBe(true);
+    expect(typeChange(report(truck), theft({ pattern: 'Burglary' }), asked).itemsOfAnotherKind).toBe(false);
+    const added = { ...truck, offenses: [offense('o9', '240')], filledAnswers: { answers: [] } };
+    expect(typeChange(report(added), other, asked).itemsOfAnotherKind).toBe(false);
     const vandalism = theft({ pattern: 'Vandalism' });
     expect(typeChange(report(), vandalism, asked)).toMatchObject({
       addCodes: ['290'],

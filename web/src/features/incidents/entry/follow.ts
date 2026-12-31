@@ -34,7 +34,8 @@ const takesItems = (offenseCode: string) => isTheft(offenseCode) || offenseCode 
 
 /**
  * Whether the report lists an item taken that this offense can hold. A stolen vehicle is no theft's (error 390); it is a
- * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is.
+ * burglary's, unless the report has a vehicle theft (240) beside it, whose vehicle it then is. So with any item beside a
+ * theft that can hold it: something taken from the yard does not say that they got into the house.
  */
 const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
   (nibrs.property?.segments ?? []).some(
@@ -43,7 +44,11 @@ const itemsTaken = (nibrs: IncidentNibrs, offenseCode: string) =>
       s.descriptions.some(
         (d) =>
           itemGoesWith(d.code, isTheft(offenseCode) ? [] : [offenseCode]) &&
-          !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)),
+          !(isMotorVehicle(d.code) && nibrs.offenses.some((o) => o.offenseCode === vehicleTheft)) &&
+          !(
+            offenseCode === codes.burglary &&
+            nibrs.offenses.some((o) => isTheft(o.offenseCode) && itemGoesWith(d.code, [o.offenseCode]))
+          ),
       ),
   );
 

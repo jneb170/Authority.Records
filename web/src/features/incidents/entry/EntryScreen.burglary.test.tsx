@@ -141,6 +141,7 @@ vi.mock('../../../api/client', async (original) => ({
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path === '/api/v1/incidents/family-violence/for-entry') return answer(familyViolence);
       if (path === '/api/v1/incidents/{id}') return answer(saved);
+      if (path === '/api/v1/locations/{id}') return motelRead.then((data) => ({ data }));
       if (path.startsWith('/api/v1/picklists')) return answer(picklists[init?.params?.path?.type ?? ''] ?? []);
       return answer([]);
     },
@@ -149,10 +150,20 @@ vi.mock('../../../api/client', async (original) => ({
         sent.push(structuredClone(init.body));
         return { data: { incident: saved, recordNumber: 10101, linked: [] } };
       }
+      if (path === '/api/v1/locations/search') return answer({ items: [motel] });
       return answer({ items: [] });
     },
   },
 }));
+const motel = {
+  id: 'loc-1',
+  recordNumber: 4,
+  kind: 'NamedPlace',
+  streetLine: 'Kestrel Motel, 1400 Kestrel Ave',
+  streets: '1400 Kestrel Ave',
+  premiseTypeCode: '14',
+};
+let motelRead: Promise<unknown> = Promise.resolve(motel);
 const { EntryScreen } = await import('./EntryScreen');
 
 const mount = (typeId: string) =>
@@ -272,6 +283,26 @@ describe('the burglary page', () => {
     expect(body.offenses[0]?.details).toMatchObject({ locationType: '14', premisesEntered: 12 });
     expect(body.filledAnswers.map((f) => f.answer)).not.toContain('10');
   });
+
+  it('asks for the rooms of a motel on file whose record is still being read at the submit', async () => {
+    let arrive: (data: unknown) => void = () => undefined;
+    motelRead = new Promise((resolve) => (arrive = resolve));
+    try {
+      mount('t2');
+      await choose('Did they get in?', 'Yes');
+      await user.type(screen.getByRole('combobox', { name: 'Location' }), '1400');
+      await user.click(await screen.findByRole('option', { name: /1400 Kestrel/ }));
+      await user.click(button('Save and submit'));
+      expect(button('Saving…')).toBeDisabled();
+      arrive(motel);
+      const rooms = await screen.findByRole('textbox', { name: /How many rooms or units did they enter\?/ });
+      await waitFor(() => expect(rooms).toHaveFocus());
+      expect(button('Save and submit')).toBeEnabled();
+      expect(sent).toHaveLength(0);
+    } finally {
+      motelRead = Promise.resolve(motel);
+    }
+  });
 });
 
 describe('the vandalism page', () => {
@@ -321,6 +352,19 @@ describe('the vandalism page', () => {
     expect((await saveDraft()).property).toEqual([]);
   });
 
+  it('keeps the serial number’s field under the cursor while a vehicle’s is emptied', async () => {
+    mount('t3');
+    await user.type(await screen.findByRole('textbox', { name: /Serial number/ }), 'AB12');
+    await addItem('Trucks');
+    expect(screen.getByText(/VIN goes on the vehicle’s own record, after the first save/)).toBeInTheDocument();
+    const serial = screen.getByRole('textbox', { name: /Serial number/ });
+    await user.clear(serial);
+    expect(serial).toBeInTheDocument();
+    expect(serial).toHaveFocus();
+    await user.click(button('Add the item'));
+    expect(screen.getByRole('list', { name: 'What was damaged' })).toHaveTextContent('Trucks');
+  });
+
   it('takes the officer’s own "attempted" where nothing was damaged', async () => {
     mount('t3');
     await user.click(await screen.findByRole('button', { name: /^Change\s*attempted or completed/ }));
@@ -353,6 +397,32 @@ describe('"Change type" between the crimes', () => {
     ]);
     expect(body.offenses.map((o) => o.offenseCode)).toEqual(['290']);
     expect(body.offenses[0]?.details).not.toHaveProperty('methodOfEntry');
+  });
+
+  it('says nothing of the other list’s half-typed item, nor of what was wrong with it', async () => {
+    mount('t2');
+    await choose('Did they get in?', 'Yes');
+    await choose('Was anything taken?', 'Yes');
+    await addItem('Clothes/Furs', '80.50');
+    expect(screen.getByText(/whole dollars, with no cents/)).toBeInTheDocument();
+    await user.click(button(/^Save as draft/));
+    expect(await screen.findByText(/this item is not on the report/)).toBeInTheDocument();
+    await changeTo('Vandalism');
+    expect(screen.queryByText(/whole dollars, with no cents/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/this item is not on the report/)).not.toBeInTheDocument();
+    await changeTo('Burglary');
+    expect(screen.getByRole('textbox', { name: /in dollars/ })).toHaveValue('80.50');
+  });
+
+  it('asks again what kind of item a half-typed truck is on a theft, which has none on its list', async () => {
+    mount('t2');
+    await choose('Was anything taken?', 'Yes');
+    await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
+    await user.click(await screen.findByRole('option', { name: 'Trucks' }));
+    await changeTo('Theft');
+    await user.click(button('Add the item'));
+    expect(screen.getByText('Choose what kind of item it is.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'What was taken' })).not.toBeInTheDocument();
   });
 
   it('says of a truck taken in a burglary that a theft does not take it', async () => {
