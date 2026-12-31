@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -13,6 +14,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderPersonForgottenBesideTests : CourtOrderPersonForgottenHarness
 {
     private const string SetAside = "set aside", Kept = "kept in use";
+    private const string NamesArrest = "for the arrest", NamesNoArrest = "for no arrest", GivenToAnother = "against whoever takes their place";
 
     /// <summary>A later order, confirmed, that takes the person out of the report, and leaves its case: decided as another person's, or kept by the order's own words.</summary>
     private async Task<Guid> TakingOutBesideAsync(Guid incidentId, Guid personId, Guid caseId, string left)
@@ -66,6 +68,73 @@ public sealed class CourtOrderPersonForgottenBesideTests : CourtOrderPersonForgo
         var order = await OrderInDbAsync(earlier);
         Assert.Equal((false, SubjectName), (order.IsPersonForgotten, order.SubjectName));
         Assert.Equal((true, (string?)null), (order.ScopeLines.Single(l => l.RecordId == r.IncidentId).IsPersonOut, order.ScopeLines.Single(l => l.RecordId == caseId).PersonGone));
+    }
+
+    /// <summary>
+    /// The arrest went to the prosecutor, as most do, and the person is on the report by it alone. The filing goes with the arrest, or is against whoever takes their place on it, so it
+    /// says no more than the arrest does that they are on the report, or in its case.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.Restrict, NamesArrest)]
+    [InlineData(CourtOrders.Seal, NamesNoArrest)]
+    [InlineData(CourtOrders.Restrict, GivenToAnother)]
+    public async Task A_filing_that_does_not_stay_against_the_person_keeps_them_on_nothing(string effect, string filing)
+    {
+        var a = await QuietArrestAsync("AR-26-PF8");
+        await PutOnReportAsync(a.IncidentId, await CreateNameAsync("Thornbury", "Ambrose", new DateTime(1984, 2, 6)), "Victim");
+        var caseId = await OpenCaseAsync(a.IncidentId);
+        var filingId = await DraftFilingAsync(caseId, a.NameId, filing == NamesNoArrest ? null : a.ArrestId);
+        await DeliverOutboxAsync();
+        var earlier = await EarlierAsync(effect, a.NameId, (CourtOrders.IncidentRecord, a.IncidentId), (CourtOrders.CaseRecord, caseId));
+        Guid later, real = default;
+        if (filing == GivenToAnother)
+        {
+            (later, real) = (await MistakenAsync(), await RealAsync());
+            await LineAsync(later, a.ArrestId, a.NameId, real);
+            await ConfirmAsync(later);
+        }
+        else
+            later = await ConfirmedAsync((CourtOrders.ArrestRecord, a.ArrestId));
+        BackUp();
+
+        await CarryOutAsync(later);
+        await AssertGoneAsync();
+
+        await RestoreAsync();
+        Assert.Equal((0, 0), ((await CheckAsync()).Unresolved, (await CheckAsync()).Unresolved));
+        await AssertGoneAsync();
+
+        async Task AssertGoneAsync()
+        {
+            await AssertForgottenAsync(earlier, a.IncidentId);
+            Assert.All((await OrderInDbAsync(earlier)).ScopeLines, l => Assert.True(l.IsPersonOut));
+            await using var db = CreateDb();
+            Assert.Equal(filing == GivenToAnother ? [(filingId, real)] : Array.Empty<(Guid, Guid)>(),
+                await db.CaseFilings.IgnoreQueryFilters().Select(f => ValueTuple.Create(f.Id, f.DefendantNameId)).ToListAsync());
+        }
+    }
+
+    /// <summary>Two arrests of the person, each with its filing, and one goes: by the other they are on the report still, and the earlier order goes on knowing them.</summary>
+    [Fact]
+    public async Task A_filing_for_an_arrest_that_stays_keeps_the_person_on_the_report()
+    {
+        var a = await QuietArrestAsync("AR-26-PF9");
+        await Send(new CreateArrestCommand(a.NameId, DateTime.UtcNow.Date.AddDays(-20).AddHours(10), [a.IncidentNumber], "AR-26-PF10"));
+        Guid second;
+        await using (var read = CreateDb())
+            second = await read.Arrests.Where(x => x.NameId == a.NameId && x.Id != a.ArrestId).Select(x => x.Id).SingleAsync();
+        var caseId = await OpenCaseAsync(a.IncidentId);
+        await DraftFilingAsync(caseId, a.NameId, a.ArrestId);
+        var stays = await DraftFilingAsync(caseId, a.NameId, second);
+        await DeliverOutboxAsync();
+        var earlier = await EarlierAsync(CourtOrders.Restrict, a.NameId, (CourtOrders.IncidentRecord, a.IncidentId));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, a.ArrestId)));
+
+        var order = await OrderInDbAsync(earlier);
+        Assert.Equal((false, SubjectName, (string?)null), (order.IsPersonForgotten, order.SubjectName, Assert.Single(order.ScopeLines).PersonGone));
+        await using var db = CreateDb();
+        Assert.Equal(stays, await db.CaseFilings.Select(f => f.Id).SingleAsync());
     }
 
     /// <summary>Twins have one date of birth, and the name index finds the one by the other's name. Somebody can also be on the report by their arrest alone.</summary>

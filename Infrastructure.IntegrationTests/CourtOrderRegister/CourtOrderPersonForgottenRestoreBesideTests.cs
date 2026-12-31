@@ -102,6 +102,42 @@ public sealed class CourtOrderPersonForgottenRestoreBesideTests : CourtOrderPers
             Assert.Single((await OrderInDbAsync(sealing)).ScopeLines).NameFields.Select(f => f.Kept).Order(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>
+    /// The same of somebody whom the report named by a filing alone, for the arrest that the later order removes: the report is on none of that order's lines, and they are on it no
+    /// more all the same.
+    /// </summary>
+    [Fact]
+    public async Task Nor_does_it_keep_those_of_somebody_who_went_with_their_arrest_and_its_filing()
+    {
+        var a = await QuietArrestAsync("AR-26-PF11");
+        var other = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        await PutOnReportAsync(a.IncidentId, other, "Suspect");
+        await DraftFilingAsync(await OpenCaseAsync(a.IncidentId), a.NameId, a.ArrestId);
+        await DeliverOutboxAsync();
+        await SetNameFieldsAsync(a.NameId, Fbi);
+        await SetNameFieldsAsync(other, Others);
+        var sealing = await SealingForAsync(Other, OtherBorn, (CourtOrders.IncidentRecord, a.IncidentId));
+        await ClearEveryNameFieldAsync(sealing);
+        await CarryOutAsync(sealing);
+        await EndAsync(sealing);
+        Assert.Equal(new[] { Others, Fbi }.Order(StringComparer.Ordinal), await KeptAsync());
+        var later = await ConfirmedAsync((CourtOrders.ArrestRecord, a.ArrestId));
+        BackUp();
+        await CarryOutAsync(later);
+        Assert.Equal([Others], await KeptAsync());
+        await RestoreAsync();
+
+        await CheckAsync();
+        await CheckAsync();
+
+        Assert.Equal([Others], await KeptAsync());
+        await LiftSealAsync(sealing);
+        Assert.Equal(((string?)null, Others), ((await NameAsync(a.NameId)).FbiNumber, (await NameAsync(other)).FbiNumber));
+
+        async Task<List<string?>> KeptAsync() =>
+            Assert.Single((await OrderInDbAsync(sealing)).ScopeLines).NameFields.Select(f => f.Kept).Order(StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>An arrest of another matter is back and cannot be removed again while its evidence is in custody, for years perhaps. It holds up what became of its own order alone.</summary>
     [Fact]
     public async Task A_record_of_another_matter_that_is_in_the_way_holds_up_nothing()

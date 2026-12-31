@@ -798,10 +798,17 @@ public sealed partial class CourtOrderRestoreCheck(
         var gone = await removal.GoneAsync(all, cancellationToken);
         // Neither the journal nor an order that the backup does not have says who is taken out of a record that stays: whoever is on it before, and not after.
         var stays = of.Lines.Where(l => l.TakesPersonOut).Select(l => l.RecordId).Distinct().ToList();
+        // A report that an arrest or a citation goes from stays too, and whoever was on it by that alone, or by a filing that goes with it, is on it no more.
+        var others = of.Lines.Where(l => l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord).Select(l => l.RecordId).ToList();
+        var reports = (await CourtOrderPeopleOut.ReportsOfAsync(db, access, others, cancellationToken)).Except(of.Lines.Select(l => l.RecordId)).ToList();
+        var onReports = await CourtOrderPeopleOut.OnReportsAsync(db, access, reports, cancellationToken);
         var before = await CourtOrderRepeat.NamesOnAsync(db, stays, cancellationToken);
         var done = WithSealsOf(await removal.DeleteAsync(cancellationToken), of.Lines, sealedRecords);
         var after = await CourtOrderRepeat.NamesOnAsync(db, stays, cancellationToken);
-        var people = stays.Where(r => !before[r].IsSubsetOf(after[r])).ToDictionary(r => r, r => (IReadOnlySet<Guid>)before[r].Except(after[r]).ToHashSet());
+        var onReportsAfter = await CourtOrderPeopleOut.OnReportsAsync(db, access, reports, cancellationToken);
+        var people = stays.Select(r => (Record: r, Names: before[r].Except(after[r]).ToHashSet()))
+            .Concat(reports.Select(r => (Record: r, Names: onReports[r].Except(onReportsAfter[r]).ToHashSet())))
+            .Where(p => p.Names.Count > 0).ToDictionary(p => p.Record, p => (IReadOnlySet<Guid>)p.Names);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
         // The backup has the agency's other orders as they were too: what they say of these records goes again (B11 (4)).
         await EndOthersAsync(db, of, done.Gone, endings, cancellationToken);

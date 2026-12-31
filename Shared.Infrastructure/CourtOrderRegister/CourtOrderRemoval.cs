@@ -165,6 +165,7 @@ internal sealed partial class CourtOrderRemoval(
         return new CourtOrderRemovalPlan(_obstacles.Distinct().OrderBy(o => position[o.LineId]).ToList(), _survivors, _texts)
         {
             Filings = _taken.Ids("CaseFilings").Select(id => (id, _taken.LineOf("CaseFilings", id))).ToList(),
+            FilingsMoved = [.. _filingsMoved.Keys],
         };
     }
 

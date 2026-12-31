@@ -187,6 +187,9 @@ public sealed record CourtOrderRemovalPlan(
     /// (<c>CourtOrderEvidence.HeldByFilingsAsync</c>) never asks it of others than those that are deleted.
     /// </summary>
     public IReadOnlyList<(Guid FilingId, Guid LineId)> Filings { get; init; } = [];
+
+    /// <summary>The filings that stay and are against somebody else from now on: whoever takes the place of a mistaken identity on the arrest or the citation.</summary>
+    public IReadOnlyList<Guid> FilingsMoved { get; init; } = [];
 }
 
 /// <summary>One text of a record that stays, as it is now.</summary>

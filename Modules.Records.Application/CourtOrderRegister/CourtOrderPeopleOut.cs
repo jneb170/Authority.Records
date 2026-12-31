@@ -28,15 +28,16 @@ public static class CourtOrderPeopleOut
     /// cannot tell: a father and a son of one name, twins, a nickname, no date of birth, a name since changed.
     /// </summary>
     /// <param name="names">By line of <paramref name="order"/>, every name record of whoever it takes out of its record.</param>
+    /// <param name="filingsGone">The filings that the order deletes, or that are against somebody else from now on: none of them says any more who is on its report.</param>
     public static async Task<IReadOnlyList<CourtOrderPersonOutOf>> ReadAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, ILookup<Guid, Guid> names, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, ILookup<Guid, Guid> names, IReadOnlyCollection<Guid> filingsGone, CancellationToken cancellationToken)
     {
         var taken = order.ScopeLines.Where(l => CourtOrders.TakesPersonOut(l.Disposition) && names[l.Id].Any())
             .ToDictionary(l => (l.RecordType, l.RecordId), l => names[l.Id].ToHashSet());
-        await AddReportsOfArrestsAsync(db, access, order, names, taken, cancellationToken);
+        await AddReportsOfArrestsAsync(db, access, order, names, filingsGone, taken, cancellationToken);
         if (taken.Count == 0)
             return [];
-        var reportOf = await WithCasesAsync(db, access, order, taken, cancellationToken);
+        var reportOf = await WithCasesAsync(db, access, order, filingsGone, taken, cancellationToken);
         var ids = taken.Keys.Select(r => r.RecordId).ToList();
         var others = await db.CourtOrders.AsNoTracking()
             .Where(o => o.AgencyId == order.AgencyId && o.Id != order.Id && o.ScopeLines.Any(l => ids.Contains(l.RecordId) && l.EndedAs != CourtOrders.EndedAsRemoved))
@@ -50,7 +51,8 @@ public static class CourtOrderPeopleOut
         // Whoever is on a report by an arrest or a citation alone is there too: linking one puts nobody on the report's own list.
         var reports = ids.Concat(reportOf.Values).Distinct().ToList();
         var linked = (await CourtOrderSealing.LinkedAsync(db, access, reports, cancellationToken, evenSealed: true)).ToLookup(l => l.IncidentId, l => l.RecordId);
-        var on = await CourtOrderNameFieldReading.NamesOnAsync(db, reports.Concat(linked.SelectMany(l => l)).Distinct().ToList(), cancellationToken);
+        var on = await CourtOrderNameFieldReading.NamesOnAsync(
+            db, reports.Concat(linked.SelectMany(l => l)).Distinct().ToList(), cancellationToken, filingsLeftOut: filingsGone);
         var known = await KnownAsAsync(db, access, on.Values.Concat(taken.Values).SelectMany(n => n).Distinct().ToList(), cancellationToken);
 
         var found = new List<CourtOrderPersonOutOf>();
@@ -90,12 +92,13 @@ public static class CourtOrderPeopleOut
 
     /// <summary>
     /// Whoever is on a report by an arrest or a citation alone is on it no more once the order removes that, or puts somebody else in their place on it: nothing is left on the
-    /// report that says who they were, whether or not the order names the report. Not where anything else on the report still names them: another arrest, a role, a vehicle.
+    /// report that says who they were, whether or not the order names the report. Not where anything else on the report still names them: another arrest, a role, a vehicle, a
+    /// filing that stays. One that goes with the arrest does not.
     /// </summary>
     /// <param name="taken">By record, whom the order takes out of it. The reports are added.</param>
     private static async Task AddReportsOfArrestsAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, ILookup<Guid, Guid> names, Dictionary<(string RecordType, Guid RecordId), HashSet<Guid>> taken,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, ILookup<Guid, Guid> names, IReadOnlyCollection<Guid> filingsGone,
+        Dictionary<(string RecordType, Guid RecordId), HashSet<Guid>> taken, CancellationToken cancellationToken)
     {
         var gone = order.ScopeLines.Where(l => l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord && CourtOrders.TakesAway(l.Disposition) && names[l.Id].Any())
             .ToDictionary(l => l.RecordId, l => names[l.Id].ToHashSet());
@@ -104,7 +107,8 @@ public static class CourtOrderPeopleOut
         if (reports.Count == 0)
             return;
         var linked = (await CourtOrderSealing.LinkedAsync(db, access, reports, cancellationToken, evenSealed: true)).ToLookup(l => l.IncidentId, l => l.RecordId);
-        var on = await CourtOrderNameFieldReading.NamesOnAsync(db, reports.Concat(linked.SelectMany(l => l)).Distinct().ToList(), cancellationToken);
+        var on = await CourtOrderNameFieldReading.NamesOnAsync(
+            db, reports.Concat(linked.SelectMany(l => l)).Distinct().ToList(), cancellationToken, filingsLeftOut: filingsGone);
         foreach (var report in reports)
         {
             var stay = linked[report].Where(r => !gone.ContainsKey(r)).Append(report).SelectMany(r => on[r]).ToHashSet();
@@ -124,6 +128,19 @@ public static class CourtOrderPeopleOut
                     .Select(a => a.PrimaryIncidentId!.Value).ToListAsync(cancellationToken))
                 .Concat(await db.IncidentCitationLinks.AsNoTracking().Where(l => arrestsAndCitations.Contains(l.CitationId)).Select(l => l.IncidentId).ToListAsync(cancellationToken))
                 .Distinct().ToList();
+
+    /// <summary>
+    /// For the check after a restore, before and after it removes: everybody on each of these reports, by the report itself or by an arrest or a citation on it.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> OnReportsAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> reports, CancellationToken cancellationToken)
+    {
+        if (reports.Count == 0)
+            return new Dictionary<Guid, HashSet<Guid>>();
+        var linked = (await CourtOrderSealing.LinkedAsync(db, access, reports, cancellationToken, evenSealed: true)).ToLookup(l => l.IncidentId, l => l.RecordId);
+        var on = await CourtOrderNameFieldReading.NamesOnAsync(db, reports.Concat(linked.SelectMany(l => l)).Distinct().ToList(), cancellationToken);
+        return reports.ToDictionary(r => r, r => linked[r].Append(r).SelectMany(x => on[x]).ToHashSet());
+    }
 
     /// <summary>
     /// For the check after a restore, which took these people out of these records again: what a line about such a record, or about a case of it, still kept of one of them (B7)
@@ -162,7 +179,8 @@ public static class CourtOrderPeopleOut
     /// <param name="taken">By record, whom the order takes out of it. The cases are added.</param>
     /// <returns>The report of each case.</returns>
     private static async Task<IReadOnlyDictionary<Guid, Guid>> WithCasesAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, Dictionary<(string RecordType, Guid RecordId), HashSet<Guid>> taken, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<Guid> filingsGone,
+        Dictionary<(string RecordType, Guid RecordId), HashSet<Guid>> taken, CancellationToken cancellationToken)
     {
         var reports = taken.Keys.Where(r => r.RecordType == CourtOrders.IncidentRecord).Select(r => r.RecordId).ToList();
         var cases = taken.Keys.Where(r => r.RecordType == CourtOrders.CaseRecord).Select(r => r.RecordId)
@@ -170,7 +188,7 @@ public static class CourtOrderPeopleOut
         var reportOf = await CourtOrderInvolvements.IncidentsOfAsync(db, access, cases, cancellationToken);
         var left = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Retain).Select(l => (l.RecordType, l.RecordId))
             .Concat(order.SetAsides.Select(a => (a.RecordType, a.RecordId))).Where(r => r.RecordType == CourtOrders.CaseRecord).Select(r => r.RecordId).ToHashSet();
-        var filed = (await db.CaseFilings.AsNoTracking().Where(f => left.Contains(f.CaseId)).Select(f => new { f.CaseId, f.DefendantNameId }).ToListAsync(cancellationToken))
+        var filed = (await db.CaseFilings.AsNoTracking().Where(f => left.Contains(f.CaseId) && !filingsGone.Contains(f.Id)).Select(f => new { f.CaseId, f.DefendantNameId }).ToListAsync(cancellationToken))
             .ToLookup(f => f.CaseId, f => f.DefendantNameId);
         foreach (var (caseId, incidentId) in reportOf)
             if (taken.TryGetValue((CourtOrders.IncidentRecord, incidentId), out var people) && !filed[caseId].Any(people.Contains))

@@ -142,7 +142,8 @@ public sealed class CarryOutCourtOrderHandler(
 
         using var system = SystemAccess.Begin();
         // Whom the agency's other orders on those records are about is asked while the person is still on them (PR 10c).
-        var peopleOut = await CourtOrderPeopleOut.ReadAsync(db, access, order, personNames, cancellationToken);
+        var peopleOut = await CourtOrderPeopleOut.ReadAsync(
+            db, access, order, personNames, plan.Filings.Select(f => f.FilingId).Concat(plan.FilingsMoved).ToList(), cancellationToken);
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
         var carriedOut = done.Lines;

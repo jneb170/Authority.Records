@@ -397,10 +397,12 @@ internal static class CourtOrderNameFieldReading
     /// does not count. A case names nobody by itself: its report, which the order seals with it, does. Read past deleted rows and marks, within the
     /// agency unless <paramref name="past"/> says otherwise.
     /// </summary>
+    /// <param name="filingsLeftOut">Filings that are as good as gone: whom one of them is against is not on its report for that.</param>
     internal static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(
-        IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken, string[]? past = null)
+        IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken, string[]? past = null, IReadOnlyCollection<Guid>? filingsLeftOut = null)
     {
         past ??= PastDeletedAndMarks;
+        filingsLeftOut ??= [];
         var on = recordIds.Distinct().ToDictionary(id => id, _ => new HashSet<Guid>());
         void Add(Guid record, Guid? name)
         {
@@ -436,7 +438,7 @@ internal static class CourtOrderNameFieldReading
             Add(v.OwnerId, v.DriverNameId);
             Add(v.OwnerId, v.OwnerNameId);
         }
-        foreach (var f in await db.CaseFilings.IgnoreQueryFilters(past).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId))
+        foreach (var f in await db.CaseFilings.IgnoreQueryFilters(past).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId) && !filingsLeftOut.Contains(f.Id))
                      .Select(f => new { f.IncidentId, f.DefendantNameId }).Distinct().ToListAsync(cancellationToken))
             Add(f.IncidentId, f.DefendantNameId);
 
