@@ -22,6 +22,9 @@ public static partial class AgencyRoleNames
     /// <summary>True for one of the code's default agency roles (not <c>Super</c>), exact.</summary>
     public static bool IsDefaultKey(string? key) => key is not null && DefaultKeys.Contains(key);
 
+    /// <summary>How many default agency roles there are: the most entries a list naming each at most once can hold.</summary>
+    public static int DefaultCount => DefaultKeys.Count;
+
     /// <summary>True for a key shaped as a custom role's (R1): <c>custom-</c> and twelve lower-case letters and digits.</summary>
     public static bool IsCustomKey(string? key) => key is not null && CustomKey().IsMatch(key);
 

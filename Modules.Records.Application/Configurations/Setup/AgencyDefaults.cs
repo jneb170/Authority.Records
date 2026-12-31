@@ -67,8 +67,9 @@ public sealed record AgencyDefaultsResult(
 /// custodians' to shape;</item>
 /// <item>the twelve types a new report starts from (roadmap 4.13, entry by type, E4), when the agency has no type at all
 /// (<see cref="Incidents.EntryTypes.EntryTypeDefaults"/>); each follows its state's usual charges, so none names a charge;</item>
-/// <item>nothing for roles (an agency with no stored role has the default permissions) and no charges (a Texas agency
-/// loads the DPS list from the Charges screen, under its own permission).</item>
+/// <item>nothing for roles or units (an agency with no stored role has the default permissions, and one with no unit works without;
+/// what setup is asked to change is <see cref="AgencySetupStructure"/>'s) and no charges (a Texas agency loads the DPS list from the
+/// Charges screen, under its own permission).</item>
 /// </list>
 /// These tables have no agency query filter, so every read names the agency; only the soft-delete filter is lifted.
 /// </summary>
@@ -105,6 +106,10 @@ public static class AgencyDefaults
         return failures;
     }
 
+    /// <summary>The state <paramref name="choices"/> name, which must have passed <see cref="Check"/>.</summary>
+    internal static StateProfile StateOf(AgencySetupChoices choices) =>
+        StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(choices.State));
+
     /// <summary>The request field that carries <paramref name="key"/>.</summary>
     public static string FieldOf(string key) => key == ConfigurationKeys.AgencyState ? nameof(AgencySetupChoices.State) : key;
 
@@ -112,9 +117,11 @@ public static class AgencyDefaults
     /// Writes the missing defaults of <paramref name="agencyId"/> and saves, raising <c>AgencySetUpDomainEvent</c> when
     /// anything was written. The choices must have passed <see cref="Check"/>.
     /// </summary>
+    /// <param name="structure">What <see cref="AgencySetupStructure.Add"/> added to <paramref name="db"/> for a new agency, which this save
+    /// writes too and the event names; null for an existing one, whose roles and units are its own.</param>
     public static async Task<AgencyDefaultsResult> ApplyAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, AgencySetupChoices choices, bool newAgency,
-        CancellationToken cancellationToken, string? agencyName = null, string? agencyCode = null)
+        CancellationToken cancellationToken, string? agencyName = null, string? agencyCode = null, AgencyStructureSetUp? structure = null)
     {
         var stored = await db.AgencyConfigurations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -122,7 +129,7 @@ public static class AgencyDefaults
             .ToListAsync(cancellationToken);
         var present = stored.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
 
-        var chosenState = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(choices.State));
+        var chosenState = StateOf(choices);
         var written = new List<string>();
         AgencyConfiguration? stateRow = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.AgencyState);
         var start = (await AgencySettings.ReadForNewAsync(db, jurisdictionId, chosenState, cancellationToken)).LayersByState();
@@ -166,7 +173,8 @@ public static class AgencyDefaults
         // The agency's own trail starts with what setup applied, on its first setting.
         var timeZone = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.TimeZoneId && !c.IsDeleted)?.Value
             ?? SettingsCatalog.Get(ConfigurationKeys.TimeZoneId).Canonical(choices.TimeZoneId.Trim());
-        stateRow!.RecordSetUp(timeZone, written, seeded, newAgency, agencyName, agencyCode);
+        stateRow!.RecordSetUp(timeZone, written, seeded, newAgency, agencyName, agencyCode,
+            structure?.RolesRenamed, structure?.RolesRetired, structure?.UnitsCreated ?? 0);
         // A state already stored is unchanged in this save, and only changed rows' events are collected.
         if (!written.Contains(ConfigurationKeys.AgencyState))
             db.AgencyConfigurations.Update(stateRow);
