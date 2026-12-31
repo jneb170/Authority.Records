@@ -7,7 +7,9 @@ using Modules.Records.Application.Charges.Queries.GetChargeLabels;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
@@ -100,6 +102,30 @@ public sealed class ReportOfficersTests : MasterIndexHarness
             ["A former user (1)", "A former user (2)", "Det. Hidden", "Det. Rivera (1)", "Det. Rivera (2)"],
             investigators.Select(i => i.Label));
         Assert.Equal(officers.Count, officers.Select(o => o.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public async Task An_investigator_whose_name_is_an_email_reads_the_same_in_the_choices_a_run_and_a_file()
+    {
+        var f = await FixtureAsync();
+        // An account from before both names were required (1.3R): no name to tell, but nobody who has left.
+        UserNames[f.Detective] = "rivera@old.example";
+        ActWith(Supervisor);
+        var key = f.Detective.ToString("D");
+        var definition = new ReportDefinition
+        {
+            Source = C.Cases, Rows = [C.Investigator], Measures = [M.CasesCounted], Filters = [new ReportFilter(C.Investigator, [key])],
+        };
+
+        var choice = (await Send(new GetReportInvestigatorsQuery())).Single(i => i.Key == key);
+        var standard = await Send(new RunStandardReportQuery(StandardReports.CaseWorkload, March with { Rows = ReportDimensions.Investigator }));
+        var custom = await Send(new RunReportDefinitionQuery(definition, March));
+        var file = await Send(new ExportReportResultCommand(new ReportReference(Definition: definition), ReportFileFormat.Pdf, March));
+
+        Assert.Equal("User without a name", choice.Label);
+        Assert.Equal("User without a name", standard.Rows.Single(r => r.Key == key).Label);
+        Assert.Equal("User without a name", Assert.Single(custom.Rows).Label);
+        Assert.Contains(file.Document!.About, a => a.Label.StartsWith("Filter: ", StringComparison.Ordinal) && a.Value == "User without a name");
     }
 
     [Fact]

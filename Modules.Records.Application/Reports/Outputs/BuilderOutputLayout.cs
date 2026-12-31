@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
@@ -253,7 +254,7 @@ internal static class BuilderOutputLayout
         }
         if (Ids(C.Investigator) is { Count: > 0 } investigators)
         {
-            var names = await run.Users.GetNamesInJurisdictionAsync(investigators.ToList(), run.JurisdictionId, cancellationToken);
+            var names = await ReportPeople.InvestigatorNamesAsync(run.Users, investigators, run.JurisdictionId, cancellationToken);
             foreach (var id in investigators)
                 labels[(C.Investigator, id.ToString("D"))] = names.TryGetValue(id, out var name) ? name : "A former user";
         }

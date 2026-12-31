@@ -39,7 +39,7 @@ public static class UserApiEndpoints
         users.MapGet("/display-names", GetDisplayNamesAsync)
             .WithSummary("The names of these users, as an id-to-name map, for showing who created, changed or locks a record")
             .WithDescription($"Repeat ids for each user (?ids=...&ids=...), at most {GetUserDisplayNamesQuery.MaxIds}. Only users in your "
-                + "jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.");
+                + "jurisdiction are named, by name only; anyone else, or a user with no name set or an email for a name, is left out.");
 
         users.MapGet("/", ListAsync)
             .WithSummary("The users you manage, a page at a time")

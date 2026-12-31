@@ -87,7 +87,7 @@ const noDraftLabels: Record<NoDraft, string> = {
 };
 
 const notMade =
-  'No draft could be started for the first officer dispatch lists. They may not be active here, may not write reports or may not see this kind of call, or something else got in the way. Accept it to start the draft yourself, then name its reporting officer.';
+  'No draft could be started for the first officer dispatch lists. They may not be active here, may have no name on their account, may not write reports or may not see this kind of call, or something else got in the way. Accept it to start the draft yourself, then name its reporting officer.';
 
 /** The same in a sentence that says what to do about it, for the open one. */
 const noDraftReasons: Record<NoDraft, string> = {

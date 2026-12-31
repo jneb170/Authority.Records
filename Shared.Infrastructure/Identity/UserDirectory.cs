@@ -52,7 +52,7 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IUserAgencyRoles 
                     u.Email,
                     u.IsActive,
                     roles[id],
-                    HasName: !string.IsNullOrWhiteSpace(name),
+                    HasName: !string.IsNullOrWhiteSpace(name) && AccountNames.NameButNoEmail(name) is not null,
                     HasHomeAgency: u.AgencyId != Guid.Empty,
                     JurisdictionId: u.JurisdictionId,
                     Holdings: holdings[id]);

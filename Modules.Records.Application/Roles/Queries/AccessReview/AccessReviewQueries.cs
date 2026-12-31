@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -167,8 +168,8 @@ public sealed class GetReviewPersonRolesHandler(ITenantProvider tenant, IUserDir
             DisplayName = OrganizationDtos.ShownName(user, managesUsers: false),
             Assignments = [.. read.Assignments.Select(a => a with
             {
-                AssignedBy = OrganizationDtos.NameButNoEmail(a.AssignedBy),
-                ChangedBy = OrganizationDtos.NameButNoEmail(a.ChangedBy),
+                AssignedBy = AccountNames.NameButNoEmail(a.AssignedBy),
+                ChangedBy = AccountNames.NameButNoEmail(a.ChangedBy),
             })],
         };
     }

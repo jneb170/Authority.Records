@@ -118,7 +118,9 @@ public sealed class UserRoleReading(
         var today = organization.TodayIn(agencyId);
         var active = roles.ActiveRoles(agencyId).ToHashSet(StringComparer.Ordinal);
         var assigned = await assignments.OfUserAsync(agencyId, user.UserId, cancellationToken);
-        var people = await names.GetNamesInJurisdictionAsync(
+        // As held: whoever manages users may tell an account with an email for a name by it, and the access review's read
+        // (GetReviewPersonRolesHandler) takes such a name out again.
+        var people = await names.GetNamesAsHeldAsync(
             assigned.SelectMany(a => new[] { a.AssignedByUserId, ChangeOf(a).By ?? Guid.Empty }).Where(id => id != Guid.Empty)
                 .Append(user.UserId).Distinct(),
             tenant.GetJurisdictionId(), cancellationToken);
