@@ -2882,6 +2882,23 @@ public static class SettingsCatalog
             ResolveWith = (stored, _state) => MaintenanceNotice.TryParseAt(stored, out var at) ? MaintenanceNotice.Canonical(at) : null,
         },
 
+        // ---- Users and roles (roadmap 1.3R) ----
+        new()
+        {
+            Key = ConfigurationKeys.AssignmentEndingNoticeDays,
+            Area = SettingAreas.UsersAndRoles,
+            Title = "Mark assignments about to end (days)",
+            Description = "How many days ahead the personnel and role screens mark a unit assignment, or a role given for dates, that is " +
+                          "about to end. An assignment ends on its last day either way. 0 marks none.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAssignmentEndingNoticeDays,
+            Maximum = ConfigurationKeys.MaxAssignmentEndingNoticeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultAssignmentEndingNoticeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAssignmentEndingNoticeDays, ConfigurationKeys.MaxAssignmentEndingNoticeDays,
+                $"AssignmentEndingNoticeDays must be a whole number of days between {ConfigurationKeys.MinAssignmentEndingNoticeDays} and {ConfigurationKeys.MaxAssignmentEndingNoticeDays}."),
+        },
+
         // ---- Search (roadmap 1.14, D19): agency choices no law fixes ----
         new()
         {

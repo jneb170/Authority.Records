@@ -906,6 +906,8 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
                 HttpStatusCode.Forbidden);
             Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAffiliationNotChanged),
                 (Problem.Code(marked), marked.GetProperty("detail").GetString()));
+            // The person screen reads that before it offers either (1.3R PR 7).
+            Assert.True((await ApiRecords.JsonAsync(await admin.GetAsync($"/api/v1/personnel/{id}/roles"))).GetProperty("isProtectedDemoAccount").GetBoolean());
 
             // Each refusal is recorded as one, naming the account, and changed nothing.
             var refusals = (await host.AuditRowsOfAsync(administrator.UserId))

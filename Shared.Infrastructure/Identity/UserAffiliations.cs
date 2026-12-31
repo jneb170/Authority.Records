@@ -20,6 +20,16 @@ public sealed class UserAffiliations(IServiceScopeFactory scopes) : IUserAffilia
             .SingleOrDefaultAsync(a => a.UserId == id && a.AgencyId == agencyId, cancellationToken))?.Affiliation;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, UserAffiliation>> GetAllAsync(Guid agencyId, CancellationToken cancellationToken = default)
+    {
+        await using var lease = AccountsContextLease.Create(scopes);
+        var rows = await lease.Context.UserAgencyAttributes.AsNoTracking()
+            .Where(a => a.AgencyId == agencyId)
+            .Select(a => new { a.UserId, a.Affiliation })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(a => Guid.Parse(a.UserId), a => a.Affiliation);
+    }
+
     public async Task SetAsync(Guid agencyId, Guid userId, UserAffiliation? affiliation, CancellationToken cancellationToken = default)
     {
         await using var lease = AccountsContextLease.Create(scopes);

@@ -39,11 +39,11 @@ public sealed class GetAgencyRolesHandler(
             .Select(role => (Role: role, Row: stored.GetValueOrDefault(role)))
             .Where(r => request.IncludeRetired || r.Row?.IsRetired != true)
             .Select(r => Describe(r.Role, r.Row, PendingDefaults.Read(r.Role, r.Row, callerHolds, currentUser.HoldsRoleNowOrLater(r.Role)),
-                r.Role == RoleNames.CustodianOfRecords ? custodianNotice : null))
+                r.Role == RoleNames.CustodianOfRecords ? custodianNotice : null, currentUser.HoldsRoleForGood(r.Role)))
             .ToList();
     }
 
-    private static AgencyRoleDto Describe(string role, AgencyRole? row, IReadOnlyList<PendingDefault> pending, string? notice)
+    private static AgencyRoleDto Describe(string role, AgencyRole? row, IReadOnlyList<PendingDefault> pending, string? notice, bool heldForGood)
     {
         var isCustom = !AgencyRoleNames.IsDefaultKey(role);
         // A custom role is compared with the default it is based on (1.3R, R8); a default role with its own.
@@ -70,7 +70,8 @@ public sealed class GetAgencyRolesHandler(
             defaults.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(defaultGrants[p]))).ToList(),
             pending.Select(p => new PendingDefaultDto(
                 p.Permission, PermissionScopes.NameOf(p.Scope), p.Needs, p.CanAccept, p.CanAccept && !p.HeldByEditor, p.Refusal ?? p.Unmet)).ToList(),
-            notice);
+            notice,
+            heldForGood);
     }
 
     private static IReadOnlyList<string> InCatalogueOrder(IReadOnlySet<string> permissions)

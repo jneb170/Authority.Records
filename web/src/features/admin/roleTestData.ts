@@ -37,6 +37,7 @@ export function role(
     defaultGrants: toGrantList(defaults),
     pending: [],
     notice: null,
+    heldForGood: false,
     ...over,
   };
 }

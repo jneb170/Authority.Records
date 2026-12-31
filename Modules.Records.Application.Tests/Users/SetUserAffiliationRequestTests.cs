@@ -83,6 +83,9 @@ public sealed class SetUserAffiliationRequestTests
         public Task<UserAffiliation?> GetAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<UserAffiliation?>(null);
 
+        public Task<IReadOnlyDictionary<Guid, UserAffiliation>> GetAllAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, UserAffiliation>>(new Dictionary<Guid, UserAffiliation>());
+
         public Task SetAsync(Guid agencyId, Guid userId, UserAffiliation? affiliation, CancellationToken cancellationToken = default)
         {
             OnSet?.Invoke();

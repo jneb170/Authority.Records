@@ -1199,6 +1199,17 @@ public static class ConfigurationKeys
     public const int MinWorkNoticeDays = 1;
     public const int MaxWorkNoticeDays = 90;
 
+    /// <summary>
+    /// How many days ahead the personnel, person and role screens mark a unit assignment, or a role given for dates, that is about to
+    /// end (roadmap 1.3R): 0, for no mark, to <see cref="MaxAssignmentEndingNoticeDays"/>. No law sets it, and nothing ends sooner or
+    /// later because of it.
+    /// </summary>
+    public const string AssignmentEndingNoticeDays = "AssignmentEndingNoticeDays";
+
+    public const int DefaultAssignmentEndingNoticeDays = 14;
+    public const int MinAssignmentEndingNoticeDays = 0;
+    public const int MaxAssignmentEndingNoticeDays = 60;
+
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 

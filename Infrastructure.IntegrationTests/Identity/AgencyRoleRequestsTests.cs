@@ -243,10 +243,11 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RetireAgencyRoleCommand(RoleNames.Admin, 0)));
 
-        _holders.Holders[RoleNames.Records] = ["clerk.one", "clerk.two"];
+        // An old account's name can be an email, which this refusal never tells.
+        _holders.Holders[RoleNames.Records] = ["clerk.one", "clerk.two", "old.clerk@police.example"];
         var held = await Assert.ThrowsAsync<RoleInUseException>(() => Send(new RetireAgencyRoleCommand(RoleNames.Records, 0)));
-        Assert.Equal(["clerk.one", "clerk.two"], held.Holders);
-        Assert.Equal(2, held.HolderCount);
+        Assert.Equal(["User without a name", "clerk.one", "clerk.two"], held.Holders);
+        Assert.Equal(3, held.HolderCount);
         Assert.Empty(held.Settings);
 
         // Supervisor takes over locks and Command prepares public outputs when the agency chose nothing.

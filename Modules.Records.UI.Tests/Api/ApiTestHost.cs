@@ -697,13 +697,16 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test arrangement only: clears an account's first and last names, as an account created with an e-mail alone has.</summary>
-    public async Task ClearUserNamesAsync(Guid userId)
+    public Task ClearUserNamesAsync(Guid userId) => NameUserAsync(userId, string.Empty, string.Empty);
+
+    /// <summary>Test arrangement only: a user's first and last name, as an account from before both were required may have them.</summary>
+    public async Task NameUserAsync(Guid userId, string firstName, string lastName)
     {
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await users.FindByIdAsync(userId.ToString()) ?? throw new InvalidOperationException("No such user.");
-        user.FirstName = string.Empty;
-        user.LastName = string.Empty;
+        user.FirstName = firstName;
+        user.LastName = lastName;
         Check(await users.UpdateAsync(user));
     }
 
