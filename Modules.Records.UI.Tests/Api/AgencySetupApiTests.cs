@@ -227,12 +227,7 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
     {
         // Read from their own account: they will hold it in the new agency, where reinstating it would be a grant (R5, D37).
         var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
-        using (var scope = host.Services.CreateScope())
-        {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var user = await users.FindByIdAsync(creator.UserId.ToString());
-            Assert.True((await users.AddToRoleAsync(user!, RoleNames.Records)).Succeeded);
-        }
+        await GiveAsync(creator, RoleNames.Records);
         using var client = await host.SignedInAsync(creator);
 
         var defaults = await JsonAsync(await client.GetAsync("/api/v1/agencies/setup-defaults"));
@@ -249,6 +244,63 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         }), HttpStatusCode.BadRequest);
         Assert.Equal(["Roles[0].Retire"], problem.GetProperty("errors").EnumerateObject().Select(e => e.Name));
         Assert.False(await AgencyExistsAsync(code));
+    }
+
+    /// <summary>Gives the account more standing roles, which act in every agency it belongs to.</summary>
+    private async Task GiveAsync(TestAccount account, params IEnumerable<string> roles)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByIdAsync(account.UserId.ToString());
+        Assert.True((await users.AddToRolesAsync(user!, roles)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Setup_keeps_exactly_the_held_roles_the_new_agencys_own_Admin_could_not_bring_back()
+    {
+        // Both rules asked of the host, for every default role no setting names: setup's, of somebody who holds them all, and the Roles
+        // page's, of an administrator who holds Admin alone, on roles a member of the agency holds (R5, D37).
+        var roles = RoleNames.Agency.Except([RoleNames.Admin, RoleNames.Supervisor, RoleNames.Command]).ToList();
+        object LeavingAllOut(string code) => new
+        {
+            name = $"Setup {code}", code, state = "TX", timeZoneId = "America/Chicago", roles = roles.Select(role => new { role, retire = true }),
+        };
+
+        var holder = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        await GiveAsync(holder, roles);
+        using var holding = await host.SignedInAsync(holder);
+        var problem = await Problem.ReadAsync(await holding.PostAsync("/api/v1/agencies", LeavingAllOut(Code())), HttpStatusCode.BadRequest);
+        var refused = problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).ToHashSet();
+        var kept = roles.Where((_, i) => refused.Contains($"Roles[{i}].Retire")).ToList();
+        Assert.Equal(refused.Count, kept.Count);
+
+        // Whoever holds none of them may leave them all out. They are a member, so a role given to them later is held there, retired.
+        var creator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        Guid agencyId;
+        using (var client = await host.SignedInAsync(creator))
+            agencyId = (await JsonAsync(await client.PostAsync("/api/v1/agencies", LeavingAllOut(Code())), HttpStatusCode.Created))
+                .GetProperty("agencyId").GetGuid();
+        await GiveAsync(creator, roles);
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId));
+        var versions = (await JsonAsync(await admin.GetAsync("/api/v1/roles?includeRetired=true"))).GetProperty("roles").EnumerateArray()
+            .ToDictionary(r => r.GetProperty("name").GetString()!, r => r.GetProperty("version").GetInt64());
+        List<string> notBroughtBack = [];
+        foreach (var role in roles)
+        {
+            var answer = await admin.PostAsync($"/api/v1/roles/{role}/reinstate", new { expectedVersion = versions[role], confirmRestrictedAccess = true });
+            if (answer.StatusCode == HttpStatusCode.Forbidden)
+                notBroughtBack.Add(role);
+            else
+                await JsonAsync(answer);
+        }
+        Assert.Equal(notBroughtBack, kept);
+        // Which they are today, as the specification lists them (1.3R, "As built (PR 9)").
+        Assert.Equal(
+            [
+                RoleNames.Investigator, RoleNames.InvestigationsSupervisor, RoleNames.Records, RoleNames.RecordsSupervisor,
+                RoleNames.EvidenceTechnician, RoleNames.InternalAffairs, RoleNames.CustodianOfRecords, RoleNames.RecordsManagementOfficer,
+            ], kept);
     }
 
     [Fact]

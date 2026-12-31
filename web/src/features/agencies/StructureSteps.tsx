@@ -95,6 +95,8 @@ function RoleLine({
   const row = useWatch({ control, name: `agencyRoles.${index}` as const });
   const retired = useController({ control, name: `agencyRoles.${index}.retired` as const });
   const { standardName } = row;
+  // Unticked before the server said so (the defaults are read again in the background): it must be possible to tick it.
+  const isFixed = notRetired !== null && !row.retired;
   return (
     <li className={styles.roleRow} data-left-out={row.retired || undefined}>
       <div className={styles.roleHead}>
@@ -110,8 +112,8 @@ function RoleLine({
               purpose
             )
           }
-          {...(notRetired && { className: styles.fixed })}
-          isReadOnly={notRetired !== null}
+          {...(isFixed && { className: styles.fixed })}
+          isReadOnly={isFixed}
           isSelected={!row.retired}
           onChange={(selected) => {
             retired.field.onChange(!selected);
@@ -120,7 +122,7 @@ function RoleLine({
           onBlur={retired.field.onBlur}
           {...(retired.fieldState.error?.message && { error: retired.fieldState.error.message })}
         />
-        {notRetired && (
+        {isFixed && (
           // What the grey box says; why is in its help, which a screen reader reads with the box.
           <span className={styles.always} aria-hidden="true">
             Always

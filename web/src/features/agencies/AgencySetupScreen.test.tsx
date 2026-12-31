@@ -15,6 +15,8 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 const setUpAgency = vi.fn();
 /** What the region gives the agency being set up; none unless a test sets it. */
 let regionValues: SetupRegionValue[] = [];
+/** Why the agency can't start without Records Clerk; nothing unless a test sets it. */
+let recordsKept: string | null = null;
 /** Why the defaults cannot be read; they can unless a test sets it. */
 let defaultsFail: ApiProblem | undefined;
 const PASSWORD = 'Kestrel-49-Harbor';
@@ -119,7 +121,15 @@ vi.mock('./api', async (original) => ({
   setupDefaultsQuery: {
     queryKey: ['agencies', 'setup-defaults'],
     queryFn: () =>
-      defaultsFail ? Promise.reject(defaultsFail) : Promise.resolve({ ...defaults, fromRegion: regionValues }),
+      defaultsFail
+        ? Promise.reject(defaultsFail)
+        : Promise.resolve({
+            ...defaults,
+            fromRegion: regionValues,
+            roles: defaults.roles.map((role) =>
+              role.role === 'RecordsClerk' ? { ...role, notRetired: recordsKept } : role,
+            ),
+          }),
   },
   setUpAgency: (...args: unknown[]) => setUpAgency(...args) as unknown,
 }));
@@ -200,6 +210,7 @@ const agencySetUp = (administrator: object = { administrator: null, administrato
 beforeEach(() => {
   setUpAgency.mockReset();
   regionValues = [];
+  recordsKept = null;
   defaultsFail = undefined;
 });
 
@@ -491,6 +502,25 @@ describe('the agency setup wizard', () => {
       await u.click(role('Records Clerk'));
       expect(role('Records Clerk')).toHaveFocus();
       expect(screen.queryByRole('textbox', { name: /Name for Records Clerk/ })).not.toBeInTheDocument();
+    });
+
+    it('lets a role left out be ticked again when the server has since said it can’t be, and then keeps it', async () => {
+      const u = userEvent.setup();
+      const { client } = show();
+      await toRoles(u);
+      await u.click(role('Records Clerk'));
+      expect(role('Records Clerk')).not.toBeChecked();
+
+      // Read again when the window has the focus back: they were given the role meanwhile.
+      recordsKept = 'You hold the Records Clerk role, so it can’t be left out.';
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ['agencies', 'setup-defaults'] });
+      });
+      await waitFor(() => expect(role('Records Clerk')).toHaveAccessibleDescription(/You hold the Records Clerk role/));
+      await u.click(role('Records Clerk'));
+      expect(role('Records Clerk')).toBeChecked();
+      await u.click(role('Records Clerk'));
+      expect(role('Records Clerk')).toBeChecked();
     });
 
     it('adds units from the keyboard, starts from the usual ones, and removes one', async () => {
