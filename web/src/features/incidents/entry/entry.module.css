@@ -242,6 +242,34 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* What comes next, once a report is saved. */
+.nextSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* What they were doing with it: short answers side by side, so three offenses stay in sight. */
+.activities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.activities > legend {
+  padding: 0;
+}
+
+.activities > p {
+  width: 100%;
+  margin: 0;
+}
+
 .typeCharge {
   display: flex;
   flex-wrap: wrap;

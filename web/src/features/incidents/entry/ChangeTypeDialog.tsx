@@ -8,7 +8,7 @@ import { Permissions } from '../../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import dialogStyles from '../../../components/dialog.module.css';
-import { SelectField } from '../../../components/fields';
+import { CheckboxField, SelectField } from '../../../components/fields';
 import { focusAfterDialog, focusWhenPresent } from '../../../components/focusAfterDialog';
 import { FormDialog } from '../../../components/FormDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
@@ -22,10 +22,12 @@ import { answerLost } from './startRequest';
 import { WhatTheyDid } from './AssaultParts';
 import { ForceQuestion, FraudKind, TheftPart, openQuestionId, robberyBesideText, robberyText } from './CrimeParts';
 import { asksForce, asksTaken, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
+import { foundLabels, foundTitleId, kindsFound } from './found';
 import { entryPattern } from './patterns';
 import { PermissionQuestion, permissionText } from './VehiclePart';
 import {
   changedLines,
+  kindsOnReport,
   offenderKnown,
   typeChange,
   type TypeAnswers,
@@ -278,6 +280,7 @@ function ChangeTypeForm({
         .filter((ask) => asked[ask === 'permission' ? 'hadPermission' : 'force'] === '')
         .map((ask) => ({ ask }));
     }
+    if (crime === 'DrugsOrWeapon') return change?.why === 'kind' ? [{ ask: 'kind' }] : [];
     if (!crime || !asksKind(crime) || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });
     if (codes.length === 0) return [{ ask: 'kind' }];
@@ -407,6 +410,39 @@ function ChangeTypeForm({
                 error={held.some((q) => q.ask === 'kind') ? 'Answer this before the type is changed.' : undefined}
               />
             )}
+            {draft && crime === 'DrugsOrWeapon' && (
+              <fieldset
+                id={foundTitleId}
+                tabIndex={-1}
+                className={own.activities}
+                aria-describedby={
+                  held.some((q) => q.ask === 'kind') && change?.why === 'kind' ? `${foundTitleId}-error` : undefined
+                }
+              >
+                <legend>What was found?</legend>
+                {held.some((q) => q.ask === 'kind') && change?.why === 'kind' && (
+                  <p id={`${foundTitleId}-error`} className={own.entryError}>
+                    Answer this before the type is changed.
+                  </p>
+                )}
+                {kindsFound.map(({ id: kind }) => {
+                  const now = asked.kindsFound ?? kindsOnReport(draft.nibrs);
+                  return (
+                    <CheckboxField
+                      key={kind}
+                      label={foundLabels[kind]}
+                      isSelected={now.includes(kind)}
+                      onChange={(on) =>
+                        setAsked((a) => ({
+                          ...a,
+                          kindsFound: on ? [...now, kind] : now.filter((k) => k !== kind),
+                        }))
+                      }
+                    />
+                  );
+                })}
+              </fieldset>
+            )}
             {crime !== 'Theft' && asksTaken(crime) && asksForce(crime, [], asked.force) && (
               <ForceQuestion
                 crime={crime}
@@ -507,6 +543,12 @@ function WhatChanges({
           <span className={own.quiet}>
             An item taken is of a kind that the new offense does not take, such as a vehicle on a theft. Add the offense
             it belongs to in the NIBRS part, or take the item off.
+          </span>
+        )}
+        {change.seizedWithNoOffense && (
+          <span className={own.quiet}>
+            The seized drugs or drug equipment stay too, with no offense that takes them. Add their offense in the NIBRS
+            part, or take the items off.
           </span>
         )}
         {change.damageWithNoOffense && (

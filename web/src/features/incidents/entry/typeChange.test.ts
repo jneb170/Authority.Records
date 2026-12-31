@@ -242,6 +242,52 @@ describe('typeChange', () => {
     expect(typeChange(nibrs, other, asked, { pattern: 'Theft' }).removeOffenses.map((o) => o.code)).toEqual(['23G']);
   });
 
+  describe('to and from drugs or a weapon', () => {
+    const found = theft({ id: 'd1', name: 'Drugs or weapon found', pattern: 'DrugsOrWeapon' });
+    const seized = (...codes: string[]) => ({
+      segments: [{ lossType: '6', descriptions: codes.map((code) => ({ code })) }],
+    });
+
+    it('waits for what was found, and puts on the offense of each kind', () => {
+      expect(typeChange(report(), found, asked).why).toBe('kind');
+      const change = typeChange(report(), found, { ...asked, kindsFound: ['drug', 'weapon'] });
+      expect([change.removeOffenses.map((o) => o.code), change.addCodes, change.why]).toEqual([
+        ['23F'],
+        ['35A', '520'],
+        undefined,
+      ]);
+    });
+    it('reads it from what is seized on the report until it is answered', () => {
+      const nibrs = report({ property: seized('10', '11') });
+      expect(typeChange(nibrs, found, asked).addCodes).toEqual(['35A', '35B']);
+      const weapon = typeChange(nibrs, found, { ...asked, kindsFound: ['weapon'] });
+      // What is seized stays on the report, so it is said that nothing takes it.
+      expect([weapon.addCodes, weapon.seizedWithNoOffense]).toEqual([['520'], true]);
+      const both = typeChange(nibrs, found, asked);
+      expect(both.seizedWithNoOffense).toBe(false);
+      expect(typeChange(nibrs, found, { ...asked, kindsFound: ['drug'] }).seizedWithNoOffense).toBe(true);
+    });
+    it('puts the type’s charge on only where it is of something found', () => {
+      const possession = { ...found, putsChargeOn: true, charges: [{ ...its('poss'), nibrsCodes: ['35A'] }] };
+      const to = (kindsFound: ('drug' | 'equipment' | 'weapon')[]) =>
+        typeChange(report(), possession, { ...asked, kindsFound }).addCharge?.id;
+      expect([to(['drug']), to(['weapon']), to(['drug', 'weapon'])]).toEqual(['poss', undefined, 'poss']);
+    });
+    it('says that seized drugs are left with no offense that takes them', () => {
+      const nibrs = report({
+        offenses: [offense('o1', '35A')],
+        filledAnswers: { answers: [{ answer: 'offense', entryId: 'o1' }] },
+        property: seized('10'),
+      });
+      const shop = theft({ kind: 'Shoplifting' });
+      const change = typeChange(nibrs, shop, asked, { pattern: 'DrugsOrWeapon' });
+      expect([change.removeOffenses.map((o) => o.code), change.seizedWithNoOffense]).toEqual([['35A'], true]);
+      // Kept, as the officer's own, it still takes them.
+      const own = { ...nibrs, filledAnswers: { answers: [] } } as unknown as IncidentNibrs;
+      expect(typeChange(own, shop, asked, { pattern: 'DrugsOrWeapon' }).seizedWithNoOffense).toBe(false);
+    });
+  });
+
   it('takes the type’s offense off, and puts none on, for a report of no crime', () => {
     const change = typeChange(report(), theft({ pattern: 'Information' }), asked);
     expect(change.removeOffenses.map((o) => o.code)).toEqual(['23F']);

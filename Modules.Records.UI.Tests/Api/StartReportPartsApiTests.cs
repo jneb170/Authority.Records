@@ -368,6 +368,87 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal((damaged, 450L), (link.RoleId, link.Value));
     }
 
+    /// <summary>Drugs, drug equipment and a handgun of one stop, as the page of drugs or a weapon sends them (roadmap 4.13, PR 12b).</summary>
+    private static object Found(Guid seized, Guid evidence, Guid drugType, Guid measure, decimal quantity)
+    {
+        object Thing(string @ref, string kind, Guid role, object facts) => new
+        {
+            @ref, @new = new { details = new { propertyDescriptionCode = kind, isIdentifiable = false, serialNumberState = "Unknown" } },
+            roles = new object[] { new { roleId = role, facts } },
+        };
+        object Doing(string @ref, string code, string[] activities, object[] weapons) => new
+        {
+            @ref, offenseCode = code,
+            details = new
+            {
+                attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "18",
+                criminalActivities = activities, weapons,
+            },
+        };
+        return new
+        {
+            startKey = Guid.NewGuid(), description = "Traffic stop, drugs and a handgun in the car", occurredOn = OccurredOn,
+            property = new[]
+            {
+                Thing("i1", "10", seized, new { drugLines = new object[] { new { drugTypeId = drugType, quantity, measurementId = measure } } }),
+                Thing("i2", "11", seized, new { isValueUnknown = true }),
+                Thing("i3", "13", evidence, new { isValueUnknown = true }),
+            },
+            offenses = new[]
+            {
+                Doing("o1", "35A", ["P", "D"], []), Doing("o2", "35B", ["P"], []),
+                Doing("o3", "520", ["P"], [new { code = "12", automatic = false }]),
+            },
+            unknownOffender = true,
+            // Society, one entry for all three and of no person.
+            victims = new object[] { new { @ref = "vi1", details = new { victimType = "S", offenseCodes = new[] { "35A", "35B", "520" } } } },
+            filledAnswers = new object[]
+            {
+                new { answer = "13", @ref = "o3", value = "12", kind = "FromEntries" },
+                new { answer = "24", @ref = "vi1", value = "35A,35B,520", kind = "FromEntries" },
+                new { answer = "25", @ref = "vi1", value = "S", kind = "FromType" },
+            },
+        };
+    }
+
+    [Fact]
+    public async Task Drugs_drug_equipment_and_a_weapon_are_saved_in_one_request_and_the_state_report_takes_them()
+    {
+        var scene = await SceneAsync();
+        var seized = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossSeized, "Seized");
+        var evidence = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, "EVIDENCE", "Evidence");
+        var marijuana = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.DrugType, "E", "Marijuana");
+        var gram = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.DrugMeasurement, "GM", "Gram");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var before = await RowsAsync(scene.Agency);
+
+        // An amount the report's own rule refuses takes the whole save with it.
+        var refused = await Problem.ReadAsync(await client.PostAsync(Route, Found(seized, evidence, marijuana, gram, 1.23456m)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(("report.property.drugs", "property[0]"), (Problem.Code(refused), refused.GetProperty("part").GetString()));
+        Assert.Equal(before, await RowsAsync(scene.Agency));
+
+        var started = await ReadAsync(await client.PostAsync(Route, Found(seized, evidence, marijuana, gram, 2.5m)), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        var incident = await StoredAsync(id);
+        Assert.Equal(["35A", "35B", "520"], incident.Offenses.Select(o => o.OffenseCode).Order());
+        Assert.Null(Assert.Single(incident.Victims).NameId);
+        Assert.Equal(["13", "24", "25"], incident.FilledAnswers.Select(a => a.Answer).Order());
+
+        var items = (await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/property"), HttpStatusCode.OK)).EnumerateArray().ToList();
+        var drug = items.Single(i => i.GetProperty("propertyDescriptionCode").GetString() == "10");
+        var line = Assert.Single(drug.GetProperty("drugLines").EnumerateArray());
+        Assert.Equal(("E", 2.5m, "GM"), (line.GetProperty("drugTypeCode").GetString(), line.GetProperty("quantity").GetDecimal(), line.GetProperty("measurementCode").GetString()));
+
+        // Nothing left for the state report to refuse but this agency's ORI (101): the weapon, as evidence, is no property of 520.
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
+        var errors = nibrs.GetProperty("findings").EnumerateArray().Where(f => f.GetProperty("severity").GetString() == "Error" && f.GetProperty("errorNumber").GetString() != "101").Select(f => f.GetRawText());
+        Assert.True(!errors.Any(), string.Join('\n', errors));
+        var segment = Assert.Single(nibrs.GetProperty("property").GetProperty("segments").EnumerateArray());
+        Assert.Equal(NibrsCodes.LossSeized, segment.GetProperty("lossType").GetString());
+        Assert.Equal(["10", "11"], segment.GetProperty("descriptions").EnumerateArray().Select(d => d.GetProperty("code").GetString()).Order());
+    }
+
     [Fact]
     public async Task Every_question_about_property_and_vehicles_comes_at_once_and_the_answers_save_the_report_and_stay_on_the_trail()
     {

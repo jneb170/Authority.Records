@@ -19,6 +19,7 @@ import {
   type WhoDidIt,
 } from './fills';
 import { makeName, vehicleTypeLabel } from '../../vehicles/display';
+import { foundDescriptions, foundRoleValues, weaponsFound, type FoundWords } from './found';
 import { kindOfFraudOffense } from './fraud';
 import { isOtherVehicle, kindOfDescription } from './stolenVehicle';
 import {
@@ -90,6 +91,39 @@ export function savedPerson(p: ReportPerson): SentencePerson {
   };
 }
 
+/**
+ * What a draft holds as found: each seized drug with its amount, seized drug equipment, and the weapons its 520 names. The state's
+ * answer says what kind each weapon is, which the item, "Firearms", does not; how many there are of a kind, the items in evidence say
+ * where no other kind of the answer has their description.
+ */
+const foundOf = (property: readonly ReportProperty[], offenses: IncidentNibrs['offenses']): FoundWords[] => {
+  const seized = property.filter((i) => i.roleValue === foundRoleValues.seized);
+  const weapons = offenses.filter((o) => o.offenseCode === '520').flatMap((o) => o.details.weapons ?? []);
+  const itemOf = (code: string) => weaponsFound.find((w) => w.code === code)?.description;
+  const countOf = (code: string) =>
+    weapons.filter((w) => itemOf(w.code) === itemOf(code)).length > 1
+      ? 1
+      : property.filter((i) => i.roleValue === foundRoleValues.evidence && i.propertyDescriptionCode === itemOf(code))
+          .length || 1;
+  return [
+    ...seized
+      .filter((i) => i.propertyDescriptionCode === foundDescriptions.drug)
+      .flatMap((i) => i.drugLines)
+      .map((l) => ({
+        kind: 'drug' as const,
+        typeCode: l.drugTypeCode,
+        measurementCode: l.measurementCode,
+        amount: l.quantity === null ? '' : String(l.quantity),
+      })),
+    ...(seized.some((i) => i.propertyDescriptionCode === foundDescriptions.equipment)
+      ? [{ kind: 'equipment' as const }]
+      : []),
+    ...weapons.flatMap((w) =>
+      Array.from({ length: countOf(w.code) }, () => ({ kind: 'weapon' as const, code: w.code, make: '', model: '' })),
+    ),
+  ];
+};
+
 /** A crime pattern's sentences from a saved draft, or '' where it holds nothing to say. */
 export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, clock: string | undefined): string {
   const { incident, nibrs, place } = draft;
@@ -147,6 +181,7 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       })),
       whoDidIt,
       gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
+      found: crime === 'DrugsOrWeapon' ? foundOf(draft.property, nibrs.offenses) : [],
       kindOfFraud: crime === 'Fraud' ? kindOfFraudOffense(thefts[0]?.offenseCode ?? '') : '',
       vehicle: vehicle && itemAsVehicle(vehicle),
       // An attempt has no item, and what they tried to take is on the report in a role: its sentence is the officer's to write.

@@ -400,8 +400,9 @@ export function Questions({
               <>
                 <p className={own.quiet}>
                   {q.matches.length === 1 ? 'An item' : 'Items'} in the property index may be this one. If it is the
-                  same item, use the record on file: this report is then added to it, with the value you typed. A color
-                  or a serial number you typed is not added to its record.
+                  same item, use the record on file: this report is then added to it
+                  {itemOf(q.ref)?.weapon ? '' : ', with the value you typed'}. A color or a serial number you typed is
+                  not added to its record.
                 </p>
                 <MatchList>
                   {q.matches.map((candidate) => {
