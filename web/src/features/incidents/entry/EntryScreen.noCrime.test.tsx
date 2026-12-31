@@ -236,7 +236,8 @@ describe('the page of a missing person', () => {
         .map((li) => li.textContent);
     expect(also()).toEqual([`Under 18: ${texas.childAlso[0]}`, `18 or older: ${texas.adultAlso[0]}`]);
     await add('Okafor', 'Ada', 'Missing', '2012-03-04');
-    expect(also()).toEqual([`Under 18: ${texas.childAlso[0]}`]);
+    // One age: the line above says whose it is, and each line does not say it again.
+    expect(also()).toEqual([texas.childAlso[0]]);
   });
 
   it('has no reminder in a state with no such article, and leaves "Reported on" to the server there', async () => {

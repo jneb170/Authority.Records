@@ -75,13 +75,15 @@ export function MissingPersonReminder({
             {article !== 'adult' &&
               law.childAlso.map((line) => (
                 <li key={line}>
-                  <strong>Under {law.adultAge}:</strong> {line}
+                  {article === 'either' && <strong>Under {law.adultAge}: </strong>}
+                  {line}
                 </li>
               ))}
             {article !== 'child' &&
               law.adultAlso.map((line) => (
                 <li key={line}>
-                  <strong>{law.adultAge} or older:</strong> {line}
+                  {article === 'either' && <strong>{law.adultAge} or older: </strong>}
+                  {line}
                 </li>
               ))}
           </ul>
