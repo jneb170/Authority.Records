@@ -80,9 +80,11 @@ public sealed partial class AgencyConfiguration : AggregateRoot, IMultiTenant, I
     /// </summary>
     public void RecordSetUp(
         string timeZoneId, IReadOnlyList<string> settingsWritten, IReadOnlyList<string> picklistsSeeded, bool newAgency,
-        string? agencyName = null, string? agencyCode = null)
+        string? agencyName = null, string? agencyCode = null,
+        IReadOnlyList<string>? rolesRenamed = null, IReadOnlyList<string>? rolesRetired = null, int unitsCreated = 0)
         => AddDomainEvent(new AgencySetUpDomainEvent(
-            Id, JurisdictionId, AgencyId, Value, timeZoneId, settingsWritten, picklistsSeeded, newAgency, agencyName, agencyCode));
+            Id, JurisdictionId, AgencyId, Value, timeZoneId, settingsWritten, picklistsSeeded, newAgency, agencyName, agencyCode,
+            rolesRenamed is { Count: > 0 } ? rolesRenamed : null, rolesRetired is { Count: > 0 } ? rolesRetired : null, unitsCreated));
 
     /// <summary>
     /// Applies a value from an imported configuration file (roadmap 1.26): set, restored after a reset, or reset to the

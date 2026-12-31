@@ -307,6 +307,42 @@ public sealed class ReleaseLetterApiTests(ApiTestHost host) : IClassFixture<ApiT
 
     private static string Unique() => Guid.NewGuid().ToString("N")[..10];
 
+    [Fact]
+    public async Task An_account_with_an_email_for_a_name_neither_is_offered_as_a_signer_nor_signs()
+    {
+        var agency = Guid.NewGuid();
+        var clerkAccount = await host.CreateUserAsync(RoleNames.Records, agency);
+        var old = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var clerk = await host.SignedInAsync(clerkAccount);
+        var requestId = await LogAsync(clerk);
+        var letterId = (await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/letters", new { kind = "Clarification" }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var path = $"/api/v1/release-requests/{requestId}/letters/{letterId}";
+
+        // Chosen while it had a name, then found to have an email for one: the draft asks for a signer again and prints none.
+        var draft = await JsonAsync(await clerk.GetAsync(path));
+        await JsonAsync(await clerk.PutAsync(path, new
+        {
+            recipientName = "A Requester", address = "PO Box 12", body = "Which report?", signerUserId = old.UserId,
+            expectedVersion = draft.GetProperty("version").GetString(),
+        }));
+        await host.NameUserAsync(old.UserId, old.Email, string.Empty);
+        var read = await JsonAsync(await clerk.GetAsync(path));
+        var signers = read.GetProperty("signers").EnumerateArray().Select(s => s.GetProperty("userId").GetGuid()).ToList();
+        Assert.Contains(clerkAccount.UserId, signers);
+        Assert.DoesNotContain(old.UserId, signers);
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("preview").GetProperty("signerName").ValueKind);
+        Assert.Equal(["signer"], read.GetProperty("missing").EnumerateArray().Select(m => m.GetProperty("code").GetString()));
+        Assert.DoesNotContain(old.Email, read.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        // And their own new letter starts with no signer.
+        using var own = await host.SignedInAsync(old);
+        var mine = (await JsonAsync(await own.PostAsync($"/api/v1/release-requests/{requestId}/letters", new { kind = "Clarification" }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(JsonValueKind.Null,
+            (await JsonAsync(await own.GetAsync($"/api/v1/release-requests/{requestId}/letters/{mine}"))).GetProperty("signerUserId").ValueKind);
+    }
+
     private static DateOnly AgencyToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
 

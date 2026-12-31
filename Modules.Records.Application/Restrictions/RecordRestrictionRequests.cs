@@ -448,6 +448,17 @@ internal static class RestrictableRecords
 /// </summary>
 internal static class RestrictionDetails
 {
+    /// <summary>
+    /// The names of people on a record's list and history. Whoever manages users (<c>admin.users</c>, which shows emails)
+    /// tells an account with an email for a name by it, so as to take the right one off the list.
+    /// </summary>
+    public static Task<Dictionary<Guid, string>> ListNamesAsync(
+        IUserLookupService users, ICurrentUserContext currentUser, IReadOnlyList<Guid> userIds, Guid jurisdictionId,
+        CancellationToken cancellationToken) =>
+        currentUser.HasPermission(Permissions.AdminUsers)
+            ? users.GetNamesAsHeldAsync(userIds, jurisdictionId, cancellationToken)
+            : users.GetNamesInJurisdictionAsync(userIds, jurisdictionId, cancellationToken);
+
     /// <summary>Whether the reader is given this entry of the ledger, one already lifted included.</summary>
     public static bool Shows(RecordAccess access, Guid readerId, RecordRestriction entry, Guid? owningUnitId) =>
         (readerId != Guid.Empty && entry.AppliedBy == readerId) || ShowsLift(access, readerId, entry, owningUnitId);
@@ -546,7 +557,7 @@ public sealed class GetRecordRestrictionsHandler(
             .Concat(listed.Where(e => e.UserId is not null).Select(e => e.UserId!.Value))
             .Distinct()
             .ToList();
-        var names = await users.GetNamesInJurisdictionAsync(userIds, record.JurisdictionId, cancellationToken);
+        var names = await RestrictionDetails.ListNamesAsync(users, currentUser, userIds, record.JurisdictionId, cancellationToken);
         var unitIds = listed.Where(e => e.UnitId is not null).Select(e => e.UnitId!.Value).Distinct().ToList();
         var units = await db.OrgUnits.AsNoTracking()
             .Where(u => u.AgencyId == record.AgencyId && unitIds.Contains(u.Id))
@@ -716,7 +727,8 @@ public sealed class SetRecordAccessListHandler(
     ITenantProvider tenant,
     IUserLookupService users,
     IUserDirectory directory,
-    IUserRecordAccess access) : IRequestHandler<SetRecordAccessListCommand>
+    IUserRecordAccess access,
+    ICurrentUserContext currentUser) : IRequestHandler<SetRecordAccessListCommand>
 {
     public async Task Handle(SetRecordAccessListCommand request, CancellationToken cancellationToken)
     {
@@ -803,7 +815,7 @@ public sealed class SetRecordAccessListHandler(
             refusals.Add(new(nameof(SetRecordAccessListCommand.UserIds), "Choose users of your agency."));
         if (left.Count > 0)
         {
-            var names = await users.GetNamesInJurisdictionAsync(left, record.JurisdictionId, cancellationToken);
+            var names = await RestrictionDetails.ListNamesAsync(users, currentUser, left, record.JurisdictionId, cancellationToken);
             refusals.AddRange(left.Select(id => new FluentValidation.Results.ValidationFailure(nameof(SetRecordAccessListCommand.UserIds),
                 $"{names.GetValueOrDefault(id, "Somebody on the list")} is no longer a user of your agency. Take them off the list.")));
         }

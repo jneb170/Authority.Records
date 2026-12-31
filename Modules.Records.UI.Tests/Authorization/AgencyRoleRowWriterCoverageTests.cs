@@ -19,6 +19,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     {
         ["Modules.Records.Application/Roles/Commands/AgencyRoleWriter.cs"] = "The writer of the role commands: version check, D37 (nobody grants what they do not hold), save, cache dropped.",
         ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "The configuration import: applies the planned roles under the importer's own holdings (PlanRoles) and drops the cache itself.",
+        ["Modules.Records.Application/Configurations/Setup/AgencySetupStructure.cs"] = "Agency setup (1.3R PR 9): names and retires default roles of an agency not made yet, never a grant (the request cannot carry one); SetUpAgencyHandler drops the cache.",
         ["Shared.Infrastructure/Persistence/LegacyRoleBasis.cs"] = "Start-up step: keeps an agency's earlier role sets as legacy-basis rows so a release changes nobody's access.",
         ["Shared.Infrastructure/Persistence/EditedRoleDefaultsGrant.cs"] = "Start-up step: adds a new default grant to roles an agency already edited (shared by the evidence and NIBRS-submit steps), as the system.",
         ["Shared.Infrastructure/Persistence/EditedAdminAuditManageGrant.cs"] = "Start-up step: adds the audit-management grant to an edited Admin role, as the system.",
