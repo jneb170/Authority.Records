@@ -18,9 +18,11 @@ public static class InterfaceAgencyCodes
     public static string CodeOf(Guid id) => id.ToString("D");
 
     /// <summary><paramref name="lists"/> with each agency list filled; a fixed one as it is.</summary>
+    /// <param name="emailsIn">The jurisdiction of a reader who holds <c>admin.users</c>, who tells its users with no name apart by
+    /// what the directory lists them as; null for any other reader. Labels are never stored: a crosswalk keeps the code.</param>
     public static async Task<IReadOnlyList<InterfaceCodeList>> FillAsync(
         IReadOnlyList<InterfaceCodeList> lists, IApplicationDbContext db, IUserDirectory users, Guid agencyId, bool currentOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? emailsIn = null)
     {
         if (lists.All(l => l.Source == InterfaceCodeSource.Fixed))
             return lists;
@@ -28,7 +30,7 @@ public static class InterfaceAgencyCodes
         foreach (var list in lists)
             filled.Add(list.Source switch
             {
-                InterfaceCodeSource.AgencyUsers => list with { Codes = await UsersAsync(users, agencyId, currentOnly, cancellationToken) },
+                InterfaceCodeSource.AgencyUsers => list with { Codes = await UsersAsync(users, agencyId, currentOnly, emailsIn, cancellationToken) },
                 InterfaceCodeSource.AgencyUnits => list with { Codes = await UnitsAsync(db, agencyId, currentOnly, cancellationToken) },
                 _ => list,
             });
@@ -58,11 +60,15 @@ public static class InterfaceAgencyCodes
     }
 
     private static async Task<IReadOnlyList<InterfaceCode>> UsersAsync(
-        IUserDirectory users, Guid agencyId, bool currentOnly, CancellationToken cancellationToken) =>
+        IUserDirectory users, Guid agencyId, bool currentOnly, Guid? emailsIn, CancellationToken cancellationToken) =>
         (await users.GetAgencyUsersAsync(agencyId, cancellationToken))
             .Where(u => u.IsActive || !currentOnly)
-            // A user with no name of their own is shown as that, never by their email address.
-            .Select(u => new InterfaceCode(CodeOf(u.UserId), u.HasName ? u.DisplayName : "A user with no name"))
+            // A user with no name of their own is shown as that, by their email address only to who is shown emails, and
+            // only one of the jurisdiction whose users that reader manages.
+            .Select(u => new InterfaceCode(CodeOf(u.UserId), u.HasName || (emailsIn is { } own && u.JurisdictionId == own) ? u.DisplayName : "A user with no name"))
+            // By the name shown, so a place in the list says nothing of an email that is not.
+            .OrderBy(c => c.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Value, StringComparer.Ordinal)
             .ToList();
 
     // By the agency, whatever agency the caller works in: the worker works in none. A unit is never soft deleted or restricted.

@@ -6,23 +6,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  useController,
-  useFieldArray,
-  useForm,
-  useWatch,
-  type Control,
-  type FieldErrors,
-  type FieldPath,
-  type FieldValues,
-} from 'react-hook-form';
+import { useController, useFieldArray, useForm, useWatch, type Control, type FieldPath } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '../../components/Button';
 import { picklistQuery } from '../../api/lookups';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField } from '../../components/fields';
-import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
+import {
+  applyServerErrors,
+  ErrorSummary,
+  fieldId,
+  flatErrors,
+  Form,
+  FormTextField,
+  serverFieldKey,
+} from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
@@ -807,27 +806,6 @@ export async function afterFilingChange(queryClient: ReturnType<typeof useQueryC
 
 /** "Burglary of a habitation", from a charge's label. */
 const shortName = (label: string) => label.split(' · ')[0] ?? label;
-
-/**
- * The form's errors with those inside its lists (a charge's counts, a checklist note) brought up by their paths, so
- * the error summary lists and links them too: it lists only the errors at the top level.
- */
-export function flatErrors<T extends FieldValues>(errors: FieldErrors<T>): FieldErrors<T> {
-  const flat: Record<string, { message: string }> = {};
-  const walk = (value: unknown, path: string) => {
-    if (!value || typeof value !== 'object') return;
-    const e = value as { message?: unknown; root?: { message?: unknown } };
-    if (typeof e.message === 'string' && e.message) {
-      flat[path] = { message: e.message };
-      return;
-    }
-    if (typeof e.root?.message === 'string' && e.root.message) flat[path] = { message: e.root.message };
-    for (const [key, child] of Object.entries(value))
-      if (key !== 'root' && key !== 'ref') walk(child, `${path}.${key}`);
-  };
-  for (const [key, value] of Object.entries(errors)) walk(value, key);
-  return flat as FieldErrors<T>;
-}
 
 function UnsavedDialog({ guard }: { guard: ReturnType<typeof useUnsavedGuard> }) {
   if (guard.status !== 'blocked') return null;

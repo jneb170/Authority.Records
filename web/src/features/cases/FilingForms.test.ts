@@ -1,7 +1,8 @@
 // The filing forms' rules without the screen: what each refuses before sending (the validators they mirror), what a
 // form opens with, and the offense date the charge picker searches on.
+import { flatErrors } from '../../components/form';
 import type { CaseFiling, CaseFilings } from './api';
-import { actSchema, detailsSchema, detailsValues, flatErrors, offenseDate } from './FilingForms';
+import { actSchema, detailsSchema, detailsValues, offenseDate } from './FilingForms';
 import { caseDetail, filings } from './fixtures';
 
 const assault = { chargeId: 'c1', label: 'Assault', counts: 1, keep: true };
