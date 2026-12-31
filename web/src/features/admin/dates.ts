@@ -43,16 +43,23 @@ export function endsSoon(endsOn: string | null | undefined, today: string, notic
   return endsOn >= today && daysUntil(today, endsOn) <= noticeDays;
 }
 
-/** "ends today", "ends tomorrow", "ends in 5 days, on Jan 4, 2027": a last day in words, for the marks and the lists. */
+/** "ends today", "ends tomorrow", "ends in 5 days": a last day in words, for a mark beside the days themselves. */
 export function endingWords(endsOn: string, today: string): string {
   const days = daysUntil(today, endsOn);
   if (days === 0) return 'ends today';
   if (days === 1) return 'ends tomorrow';
-  return `ends in ${days} days, on ${formatDate(endsOn)}`;
+  return `ends in ${days} days`;
 }
 
-/** The days of something held from a day, or from the start (`startsOn` null), until a last day or for good. */
+/** The same where the day is written nowhere else: "ends in 5 days, on Jan 4, 2027". */
+export function endingOn(endsOn: string, today: string): string {
+  const words = endingWords(endsOn, today);
+  return daysUntil(today, endsOn) > 1 ? `${words}, on ${formatDate(endsOn)}` : words;
+}
+
+/** The days of something held from a day, or from the start (`startsOn` null), until a last day or for good; one day is said once. */
 export function heldDays({ startsOn, endsOn }: { startsOn: string | null; endsOn: string | null }): string {
   if (startsOn === null) return endsOn === null ? 'For good' : `Until ${formatDate(endsOn)}`;
+  if (startsOn === endsOn) return formatDate(startsOn);
   return endsOn === null ? `From ${formatDate(startsOn)}` : `${formatDate(startsOn)} to ${formatDate(endsOn)}`;
 }

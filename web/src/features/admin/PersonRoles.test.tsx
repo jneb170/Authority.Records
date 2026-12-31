@@ -171,7 +171,7 @@ describe('the roles of a person', () => {
     expect(standing).toHaveTextContent('Patrol officer');
     expect(standing).toHaveTextContent('For good, in every agency of theirs. Changed on Users.');
     expect(now).toHaveTextContent('Reserve officer');
-    expect(now).toHaveTextContent('Current · Dec 1, 2026 to Dec 15, 2026 ends in 6 days, on Dec 15, 2026');
+    expect(now).toHaveTextContent('Current · Dec 1, 2026 to Dec 15, 2026 ends in 6 days');
     // The day in the agency's zone, not in UTC.
     expect(now).toHaveTextContent('Given by Ada Admin on Nov 30, 2026.');
     expect(later).toHaveTextContent('Starts later · Jan 4, 2027 to Jan 8, 2027');
@@ -426,6 +426,8 @@ describe('what a person may do today', () => {
     const [later] = within(screen.getByRole('list', { name: 'Cases' })).getAllByRole('listitem');
     expect(later).toHaveTextContent('Not yet in effect.');
     expect(later).toHaveTextContent('To come: the whole agency, from Supervisor');
+    // How far it reaches is said once, there.
+    expect(within(screen.getByRole('list', { name: 'Cases' })).queryByText('The whole agency')).toBeNull();
     // The server's note has the day as a computer writes it; the line below has it in words.
     expect(later).not.toHaveTextContent('2027-01-04');
     expect((await axe(container)).violations).toEqual([]);

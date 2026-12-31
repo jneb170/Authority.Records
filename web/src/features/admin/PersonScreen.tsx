@@ -5,7 +5,7 @@
 // never from a list of everybody. Nobody changes their own (1.3 PR 3, D27): on one's own screen the sections are read-only, and the
 // server refuses it anyway. Dates are agency-local; "today" is the agency's (dates.ts). The server is the authority on every rule and
 // words every refusal.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CalendarX, Plus, Undo2 } from 'lucide-react';
@@ -288,16 +288,16 @@ function BadgeNumber({ person, self }: { person: Personnel; self: boolean }) {
   };
 
   return (
-    <section className={styles.section} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.panelTitle}>
+    <section className={personStyles.section} aria-labelledby={headingId}>
+      <h2 id={headingId} className={personStyles.sectionTitle}>
         Badge or ID number
       </h2>
       {self ? (
-        <p className={styles.note}>
+        <p className={personStyles.note}>
           {current ? `Yours is ${current}. ` : 'You have none yet. '}Nobody sets their own: another administrator does.
         </p>
       ) : (
-        <form onSubmit={(e) => void save(e)} className={styles.actions} aria-labelledby={headingId}>
+        <form onSubmit={(e) => void save(e)} className={personStyles.fieldRow} aria-labelledby={headingId}>
           <TextField
             label="Badge or ID number"
             help="Copied onto a report that names this person as an officer. Leave it empty to clear it."
@@ -329,12 +329,15 @@ function BadgeNumber({ person, self }: { person: Personnel; self: boolean }) {
 function UnitAssignments({ person, self }: { person: Personnel; self: boolean }) {
   const settings = useAgencySettings();
   const headingId = 'unit-assignments-heading';
+  // Focusable from script only: it takes the focus when a change takes away the button that opened its dialog.
+  const heading = (
+    <h2 id={headingId} className={personStyles.sectionTitle} tabIndex={-1}>
+      Unit assignments
+    </h2>
+  );
   return (
-    <section className={styles.section} aria-labelledby={headingId}>
-      {/* Focusable from script only: it takes the focus when a change takes away the button that opened its dialog. */}
-      <h2 id={headingId} className={styles.panelTitle} tabIndex={-1}>
-        Unit assignments
-      </h2>
+    <section className={personStyles.section} aria-labelledby={headingId}>
+      {(settings.error || !settings.data) && heading}
       {settings.error ? (
         <ProblemMessage error={settings.error} action="Could not read the agency's time zone" />
       ) : !settings.data ? (
@@ -345,6 +348,7 @@ function UnitAssignments({ person, self }: { person: Personnel; self: boolean })
           self={self}
           today={todayIn(settings.data.timeZoneId)}
           headingId={headingId}
+          heading={heading}
         />
       )}
     </section>
@@ -359,10 +363,12 @@ function AssignmentHistory({
   self,
   today,
   headingId,
+  heading,
 }: {
   person: Personnel;
   self: boolean;
   today: string;
+  heading: ReactNode;
   /** The section's heading: the focus goes there when a change takes away the button that opened its dialog. */
   headingId: string;
 }) {
@@ -410,12 +416,10 @@ function AssignmentHistory({
   const history = assignments.data ? inHistoryOrder(assignments.data) : [];
   return (
     <>
-      {self ? (
-        <p className={styles.note}>Nobody changes their own assignments: another administrator does.</p>
-      ) : (
-        <div className={styles.actions}>
+      <div className={personStyles.sectionHead}>
+        {heading}
+        {!self && (
           <Button
-            variant="primary"
             onPress={() => {
               setNotice(undefined);
               setProblem(undefined);
@@ -425,8 +429,9 @@ function AssignmentHistory({
             <Plus aria-hidden="true" />
             Add an assignment
           </Button>
-        </div>
-      )}
+        )}
+      </div>
+      {self && <p className={personStyles.note}>Nobody changes their own assignments: another administrator does.</p>}
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem && (
         <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
@@ -436,7 +441,7 @@ function AssignmentHistory({
       ) : !assignments.data ? (
         <p role="status">Loading the assignments…</p>
       ) : history.length === 0 ? (
-        <p className={styles.note}>{person.displayName} has never been assigned to a unit.</p>
+        <p className={personStyles.note}>{person.displayName} has never been assigned to a unit.</p>
       ) : (
         <ul className={styles.cards} aria-label={`Unit assignments of ${person.displayName}`}>
           {history.map((a) => {

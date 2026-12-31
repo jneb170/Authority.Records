@@ -159,15 +159,17 @@ function PermissionLine({ permission: p, access }: { permission: EffectivePermis
       {!p.inEffect && (
         <span className={styles.caution}>
           <AlertTriangle aria-hidden="true" />
-          {/* What is only to come says from when below, in the lines of the roles that bring it. */}
+          {/* What is only to come says how far and from when below, in the lines of the roles that bring it. */}
           <span>{p.notInEffect === 'not-started' ? 'Not yet in effect.' : `Not in effect. ${p.note ?? ''}`}</span>
         </span>
       )}
-      <span className={styles.rowLine}>
-        {scopeName(scope)}
-        {p.fromRoles.length > 0 && <> · from {listOf(p.fromRoles.map(source))}</>}
-        {through.length > 0 && <> · open to {listOf(through)}</>}
-      </span>
+      {p.notInEffect !== 'not-started' && (
+        <span className={styles.rowLine}>
+          {scopeName(scope)}
+          {p.fromRoles.length > 0 && <> · from {listOf(p.fromRoles.map(source))}</>}
+          {through.length > 0 && <> · open to {listOf(through)}</>}
+        </span>
+      )}
       {p.laterRoles.map((r) => (
         <span key={`${r.role} ${r.startsOn}`} className={styles.rowLine}>
           To come: {scopeName(r.scope).toLowerCase()}, from {source(r)}

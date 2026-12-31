@@ -1,6 +1,6 @@
 // The roles of the person screen in order and in words, and the last days marked as near (roadmap 1.3R, PR 7).
 import type { RoleAssignment } from './api';
-import { daysUntil, endingWords, endsSoon, heldDays } from './dates';
+import { daysUntil, endingOn, endingWords, endsSoon, heldDays } from './dates';
 import { affiliationName, lastChange, rolesInOrder } from './roleAssignment';
 
 const given = (id: string, over: Partial<RoleAssignment> = {}): RoleAssignment => ({
@@ -73,10 +73,14 @@ describe('last days', () => {
   it('are said in words', () => {
     expect(endingWords('2026-12-09', '2026-12-09')).toBe('ends today');
     expect(endingWords('2026-12-10', '2026-12-09')).toBe('ends tomorrow');
-    expect(endingWords('2027-01-04', '2026-12-28')).toBe('ends in 7 days, on Jan 4, 2027');
+    expect(endingWords('2027-01-04', '2026-12-28')).toBe('ends in 7 days');
+    // With the day where it stands nowhere else; today and tomorrow need none.
+    expect(endingOn('2027-01-04', '2026-12-28')).toBe('ends in 7 days, on Jan 4, 2027');
+    expect(endingOn('2026-12-10', '2026-12-09')).toBe('ends tomorrow');
     expect(heldDays({ startsOn: null, endsOn: null })).toBe('For good');
     expect(heldDays({ startsOn: '2026-12-09', endsOn: null })).toBe('From Dec 9, 2026');
     expect(heldDays({ startsOn: '2026-12-09', endsOn: '2027-01-04' })).toBe('Dec 9, 2026 to Jan 4, 2027');
+    expect(heldDays({ startsOn: '2026-12-09', endsOn: '2026-12-09' })).toBe('Dec 9, 2026');
   });
 });
 

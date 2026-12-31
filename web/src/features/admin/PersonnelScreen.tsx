@@ -24,7 +24,7 @@ import {
   type Personnel,
   type ReviewPerson,
 } from './api';
-import { endingWords, endsSoon, todayIn } from './dates';
+import { endingOn, endsSoon, todayIn } from './dates';
 import type { PersonnelSearch } from './personnelSearch';
 import styles from './admin.module.css';
 import personStyles from './person.module.css';
@@ -140,7 +140,7 @@ export function PersonnelScreen({ includeInactive, onlyUnsaid }: { includeInacti
       { what: 'A role', endsOn: p.roleEndsOn },
     ].flatMap(({ what, endsOn }) =>
       endsSoon(endsOn, today, settings.data?.assignmentEndingNoticeDays ?? 0)
-        ? [`${what} ${endingWords(endsOn, today)}`]
+        ? [`${what} ${endingOn(endsOn, today)}`]
         : [],
     );
   const anyEnding = people.some((p) => endings(p).length > 0);
