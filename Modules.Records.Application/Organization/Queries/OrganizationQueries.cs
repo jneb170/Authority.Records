@@ -254,9 +254,13 @@ internal static class OrganizationDtos
     /// email the lists otherwise hide, so they read "User without a name".
     /// </summary>
     public static string ShownName(AgencyUserDto user, bool managesUsers) =>
-        managesUsers || (user.HasName && !string.Equals(user.DisplayName, user.Email, StringComparison.OrdinalIgnoreCase))
-            ? user.DisplayName
-            : UserWithoutName;
+        managesUsers ? user.DisplayName : (user.HasName ? NameButNoEmail(user.DisplayName) : null) ?? UserWithoutName;
+
+    /// <summary>
+    /// A name as it is told to a reader who is not shown emails: null when it holds one. An account from before both names were
+    /// required can have an email for a name, and not always the one it signs in with now; no person's name has an @.
+    /// </summary>
+    public static string? NameButNoEmail(string? name) => name is null || name.Contains('@') ? null : name;
 
     public static OrgUnitDto ToDto(OrgUnit u) => new(
         u.Id, u.ParentId, u.Name, u.Code, u.Kind, u.TypeLabel, u.IsActive, u.AncestorsAndSelf().Count - 1, u.Version,

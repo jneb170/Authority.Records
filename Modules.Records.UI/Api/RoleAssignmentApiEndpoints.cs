@@ -62,8 +62,8 @@ public static class RoleAssignmentApiEndpoints
             })
             .WithSummary("Say whether a person is agency personnel")
             .WithDescription("Agency, NonAgency (a contractor, a vendor's technician, another agency's officer), or null to take back what was "
-                + "said. In this agency alone, and read with GET /personnel/{userId}/roles and a person's access. It gives and takes no "
-                + "access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without "
+                + "said. In this agency alone, and read with GET /personnel/{userId}/roles, a person's access, GET /personnel (with admin.org "
+                + "as well) and GET /access-review/people. It gives and takes no access. Refused (403) for yourself, and for a demo account while the demo is on. 400 for another value, or a body without "
                 + "one. 404 for a person you don't manage or who is not of this agency. Of two changes at once the later one stands; 422, refused, "
                 + "when other changes to the agency's people or roles kept it waiting too long.");
 

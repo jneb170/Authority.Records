@@ -65,7 +65,8 @@ public enum RoleAssignmentState
 
 /// <summary>A role given to somebody in the agency from <paramref name="StartsOn"/> to <paramref name="EndsOn"/>, its last day; for good when null.</summary>
 /// <param name="IsInactive">The agency retired the role, or no longer has it: it grants nothing.</param>
-/// <param name="AssignedBy">Who gave it; null for somebody with no name set, or no longer there.</param>
+/// <param name="AssignedBy">Who gave it; null for somebody with no name set, or no longer there, and to the access review for an old
+/// account whose name is an email.</param>
 /// <param name="ChangedBy">Who revoked or cancelled it, or else last set its last day nearer; null when nobody did, or as for <paramref name="AssignedBy"/>.</param>
 /// <param name="ChangedAtUtc">When they did; null when nobody did.</param>
 /// <param name="Version">What a change of it sends back.</param>

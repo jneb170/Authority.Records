@@ -160,9 +160,17 @@ public sealed class GetReviewPersonRolesHandler(ITenantProvider tenant, IUserDir
         var user = await AgencyUsers.FindAsync(users, tenant, request.UserId, cancellationToken);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         var read = await reading.ReadAsync(tenant.GetAgencyId(), account, cancellationToken);
-        // Never by an email, even to a reader who also manages users and whom the list may show one: an account whose name is
-        // its email reads "User without a name".
-        return read with { DisplayName = OrganizationDtos.ShownName(user, managesUsers: false) };
+        // Never by an email, neither them nor whoever gave or changed a role, even to a reader who also manages users and whom the
+        // list may show one: an account whose name is an email reads as one with no name.
+        return read with
+        {
+            DisplayName = OrganizationDtos.ShownName(user, managesUsers: false),
+            Assignments = [.. read.Assignments.Select(a => a with
+            {
+                AssignedBy = OrganizationDtos.NameButNoEmail(a.AssignedBy),
+                ChangedBy = OrganizationDtos.NameButNoEmail(a.ChangedBy),
+            })],
+        };
     }
 }
 

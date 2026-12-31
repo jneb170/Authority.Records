@@ -78,7 +78,8 @@ public static class UserApiEndpoints
                 + "each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on "
                 + "those you belong to and hold admin.users in: only they can be given or taken away. custodianNotice says what stops while "
                 + "nobody in your agency holds the Custodian of records role and it holds a record a court sealed; null otherwise. agencyRoles is the "
-                + "active roles of the agency you work in, its own included and under its own names: those POST /personnel/{userId}/roles gives.");
+                + "active roles of the agency you work in, its own included and under its own names: those POST /personnel/{userId}/roles gives, "
+                + "refused there (403) when one grants a permission you do not hold on every day you give it for.");
 
         users.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetManagedUserQuery(id), ct))
             .WithSummary("One user you manage")

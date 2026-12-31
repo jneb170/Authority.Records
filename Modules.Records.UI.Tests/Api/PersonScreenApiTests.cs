@@ -117,6 +117,36 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal("User without a name", reviewed.GetProperty("displayName").GetString());
         Assert.DoesNotContain(nameless.Email, reviewed.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
+        // Nor is whoever gave a role or took it back, nor anybody in a list, by a name that is one. Whoever manages users may see it.
+        var today = await host.AgencyTodayAsync(agency);
+        var giver = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using (var giving = await host.SignedInAsync(giver))
+        {
+            var given = await ApiRecords.JsonAsync(await giving.PostAsync($"/api/v1/personnel/{nameless.UserId}/roles",
+                new { role = RoleNames.Supervisor, startsOn = today, confirmRestrictedAccess = true }), HttpStatusCode.Created);
+            await ApiRecords.JsonAsync(await giving.PostAsync($"/api/v1/role-assignments/{given.GetProperty("id").GetGuid()}/revoke",
+                new { expectedVersion = given.GetProperty("version").GetInt64() }));
+        }
+        // An email that is no longer the account's is one all the same.
+        var formerEmail = $"former-{giver.Email}";
+        await host.NameUserAsync(giver.UserId, formerEmail, string.Empty);
+        foreach (var (client, url, told) in new[]
+                 {
+                     (admin, $"/api/v1/personnel/{nameless.UserId}/roles", formerEmail),
+                     (command, $"/api/v1/access-review/people/{nameless.UserId}/roles", null),
+                 })
+        {
+            var assignment = Assert.Single((await ReadAsync(client, url)).GetProperty("assignments").EnumerateArray());
+            Assert.Equal((told, told), (assignment.GetProperty("assignedBy").GetString(), assignment.GetProperty("changedBy").GetString()));
+        }
+        foreach (var (client, url) in new[] { (admin, "/api/v1/roles"), (command, "/api/v1/access-review/roles") })
+        {
+            var holders = (await ReadAsync(client, $"{url}/{RoleNames.Admin}/holders")).GetProperty("holders").EnumerateArray();
+            Assert.Equal("User without a name", NameOf(giver, holders));
+        }
+        Assert.Equal("User without a name",
+            NameOf(giver, (await ReadAsync(command, "/api/v1/access-review/people?pageSize=200")).GetProperty("items").EnumerateArray()));
+
         // Somebody with a name set is read by it where their roles are managed too.
         var named = await host.CreateUserAsync(RoleNames.Officer, agency);
         Assert.Equal("Officer Tester", (await ReadAsync(admin, $"/api/v1/personnel/{named.UserId}/roles")).GetProperty("displayName").GetString());
@@ -124,6 +154,9 @@ public sealed class PersonScreenApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var super = await ReadAsync(command, $"/api/v1/access-review/people/{jurisdictionAdmin.UserId}/roles");
         Assert.Equal(("Admin Tester", true, false),
             (super.GetProperty("displayName").GetString(), super.GetProperty("isActive").GetBoolean(), super.GetProperty("hasHomeAgency").GetBoolean()));
+
+        static string? NameOf(TestAccount person, IEnumerable<JsonElement> people) =>
+            people.Single(p => p.GetProperty("userId").GetGuid() == person.UserId).GetProperty("displayName").GetString();
     }
 
     [Fact]
