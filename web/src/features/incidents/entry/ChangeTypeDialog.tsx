@@ -19,6 +19,7 @@ import { incidentNibrsQuery, nibrsCodeListsQuery, type IncidentNibrs } from '../
 import { entryChoicesQuery, type EntryChoice } from './api';
 import { listTypes } from './chooser';
 import { answerLost } from './startRequest';
+import { WhatTheyDid } from './AssaultParts';
 import { ForceQuestion, TheftPart, openQuestionId, robberyText } from './CrimeParts';
 import { asksForce, crimeOffenses, noCrimeAnswers, type OpenQuestion } from './fills';
 import { entryPattern } from './patterns';
@@ -191,6 +192,9 @@ export function useChangeType(incident: Incident, user: CurrentUser, options: Ch
 
 const typeFieldId = 'change-type-to';
 
+/** The patterns whose offense is of a kind the officer says, where the type has not. */
+const asksKind = (pattern: string) => pattern === 'Theft' || pattern === 'Assault';
+
 function ChangeTypeForm({
   incident,
   options,
@@ -213,7 +217,7 @@ function ChangeTypeForm({
   const [draft, setDraft] = useState<DraftRead>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
   const [toId, setToId] = useState<string>();
-  const [asked, setAsked] = useState<TypeAnswers>({ kindOfTheft: '', force: '' });
+  const [asked, setAsked] = useState<TypeAnswers>({ kindOfTheft: '', whatTheyDid: '', force: '' });
   const [held, setHeld] = useState<readonly OpenQuestion[]>([]);
   const [typeError, setTypeError] = useState<string>();
   const sending = useRef(false);
@@ -243,8 +247,8 @@ function ChangeTypeForm({
   }, [ready]);
 
   const types = (choices.data?.types ?? []).filter(
-    // The type it has is on the list where it leaves the kind of theft to the officer: that is changed here too.
-    (t) => entryPattern(t.pattern) && (t.id !== incident.entryType?.id || (t.pattern === 'Theft' && !t.kind)),
+    // The type it has is on the list where it leaves the kind of theft or of assault to the officer: that is changed here too.
+    (t) => entryPattern(t.pattern) && (t.id !== incident.entryType?.id || (asksKind(t.pattern) && !t.kind)),
   );
   const to = types.find((t) => t.id === toId);
   const crime = to && entryPattern(to.pattern)?.crime;
@@ -252,7 +256,7 @@ function ChangeTypeForm({
   const from = choices.data?.types.find((t) => t.id === typeNow?.id) ?? typeNow;
   const change = to && draft ? typeChange(draft.nibrs, to, asked, from) : undefined;
   const openQuestions = (): OpenQuestion[] => {
-    if (crime !== 'Theft' || !to) return [];
+    if (!crime || !asksKind(crime) || !to) return [];
     const codes = crimeOffenses(crime, { ...noCrimeAnswers, ...asked }, { typeKind: to.kind });
     if (codes.length === 0) return [{ ask: 'kind' }];
     return asked.force === '' && asksForce(crime, codes, asked.force) ? [{ ask: 'force' }] : [];
@@ -355,7 +359,7 @@ function ChangeTypeForm({
             {to && crime === 'Theft' && (
               <TheftPart
                 answers={{ ...noCrimeAnswers, ...asked }}
-                onChange={({ kindOfTheft, force }) => setAsked({ kindOfTheft, force })}
+                onChange={({ kindOfTheft, force }) => setAsked((a) => ({ ...a, kindOfTheft, force }))}
                 ctx={{
                   typeKind: to.kind,
                   placePremiseType: undefined,
@@ -367,10 +371,17 @@ function ChangeTypeForm({
                 heldText="Answer this before the type is changed."
               />
             )}
+            {to && crime === 'Assault' && !to.kind && (
+              <WhatTheyDid
+                value={asked.whatTheyDid}
+                onChange={(whatTheyDid) => setAsked((a) => ({ ...a, whatTheyDid }))}
+                error={held.some((q) => q.ask === 'kind') ? 'Answer this before the type is changed.' : undefined}
+              />
+            )}
             {crime === 'VehicleBurglary' && asksForce(crime, [], asked.force) && (
               <ForceQuestion
                 answers={{ ...noCrimeAnswers, ...asked }}
-                onChange={({ kindOfTheft, force }) => setAsked({ kindOfTheft, force })}
+                onChange={({ kindOfTheft, force }) => setAsked((a) => ({ ...a, kindOfTheft, force }))}
               />
             )}
             {/* Here before its first content, so that is read out as well. */}
@@ -437,6 +448,12 @@ function WhatChanges({
       <Dd standIn>
         <Listed items={stays} />
         <span className={own.quiet}>People, property, the narrative and all else on the report.</span>
+        {change.itemsWithNoOffense && (
+          <span className={own.quiet}>
+            The items taken stay too, with no offense that takes them: an assault has no loss. If something was taken,
+            add that offense in the NIBRS part, or take the items off.
+          </span>
+        )}
       </Dd>
       {change.removeOffenses.length > 0 && (
         <>

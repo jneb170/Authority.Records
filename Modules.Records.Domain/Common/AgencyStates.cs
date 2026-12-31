@@ -464,6 +464,12 @@ public sealed record StateProfile(string Code)
     public FamilyViolenceLaw? FamilyViolenceLawOn(DateOnly day) => IsTexas ? FamilyViolenceLaw.TexasOn(day) : null;
 
     /// <summary>
+    /// The article that has every report of an assault say whether the suspect is in the military, family violence or not; null where no such
+    /// law is on file. Read on 27 December 2026: only the article it cites changes on 1 April 2027, not its own number.
+    /// </summary>
+    public string? AssaultReportMilitaryLaw => IsTexas ? "Code of Criminal Procedure art. 2A.202" : null;
+
+    /// <summary>
     /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
     /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
     /// </summary>

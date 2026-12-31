@@ -12,15 +12,20 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
+import { patternLabel } from '../../components/entryWords';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { toLocalInput } from '../../time/zonedTime';
+import { patternsWithPage } from '../incidents/entry/patterns';
 import { EntryTypeDialog } from './EntryTypeDialog';
 import { EntryTypeOrderDialog } from './EntryTypeOrderDialog';
 import { entryTypeCodes, entryTypesQuery, entryTypesRoot, setEntryTypeActive, type EntryType } from './api';
 import { chargeName, chargeNotes, chargeRule, factsOf, groups } from './entryTypes';
 import styles from './entryTypes.module.css';
+
+/** The patterns whose types open a page of their own, as the officer's list reads them: a page that is built is named here by itself. */
+const withPage = patternsWithPage.map((pattern) => `“${patternLabel(pattern)}”`);
 
 /** `type` is the one the dialog was opened on, as it was then: the edition it saves over must not move under what was entered. */
 type Open = { kind: 'new' | 'order' } | { kind: 'change'; type: EntryType };
@@ -234,9 +239,9 @@ export function EntryTypesScreen() {
           <>
             <StatusMessage kind="info" title="Officers start new reports from this list">
               <p>
-                A type on the pattern “Other information report” or “Vehicle burglary” opens a page of its own. A type
-                on any other pattern opens the blank report until its page comes, and what you set up here is kept for
-                it.
+                A type on the pattern {withPage.slice(0, -1).join(', ')} or {withPage.slice(-1)} opens a page of its
+                own. A type on any other pattern opens the blank report until its page comes, and what you set up here
+                is kept for it.
               </p>
             </StatusMessage>
             <p className={styles.note}>

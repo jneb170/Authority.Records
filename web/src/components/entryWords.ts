@@ -47,9 +47,9 @@ const kindWordsByPattern: Record<string, Record<string, string>> = {
   },
   Assault: {
     Threat: 'Threatened, with no weapon shown and no attack',
-    HitPushedOrGrabbed: 'Hit, pushed or grabbed',
-    ChokedOrSeriousRisk: 'Choked, or a risk of serious injury',
-    WeaponOrSeriousInjury: 'A weapon, or a serious injury',
+    HitPushedOrGrabbed: 'Hit, pushed or grabbed, with no weapon and no serious injury',
+    ChokedOrSeriousRisk: 'Choked or strangled, or did something that could have caused a serious injury',
+    WeaponOrSeriousInjury: 'Used or showed a weapon, or caused a serious injury',
   },
   Fraud: {
     FalseStory: 'A trick or false story',

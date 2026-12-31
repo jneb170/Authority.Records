@@ -152,6 +152,22 @@ it('marks each answer that was filled in, in words of their own, and no other', 
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it('marks the weapon, the injury and the relationship an assault had filled in', async () => {
+  const assault = filledIn({ answers: [...rows('o1', '13'), ...rows('v1', '33', '35')] });
+  view = {
+    ...assault,
+    offenses: assault.offenses.map((o) => ({ ...o, details: { ...o.details, weapons: [{ code: '40', automatic: false }] } })),
+    victims: assault.victims.map((v) => ({
+      ...v,
+      details: { ...v.details, injuries: ['M'], relationships: [{ offenderSequenceNumber: 0, code: 'SE' }] },
+    })),
+  };
+  show();
+  await screen.findByText(note);
+  for (const term of ['Weapon or force', 'Injury', 'Relationship'])
+    expect(fact(term)).toHaveTextContent(/filled in, check it$/);
+});
+
 it('stays open, with nothing to close it, on a draft nobody has checked, for whoever may change it', async () => {
   show();
   await screen.findByText(note);
@@ -240,6 +256,33 @@ it('puts each answer in plain words, once, in the order the part shows them', ()
   expect(filledWords(filledIn({ answers: rows('v1', '24') }), lists)).toEqual(['victim 001: 23F']);
   // An answer the officer chose is off the list, and out of the words.
   expect(filledWords(filledIn({ answers: rows('o1', '9') }), lists)).toEqual(['place Residence/Home']);
+});
+
+it('puts an assault’s weapon, injuries and relationships in plain words, and leaves out one the officer chose', () => {
+  const nibrs = filledIn({ answers: [...rows('o1', '13'), ...rows('v1', '33', '35')] });
+  const assault = (weapon: string, injuries: string[]): IncidentNibrs => ({
+    ...nibrs,
+    offenses: nibrs.offenses.map((o) => ({
+      ...o,
+      details: { ...o.details, weapons: [{ code: weapon, automatic: false }] },
+    })),
+    victims: nibrs.victims.map((v) => ({
+      ...v,
+      details: { ...v.details, injuries, relationships: [{ offenderSequenceNumber: 1, code: 'SE' }] },
+    })),
+  });
+  expect(filledWords(assault('12', ['M', 'B']), lists)).toEqual([
+    'handgun',
+    'victim 001: apparent Minor Injury and apparent Broken Bones, spouse to offender 1',
+  ]);
+  expect(filledWords(assault('99', ['N']), lists)).toEqual([
+    'no weapon or force',
+    'victim 001: no injury, spouse to offender 1',
+  ]);
+  const own = filledIn({ answers: rows('v1', '33') });
+  expect(filledWords({ ...assault('12', ['M']), filledAnswers: own.filledAnswers }, lists)).toEqual([
+    'victim 001: apparent Minor Injury',
+  ]);
 });
 
 it('says "checked by" only of whoever started the report', () => {

@@ -462,19 +462,23 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             filledAnswers = new object[]
             {
                 new { answer = "24", @ref = "vi1", value = "13B", kind = "FromEntries" }, new { answer = "35", @ref = "vi1", value = "01" + code, kind = "FromEntries" },
-                new { answer = "25", @ref = "vi1", value = "I", kind = "FromEntries" },
+                new { answer = "25", @ref = "vi1", value = "I", kind = "FromEntries" }, new { answer = "33", @ref = "vi1", value = "M", kind = "FromEntries" },
+                new { answer = "offense", @ref = "o1", value = "13B", kind = "FromEntries" }, new { answer = "7", @ref = "o1", value = "C", kind = "FromType" },
+                new { answer = "13", @ref = "o1", value = "40", kind = "FromEntries" },
             },
         };
-        object Section(string personRef, Guid role) => new
+        object Section(string personRef, Guid role, string noticeGivenAt = "2026-11-20T15:10:00") => new
         {
             answer = "Yes", childrenPresent = false, deadlyWeapon = false,
-            victims = new[] { new { personRef, roleId = role, noticeGivenAt = new { at = "2026-11-20T15:10:00" }, breathingImpeded = false, injury = "Visible" } },
+            victims = new[] { new { personRef, roleId = role, noticeGivenAt = new { at = noticeGivenAt }, breathingImpeded = false, injury = "Visible" } },
         };
 
         // The section's victim is a person of the request in a role the request gives them, and never a suspect.
         var notTheirs = await Problem.ReadAsync(await client.PostAsync(Route, Request(Section("p1", scene.Suspect))), HttpStatusCode.BadRequest);
         Assert.True(notTheirs.GetProperty("errors").TryGetProperty("FamilyViolence", out _), notTheirs.GetRawText());
         await RefusedAsync(await client.PostAsync(Route, Request(Section("p2", scene.Suspect))), "familyViolence", scene.Agency, before);
+        // An answer of the section that is refused takes the whole report with it: a notice given before the incident.
+        await RefusedAsync(await client.PostAsync(Route, Request(Section("p1", scene.Victim, "2026-11-19T08:00:00"))), "familyViolence", scene.Agency, before with { Outbox = (await RowsAsync(scene.Agency)).Outbox });
         // A relationship the report does not take is the victim's own refusal, after the number was taken and with nothing saved.
         await RefusedAsync(await client.PostAsync(Route, Request(Section("p1", scene.Victim), code: "ZZ")), "victims[0]", scene.Agency, before with { Outbox = (await RowsAsync(scene.Agency)).Outbox });
 
@@ -486,7 +490,7 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var victim = Assert.Single(incident.Victims);
         Assert.Equal((1, "01SE"), (offender.SequenceNumber, victim.Relationships));
         Assert.NotEqual(victim.NameId, offender.NameId);
-        Assert.Equal(["24", "25", "35"], incident.FilledAnswers.Select(a => a.Answer).Order(StringComparer.Ordinal));
+        Assert.Equal(["13", "24", "25", "33", "35", "7", "offense"], incident.FilledAnswers.Select(a => a.Answer).Order(StringComparer.Ordinal));
         var section = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/family-violence"), HttpStatusCode.OK);
         Assert.Equal("Yes", section.GetProperty("answer").GetString());
         var row = Assert.Single(section.GetProperty("victims").EnumerateArray());

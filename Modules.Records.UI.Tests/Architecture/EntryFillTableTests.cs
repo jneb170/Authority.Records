@@ -16,8 +16,8 @@ public sealed partial class EntryFillTableTests
 {
     private sealed record Row(string Id, string Answer, FilledAnswerKind Kind, string[] Values);
 
-    private static string Source() =>
-        File.ReadAllText(Path.Combine(SettingsTableAccessTests.RepositoryRoot(), "web", "src", "features", "incidents", "entry", "fills.ts"));
+    private static string Source(string file = "fills.ts") =>
+        File.ReadAllText(Path.Combine(SettingsTableAccessTests.RepositoryRoot(), "web", "src", "features", "incidents", "entry", file));
 
     private static List<Row> Rows() => [.. RowLine().Matches(Source()).Select(m => new Row(
         m.Groups["id"].Value,
@@ -47,8 +47,8 @@ public sealed partial class EntryFillTableTests
     [Fact]
     public void The_page_never_fills_in_what_is_always_asked()
     {
-        // Bias (8A) and a person's age, sex and race (26 to 28, 37 to 39) are never filled in (E15).
-        Assert.DoesNotContain(Rows(), r => r.Answer is "8A" or "26" or "27" or "28" or "37" or "38" or "39");
+        // Bias (8A), a person's age, sex and race (26 to 28, 37 to 39) and an assault's circumstances (31) are never filled in (E15).
+        Assert.DoesNotContain(Rows(), r => r.Answer is "8A" or "31" or "26" or "27" or "28" or "37" or "38" or "39");
     }
 
     [Fact]
@@ -107,6 +107,70 @@ public sealed partial class EntryFillTableTests
     }
 
     /// <summary>
+    /// "What did they do?" (<c>assault.ts</c>): each choice is the offense the server has for it, and every assault is completed.
+    /// </summary>
+    [Fact]
+    public void Each_kind_of_assault_is_the_offense_the_server_has_for_it()
+    {
+        var pattern = EntryPatterns.Get(EntryPatterns.Assault);
+        var kinds = KindLine().Matches(Source("assault.ts")).Select(m => (Code: m.Groups["id"].Value, Offense: m.Groups["offense"].Value));
+        Assert.Equal(pattern.Kinds.Select(k => (k.Code, Offense: k.OffenseCode)).Order(), kinds.Order());
+
+        var rows = Rows().ToDictionary(r => r.Id);
+        Assert.Equal(pattern.OffenseCodes, rows["assault-type"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["assault-kind"].Values);
+        Assert.Equal(pattern.OffenseCodes, rows["victim-assault"].Values);
+        Assert.Equal(["C"], rows["assault-completed"].Values);
+
+        // A threat takes neither a weapon nor an injury, and only an aggravated assault takes the circumstances.
+        Assert.Equal(pattern.OffenseCodes.Where(NibrsOffenseFields.UsesWeapons), ListOf("weaponAndInjuryOffenses", "assault.ts"));
+        Assert.Equal(pattern.OffenseCodes.Where(code => NibrsOffenseFields.UsesInjury([code])), ListOf("weaponAndInjuryOffenses", "assault.ts"));
+        Assert.Equal(["13A"], pattern.OffenseCodes.Where(code => NibrsOffenseFields.Circumstances([code]).Count > 0));
+    }
+
+    /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>
+    [Theory]
+    [InlineData("weapon", "99", "None")]
+    [InlineData("weapon", "40", "Personal Weapons")]
+    [InlineData("weapon", "85", "Asphyxiation")]
+    [InlineData("weapon", "20", "Knife")]
+    [InlineData("weapon", "12", "Handgun")]
+    [InlineData("weapon", "30", "Blunt")]
+    [InlineData("weapon", "35", "Motor Vehicle")]
+    [InlineData("injury", "N", "None")]
+    [InlineData("injury", "M", "Minor")]
+    [InlineData("injury", "B", "Broken")]
+    [InlineData("injury", "L", "Laceration")]
+    [InlineData("injury", "I", "Internal")]
+    [InlineData("injury", "U", "Unconscious")]
+    [InlineData("injury", "T", "Teeth")]
+    [InlineData("injury", "G", "Gunshot")]
+    [InlineData("injury", "O", "Other")]
+    [InlineData("relationship", "SE", "Was Spouse")]
+    [InlineData("relationship", "BG", "Boyfriend/Girlfriend")]
+    [InlineData("relationship", "XS", "Ex-Spouse")]
+    [InlineData("relationship", "XR", "Ex-Relationship")]
+    [InlineData("relationship", "PA", "Parent")]
+    [InlineData("relationship", "CH", "Child")]
+    [InlineData("relationship", "SB", "Sibling")]
+    [InlineData("relationship", "OF", "Other Family")]
+    [InlineData("relationship", "CO", "Cohabitant")]
+    [InlineData("relationship", "FR", "Friend")]
+    [InlineData("relationship", "NE", "Neighbor")]
+    [InlineData("relationship", "AQ", "Acquaintance")]
+    [InlineData("relationship", "ST", "Stranger")]
+    [InlineData("relationship", "RU", "Unknown")]
+    public void The_codes_an_assault_names_mean_what_the_page_says(string row, string code, string meaning)
+    {
+        var list = row switch { "weapon" => NibrsCodes.WeaponForce, "injury" => NibrsCodes.Injury, _ => NibrsCodes.Relationship };
+        Assert.Contains(code, Rows().Single(r => r.Id == row).Values);
+        Assert.Contains(meaning, list.Codes.Single(c => c.Code == code).Meaning, StringComparison.OrdinalIgnoreCase);
+        // Every injury the state has is on the page, so its question needs no second list.
+        if (row == "injury")
+            Assert.Equal(list.Codes.Select(c => c.Code).Order(StringComparer.Ordinal), Rows().Single(r => r.Id == row).Values.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
     /// The kinds of item the page offers no item of are those error 390 refuses for that offense. The page leaves structures out of
     /// "anything else" (23H) too, which the edit allows and nobody carries off.
     /// </summary>
@@ -127,8 +191,8 @@ public sealed partial class EntryFillTableTests
     }
 
     /// <summary>The quoted codes of a list the page's rules keep under this name.</summary>
-    private static IEnumerable<string> ListOf(string name) => QuotedValue()
-        .Matches(Regex.Match(Source(), $@"const {name}: readonly string\[\] = \[(?<values>[^\]]*)\]").Groups["values"].Value)
+    private static IEnumerable<string> ListOf(string name, string file = "fills.ts") => QuotedValue()
+        .Matches(Regex.Match(Source(file), $@"const {name}: readonly string\[\] = \[(?<values>[^\]]*)\]").Groups["values"].Value)
         .Select(m => m.Groups[1].Value);
 
     [GeneratedRegex(@"\{ id: '(?<id>[^']+)', offense: '(?<offense>[^']+)' \}")]

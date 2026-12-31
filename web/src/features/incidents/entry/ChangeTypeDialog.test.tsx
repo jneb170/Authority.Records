@@ -37,6 +37,7 @@ const types = [
     putsChargeOn: true,
     charges: [{ id: 'c1', name: 'Theft under $750', outsidePattern: false, nibrsCodes: ['23H'] }],
   }),
+  type('t8', 'Assault', 'Assault'),
 ];
 let nibrs: object;
 let version = 'v1';
@@ -190,7 +191,47 @@ it('lists the types that have a page, without the one the report has', async () 
     'Shoplifting',
     'Parts taken',
     'Theft with a charge',
+    'Assault',
   ]);
+});
+
+it('asks what they did for an assault, and says that the items taken are left with no offense', async () => {
+  nibrs = {
+    ...nibrs,
+    offenses: [{ id: 'o1', offenseCode: '23F', offenseName: 'Theft From Motor Vehicle' }],
+    property: { segments: [{ lossType: '7', descriptions: [{ code: '07' }] }] },
+  };
+  mount();
+  await chooseType('Assault');
+  await send();
+  await waitFor(() =>
+    expect(dialog().getByRole('radiogroup', { name: 'What did they do?' })).toHaveAccessibleDescription(
+      /Answer this before the type is changed/,
+    ),
+  );
+  expect(put).not.toHaveBeenCalled();
+  // Chosen before what they did is known, nothing is said of what changes.
+  expect(dialog().queryByText('Goes on')).not.toBeInTheDocument();
+  await user.click(dialog().getByRole('radio', { name: /^Hit, pushed or grabbed/ }));
+  expect(says('Goes on')).toHaveTextContent('13B');
+  expect(says('Stays')).toHaveTextContent(/The items taken stay too, with no offense that takes them/);
+  await send();
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1].body).toMatchObject({ removeOffenseIds: ['o1'], addOffenseCodes: ['13B'] });
+});
+
+it('corrects what they did on a draft that is an assault already, by its own type', async () => {
+  const own = { id: 't8', name: 'Assault', pattern: 'Assault' };
+  typeNow = own;
+  nibrs = {
+    ...nibrs,
+    offenses: [{ id: 'o1', offenseCode: '13B', offenseName: 'Simple Assault' }],
+  };
+  mount({ incident: { ...draft, entryType: own } as Incident });
+  await chooseType('Assault');
+  await user.click(dialog().getByRole('radio', { name: /^Choked/ }));
+  expect(says('Comes off')).toHaveTextContent('13B Simple Assault');
+  expect(says('Goes on')).toHaveTextContent('13A');
 });
 
 it('does not put back a charge the officer took off, where the report’s own type is chosen to correct the kind', async () => {

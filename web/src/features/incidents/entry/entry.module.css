@@ -310,6 +310,46 @@
   margin-top: var(--space-4);
 }
 
+/* A question that stands before the card's own fields. */
+.first {
+  margin-bottom: var(--space-4);
+}
+
+/* What an assault's page asks of what was done, each question apart from the one before it. */
+.done,
+.pairs {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pairs {
+  margin-top: var(--space-4);
+}
+
+/* The full list stands beside the answer that opened it. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+/* Short answers side by side, so nine of them take three rows and not nine. */
+.boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+
+/* What one answer says of another: beside it, and no refusal. */
+.noted {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-subtle);
+}
+
 /* The block "For the state report": one answer a line, the question quiet and the answer bold. */
 .state {
   display: grid;

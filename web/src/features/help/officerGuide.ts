@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary** and **Theft** have pages of their own too: see “Report something taken from a car” and “Report a theft”.',
+        '**Vehicle burglary**, **Theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft” and “Report an assault”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -189,6 +189,31 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'report-an-assault',
+      title: 'Report an assault',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'assault hit fight threat choked domestic family violence injury weapon hurt',
+      intro:
+        'One page holds the whole report, with the family violence section on it. It never answers that section for you.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Assault or family violence**.',
+        'Answer **Is this family violence?**',
+        'Under **Who**, add the victim, the suspect and who reported it. Answer **Do we know who did it?** and **How does the victim know them?**',
+        'Under **What they did**, choose what fits best. Then answer whether the victim was hurt and whether a weapon or force was used.',
+        'Enter when it happened, and choose the **Location**.',
+        'If it is or may be family violence, answer the **Family violence** part for each victim, the written notice first.',
+        'Check **For the state report**, and answer the question about bias.',
+        'Add what you saw and did to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'An officer assaulted on duty: add them as the victim. Then choose their kind of victim in the NIBRS part after the first save.',
+        'Photographs, an arrest and the victim’s choice of a pseudonym are added after the first save.',
+        'On a theft or a vehicle burglary, **Family violence** is under **Not on this report**.',
+      ],
+    },
+    {
       id: 'add-people',
       title: 'Add people, vehicles and property',
       topic: 'reports',
@@ -239,6 +264,7 @@ export const officerGuide: Guide = {
         'Choose **Save the family violence section**. It is saved by itself.',
       ],
       notes: [
+        'On the page of a new assault, theft or vehicle burglary you can answer it before the first save. It is saved with the report.',
         'A Texas agency asks for this section before you can submit a report that shows signs of family violence, unless it has changed that setting.',
         'The section then lists what is still owed, such as a notice or photographs.',
       ],

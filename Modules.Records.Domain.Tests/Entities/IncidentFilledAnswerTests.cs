@@ -462,6 +462,23 @@ public sealed class IncidentFilledAnswerTests
     }
 
     [Fact]
+    public void A_victims_untouched_injury_goes_and_one_the_officer_chose_stays()
+    {
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense("13B", NibrsTestIncident.Offense(), Context);
+        var victim = incident.AddVictim(NibrsTestIncident.Person(["13B"]) with { Injuries = ["M"] }, Context);
+        incident.ListFilledAnswer("33", victim.Id, "M", FromEntries, Context);
+
+        Assert.Equal(FilledAnswerFollowOutcome.Followed, incident.FollowFilledAnswer("33", victim.Id, null, Context).Outcome);
+        Assert.Empty(victim.InjuryCodes);
+        Assert.Empty(incident.FilledAnswers);
+
+        incident.UpdateVictim(victim.Id, victim.Details with { Injuries = ["B"] }, Context);
+        Assert.Equal(FilledAnswerFollowOutcome.NotListed, incident.FollowFilledAnswer("33", victim.Id, null, Context).Outcome);
+        Assert.Equal(["B"], victim.InjuryCodes);
+    }
+
+    [Fact]
     public void A_value_no_editor_would_take_is_refused_and_nothing_changes()
     {
         var r = Report();

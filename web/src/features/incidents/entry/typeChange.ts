@@ -18,8 +18,8 @@ import { entryPattern } from './patterns';
 
 export type TypeChangeResult = components['schemas']['IncidentEntryTypeChangeDto'];
 
-/** What the dialog asks where the new type leaves it open: the kind of theft, and whether it was a robbery. */
-export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'force'>;
+/** What the dialog asks where the new type leaves it open: the kind of theft or of assault, and whether a theft was a robbery. */
+export type TypeAnswers = Pick<CrimeAnswers, 'kindOfTheft' | 'whatTheyDid' | 'force'>;
 
 /** The type the report has now: all of it where the list for entry holds it, and its pattern alone where it does not. */
 export type TypeNow = Pick<EntryChoice, 'pattern'> & Partial<Pick<EntryChoice, 'putsChargeOn' | 'charges'>>;
@@ -34,6 +34,11 @@ export interface TypeChange {
   keptCharges: { id: string; name: string }[];
   /** Why the new type fills in no offense, where it is one that would. */
   why: ReturnType<typeof whyNoOffense>;
+  /**
+   * The report has stolen items and, once it is an assault, no offense that takes them: the loss goes with the theft, and the
+   * items stay on the report until somebody takes them off.
+   */
+  itemsWithNoOffense: boolean;
 }
 
 /** A property segment's type of loss 7, Stolen. */
@@ -102,14 +107,17 @@ export function typeChange(
   const goes = (o: IncidentNibrs['offenses'][number]) => untouched.has(o.id) && !codes.includes(o.offenseCode);
   const said = (o: IncidentNibrs['offenses'][number]) => ({ id: o.id, code: o.offenseCode, name: o.offenseName });
   const named = (c: IncidentNibrs['charges'][number]) => ({ id: c.chargeId, name: c.offenseName });
+  const keptOffenses = nibrs.offenses.filter((o) => !goes(o));
   return {
     removeOffenses: nibrs.offenses.filter(goes).map(said),
     removeCharges: removed.map(named),
     addCodes: codes.filter((code) => !nibrs.offenses.some((o) => o.offenseCode === code)),
     addCharge: addCharge && { id: addCharge.id, name: addCharge.name },
-    keptOffenses: nibrs.offenses.filter((o) => !goes(o)).map(said),
+    keptOffenses: keptOffenses.map(said),
     keptCharges: kept.map(named),
     why,
+    itemsWithNoOffense:
+      crime === 'Assault' && items.length > 0 && keptOffenses.every((o) => isPatternOffense(o.offenseCode, crime)),
   };
 }
 

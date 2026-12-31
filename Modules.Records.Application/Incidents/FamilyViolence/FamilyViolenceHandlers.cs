@@ -7,9 +7,11 @@ using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.FamilyViolence;
@@ -17,7 +19,7 @@ namespace Modules.Records.Application.Incidents.FamilyViolence;
 public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, ICurrentUserContext? currentUser = null, TimeProvider? clock = null)
     : IRequestHandler<GetFamilyViolenceQuery, FamilyViolenceDto?>
 {
-    private static readonly FamilyViolenceChoicesDto Choices = new(
+    internal static readonly FamilyViolenceChoicesDto Choices = new(
         Of(FamilyViolenceAnswers.All), Of(FamilyViolenceNoticeReasons.All), Of(FamilyViolenceInjuries.All), Of(FamilyViolenceHistory.All),
         Of(EmergencyOrderRequesters.All), Of(LethalityResults.All));
 
@@ -75,7 +77,25 @@ public sealed class GetFamilyViolenceHandler(IApplicationDbContext db, ICurrentU
             Choices,
             [.. FamilyViolencePoints.Of(section, facts, questions, law, nowUtc)
                 .Select(p => new FamilyViolencePointDto(p.Code, p.State, p.Text, p.Law, p.InvolvementId, Time(p.DueAtUtc)))],
-            law is null ? null : new FamilyViolenceLawDto(law.Notice, law.Report, law.FosterHome, law.Military, law.EmergencyOrder, law.Breathing));
+            FamilyViolenceLawDto.Of(law));
+    }
+}
+
+public sealed class GetFamilyViolenceForEntryHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
+    : IRequestHandler<GetFamilyViolenceForEntryQuery, FamilyViolenceForEntryDto>
+{
+    public async Task<FamilyViolenceForEntryDto> Handle(GetFamilyViolenceForEntryQuery request, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAsync(db, EntryTypeRules.AgencyOf(tenant), cancellationToken);
+        var zone = ArrestsHeld.AgencyZone(settings);
+        // The day the report is entered: one reported on another day gets the numbers of that day once it is saved.
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((clock ?? TimeProvider.System).GetUtcNow(), zone).DateTime);
+        var law = settings.State.FamilyViolenceLawOn(today);
+        var questions = FamilyViolenceSections.QuestionsOf(law, settings);
+        return new FamilyViolenceForEntryDto(
+            AgencyTimeZone.IanaId(zone), questions.ByStateLaw, questions.Lethality, GetFamilyViolenceHandler.Choices,
+            [.. NibrsCodes.Relationship.Codes.Select(c => c.Code).Where(code => FamilyViolenceCall.IsFamilyOrHousehold(code, settings.State))],
+            FamilyViolenceLawDto.Of(law), settings.State.AssaultReportMilitaryLaw);
     }
 }
 

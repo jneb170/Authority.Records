@@ -101,7 +101,37 @@ public sealed record FamilyViolencePointDto(string Code, string State, string Te
 /// <param name="Military">The notice to the military.</param>
 /// <param name="EmergencyOrder">When a magistrate must issue an order for emergency protection.</param>
 /// <param name="Breathing">Impeding breath or circulation.</param>
-public sealed record FamilyViolenceLawDto(string Notice, string Report, string FosterHome, string Military, string EmergencyOrder, string Breathing);
+public sealed record FamilyViolenceLawDto(string Notice, string Report, string FosterHome, string Military, string EmergencyOrder, string Breathing)
+{
+    internal static FamilyViolenceLawDto? Of(FamilyViolenceLaw? law) =>
+        law is null ? null : new(law.Notice, law.Report, law.FosterHome, law.Military, law.EmergencyOrder, law.Breathing);
+}
+
+/// <summary>
+/// What the family violence section asks on a report that is not saved yet (roadmap 4.13, entry by type, E15): the choices of each question,
+/// and what the agency's settings and its state's law add. It answers nothing and says of nobody whether it is owed.
+/// </summary>
+[ScopeCheckedInHandler("Names no record: it says what the agency's own section asks before there is a report.")]
+[RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Reference)]
+public sealed record GetFamilyViolenceForEntryQuery : IRequest<FamilyViolenceForEntryDto>;
+
+/// <param name="TimeZoneId">The agency's zone, which the times are typed in: send it back as the section's entry zone.</param>
+/// <param name="AsksByStateLaw">The foster home and the military are asked, because the state's law asks them.</param>
+/// <param name="AsksLethality">The agency records lethality assessments (setting FamilyViolenceLethality).</param>
+/// <param name="SignRelationships">The relationships of a victim to an offender (data element 35) that put the section to the officer, by the
+/// same rule as a saved report's <c>signaled</c>.</param>
+/// <param name="Law">The state's law beside each question, by the number it has today; null where none is on file.</param>
+/// <param name="AssaultMilitaryLaw">The state's law that has every assault report say whether the suspect is in the military, which only this
+/// section has a field for; null where none is on file.</param>
+public sealed record FamilyViolenceForEntryDto(
+    string TimeZoneId,
+    bool AsksByStateLaw,
+    bool AsksLethality,
+    FamilyViolenceChoicesDto Choices,
+    IReadOnlyList<string> SignRelationships,
+    FamilyViolenceLawDto? Law,
+    string? AssaultMilitaryLaw);
 
 /// <summary>
 /// Saves an incident's family violence section, all of it: a part left out is cleared, and no answer clears the whole section. It is part of

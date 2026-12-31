@@ -54,12 +54,28 @@ export function filledWords(nibrs: IncidentNibrs, lists: NibrsCodeLists): string
       has('14', o.id) && 'no property taken',
       has('9', o.id) && `place ${meaningOf(lists.locationType, o.details.locationType)}`,
       has('8', o.id) && 'no sign of alcohol, drugs or a computer used',
+      has('13', o.id) &&
+        (o.details.weapons ?? [])
+          .map(({ code }) => (code === '99' ? 'no weapon or force' : lower(meaningOf(lists.weaponForce, code))))
+          .join(' and '),
     ]),
     ...nibrs.victims.flatMap((v) => {
       // Each half only while it is listed itself: the other is then the officer's own answer.
       const said = [
         has('25', v.id) && lower(meaningOf(lists.victimType, v.details.victimType)),
         has('24', v.id) && (v.details.offenseCodes ?? []).join(' and '),
+        has('33', v.id) &&
+          (v.details.injuries ?? [])
+            .map((code) => (code === 'N' ? 'no injury' : lower(meaningOf(lists.injury, code))))
+            .join(' and '),
+        has('35', v.id) &&
+          (v.details.relationships ?? [])
+            .map((r) => {
+              // "Victim Was Spouse": the victim is named already.
+              const what = meaningOf(lists.relationship, r.code).replace(/^Victim Was /, '');
+              return `${lower(what)} to offender ${r.offenderSequenceNumber}`;
+            })
+            .join(' and '),
       ].filter(Boolean);
       return said.length > 0 && `victim ${v.sequenceLabel}: ${said.join(', ')}`;
     }),

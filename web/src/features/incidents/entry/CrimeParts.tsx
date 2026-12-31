@@ -35,6 +35,10 @@ import {
   type StagedItem,
   type StateAnswers,
 } from './fills';
+import { asksCircumstances, asksWeaponAndInjury, holdsAssault, notAskedOf } from './assault';
+import { whatTheyDidId } from './AssaultParts';
+import { familyViolenceQuestionId } from './ViolencePart';
+import { listed as listedWords } from './sentences';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
@@ -86,8 +90,11 @@ const usingId = 'entry-suspected-of-using';
 const kindOfTheftId = 'entry-kind-of-theft';
 const forceId = 'entry-force';
 
+/** The crimes that ask what was taken: an assault does not. */
+export type TakingCrime = Exclude<Crime, 'Assault'>;
+
 /** The pattern's one plain question for attempted or completed (data element 7). */
-export const takenQuestion: Record<Crime, string> = {
+export const takenQuestion: Record<TakingCrime, string> = {
   VehicleBurglary: 'Was anything taken?',
   Theft: 'Did they get away with anything?',
 };
@@ -163,7 +170,7 @@ export const robberyText =
   'With force or a threat this is a robbery for the state report. Choose the offense in the NIBRS part.';
 
 export interface TakenPartProps {
-  crime: Crime;
+  crime: TakingCrime;
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
   answers: CrimeAnswers;
@@ -501,8 +508,10 @@ export const biasKindId = (offenseCode: string) => `${biasQuestionId(offenseCode
 /** The question that holds the save, by the field that asks it: after a bias "Yes" that is the kind of bias. */
 export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: CrimeAnswers) => {
   switch (question.ask) {
+    case 'familyViolence':
+      return familyViolenceQuestionId;
     case 'kind':
-      return kindOfTheftId;
+      return crime === 'Assault' ? whatTheyDidId : kindOfTheftId;
     case 'force':
       return forceId;
     case 'victimType':
@@ -597,6 +606,7 @@ export function StateBlock({
   const setBias = (code: string, bias: BiasAnswer) =>
     onChange({ ...answers, bias: { ...answers.bias, [biasKey(crime, code)]: bias } });
   const why = whyNoOffense(crime, answers, ctx);
+  const kindQuestion = crime === 'Assault' ? 'What did they do?' : 'What kind of theft?';
 
   return (
     <div className={own.state}>
@@ -617,7 +627,7 @@ export function StateBlock({
                   ? ' Follows “Was it attached to the car?”.'
                   : ctx.typeKind
                     ? ' Follows from the type.'
-                    : ' Follows “What kind of theft?”.'}
+                    : ` Follows “${kindQuestion}”.`}
               </span>
             </Dd>
           </div>
@@ -627,21 +637,30 @@ export function StateBlock({
             <dt>Offense</dt>
             <Dd standIn>
               {why === 'kind' ? (
-                <span className={own.quiet}>Answer “What kind of theft?” above.</span>
+                <span className={own.quiet}>Answer “{kindQuestion}” above.</span>
               ) : (
                 <>
                   <strong>None filled in.</strong>{' '}
                   {why === 'force'
                     ? robberyText
-                    : `The charge on this report is not a ${patternName ?? 'crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
+                    : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
                 </>
               )}
-              {why !== 'kind' && answersAboutOffense(answers) && (
+              {crime !== 'Assault' && why !== 'kind' && answersAboutOffense(answers) && (
                 <span className={own.stateLine}>
                   What you answered about the offense (the kind of place, bias and the rest) is not saved while it is
                   so. It is back when {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
                 </span>
               )}
+              {/* An assault's answers about a victim go with the offense too, also before anybody has said what was done. */}
+              {crime === 'Assault' &&
+                (answersAboutOffense(answers) || holdsAssault({ ...answers, whatTheyDid: '' })) && (
+                  <span className={own.stateLine}>
+                    What you answered about the offense (how the victim knows the suspect, the injuries, the weapon and
+                    the rest) is not saved while it is so. It is saved once{' '}
+                    {why === 'kind' ? 'that question is answered' : 'the charge is taken off'}.
+                  </span>
+                )}
             </Dd>
           </div>
         )}
@@ -653,12 +672,21 @@ export function StateBlock({
                 {first?.details?.attemptedCompleted ? (
                   <>
                     <strong>{words(lists?.attemptedCompleted, first.details.attemptedCompleted)}</strong>{' '}
-                    {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+                    {crime === 'Assault' ? (
+                      <>
+                        {mark('7')}
+                        <span className={own.quiet}> Every assault is completed for the state report.</span>
+                      </>
+                    ) : (
+                      <>
+                        {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+                      </>
+                    )}
                   </>
                 ) : (
-                  <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
+                  crime !== 'Assault' && <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
                 )}
-                {open === 'attempted' && (
+                {crime !== 'Assault' && open === 'attempted' && (
                   <SelectField
                     label="Attempted or completed"
                     options={options(lists?.attemptedCompleted)}
@@ -668,7 +696,7 @@ export function StateBlock({
                 )}
               </Dd>
             </div>
-            {answers.anythingTaken === 'no' && (
+            {crime !== 'Assault' && answers.anythingTaken === 'no' && (
               <div>
                 <dt>Property</dt>
                 {isFilled('14') ? (
@@ -716,6 +744,13 @@ export function StateBlock({
                 ) : (
                   ctx.victimRefs.map((ref) => {
                     const name = victimLabels.get(ref) ?? 'A person';
+                    if (crime === 'Assault' && ctx.organizationRefs?.includes(ref))
+                      return (
+                        <span key={ref} className={own.stateLine}>
+                          <strong>{name}</strong>:{' '}
+                          <span className={own.quiet}>left out, since only a person is the victim of an assault.</span>
+                        </span>
+                      );
                     if (!ctx.organizationRefs?.includes(ref))
                       return (
                         <span key={ref} className={own.stateLine}>
@@ -742,9 +777,24 @@ export function StateBlock({
                     );
                   })
                 )}
+                {crime === 'Assault' && ctx.victimRefs.length > 0 && (
+                  <span className={`${own.quiet} ${own.stateLine}`}>
+                    An officer assaulted on duty is a kind of victim of its own: choose it in the report’s NIBRS part
+                    once it is saved.
+                  </span>
+                )}
               </Dd>
             </div>
           </>
+        )}
+        {crime === 'Assault' && first && (
+          <AssaultLines
+            state={state}
+            lists={lists}
+            victimLabels={victimLabels}
+            notAsked={notAskedOf(answers, offenseCodes, ctx.victimRefs)}
+            isFilled={(answer, ref) => state.filled.some((f) => f.answer === answer && f.ref === ref)}
+          />
         )}
         <div>
           <dt>Offender</dt>
@@ -875,5 +925,141 @@ export function StateBlock({
         );
       })}
     </div>
+  );
+}
+
+type Victim = StateAnswers['victims'][number];
+
+/** What an assault's own answers are for the state report: the weapon or force, and each victim's injury and relationships. */
+function AssaultLines({
+  state,
+  lists,
+  victimLabels,
+  notAsked,
+  isFilled,
+}: Pick<StateBlockProps, 'state' | 'lists' | 'victimLabels'> & {
+  /** What was answered that this assault does not ask (`notAskedOf`). */
+  notAsked: readonly string[];
+  isFilled: (answer: string, ref: string | null | undefined) => boolean;
+}) {
+  const offenseCodes = state.offenses.map((o) => o.offenseCode);
+  const mark = (answer: string, ref: string | null | undefined) =>
+    isFilled(answer, ref) ? (
+      <span className={own.filled}>filled in, check it</span>
+    ) : (
+      <span className={own.quiet}>your answer</span>
+    );
+  const said = (list: NibrsCodeList | undefined, codes: readonly string[]) =>
+    codes.map((code) => words(list, code)).join(', ');
+  /** The suspects in the order of the page, which is the number the save gives each. */
+  const numberOf = (ref: string | null | undefined) => state.offenders.findIndex((o) => o.ref === ref) + 1;
+  const others = (v: Victim) => state.offenders.filter((o) => o.personRef !== v.personRef);
+  /** One line for each victim, by name where there are several. */
+  const each = (
+    what: string,
+    answer: string,
+    codesOf: (v: Victim) => string,
+    asks: (v: Victim) => string,
+    left: (v: Victim) => string = () => '',
+  ) => (
+    <div>
+      <dt>{what}</dt>
+      <Dd>
+        {state.victims.map((v) => {
+          const text = codesOf(v);
+          const name = victimLabels.get(v.personRef ?? '') ?? 'A person';
+          return (
+            <span key={v.ref} className={own.stateLine}>
+              {state.victims.length > 1 && <span className={own.quiet}>{name}: </span>}
+              {text ? (
+                <>
+                  <strong>{text}</strong> {mark(answer, v.ref)}
+                  {left(v) && <span className={own.quiet}> {left(v)}</span>}
+                </>
+              ) : (
+                <span className={own.quiet}>{asks(v)}</span>
+              )}
+            </span>
+          );
+        })}
+      </Dd>
+    </div>
+  );
+  return (
+    <>
+      {asksWeaponAndInjury(offenseCodes) && (
+        <>
+          {state.offenses.map((o) => (
+            <div key={o.ref}>
+              <dt>Weapon or force</dt>
+              <Dd>
+                {(o.details.weapons ?? []).length > 0 ? (
+                  <>
+                    <strong>
+                      {said(
+                        lists?.weaponForce,
+                        (o.details.weapons ?? []).map((w) => w.code),
+                      )}
+                    </strong>{' '}
+                    {mark('13', o.ref)}
+                  </>
+                ) : (
+                  <span className={own.quiet}>Answer “Was a weapon or force used?” above.</span>
+                )}
+              </Dd>
+            </div>
+          ))}
+          {state.victims.length > 0 &&
+            each(
+              'Injury',
+              '33',
+              (v) => said(lists?.injury, v.details?.injuries ?? []),
+              () => 'Answer whether they were hurt, above.',
+            )}
+        </>
+      )}
+      {asksCircumstances(offenseCodes) &&
+        state.victims.length > 0 &&
+        each(
+          'Circumstances',
+          '31',
+          (v) => said(lists?.circumstances, v.details?.circumstances ?? []),
+          () => 'Answer “What led to it?” above.',
+        )}
+      {state.victims.length > 0 &&
+        state.offenders.length > 0 &&
+        each(
+          'Relationship',
+          '35',
+          (v) =>
+            (v.relationships ?? [])
+              .map((r) => {
+                const which = state.offenders.length > 1 ? `, to suspect ${numberOf(r.offenderRef)}` : '';
+                return `${words(lists?.relationship, r.code)}${which}`;
+              })
+              .join('; '),
+          (v) =>
+            others(v).length === 0
+              ? 'They are both victim and suspect: say so in the report’s NIBRS part once it is saved.'
+              : 'Answer how the victim knows them, under Who.',
+          (v) => {
+            const open = others(v).filter((o) => !(v.relationships ?? []).some((r) => r.offenderRef === o.ref));
+            return open.length === 0
+              ? ''
+              : `Not answered yet for ${open.map((o) => `suspect ${numberOf(o.ref)}`).join(' and ')}.`;
+          },
+        )}
+      {notAsked.length > 0 && (
+        <div>
+          <dt>Not saved</dt>
+          <Dd standIn>
+            <span className={own.quiet}>
+              Your answers about {listedWords(notAsked)}: the state report does not ask them of this offense. They are
+              kept on this page.
+            </span>
+          </Dd>
+        </div>
+      )}
+    </>
   );
 }

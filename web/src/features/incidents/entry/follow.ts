@@ -18,6 +18,9 @@ export interface PlaceOfReport {
   kindsBefore?: readonly string[] | undefined;
 }
 
+/** What an offense asks (`GET /nibrs/code-lists`), as far as a rule here reads it. */
+export type OffenseRules = readonly Pick<NibrsCodeLists['offenses'][number], 'code' | 'usesInjury'>[];
+
 /** A property segment's type of loss 7, Stolen: items somebody took. */
 const stolenLoss = '7';
 
@@ -34,8 +37,15 @@ const same = (one: string | null, other: string | null) =>
   one === other ||
   (one !== null && other !== null && one.split(',').sort().join(',') === other.split(',').sort().join(','));
 
-/** The untouched filled-in answers of a draft that no longer say what the report does, each with what it should be. */
-export function answersToFollow(nibrs: IncidentNibrs, place: PlaceOfReport): AnswerToFollow[] {
+/**
+ * The untouched filled-in answers of a draft that no longer say what the report does, each with what it should be. `rules`:
+ * read where an injury is listed; without them it stays.
+ */
+export function answersToFollow(
+  nibrs: IncidentNibrs,
+  place: PlaceOfReport,
+  rules: OffenseRules = [],
+): AnswerToFollow[] {
   const listed = nibrs.filledAnswers?.answers ?? [];
   const taken = itemsTaken(nibrs);
   const patternCodes = nibrs.offenses.map((o) => o.offenseCode).filter(ofOneCar);
@@ -77,6 +87,13 @@ export function answersToFollow(nibrs: IncidentNibrs, place: PlaceOfReport): Ans
         follow(answer, entryId, now.join(','), [...now, ...missing].join(','));
       }
     }
+    if (victim && entryId && answer === '33') {
+      // The injury goes with the victim's last offense that asks it. While they are connected to none it stays: the offense
+      // may be on its way, a robbery for the officer to choose among them.
+      const connected = victim.details.offenseCodes ?? [];
+      if (connected.length > 0 && connected.every((code) => rules.find((r) => r.code === code)?.usesInjury === false))
+        follow(answer, entryId, (victim.details.injuries ?? []).join(',') || null, null);
+    }
   }
   return wanted;
 }
@@ -106,6 +123,8 @@ export function followedText(
           const victim = before.victims.find((v) => v.id === a.entryId);
           return `victim ${victim?.sequenceLabel ?? ''} is now connected to ${(a.value ?? '').split(',').join(' and ')}`;
         }
+        case '33':
+          return `the injury of victim ${before.victims.find((v) => v.id === a.entryId)?.sequenceLabel ?? ''} is no longer answered, since no offense they are connected to asks it`;
         case '2A':
           return 'cargo theft is no longer answered, since no offense asks it';
         default:

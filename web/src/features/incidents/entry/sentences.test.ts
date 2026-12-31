@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assaultSentences,
   itemWords,
   theftSentences,
   totalLoss,
@@ -13,6 +14,7 @@ const laptop = { kind: 'Computer Hardware/Software', make: 'Dell', model: 'Latit
 const bag = { kind: 'Purses/Handbags/Wallets', make: '', model: '', color: '', value: '50' };
 const entries = (with_: Partial<SentenceEntries> = {}): SentenceEntries => ({
   reportedBy: { label: 'Ana Rivera' },
+  victims: [],
   suspects: [],
   place: { line: '100 Main St, Plano' },
   from: '12/23/2026 at 22:00',
@@ -191,5 +193,60 @@ describe('a time in a sentence', () => {
     expect(writtenTime('2026-12-23T22:05', '12h')).toBe('12/23/2026 at 10:05 PM');
     expect(writtenTime('2026-12-23T00:05', '12h')).toBe('12/23/2026 at 12:05 AM');
     expect(writtenTime('', '12h')).toBe('');
+  });
+});
+
+describe('the sentences of an assault', () => {
+  const victims = [{ label: 'Ana Rivera' }];
+  const suspects = [{ label: 'Joe Doe' }];
+  const known = { victims, suspects, whoDidIt: 'known' as const, to: '' };
+  const first = 'Ana Rivera reported an assault at 100 Main St, Plano on 12/23/2026 at 22:00.';
+
+  it('says that one was reported and who was named, and nothing of what was taken on another type', () => {
+    expect(assaultSentences(entries(known))).toEqual([
+      first,
+      'Ana Rivera was named as the victim and Joe Doe as the suspect.',
+    ]);
+    expect(assaultSentences(entries({ ...known, items: [laptop, bag] })).join(' ')).not.toMatch(/loss|taken/);
+  });
+  it('writes "between" with both times, and has no speaker with nobody in that role', () => {
+    expect(assaultSentences(entries({ reportedBy: undefined }))).toEqual([
+      'An assault at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30 was reported.',
+    ]);
+  });
+  it.each([
+    ['the place', { place: undefined }],
+    ['when it happened', { from: '' }],
+  ])('writes no first sentence without %s', (_, missing) => {
+    expect(assaultSentences(entries({ ...known, ...missing }))).toEqual([
+      'Ana Rivera was named as the victim and Joe Doe as the suspect.',
+    ]);
+  });
+  it('names nobody as the victim until both are entered', () => {
+    expect(assaultSentences(entries({ ...known, victims: [] }))).toEqual([first, 'Joe Doe was named as the suspect.']);
+    expect(assaultSentences(entries({ ...known, suspects: [], whoDidIt: 'nobody' }))).toEqual([
+      first,
+      'No suspect was seen.',
+    ]);
+    const seen = { ...known, suspects: [{ label: 'x', unidentified: true }], whoDidIt: 'seen' as const };
+    expect(assaultSentences(entries(seen))[1]).toBe('A person who was not identified was seen.');
+  });
+  it('names several of each', () => {
+    const two = { victims: [...victims, { label: 'Sam Roe' }], suspects: [...suspects, { label: 'Kim Fox' }] };
+    expect(assaultSentences(entries({ ...known, ...two }))[1]).toBe(
+      'Ana Rivera and Sam Roe were named as the victims and Joe Doe and Kim Fox as the suspects.',
+    );
+  });
+  it('writes somebody withheld by the role they hold, whatever their label', () => {
+    const withheld = [{ label: 'Secret Name', withheld: true }];
+    const second = (over: Partial<SentenceEntries>) => assaultSentences(entries({ ...known, ...over }))[1];
+    expect(second({ victims: withheld })).toBe('A victim was named, and Joe Doe was named as the suspect.');
+    expect(second({ suspects: withheld })).toBe('Ana Rivera was named as the victim, and a suspect was named.');
+    // Two are never said as one.
+    const two = [...withheld, { label: 'Other Name' }];
+    expect(second({ victims: two })).toBe('Victims were named, and Joe Doe was named as the suspect.');
+    expect(second({ suspects: two })).toBe('Ana Rivera was named as the victim, and suspects were named.');
+    expect(second({ victims: two, suspects: two })).toBe('Victims and suspects were named.');
+    expect(second({ victims: withheld, suspects: withheld })).toBe('A victim and a suspect were named.');
   });
 });

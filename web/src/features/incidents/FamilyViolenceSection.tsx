@@ -13,31 +13,30 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { ChoiceField, yesNo, yesNoText } from '../../components/ChoiceField';
+import { yesNo, yesNoText } from '../../components/ChoiceField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { DateTimeField } from '../../components/DateTimeField';
-import { CheckboxField, SelectField } from '../../components/fields';
+import { CheckboxField } from '../../components/fields';
 import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useContainHotkeys } from '../../layout/containHotkeys';
-import { asksWhich, happenedTwice, whichTimeOptions, type WhichTime } from '../../time/enteredTime';
 import { useNow } from '../../time/useNow';
 import { formatWallClock } from '../../time/wallClock';
 import { incidentKeys, type Incident } from './api';
+import { FamilyViolenceAnswer, FamilyViolenceFields } from './FamilyViolenceFields';
 import {
   asksStateLaw,
   checkSection,
   choiceLabel,
   clearRequest,
   errorLabels,
+  errorsLeft,
   familyViolenceFormId as formId,
   familyViolenceHeadingId as headingId,
   familyViolenceQuery,
   isConcern,
   isInjury,
-  lethalityChoices,
   noTakesAway,
   personLabel,
   pointLabel,
@@ -46,34 +45,20 @@ import {
   saveFamilyViolence,
   saysMore,
   sectionLabels,
-  shownFields,
   stillOnReport,
   toRequest,
   typedFrom,
-  victimKey,
   victimLabels,
-  victimOf,
-  whichKey,
-  withAnswer,
-  withListed,
-  withVictim,
   type FamilyViolence,
   type RecordedTime,
   type SaveFamilyViolence,
-  type SectionField,
   type TypedSection,
-  type TypedTime,
-  type TypedVictim,
 } from './familyViolence';
 import { incidentPersonsQuery, personName } from './people';
 import { nibrsKey } from './nibrs/api';
 import cards from './incidents.module.css';
 import styles from './familyViolence.module.css';
 import { Dd } from '../../components/Value';
-
-const optionsOf = (choices: readonly { code: string; label: string }[]) =>
-  choices.map((c) => ({ id: c.code, label: c.label }));
-const notRecorded = { id: '', label: 'Not recorded' };
 
 export interface FamilyViolenceSectionProps {
   incident: Incident;
@@ -384,7 +369,6 @@ function SectionForm({
   // Times the server asked "which one?" for, where this page had read that the agency does not ask.
   const [askTwice, setAskTwice] = useState<string[]>([]);
   const zone = base.timeZoneId;
-  const law = base.law;
   const concerns = isConcern(typed.answer);
   const changed = saysMore(base, typed);
 
@@ -405,16 +389,9 @@ function SectionForm({
   const change = (next: (t: TypedSection) => TypedSection, ...keys: string[]) => {
     onActivity();
     setTyped(next);
-    // An error goes when its field is answered anew, or leaves the screen with the answer that asked for it.
-    const before = shownFields(typed);
-    const after = shownFields(next(typed));
-    const gone = (key: string) => keys.includes(key) || (before.has(key) && !after.has(key));
-    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !gone(key))));
+    setErrors((e) => errorsLeft(e, typed, next(typed), keys));
   };
-  const set = <K extends SectionField & keyof TypedSection>(field: K, value: TypedSection[K]) =>
-    change((t) => ({ ...t, [field]: value }), field, whichKey(field));
-  const setVictim = <K extends keyof TypedVictim>(id: string, field: K, value: TypedVictim[K]) =>
-    change((t) => withVictim(t, id, { [field]: value }), victimKey(id, field), whichKey(victimKey(id, field)));
+  const fields = { formId, record: base, typed, errors, onChange: change, isReadOnly: conflict };
 
   const send = async (body: SaveFamilyViolence, message: string) => {
     if (sendingRef.current || conflict || !canWrite) return;
@@ -482,145 +459,6 @@ function SectionForm({
     focusWhenPresent(() => document.getElementById(fieldId(formId, 'answer')));
   };
 
-  const timeField = (key: string, label: string, help: string, value: TypedTime, onChange: (t: TypedTime) => void) => (
-    <div className={styles.time}>
-      <DateTimeField
-        id={fieldId(formId, key)}
-        label={label}
-        help={help}
-        value={value.value}
-        // The answer for a time that happened twice belongs to the time it was given for, never to another.
-        onChange={(next) => onChange({ value: next })}
-        timeZone={zone}
-        error={errors[key]}
-        isReadOnly={conflict}
-      />
-      {(asksWhich(settings) || askTwice.includes(key)) && happenedTwice(value.value, zone) && (
-        <SelectField
-          id={fieldId(formId, whichKey(key))}
-          label={`${label}: this time happened twice. Which one?`}
-          isRequired
-          placeholder="Choose"
-          options={whichTimeOptions}
-          selectedKey={value.which ?? ''}
-          onSelectionChange={(which) => onChange({ ...value, which: which as WhichTime })}
-          error={errors[whichKey(key)]}
-          isDisabled={conflict}
-        />
-      )}
-    </div>
-  );
-  const question = (
-    field: 'childrenPresent' | 'deadlyWeapon' | 'fosterHome' | 'suspectMilitary',
-    help?: string | null,
-  ) => (
-    <ChoiceField
-      id={fieldId(formId, field)}
-      label={sectionLabels[field]}
-      help={help ?? undefined}
-      options={yesNo}
-      value={typed[field]}
-      onChange={(value) => set(field, value)}
-      isReadOnly={conflict}
-      error={errors[field]}
-    />
-  );
-
-  const victimFields = (id: string, label: string) => {
-    const v = victimOf(typed, id);
-    const key = (field: keyof typeof victimLabels) => victimKey(id, field);
-    return (
-      <div role="group" aria-label={label} className={`${styles.stack} ${styles.victimFields}`}>
-        <div className={styles.fields}>
-          <ChoiceField
-            id={fieldId(formId, key('notice'))}
-            label={victimLabels.notice}
-            help={
-              law
-                ? cited('Every adult victim gets the written notice, whatever you then find.', law.notice)
-                : 'The written notice of a victim’s rights, where your agency gives one.'
-            }
-            options={yesNo}
-            value={v.notice}
-            onChange={(value) => setVictim(id, 'notice', value)}
-            isReadOnly={conflict}
-          />
-          {v.notice === 'yes' &&
-            timeField(
-              key('noticeGivenAt'),
-              victimLabels.noticeGivenAt,
-              'When this victim was handed the notice.',
-              v.noticeGivenAt,
-              (value) => setVictim(id, 'noticeGivenAt', value),
-            )}
-          {v.notice === 'no' && (
-            <SelectField
-              id={fieldId(formId, key('noticeNotGiven'))}
-              label={victimLabels.noticeNotGiven}
-              isRequired
-              placeholder="Choose"
-              options={optionsOf(base.choices.noticeReasons)}
-              selectedKey={v.noticeNotGiven}
-              onSelectionChange={(value) => setVictim(id, 'noticeNotGiven', value)}
-              error={errors[key('noticeNotGiven')]}
-              isDisabled={conflict}
-            />
-          )}
-        </div>
-        {concerns && (
-          <div className={styles.fields}>
-            <SelectField
-              id={fieldId(formId, key('injury'))}
-              label={victimLabels.injury}
-              help="What you saw, or were told."
-              options={[notRecorded, ...optionsOf(base.choices.injuries)]}
-              selectedKey={v.injury}
-              onSelectionChange={(value) => setVictim(id, 'injury', value)}
-              error={errors[key('injury')]}
-              isDisabled={conflict}
-            />
-            {isInjury(v.injury) && (
-              <ChoiceField
-                id={fieldId(formId, key('injuriesPhotographed'))}
-                label={victimLabels.injuriesPhotographed}
-                options={yesNo}
-                value={v.injuriesPhotographed}
-                onChange={(value) => setVictim(id, 'injuriesPhotographed', value)}
-                isReadOnly={conflict}
-                error={errors[key('injuriesPhotographed')]}
-              />
-            )}
-            <ChoiceField
-              id={fieldId(formId, key('breathingImpeded'))}
-              label={victimLabels.breathingImpeded}
-              help={cited(
-                'Pressure on the throat or neck, or the nose or mouth covered. Ask: there is often no mark.',
-                law?.breathing,
-              )}
-              options={yesNo}
-              value={v.breathingImpeded}
-              onChange={(value) => setVictim(id, 'breathingImpeded', value)}
-              isReadOnly={conflict}
-              error={errors[key('breathingImpeded')]}
-            />
-            {lethalityChoices(base, id).length > 0 && (
-              <SelectField
-                id={fieldId(formId, key('lethality'))}
-                label={victimLabels.lethality}
-                options={[notRecorded, ...optionsOf(lethalityChoices(base, id))]}
-                selectedKey={v.lethality}
-                onSelectionChange={(value) => setVictim(id, 'lethality', value)}
-                error={errors[key('lethality')]}
-                isDisabled={conflict}
-              />
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const people = base.people;
   const leftOver = !asksStateLaw(base) && (begun.fosterHome !== null || begun.suspectMilitary !== null);
   return (
     <div ref={section}>
@@ -651,24 +489,7 @@ function SectionForm({
           other={other}
           submitCount={failed}
         />
-        <ChoiceField
-          id={fieldId(formId, 'answer')}
-          label={sectionLabels.answer}
-          isRequired
-          help={
-            law
-              ? cited(
-                  'Family, household and dating violence all count. The report is written whether or not anyone is arrested.',
-                  law.report,
-                )
-              : 'Family, household and dating violence all count.'
-          }
-          options={optionsOf(base.choices.answers)}
-          value={typed.answer}
-          onChange={(answer) => change((t) => withAnswer(base, t, answer), 'answer')}
-          isReadOnly={conflict}
-          error={errors.answer}
-        />
+        <FamilyViolenceAnswer {...fields} isRequired />
         {noTakesAway(typed) && !conflict && (
           <StatusMessage kind="warning">
             Saving clears everything here but the written notice: that is all a &ldquo;no&rdquo; keeps.
@@ -676,103 +497,13 @@ function SectionForm({
         )}
         {typed.answer && (
           <>
-            <div
-              role="group"
-              aria-labelledby={`${formId}-victims-title`}
-              id={fieldId(formId, 'victims')}
-              tabIndex={-1}
-              className={styles.victims}
-            >
-              <h3 id={`${formId}-victims-title`} className={styles.subTitle}>
-                {concerns ? 'Who are the victims?' : 'Was anyone given the written notice?'}
-              </h3>
-              <p className={styles.muted}>
-                {concerns
-                  ? 'List each one. A person who is not here is added to the report under People first.'
-                  : 'List a person only to record their notice. One with no answer about it is not kept.'}
-              </p>
-              {errors.victims && <p className={styles.error}>{errors.victims}</p>}
-              {people.length === 0 && (
-                <p>Nobody on the report can be listed yet. A suspect or an arrestee is not listed as a victim.</p>
-              )}
-              {people.map((person) => {
-                const label = personLabel(person, names);
-                const id = person.involvementId;
-                const listed = typed.listed.includes(id);
-                return (
-                  <div key={id} className={styles.victim}>
-                    <CheckboxField
-                      id={fieldId(formId, victimKey(id, 'involvementId'))}
-                      label={label}
-                      isSelected={listed}
-                      onChange={(on) => change((t) => withListed(base, t, id, on), victimKey(id, 'involvementId'))}
-                      isDisabled={conflict}
-                      {...(errors[victimKey(id, 'involvementId')]
-                        ? { error: errors[victimKey(id, 'involvementId')] as string }
-                        : {})}
-                    />
-                    {listed && victimFields(id, label)}
-                  </div>
-                );
-              })}
-            </div>
-            {concerns && (
-              <div role="group" aria-label="The call" className={styles.fields}>
-                {question('childrenPresent', 'Whether a child was there, or saw or heard it.')}
-                {question(
-                  'deadlyWeapon',
-                  law && cited('It makes a magistrate’s order for emergency protection mandatory.', law.emergencyOrder),
-                )}
-                <ChoiceField
-                  id={fieldId(formId, 'earlierViolence')}
-                  label={sectionLabels.earlierViolence}
-                  help="What you were told or found. It does not mean a conviction."
-                  options={optionsOf(base.choices.earlierViolence)}
-                  value={typed.earlierViolence}
-                  onChange={(value) => set('earlierViolence', value)}
-                  isReadOnly={conflict}
-                  error={errors.earlierViolence}
-                />
-                <SelectField
-                  id={fieldId(formId, 'orderRequestedBy')}
-                  label={sectionLabels.orderRequestedBy}
-                  help="Who asked the magistrate for it, after an arrest."
-                  options={[notRecorded, ...optionsOf(base.choices.orderRequesters)]}
-                  selectedKey={typed.orderRequestedBy}
-                  onSelectionChange={(value) => set('orderRequestedBy', value)}
-                  error={errors.orderRequestedBy}
-                  isDisabled={conflict}
-                />
-              </div>
-            )}
-            {concerns && asksStateLaw(base) && (
-              <div role="group" aria-label="Notices the law asks for" className={styles.fields}>
-                {question('fosterHome', cited('Family and Protective Services has to be told.', law?.fosterHome))}
-                {typed.fosterHome === 'yes' &&
-                  timeField(
-                    'fosterHomeReportedAt',
-                    sectionLabels.fosterHomeReportedAt,
-                    'When the department was told.',
-                    typed.fosterHomeReportedAt,
-                    (value) => set('fosterHomeReportedAt', value),
-                  )}
-                {question(
-                  'suspectMilitary',
-                  cited(
-                    'On active duty, or in the state’s military forces. Their service is sent a written notice.',
-                    law?.military,
-                  ),
-                )}
-                {typed.suspectMilitary === 'yes' &&
-                  timeField(
-                    'militaryNoticeAt',
-                    sectionLabels.militaryNoticeAt,
-                    'When the notice was sent to the staff judge advocate or the provost marshal.',
-                    typed.militaryNoticeAt,
-                    (value) => set('militaryNoticeAt', value),
-                  )}
-              </div>
-            )}
+            <FamilyViolenceFields
+              {...fields}
+              names={names}
+              settings={settings}
+              askTwice={askTwice}
+              peoplePart="People"
+            />
             {concerns && leftOver && (
               <CheckboxField
                 id={fieldId(formId, 'fosterHome')}
@@ -844,6 +575,3 @@ function SectionForm({
     </div>
   );
 }
-
-/** A sentence of help with the law it rests on, where the agency's state has one on file. */
-const cited = (text: string, law: string | undefined) => (law ? `${text} ${law}.` : text);
