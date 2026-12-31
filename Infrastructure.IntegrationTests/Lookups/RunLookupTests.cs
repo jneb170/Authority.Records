@@ -302,6 +302,32 @@ public sealed class RunLookupTests : LookupHarness
     }
 
     [Fact]
+    public async Task A_second_press_between_the_two_saves_is_told_the_lookup_is_under_way()
+    {
+        await SetUpAsync();
+        var command = Ask();
+
+        // The second arrives once the first's row is in the log and before that row says it was handed over: only the place the first holds says that it is on its way.
+        RunLookupResult? second = null;
+        Saves.Meanwhile = async db =>
+        {
+            if (!db.ChangeTracker.Entries<Lookup>().Any(e => e.State == EntityState.Modified))
+                return;
+            Saves.Meanwhile = null;
+            Task<RunLookupResult> other;
+            using (ExecutionContext.SuppressFlow())
+                other = Task.Run(() => Send(command));
+            second = await other;
+        };
+        var first = await Send(command);
+
+        Assert.Equal((command.Id, command.Id), (first.Id, second!.Id));
+        await UntilAsync(() => Switch.Asked.Count > 0, "the switch was asked");
+        Assert.Single(Switch.Asked);
+        Assert.NotNull((await RowAsync(command.Id)).HandedOverAtUtc);
+    }
+
+    [Fact]
     public async Task Only_a_person_in_a_session_asks()
     {
         await SetUpAsync();
