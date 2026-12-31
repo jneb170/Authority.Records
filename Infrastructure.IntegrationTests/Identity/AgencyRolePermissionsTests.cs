@@ -89,7 +89,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
 
-        Assert.Equal(14, RoleNames.Agency.Count);
+        Assert.Equal(15, RoleNames.Agency.Count);
         foreach (var role in RoleNames.Agency)
         {
             Assert.True(roles.For(agency, role).SetEquals(RolePermissions.For(role)), role);

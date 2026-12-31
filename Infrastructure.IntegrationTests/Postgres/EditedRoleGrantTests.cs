@@ -53,10 +53,12 @@ public sealed class EditedRoleGrantTests
         // contact permissions, roadmap 1.17 PR 2: the start-up step EditedRoleFieldContactGrant gives them; admin.geofile,
         // roadmap 1.12 PR 5a: the start-up step EditedAdminGeofileGrant gives it to edited Admin roles), or one
         // added after the defaults were frozen as roles became editable (RolePermissions.AsOfRoleEditor), which an edited role
-        // is shown as pending with no data step (1.3R, R9): incident.correct-number, the owner's ruling of 14 December 2026.
-        Assert.DoesNotContain(Permissions.IncidentCorrectNumber, RolePermissions.AsOfRoleEditor(RoleNames.Admin));
+        // is shown as pending with no data step (1.3R, R9): incident.correct-number, the owner's ruling of 14 December 2026, and the
+        // retention permissions, roadmap 1.20R PR 2.
+        string[] pending = [Permissions.IncidentCorrectNumber, Permissions.RetentionRead, Permissions.RetentionHold, Permissions.RetentionWrite];
+        Assert.All(pending, p => Assert.DoesNotContain(p, RolePermissions.AsOfRoleEditor(RoleNames.Admin)));
         Assert.Empty(admin.Except(AdminWhenEditable).Except(EditedRoleGrant.AdminPermissions)
-            .Except([ArrestReviewData.Permission, Permissions.RecordsRoute, Permissions.AuditManage, Permissions.IncidentCorrectNumber])
+            .Except([ArrestReviewData.Permission, Permissions.RecordsRoute, Permissions.AuditManage, .. pending])
             .Except(Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission))
             .Except(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission))
             .Except(Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission))
