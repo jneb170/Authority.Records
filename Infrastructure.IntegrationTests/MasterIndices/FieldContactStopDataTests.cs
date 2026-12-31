@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -82,7 +83,7 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
     // ---- The answers on a stop ----
 
     [Fact]
-    public async Task A_stops_answers_are_kept_and_shown_and_no_audit_row_says_one()
+    public async Task A_stops_answers_are_kept_and_shown_and_an_audit_row_says_one_only_among_its_old_and_new_values()
     {
         var id = await DraftStopAsync(StopAnswers("Arrest") with
         {
@@ -99,7 +100,8 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         var rows = await ChangeRowsAsync(id);
         Assert.Contains(rows, r => r.Payload.Contains("StopData.RaceOrEthnicity", StringComparison.Ordinal));
         foreach (var said in new[] { "White", "Weapons", "Pistol", "Failure to appear", "OutstandingWarrant", "Determined", "Moving" })
-            Assert.DoesNotContain(said, string.Concat(rows.Select(r => r.Message + r.Payload)), StringComparison.Ordinal);
+            Assert.DoesNotContain(said, string.Concat(rows.Select(r => r.Message + AuditLogValues.WithoutValues(r.Payload))), StringComparison.Ordinal);
+        Assert.Contains("\"Pistol under the seat\"", string.Concat(rows.Select(r => r.Payload)), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -4,8 +4,8 @@ namespace Modules.Records.Domain.DomainEvents;
 
 // Field contact events (roadmap 1.17) carry the contact's own ids, its kind and its reason's id, and a typed reason only
 // where a rule asks for one. The people, vehicles and place on the contact are not on them, by name or by id, and neither is
-// the narrative or a legal basis: what a disposal removes from the contact (D20) must not live on in the outbox and the audit
-// trail, which are not rewritten (D20a).
+// the narrative or a legal basis: what a disposal removes from the contact (D20) must not live on in the outbox. The audit entry of
+// a change has the old and new values beside the event (roadmap 1.4), and a disposal empties each entry that names the contact (D20a).
 
 /// <summary>A field contact was recorded, as a draft.</summary>
 public sealed record FieldContactCreatedDomainEvent(

@@ -37,7 +37,7 @@ public static class IncidentNibrsChanges
 /// <summary>
 /// An offense, victim or offender on an incident was added, changed or removed. Carries the
 /// segment, the item and its label ("13A", "Victim 001", "Offender 02") but no descriptors, so the
-/// outbox and audit log hold no personal data. A later NIBRS export reads these to mark an
+/// outbox holds no personal data; the audit entry has them among its old and new values (roadmap 1.4). A later NIBRS export reads these to mark an
 /// accepted incident for resubmission.
 /// </summary>
 public sealed record IncidentNibrsSegmentChangedDomainEvent(

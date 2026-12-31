@@ -887,7 +887,7 @@ EvidenceInventory	ExpectedCount	Kept
 EvidenceInventory	IsDeleted	Kept
 EvidenceInventory	JurisdictionId	Left
 EvidenceInventory	Kind	Kept
-EvidenceInventory	LastSequence	Kept
+EvidenceInventory	LastSequence	Left
 EvidenceInventory	LocationId	Key
 EvidenceInventory	LocationPath	Text
 EvidenceInventory	ModifiedAt	Left
@@ -923,7 +923,7 @@ EvidenceItem	IsDeleted	Kept
 EvidenceItem	IsFromPawnshop	Kept
 EvidenceItem	JurisdictionId	Left
 EvidenceItem	LastOccurredAtUtc	Kept
-EvidenceItem	LastSequence	Kept
+EvidenceItem	LastSequence	Left
 EvidenceItem	LocationId	Key
 EvidenceItem	LocationPath	Text
 EvidenceItem	ModifiedAt	Left
@@ -2324,7 +2324,7 @@ ReleaseFeeStatement/ReleaseFeeLine	Quantity	Kept
 ReleaseFeeStatement/ReleaseFeeLine	RateCents	Kept
 ReleaseFeeStatement/ReleaseFeeLine	Rule	Text
 ReleaseLetter	About	Text
-ReleaseLetter	Address	Text
+ReleaseLetter	Address	Said
 ReleaseLetter	AgencyId	Left
 ReleaseLetter	AvailableAt	Kept
 ReleaseLetter	AvailableOn	Kept

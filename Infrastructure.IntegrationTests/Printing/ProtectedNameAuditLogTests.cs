@@ -656,7 +656,11 @@ public sealed partial class ProtectedNameAuditLogTests : MasterIndexHarness, IAs
 
         AsCommand();
         var shown = await RowsAsync();
-        Assert.All(elsewhere, r => Assert.Equal(r, shown[r.Id]));
+        // The old and new values are the exception: no record's are shown while a name is hidden, since one of them can be the name.
+        const string withheld = $",\"{AuditLogValues.WithheldProperty}\":\"{AuditLogValues.WithheldMessage}\"}}";
+        Assert.All(elsewhere, r => Assert.Contains(AuditLogValues.Marker, r.Payload, StringComparison.Ordinal));
+        Assert.All(elsewhere, r => Assert.Equal(
+            r with { Payload = AuditLogValues.WithoutValues(r.Payload) }, shown[r.Id] with { Payload = shown[r.Id].Payload.Replace(withheld, "}", StringComparison.Ordinal) }));
     }
 
     [Fact]

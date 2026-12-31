@@ -4,7 +4,7 @@ Detail moved from `ARCHITECTURE.md` on 12 December 2026, its text unchanged exce
 
 ## Audit Trail (`Audit/`)
 
-Audit rows are `AuditLogReadModel` (`Modules.Records.Application/ReadModels`), mapped to the **`AuditTrailEntries`** table by `AuditLogReadModelConfiguration`. Each row carries the event id and type, severity, record type, action type, a message, the JSON payload, the jurisdiction and agency, the acting user's id and display name, the aggregate id and version, and the incident, arrest or citation it is about (`RestrictedRecordId`, stamped when written; roadmap 1.3, PR 4c). It is both the audit log and a read model: the admin audit queries (`GetAuditLogs`) read it directly.
+Audit rows are `AuditLogReadModel` (`Modules.Records.Application/ReadModels`), mapped to the **`AuditTrailEntries`** table by `AuditLogReadModelConfiguration`. Each row carries the event id and type, severity, record type, action type, a message, the JSON payload, the jurisdiction and agency, the acting user's id and display name, the aggregate id and version, and the incident, arrest or citation it is about (`RestrictedRecordId`, stamped when written; roadmap 1.3, PR 4c). It is both the audit log and a read model: the admin audit queries (`GetAuditLogs`) read it directly. A change row's payload also lists the old and new values of what the save changed (`Audit/Values/RecordValueCapture`; the 1.4 specification, "Old and new values").
 
 Rows are written in two places, both through `AuditLogEntryFactory`:
 

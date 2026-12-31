@@ -642,8 +642,8 @@ controls:
     hands: [application]
     status: partly
     stops_at: >-
-      In the rows of searches and of changes, a person's identifiers are stored as keyed tokens, or as the word
-      "provided". In a reason, a description or other free text, only a number shaped like a Social Security or phone
+      In the rows of searches and of changes, the old and new values of a change included, a person's identifiers are stored
+      as keyed tokens, or as the word "provided". In a reason, a description or other free text, only a number shaped like a Social Security or phone
       number is masked, so a license number typed there stays, and a number typed into a field meant for something else,
       such as a person's name, is not looked for. A location's own change rows keep its street address. Rows of changes
       written before this was deployed (built 22 December 2026) keep what they held.
@@ -654,6 +654,8 @@ controls:
       - test: NameMergeFlowTests.An_edit_a_merge_and_its_undoing_keep_every_identifier_out_of_the_audit_trail
       - test: SsnPayloadTests.Ssn_is_not_stored_in_outbox_or_audit_payloads
       - test: TypedTextAuditTests.Typed_text_in_a_change_rows_payload_is_masked
+      - test: AuditValueCoverageTests.An_identifier_or_a_secret_is_never_kept_as_it_is_but_for_where_something_is
+      - test: AuditValueTests.A_number_or_a_birth_date_is_kept_as_a_code_on_both_sides_and_found_by_the_number
 
   - id: "AU-4"
     title: Storage for the audit log meets the retention requirement

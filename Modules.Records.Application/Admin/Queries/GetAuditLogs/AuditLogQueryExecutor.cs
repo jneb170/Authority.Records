@@ -83,7 +83,7 @@ internal static class AuditLogQueryExecutor
             cancellationToken);
         var shownAs = await ShownAsync(db, rows, linkAccess, reader, pseudonyms, cancellationToken);
         var accessOutcomes = await AccessOutcomesAsync(visible, rows, cancellationToken);
-        var payloads = await PayloadsAsync(db, rows.Where(x => !shownAs[x.Id].TextWithheld), linkAccess, reader, currentUser, pseudonyms, cancellationToken);
+        var payloads = await PayloadsAsync(db, rows.Where(x => !shownAs[x.Id].TextWithheld), linkAccess, currentUser, pseudonyms, cancellationToken);
 
         var items = rows
             .Select(x =>
@@ -547,7 +547,7 @@ internal static class AuditLogQueryExecutor
         if (identifierTokens is not null)
         {
             query = await MatchingTextAsync(db, query, HoldsAny(identifierTokens), access, reader, pseudonyms, cancellationToken);
-            query = await WithoutThoseFoundByAWithheldValueAsync(db, query, identifierTokens, access, reader, currentUser, pseudonyms, cancellationToken);
+            query = await WithoutThoseFoundByAWithheldValueAsync(db, query, identifierTokens, access, currentUser, pseudonyms, cancellationToken);
         }
 
         // Nor does a search of the text find how many places such a row says it listed, or the number of the first.
@@ -634,32 +634,26 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>The payloads of <paramref name="rows"/> that hold old and new values, as the reader is shown them (<see cref="AuditLogValues"/>), by row id.</summary>
+    /// <param name="rows">Rows whose own text the reader is shown: one that names a sealed or a restricted record in its values has none (<see cref="ShownAsync"/>).</param>
     private static Task<Dictionary<Guid, string>> PayloadsAsync(
-        IApplicationDbContext db, IEnumerable<AuditLogReadModel> rows, RecordAccess? linkAccess, RecordAccess reader, ICurrentUserContext? currentUser,
+        IApplicationDbContext db, IEnumerable<AuditLogReadModel> rows, RecordAccess? linkAccess, ICurrentUserContext? currentUser,
         AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken) =>
-        AuditLogValues.ShownAsync(db, rows, linkAccess, currentUser, pseudonyms.WithholdsNameRows || pseudonyms.MayHide, async values =>
-        {
-            var named = await NamedRecordsAsync(db, values, reader, pseudonyms, cancellationToken);
-            var sealedRecords = await SealedAmongAsync(db, named, reader, cancellationToken);
-            var closed = await RestrictedRowsAsync(db, named, reader, cancellationToken);
-            closed.UnionWith(named.Of.Where(row => row.Value.Overlaps(sealedRecords)).Select(row => row.Key));
-            return closed;
-        }, cancellationToken);
+        AuditLogValues.ShownAsync(db, rows, linkAccess, currentUser, aNameIsProtected: pseudonyms.WithholdsNameRows, cancellationToken);
 
     /// <summary>
     /// The rows of <paramref name="query"/>, which each hold one of <paramref name="tokens"/>, without those that hold it only in an old or new value the
     /// reader is not shown: a number found there would say what the value is. All of them are asked about, however old: few rows hold one number.
     /// </summary>
     private static async Task<IQueryable<AuditLogReadModel>> WithoutThoseFoundByAWithheldValueAsync(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, IReadOnlyList<string> tokens, RecordAccess? linkAccess, RecordAccess reader,
-        ICurrentUserContext? currentUser, AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, IReadOnlyList<string> tokens, RecordAccess? linkAccess, ICurrentUserContext? currentUser,
+        AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
     {
         const string values = AuditLogValues.Marker;
         var leftOut = new List<Guid>();
         foreach (var ids in (await query.Where(x => x.Payload.Contains(values)).Select(x => x.Id).ToListAsync(cancellationToken)).Chunk(ListingCheckSize))
         {
             var read = await db.AuditLogReadModels.AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync(cancellationToken);
-            var payloads = await PayloadsAsync(db, read, linkAccess, reader, currentUser, pseudonyms, cancellationToken);
+            var payloads = await PayloadsAsync(db, read, linkAccess, currentUser, pseudonyms, cancellationToken);
             leftOut.AddRange(read.Where(x => !tokens.Any(t => x.Message.Contains(t, StringComparison.Ordinal)
                 || payloads.GetValueOrDefault(x.Id, x.Payload).Contains(t, StringComparison.Ordinal))).Select(x => x.Id));
         }
@@ -812,6 +806,7 @@ internal static class AuditLogQueryExecutor
             return AuditRowRecords.None;
         var undecided = new HashSet<Guid>();
         var recordOf = new Dictionary<Guid, HashSet<Guid>>();
+        var byValuesAlone = new Dictionary<Guid, HashSet<Guid>>();
         void Candidate(Guid rowId, Guid recordId)
         {
             if (recordId == Guid.Empty)
@@ -819,6 +814,8 @@ internal static class AuditLogQueryExecutor
             if (!recordOf.TryGetValue(rowId, out var set))
                 recordOf[rowId] = set = [];
             set.Add(recordId);
+            if (byValuesAlone.TryGetValue(rowId, out var alone))
+                alone.Remove(recordId);
         }
         foreach (var row in rows)
         {
@@ -826,11 +823,20 @@ internal static class AuditLogQueryExecutor
             // The record stamped on the row when it was written (PR 4c), whatever has been unlinked or moved since.
             if (row.RestrictedRecordId is { } stamped)
                 Candidate(row.Id, stamped);
-            // Of a change, what its event says: the old and new values beside it are decided on their own (AuditLogValues).
-            if (!string.IsNullOrEmpty(row.Payload))
-                foreach (System.Text.RegularExpressions.Match m in PayloadId.Matches(AuditLogValues.WithoutValues(row.Payload)))
-                    if (Guid.TryParse(m.Value, out var id))
-                        Candidate(row.Id, id);
+            if (string.IsNullOrEmpty(row.Payload))
+                continue;
+            var written = AuditLogValues.WithoutValues(row.Payload);
+            foreach (System.Text.RegularExpressions.Match m in PayloadId.Matches(written))
+                if (Guid.TryParse(m.Value, out var id))
+                    Candidate(row.Id, id);
+            // And by the old and new values beside what the event says, told apart: a victim's pseudonym is not asked of these (AuditRowRecords).
+            if (ReferenceEquals(written, row.Payload))
+                continue;
+            var inValues = PayloadId.Matches(row.Payload).Select(m => Guid.TryParse(m.Value, out var id) ? id : Guid.Empty)
+                .Except(recordOf.GetValueOrDefault(row.Id) ?? []).ToHashSet();
+            foreach (var id in inValues)
+                Candidate(row.Id, id);
+            byValuesAlone[row.Id] = inValues;
         }
         var byNumber = new List<AuditLogReadModel>();
         var parts = new List<AuditLogReadModel>();
@@ -1033,7 +1039,7 @@ internal static class AuditLogQueryExecutor
                 undecided.Add(row.Id);
         }
 
-        return new AuditRowRecords(recordOf, undecided, caseOfRow);
+        return new AuditRowRecords(recordOf, undecided, caseOfRow) { ByValuesAlone = byValuesAlone };
     }
 
     /// <summary>

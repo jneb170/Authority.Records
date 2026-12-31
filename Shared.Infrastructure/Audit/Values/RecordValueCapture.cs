@@ -8,6 +8,7 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Audit.Values;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -25,8 +26,9 @@ internal static class RecordValueCapture
     /// <param name="AgencyId">The agency whose row it is; null for a shared index's, or a part that names none.</param>
     /// <param name="IsSetting">It is something an agency or the region set up, about nobody.</param>
     /// <param name="Kind">The type of the row.</param>
+    /// <param name="Record">What it is, or is part of, as <c>Type:id</c>.</param>
     /// <param name="Json">What the entry lists.</param>
-    internal sealed record Change(IReadOnlyList<Guid> AggregateIds, Guid? AgencyId, bool IsSetting, string Kind, JsonObject Json);
+    internal sealed record Change(IReadOnlyList<Guid> AggregateIds, Guid? AgencyId, bool IsSetting, string Kind, string Record, JsonObject Json);
 
     private static readonly AsyncLocal<bool> Withheld = new();
 
@@ -124,6 +126,39 @@ internal static class RecordValueCapture
         return without;
     }
 
+    /// <summary>The <c>EventType</c> of an entry that holds only values.</summary>
+    internal const string EntryEventType = "RecordChanged";
+
+    /// <summary>
+    /// The entries of changes that no event tells of (an affidavit's choices, the steps of the Records check): one a record, in the save that makes them, so
+    /// that they cannot be lost apart from it. The request's own entry says what was asked, and is written as well.
+    /// </summary>
+    internal static IEnumerable<AuditLogReadModel> EntriesOf(IEnumerable<Change> changes, Guid jurisdictionId, Guid? agencyId, Guid? userId)
+    {
+        foreach (var ofOne in changes.GroupBy(c => (c.Record, AgencyId: c.AgencyId ?? agencyId)))
+        {
+            var (type, id) = (ofOne.Key.Record[..ofOne.Key.Record.IndexOf(':')], ofOne.Key.Record[(ofOne.Key.Record.IndexOf(':') + 1)..]);
+            var recordId = Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty;
+            var row = AuditLogReadModel.Create(
+                id: Guid.NewGuid(),
+                eventId: Guid.NewGuid(),
+                eventType: EntryEventType,
+                severity: "Information",
+                occurredOnUtc: DateTime.UtcNow,
+                jurisdictionId: jurisdictionId,
+                aggregateId: recordId,
+                aggregateVersion: 0,
+                recordType: type,
+                actionType: "Updated",
+                userId: userId,
+                message: $"{RestrictableRecordTypes.Title(type)} changed.",
+                payload: new JsonObject { [$"{type}Id"] = id }.ToJsonString(),
+                agencyId: ofOne.Key.AgencyId);
+            row.KeepValues([.. ofOne.Select(c => c.Json)]);
+            yield return row;
+        }
+    }
+
     private const string Added = "Added";
     private const string Changed = "Changed";
     private const string Removed = "Removed";
@@ -185,7 +220,7 @@ internal static class RecordValueCapture
             if (From.Count > 0)
                 json["From"] = new JsonArray([.. From.Select(o => (JsonNode?)o)]);
             json["Fields"] = new JsonArray([.. Fields.Select(f => (JsonNode?)f.Listed(Act))]);
-            return new Change(AggregateIds, AgencyId, IsSetting, Entity, json);
+            return new Change(AggregateIds, AgencyId, IsSetting, Entity, Of.Count > 0 ? Of[0] : Root, json);
         }
     }
 

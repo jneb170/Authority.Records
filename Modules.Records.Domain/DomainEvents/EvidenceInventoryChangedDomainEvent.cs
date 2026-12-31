@@ -11,7 +11,7 @@ public static class EvidenceInventoryChanges
 /// <summary>
 /// An inventory or audit of a storage location was opened, completed or cancelled (roadmap 1.11, D19). Ids, codes and counts by
 /// outcome only: never a tag, which would tell an audit reader the state of an item they may not see (D24), nor the reason a count
-/// was cancelled.
+/// was cancelled, which is among the entry's old and new values (roadmap 1.4), for who may open the count.
 /// </summary>
 /// <param name="Kind">Inventory or audit.</param>
 /// <param name="LocationId">The location counted, with every one beneath it.</param>

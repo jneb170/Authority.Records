@@ -1,8 +1,10 @@
 using System.Text;
+using System.Text.Json;
 using Infrastructure.IntegrationTests.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Review;
@@ -18,12 +20,14 @@ using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit.Values;
 
 namespace Infrastructure.IntegrationTests.Arrests;
 
@@ -262,6 +266,27 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         Assert.Equal("Sworn", (await AffidavitAsync(arrestId, id)).State);
     }
 
+    /// <summary>No event tells of the choices, so what they were and became has an entry of its own, beside the one that says what was asked.</summary>
+    [Fact]
+    public async Task The_choices_are_in_the_audit_log_as_they_were_and_as_they_became()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var lines = (await AffidavitAsync(arrestId, id)).ChargeLineIds;
+        Assert.NotEmpty(lines);
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, [], AffiantIsWriter: false));
+
+        await using var db = CreateDb();
+        var row = Assert.Single(await db.AuditLogReadModels.Where(r => r.EventType == RecordValueCapture.EntryEventType).ToListAsync());
+        Assert.Equal(("Arrest", arrestId, arrestId, AuditCategories.Change), (row.RecordType, row.AggregateId, row.RestrictedRecordId, row.Category));
+        var change = Assert.Single(JsonDocument.Parse(row.Payload).RootElement.GetProperty(AuditLogReadModel.ValuesProperty).EnumerateArray());
+        Assert.Equal((nameof(ArrestAffidavit), id.ToString()), (change.GetProperty("Entity").GetString(), change.GetProperty("Id").GetString()));
+        var field = Assert.Single(change.GetProperty("Fields").EnumerateArray(), f => f.GetProperty("Field").GetString() == nameof(ArrestAffidavit.ChargeLineIds));
+        Assert.Equal(string.Join(',', lines), field.GetProperty("Old").GetString());
+        Assert.True(string.IsNullOrEmpty(field.GetProperty("New").GetString()));
+        Assert.Contains(row.CorrelationId, await db.AuditLogReadModels.Where(r => r.EventType == nameof(SaveArrestAffidavitChoicesCommand)).Select(r => r.CorrelationId).ToListAsync());
+    }
+
     /// <summary>The narrative's copy for reading is written after the narrative: marking compares the text that it locks.</summary>
     [Fact]
     public async Task What_is_printed_and_marked_is_the_statement_as_it_is_stored_and_not_its_copy_for_reading()
@@ -414,13 +439,14 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         Assert.Equal(("Judge", "The title was mistyped.", "Ula Writer"), (read.Sworn!.OathGiverTitle, read.Sworn.CorrectionReason, read.Sworn.CorrectedBy));
         Assert.Equal(Facts, read.Statement.Content);
 
-        // The history says that it was marked and corrected, and never before whom.
+        // The history says that it was marked and corrected, and before whom only among the old and new values, which take opening the arrest.
         await using var db = CreateDb();
         var rows = await db.AuditLogReadModels.Where(r => r.ActionType.StartsWith("Affidavit")).OrderBy(r => r.OccurredOnUtc).ToListAsync();
         Assert.Equal(["AffidavitSworn", "AffidavitMarkingCorrected"], rows.Select(r => r.ActionType));
         Assert.All(rows, r => Assert.Equal("Arrest", r.RecordType));
         Assert.Contains("their title", rows[1].Message);
-        Assert.All(rows, r => Assert.DoesNotContain("Magistrate", r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+        Assert.All(rows, r => Assert.DoesNotContain("Magistrate", r.Message + AuditLogValues.WithoutValues(r.Payload), StringComparison.OrdinalIgnoreCase));
+        Assert.All(rows, r => Assert.Contains("Mara Magistrate", r.Payload, StringComparison.Ordinal));
     }
 
     [Fact]

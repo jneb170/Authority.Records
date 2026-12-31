@@ -12,13 +12,15 @@ using Modules.Records.Domain.Entities.Evidence;
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
 /// <summary>
-/// Which of the old and new values an entry holds its reader is shown (the 1.4 specification, "Old and new values"). An entry's own text is decided first, by
-/// the log's other rules and as if it held no values; what is left out here is left out of an entry that is shown.
+/// Which of the old and new values an entry holds its reader is shown (the 1.4 specification, "Old and new values"). Asked of an entry whose own text the
+/// reader is shown: one whose values name a sealed or a restricted record that is closed to them is withheld whole, as one whose event names it is, so that
+/// nothing ties the closed record to the one the entry is about.
 /// </summary>
 /// <remarks>
 /// A value is content of the record, so it takes what the record takes: the reader must be able to open every record the changed row belongs to, and the
-/// report it was learned from; and hold the permission its kind needs besides. While a victim's name is protected from the reader anywhere in the agency, no
-/// value of any record is shown: a text can name the victim, and values missing from one entry alone would say which it is about. A change to a setting is
+/// report it was learned from; and hold the permission its kind needs besides. While a victim's name is protected from the reader in their agency
+/// (<see cref="AuditLogPseudonyms.WithholdsNameRows"/>), no value of any record is shown: a text can name the victim, and values missing from one entry alone
+/// would say which it is about. A change to a setting is
 /// shown to whoever reads the log. A kind nobody listed is shown to nobody.
 /// </remarks>
 internal static class AuditLogValues
@@ -33,37 +35,30 @@ internal static class AuditLogValues
     /// <summary>How a payload that holds values is told from one that does not, in a query too.</summary>
     internal const string Marker = "\"" + AuditLogReadModel.ValuesProperty + "\":[";
 
-    /// <summary>The payload as the entry's other rules read it: without the values, whose ids would otherwise tie the entry to more than its event does.</summary>
+    /// <summary>The payload as the event wrote it, for a rule that must not tie the entry to what its values alone name.</summary>
     public static string WithoutValues(string payload) => Read(payload) is ({ } properties, _) ? properties.ToJsonString() : payload;
 
     /// <summary>The payload of each of <paramref name="rows"/> that holds values, as the reader is shown it.</summary>
-    /// <param name="closed">
-    /// Which of a list of entries name a record that is restricted, sealed or hidden from the reader, by the rules of the log itself: asked of the values
-    /// alone, whose ids may lead to such a record from one the reader opens.
-    /// </param>
     public static async Task<Dictionary<Guid, string>> ShownAsync(
         IApplicationDbContext db, IEnumerable<AuditLogReadModel> rows, RecordAccess? access, ICurrentUserContext? user, bool aNameIsProtected,
-        Func<IReadOnlyList<AuditLogReadModel>, Task<HashSet<Guid>>> closed, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
-        var held = new List<(AuditLogReadModel Row, JsonObject Event, JsonArray Json, List<Listed> Values)>();
+        var held = new List<(AuditLogReadModel Row, JsonObject Event, List<Listed> Values)>();
         foreach (var row in rows)
             if (Read(row.Payload) is ({ } properties, { } values))
-                held.Add((row, properties, values, [.. values.OfType<JsonObject>().Select(Listed.Of)]));
+                held.Add((row, properties, [.. values.OfType<JsonObject>().Select(Listed.Of)]));
         if (held.Count == 0)
             return [];
 
         var aboutRecords = access is not null && !aNameIsProtected ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
         var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, user, cancellationToken);
-        var namesClosed = aboutRecords.Count == 0 ? [] : await closed([.. held.Select(h => AuditLogReadModel.Create(
-            h.Row.Id, Guid.Empty, "Probe", AuditLogSeverities.Information, h.Row.OccurredOnUtc, h.Row.JurisdictionId, Guid.Empty, 0, "Probe", "Probe", null,
-            string.Empty, h.Json.ToJsonString(), agencyId: h.Row.AgencyId))]);
 
         var shown = new Dictionary<Guid, string>(held.Count);
-        foreach (var (row, properties, _, values) in held)
+        foreach (var (row, properties, values) in held)
         {
             var kept = values.Where(v => v.Rule is { Class: not AuditValueClass.Left } rule
                                          && (rule.Permission is null || user?.HasPermission(rule.Permission) == true)
-                                         && (!v.IsOfARecord || (openable.Count > 0 && !namesClosed.Contains(row.Id) && v.Records.All(openable.Contains)))).ToList();
+                                         && (!v.IsOfARecord || (openable.Count > 0 && v.Records.All(openable.Contains)))).ToList();
             if (kept.Count > 0)
                 properties[AuditLogReadModel.ValuesProperty] = new JsonArray([.. kept.Select(v => (JsonNode?)v.Shown())]);
             if (kept.Count < values.Count)

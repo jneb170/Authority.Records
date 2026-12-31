@@ -1412,7 +1412,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             if (entry.State != EntityState.Added || entry.Entity.Category != AuditCategories.Change)
                 continue;
 
-            any = true;
+            // An entry that holds values alone does not say what was asked, so the request's own entry is written beside it.
+            any |= entry.Entity.EventType != RecordValueCapture.EntryEventType;
             if (scope is not null && withoutOrigin.Contains(entry.Entity))
                 entry.Entity.StampOrigin(scope.CorrelationId, AuditSources.System, clientAddress: null, sessionId: null);
             else if (scope is not null)

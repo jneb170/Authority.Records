@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Audit;
@@ -24,8 +25,12 @@ public partial class AppDbContext
             return;
         var changes = RecordValueCapture.Of(ChangeTracker, _identifierTokenizer ?? AuditLogEntryFactory.NoKey);
         var without = RecordValueCapture.Keep(changes, entries);
-        // Whatever a person can change writes an entry in the same save. One that does not is a gap in the trail, and is said by its kind alone.
-        if (without.Count > 0)
+        if (without.Count == 0)
+            return;
+        // What somebody asked for is told, by an entry of its own where no event tells of it. Work that nobody asked for is said by its kind alone.
+        if (AuditScope.Current is { Actor: { JurisdictionId: { } jurisdictionId } actor })
+            AuditLogReadModels.AddRange(RecordValueCapture.EntriesOf(without, jurisdictionId, TryGetActorAgencyId(), actor.UserId));
+        else
             _logger.LogWarning(
                 "{Count} changed rows were saved with no entry of the audit log to keep their old and new values on: {Kinds}.",
                 without.Count, string.Join(", ", without.Select(c => c.Kind).Distinct().Order(StringComparer.Ordinal)));

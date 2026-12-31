@@ -30,6 +30,12 @@ internal sealed record AuditRowRecords(
     public static readonly AuditRowRecords None = new(
         new Dictionary<Guid, HashSet<Guid>>(), new HashSet<Guid>(), new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>());
 
+    /// <summary>
+    /// Of each row's records, those that only the old and new values beside its event name (<see cref="AuditLogValues"/>), by row id. Who may not see a
+    /// protected name is shown no record's values, whatever the entry, so what they name marks no entry as one of such an incident's.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, HashSet<Guid>> ByValuesAlone { get; init; } = new Dictionary<Guid, HashSet<Guid>>();
+
     /// <summary>These, with <paramref name="records"/> named by none of <paramref name="rows"/>.</summary>
     public AuditRowRecords Without(IReadOnlySet<Guid> records, IReadOnlySet<Guid> rows) => rows.Count == 0
         ? this
@@ -167,7 +173,8 @@ internal sealed class AuditLogPseudonyms
         // Each row's incidents: those it names, and, for a row that is not an arrest's or a citation's own, the incidents of
         // an arrest it names (a person, narrative or vehicle on the arrest is shown under them) and of a field contact it names.
         // So for an arrest's own row that holds what was typed in its review.
-        var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids) ? new HashSet<Guid>(ids) : []);
+        var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids)
+            ? named.ByValuesAlone.TryGetValue(r.Id, out var beside) ? ids.Except(beside).ToHashSet() : new HashSet<Guid>(ids) : []);
         var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation
             || ArrestReviewRows.Contains(AuditEventTypeFormatter.Format(r.EventType, r.RecordType))).ToList();
         var maybeLinked = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();

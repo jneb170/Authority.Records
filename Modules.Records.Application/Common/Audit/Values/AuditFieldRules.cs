@@ -59,7 +59,9 @@ public static partial class AuditFieldRules
         // Why two names were thought the same can rest on a report closed to the reader (1.20; 3.3 D18): the merge's own page says it.
         [(typeof(NameMerge), nameof(NameMerge.EvidenceCodes))] = Said,
         [(typeof(PreparedPublicOutput), nameof(PreparedPublicOutput.ContentJson))] = Said,
+        // Where the requester is reached: on the request and its letter alone.
         [(typeof(ReleaseRequest), nameof(ReleaseRequest.RequesterContact))] = Said,
+        [(typeof(ReleaseLetter), nameof(ReleaseLetter.Address))] = Said,
 
         [(typeof(NameIdentifier), nameof(NameIdentifier.Value))] = Number(AuditIdentifier.MiscellaneousNumber),
         [(typeof(NameEmail), nameof(NameEmail.Address))] = Number(AuditIdentifier.Email),
@@ -123,7 +125,7 @@ public static partial class AuditFieldRules
     // which report or agency a shared record's detail came from, which its own page tells only to who may open that report (1.9, D20).
     [GeneratedRegex(
         @"^(RowVersion|Version|LockedByUserId|LockedAtUtc|LockedByAgencyId|JurisdictionId|AgencyId|CreatedAt|CreatedBy|ModifiedAt|ModifiedBy|DeletedAtUtc|DeletedBy|" +
-        @"(Recorded|Linked|Added|Logged|Created|Updated|Copied|LastCopied|Captured|LastEdited)(AtUtc|OnUtc|Utc|ByUserId)|Revision|NumbersVersion|" +
+        @"(Recorded|Linked|Added|Logged|Created|Updated|Copied|LastCopied|Captured|LastEdited)(AtUtc|OnUtc|Utc|ByUserId)|Revision|NumbersVersion|LastSequence|" +
         @"(City|Street|CrossStreet|Unit|Name|GivenName|Nickname|LookAlike|Match|Source|TypeClosed|TypeReceived|Storage|Start)Key|" +
         @"[A-Za-z0-9]*(Digest|Sha256|Fingerprint)|FirstOpenedAtUtc|FirstChangedAtUtc|LastChangedAtUtc|StreetNumberValue|StoragePath|PublicUrl|FoldedName|Path|ScanStatus|DefaultsSeen|" +
         @"SourceOwnerId|SourceOwnerType|SourceRecordNumber|SourceNameRecordNumber|RecordedByAgencyId|CreatedFromOwnerId|CreatedFromOwnerType)$",

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Evidence.Dispositions;
@@ -95,7 +96,10 @@ public sealed partial class EvidenceHoldFlowTests
             // The rows of the agency that has the evidence, though another one merged the names.
             Assert.Equal(("Warning", (Guid?)AgencyA), (r.Severity, r.AgencyId));
             foreach (var word in new[] { "Brooks", "Hanna", survivor.ToString(), retired.ToString() })
-                Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(word, r.Message + AuditLogValues.WithoutValues(r.Payload), StringComparison.OrdinalIgnoreCase);
+            // The old and the new record are among the values, which take opening the request; its name as approved never changed.
+            Assert.Contains(survivor.ToString(), r.Payload, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Brooks", r.Payload, StringComparison.OrdinalIgnoreCase);
         });
     }
 
@@ -222,7 +226,9 @@ public sealed partial class EvidenceHoldFlowTests
         await using var db = CreateDb();
         var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Message.Contains("recipient's name record corrected"));
         foreach (var word in new[] { "Zebra", "Brooks", "Okafor", named.ToString(), meant.ToString() })
-            Assert.DoesNotContain(word, row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(word, row.Message + AuditLogValues.WithoutValues(row.Payload), StringComparison.OrdinalIgnoreCase);
+        // The two records and the reason are among the values, which take opening the request.
+        Assert.All([named.ToString(), meant.ToString(), "Zebra: the owner was the neighbour"], word => Assert.Contains(word, row.Payload, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A victim the caller is shown by a pseudonym is not theirs to move, and a right guess at them is answered as a wrong one.</summary>
