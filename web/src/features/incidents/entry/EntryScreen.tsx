@@ -456,10 +456,12 @@ function EntryForm({
   // The type's own charge. One the officer added is theirs, also where the type would put it on: it is never listed as filled in.
   const putOn = typeChargeOf(type);
   // A stolen trailer is no motor vehicle, whose charge the type puts on.
-  const ofAnotherVehicle = isVehicle && putOn !== undefined && isChargeOfAnother(putOn, crimeAnswers);
-  const keepsTypeCharge =
+  const isOfAnother = (a: CrimeAnswers) => isVehicle && putOn !== undefined && isChargeOfAnother(putOn, a);
+  const ofAnotherVehicle = isOfAnother(crimeAnswers);
+  const keepsChargeWith = (a: CrimeAnswers) =>
     putOn === undefined ||
-    (!ofAnotherVehicle && !takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
+    (!isOfAnother(a) && !takenOff.includes(putOn.id) && !staged.add.some((c) => c.id === putOn.id));
+  const keepsTypeCharge = keepsChargeWith(crimeAnswers);
   const typeCharge = keepsTypeCharge ? putOn : undefined;
   // Parts the type leaves closed, each one press away under "Not on this report" (E9).
   const [numbersOpen, setNumbersOpen] = useState(false);
@@ -693,43 +695,51 @@ function EntryForm({
     return () => clearTimeout(timer);
   }, [entered, done]);
 
-  const page = (with_: Answered, premiseType: string | undefined): EntryPage => ({
-    startKey,
-    type,
-    withoutType: with_.withoutType ?? withoutType,
-    keepsTypeCharge,
-    callId: call?.id,
-    values: form.getValues(),
-    reportedOnTouched:
-      form.getValues('reportedOn') !== initialValues.reportedOn ||
-      form.getValues('reportedOnChoice') !== initialValues.reportedOnChoice,
-    people: with_.people ?? people,
-    charges: staged.add,
-    narrative,
-    narrativeKindId: narrativeKind?.id,
-    notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
-    sentences: madeInBox ?? sentences,
-    // Of the people and the items as a duplicate question's answers left them: one taken as a record already on the page
-    // is gone, and the state report's answers follow those that remain.
-    crime: crime
-      ? {
-          items: with_.items ?? savedItems,
-          lossRoleId,
-          recoveredRoleId,
-          ...(isVehicle && putsVehicle && { vehicle: vehicleParts(with_.vehicle ?? crimeAnswers, vehicleRoleIds) }),
-          state: crimeState(
-            crime,
-            {
-              ...withItems(crime, with_.vehicle ?? crimeAnswers, with_.items ?? itemsHeld(crime, crimeAnswers)),
-              ...joinedAssault(crimeAnswers, with_.people ?? people),
-              victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
-            },
-            contextOf(with_.people ?? people, premiseType),
-          ),
-        }
-      : undefined,
-    familyViolence: violence.partOf(with_.people ?? people),
-  });
+  const page = (with_: Answered, premiseType: string | undefined): EntryPage => {
+    const answers = with_.vehicle ?? crimeAnswers;
+    return {
+      startKey,
+      type,
+      withoutType: with_.withoutType ?? withoutType,
+      // The vehicle on file may be of another kind than the one that was typed.
+      keepsTypeCharge: keepsChargeWith(answers),
+      callId: call?.id,
+      values: form.getValues(),
+      reportedOnTouched:
+        form.getValues('reportedOn') !== initialValues.reportedOn ||
+        form.getValues('reportedOnChoice') !== initialValues.reportedOnChoice,
+      people: with_.people ?? people,
+      charges: staged.add,
+      narrative,
+      narrativeKindId: narrativeKind?.id,
+      notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
+      sentences: madeInBox ?? sentences,
+      // Of the people and the items as a duplicate question's answers left them: one taken as a record already on the page
+      // is gone, and the state report's answers follow those that remain.
+      crime: crime
+        ? {
+            items: with_.items ?? savedItems,
+            lossRoleId,
+            recoveredRoleId,
+            ...(isVehicle && putsVehicle && { vehicle: vehicleParts(answers, vehicleRoleIds) }),
+            state: crimeState(
+              crime,
+              {
+                ...withItems(
+                  crime,
+                  // It hands back all it is given: of the answers with the vehicle in them, and before the items are put in.
+                  { ...answers, ...joinedAssault(answers, with_.people ?? people) },
+                  with_.items ?? itemsHeld(crime, crimeAnswers),
+                ),
+                victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
+              },
+              contextOf(with_.people ?? people, premiseType),
+            ),
+          }
+        : undefined,
+      familyViolence: violence.partOf(with_.people ?? people),
+    };
+  };
   /** The tries that ended with no answer from the server: one of them may have saved the report (E22). */
   const lostTries = useRef<EntryPage[]>([]);
   const [mayBeSaved, setMayBeSaved] = useState(false);
@@ -1651,7 +1661,7 @@ function EntryForm({
                   </Button>
                 </p>
               )}
-              {ofAnotherVehicle && !staged.add.some((c) => c.id === putOn.id) && (
+              {putOn && ofAnotherVehicle && !staged.add.some((c) => c.id === putOn.id) && (
                 <p className={own.quiet}>
                   <strong>{putOn.name}</strong> goes with a motor vehicle, so it is not put on for this one. Add the
                   charge that fits.

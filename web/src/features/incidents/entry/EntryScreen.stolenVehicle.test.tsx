@@ -422,6 +422,10 @@ describe('the question about a new vehicle', () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.vehicles?.[0]).toMatchObject({ vehicleId: 'veh-9' });
     expect(sent[1]?.vehicles?.[0]?.new).toBeUndefined();
+    // The one on file is an automobile, not a trailer: its offense goes on, and the type's charge with it.
+    expect(sent[0]?.chargeIds).toEqual([]);
+    expect(sent[1]?.offenses[0]?.offenseCode).toBe('240');
+    expect(sent[1]?.chargeIds).toEqual(['c-use']);
   });
 
   it('says that it is another vehicle and why, and why its VIN is right, where those are asked', async () => {

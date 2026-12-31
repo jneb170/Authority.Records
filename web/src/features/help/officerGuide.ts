@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary**, **Theft**, **Burglary**, **Vandalism**, **Fraud or identity theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report vandalism”, “Report a fraud or identity theft” and “Report an assault”.',
+        '**Vehicle burglary**, **Theft**, **Burglary**, **Stolen vehicle**, **Vandalism**, **Fraud or identity theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report a stolen vehicle”, “Report vandalism”, “Report a fraud or identity theft” and “Report an assault”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -259,6 +259,31 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'report-a-stolen-vehicle',
+      title: 'Report a stolen vehicle',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words:
+        'stolen car truck motorcycle trailer boat auto theft UUMV unauthorized use joyride carjacking recovered plate VIN attempted',
+      intro:
+        'One page holds the whole report, with the vehicle first. It fills in most of the state report from what you enter, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Stolen vehicle**.',
+        'Under **The vehicle**, search by plate or VIN and choose it. If it is not on file, choose **Enter it as a new vehicle** and enter what you know.',
+        'Choose the **Kind of vehicle** if the page asks, and answer **Did they take the vehicle?** With Yes, enter its **Value** and answer **Has it been found?**',
+        'Enter **Last seen** and **Found missing**, and choose the **Location** it was taken from.',
+        'Under **Who**, add the owner as the victim, and who reported it. Answer **Do we know who did it?** If you know who, answer whether that person ever had permission to use it.',
+        'Check **For the state report**. Choose **Change** beside an answer that is wrong, and answer the question about bias.',
+        'Add what you found out to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'This page enters nothing in the state or national files. Have the vehicle entered there the way your agency does it.',
+        'After the first save, set the stolen status on the vehicle’s own record, and add statements and files on the report.',
+        'A trailer, a boat, an aircraft, or farm or construction equipment is reported to the state as a theft, not as a stolen motor vehicle. The page does this for you.',
+      ],
+    },
+    {
       id: 'report-an-assault',
       title: 'Report an assault',
       topic: 'reports',
@@ -280,7 +305,7 @@ export const officerGuide: Guide = {
       notes: [
         'An officer assaulted on duty: add them as the victim. Then choose their kind of victim in the NIBRS part after the first save.',
         'Photographs, an arrest and the victim’s choice of a pseudonym are added after the first save.',
-        'On a theft, a burglary, a vehicle burglary, a fraud or vandalism, **Family violence** is under **Not on this report**.',
+        'On a theft, a burglary, a vehicle burglary, a stolen vehicle, a fraud or vandalism, **Family violence** is under **Not on this report**.',
       ],
     },
     {
