@@ -229,7 +229,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host: met by
   the deploy that carries PR 5, since each deploy copies `deploy.sh` to the host before it runs (`deploy.yml`) and
   #750 merged first.
-- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-3 and PR 7c have been deployed (they can go out
+- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-4, PR 7c-1 and 7c-2, and PR 10a to 10e have been deployed (they can go out
   in one deploy): nothing puts a nondisclosure mark or a seal on a record before PR 11 gives carrying out a route, and the image a failed
   deploy rolls back to must close what they close. A deploy takes all of `master`, so PR 11's route (11a) and its demo orders (11c) are
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
