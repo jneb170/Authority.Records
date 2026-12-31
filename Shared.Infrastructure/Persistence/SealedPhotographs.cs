@@ -29,7 +29,7 @@ internal static class SealedPhotographs
         var ids = linksOfNames.Select(l => l.MugshotId).Distinct().ToList();
         var ofSealed = await links
             .Where(l => ids.Contains(l.MugshotId) && db.Set<RestrictedRecord>()
-                .Any(r => r.RecordId == l.OwnerId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0))
+                .Any(r => r.RecordId == l.OwnerId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord))
             .Select(l => l.MugshotId).ToHashSetAsync(cancellationToken);
         var mugshots = await db.Set<Mugshot>().IgnoreQueryFilters().AsNoTracking()
             .Where(m => ids.Contains(m.Id) && !m.IsDeleted).ToListAsync(cancellationToken);

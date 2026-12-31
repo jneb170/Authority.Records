@@ -778,10 +778,16 @@ internal static class AgencyScopeExtensions
     /// As they are closed to a custodian of records of the reader's agency, whoever reads: for a question about a record that a custodian put on a court order,
     /// answered without saying of which record it is.
     /// </param>
-    internal static IQueryable<Guid> SealsClosedTo(this IQueryable<RestrictedRecord> restricted, RecordAccess access, bool asCustodian = false)
+    /// <param name="orNames">
+    /// Also the names that stay closed by a mark of their own (<see cref="RestrictedRecord.NameStillClosed"/>). Only for a question about the rows that close a name
+    /// (<see cref="JuvenileOnlyNameRecord"/>): such a mark is no record's seal, and once a live record opens the name it closes nothing (roadmap 1.20 PR 7b-4).
+    /// </param>
+    internal static IQueryable<Guid> SealsClosedTo(
+        this IQueryable<RestrictedRecord> restricted, RecordAccess access, bool asCustodian = false, bool orNames = false)
     {
         var (all, agencyId) = (access.SealedRecordsHidden && !asCustodian, access.AgencyId);
-        return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
+        return restricted.Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && (orNames || r.RecordType != CourtOrders.NameRecord)
+            && (all || r.AgencyId != agencyId)).Select(r => r.RecordId);
     }
 
     /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>

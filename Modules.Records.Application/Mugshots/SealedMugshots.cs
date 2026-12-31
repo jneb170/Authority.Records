@@ -15,7 +15,9 @@ internal static class SealedMugshots
     /// <summary>The photographs linked to a sealed record, of the caller's jurisdiction. Neither table has a filter that hides one.</summary>
     public static IQueryable<Guid> Ids(IApplicationDbContext db) =>
         db.MugshotLinks
-            .Where(l => db.RestrictedRecords.Any(r => r.RecordId == l.OwnerId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0))
+            // Not a name's own mark (roadmap 1.20 PR 7b-4): it closes the name, photographs and all, only while nothing opens it, which the name's own rule says.
+            .Where(l => db.RestrictedRecords.Any(r => r.RecordId == l.OwnerId && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0
+                && r.RecordType != CourtOrders.NameRecord))
             .Select(l => l.MugshotId);
 
     /// <summary>Those among <paramref name="mugshotIds"/> the caller may not see: all that are linked to a sealed record, unless they are its custodian.</summary>

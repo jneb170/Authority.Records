@@ -456,7 +456,7 @@ internal static class CourtOrderCandidateSearch
             var on = await db.JuvenileOnlyNameRecords.AsNoTracking().Where(j => matched.Contains(j.NameId))
                 .Select(j => new { j.NameId, j.RecordId }).ToListAsync(cancellationToken);
             var closed = await CourtOrderSealing.ClosedSealsAsync(
-                db, access, on.Select(j => j.RecordId).Distinct().ToList(), cancellationToken, evenSealed: withSealed);
+                db, access, on.Select(j => j.RecordId).Distinct().ToList(), cancellationToken, evenSealed: withSealed, orNames: true);
             var alone = on.GroupBy(j => j.NameId).Where(g => g.All(j => closed.Contains(j.RecordId))).Select(g => g.Key).ToHashSet();
             if (alone.Count > 0)
                 alone.ExceptWith(await OnOtherPapersAsync(db, access, alone, cancellationToken));
@@ -722,7 +722,7 @@ internal static class CourtOrderCandidateSearch
             return new HashSet<Guid>();
         var agencyId = access.AgencyId;
         var sealedRecords = (await db.RestrictedRecords.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && ids.Contains(r.RecordId) && (r.Restrictions & sealedFlag) != 0)
+            .Where(r => r.AgencyId == agencyId && ids.Contains(r.RecordId) && (r.Restrictions & sealedFlag) != 0 && r.RecordType != CourtOrders.NameRecord)
             .Select(r => r.RecordId).ToListAsync(cancellationToken)).ToHashSet();
         foreach (var x in caseIncidents.Where(x => sealedRecords.Contains(x.IncidentId)))
             sealedRecords.Add(x.Id);

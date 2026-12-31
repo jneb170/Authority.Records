@@ -603,7 +603,8 @@ internal sealed partial class CourtOrderRemoval(
             .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
         var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
         var sealedOnes = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => records.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+            .Where(r => records.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord)
+            .Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
         return lines.Where(l => sealedOnes.Contains(l.RecordId) || (incidentOf.TryGetValue(l.RecordId, out var incident) && sealedOnes.Contains(incident)))
             .Select(l => l.Id).ToHashSet();
     }
