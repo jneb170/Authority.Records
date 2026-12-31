@@ -408,6 +408,16 @@ describe('the sentences of drugs or a weapon found', () => {
     ]);
     expect(found({ found: [{ ...pistol, make: '', model: '' }] })).toEqual([`A handgun was found with Lee Fox${at}`]);
   });
+  it('count two weapons that read alike, and no two that do not', () => {
+    const plain = { ...pistol, make: '', model: '' };
+    expect(found({ found: [plain, plain] })).toEqual([`2 handguns were found with Lee Fox${at}`]);
+    expect(found({ found: [pistol, pistol, plain] })).toEqual([
+      `2 Glock 19 (handguns) and a handgun were found with Lee Fox${at}`,
+    ]);
+    expect(found({ found: [plain, { ...plain, code: '20' }, { ...plain, code: '20' }] })).toEqual([
+      `A handgun and 2 knives or other blades were found with Lee Fox${at}`,
+    ]);
+  });
   it('name nobody who is withheld, not known or not the officer’s answer', () => {
     expect(found({ found: [heroin], suspects: [{ label: 'Name withheld', withheld: true }] })).toEqual([
       `Heroin was found with the suspect${at}`,

@@ -72,6 +72,12 @@ export const activityId = (offenseCode: string) => `entry-activity-${offenseCode
 
 /** The measure (data element 22) of an amount nobody knows yet. */
 export const notMeasured = 'XX';
+/** "Number of plants", and the drugs the state report counts that way (data element 22, error 367): the save refuses it of any other. */
+export const plantsMeasure = 'NP';
+export const plantDrugs: readonly string[] = ['E', 'G', 'K'];
+/** Whether that measure is one for that drug; with no drug chosen yet, every measure is. */
+export const measureFits = (measureCode: string | undefined, drugCode: string | undefined) =>
+  measureCode !== plantsMeasure || drugCode === undefined || plantDrugs.includes(drugCode);
 /** More than three kinds at once (data element 20): the page lists each drug, and the state's own report counts them. */
 export const overThreeKinds = 'X';
 
@@ -266,8 +272,17 @@ export function drugInWords(drug: Pick<DrugFound, 'typeCode' | 'measurementCode'
 export const isSeveral = (drug: Pick<DrugFound, 'measurementCode' | 'amount'>) =>
   measureWords[drug.measurementCode] !== undefined && drug.amount.trim() !== '' && Number(drug.amount) !== 1;
 
+/** Several of those whose words do not just take an "s". */
+const severalOf: Readonly<Record<string, string>> = {
+  'knife or other blade': 'knives or other blades',
+  'club or other blunt object': 'clubs or other blunt objects',
+};
+
 /** A weapon in the words of a sentence, by its code; never by its serial number (E18, rule 5). */
-export const weaponWords = (code: string): string => weaponsFound.find((w) => w.code === code)?.words ?? 'weapon';
+export const weaponWords = (code: string, several = false): string => {
+  const words = weaponsFound.find((w) => w.code === code)?.words ?? 'weapon';
+  return several ? (severalOf[words] ?? `${words}s`) : words;
+};
 
 /** What the list calls it, from its code: the record of one on file says "Firearms" alone. */
 export const weaponLabel = (code: string): string => weaponsFound.find((w) => w.code === code)?.label ?? 'Weapon';

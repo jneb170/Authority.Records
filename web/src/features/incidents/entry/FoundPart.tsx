@@ -25,6 +25,7 @@ import {
   isFirearmFound,
   kindOfFound,
   kindsFound,
+  measureFits,
   mostCodes,
   notMeasured,
   otherActivities,
@@ -117,6 +118,9 @@ export function FoundPart({
     ...drugsFirst.flatMap((code) => active.filter((d) => d.value === code)),
     ...active.filter((d) => !drugsFirst.includes(d.value)),
   ];
+
+  const drugCode = (id: string) => drugsOffered.find((d) => d.id === id)?.value;
+  const measureCode = (id: string) => measures.find((m) => m.id === id)?.value;
 
   /** The thing as the list holds it, or nothing where a field of it is wrong: that field then has the focus. */
   const entry = (typed: TypedFound): StagedItem | undefined => {
@@ -244,7 +248,11 @@ export function FoundPart({
                   options={drugsOffered.map((d) => ({ id: d.id, label: d.label }))}
                   selectedKey={typing.drugTypeId || null}
                   placeholder="Choose"
-                  onSelectionChange={(drugTypeId) => set({ drugTypeId })}
+                  onSelectionChange={(drugTypeId) => {
+                    // "Number of plants" chosen for one drug does not stand for another that is not counted so.
+                    const fits = measureFits(measureCode(typing.measurementId), drugCode(drugTypeId));
+                    set({ drugTypeId, ...(!fits && { measurementId: '' }) });
+                  }}
                   {...errorOf('drugTypeId')}
                 />
                 {!typing.notWeighed && (
@@ -265,6 +273,7 @@ export function FoundPart({
                       label="Measured in"
                       options={measures
                         .filter((m) => m.isActive && m.value !== notMeasured)
+                        .filter((m) => measureFits(m.value, drugCode(typing.drugTypeId)))
                         .map((m) => ({ id: m.id, label: m.label }))}
                       selectedKey={typing.measurementId || null}
                       placeholder="Choose"

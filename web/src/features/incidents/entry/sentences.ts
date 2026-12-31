@@ -414,16 +414,25 @@ export function foundSentences(e: SentenceEntries): string[] {
     `${upperFirst(listed(what))} ${what.length > 1 || several ? 'were' : 'was'} found${who}${where}.`;
   const at = ` at ${place} ${when}`;
   const first = [...drugs.map(drugInWords), ...(hasEquipment ? ['drug equipment'] : [])];
-  const second = weapons.map((w) => {
+  // Two that read alike are counted: "2 handguns", not "a handgun and a handgun".
+  const alike = new Map<string, { code: string; named: string; count: number }>();
+  for (const w of weapons) {
     const named_ = [w.make, w.model]
       .map((p) => p.trim())
       .filter(Boolean)
       .join(' ');
-    return named_ ? `${withArticle(named_)} (${weaponWords(w.code)})` : withArticle(weaponWords(w.code));
+    const key = `${weaponWords(w.code)}|${named_}`;
+    alike.set(key, { code: w.code, named: named_, count: (alike.get(key)?.count ?? 0) + 1 });
+  }
+  const second = [...alike.values()].map(({ code, named: name, count }) => {
+    const kind = weaponWords(code, count > 1);
+    const said = name ? `${name} (${kind})` : kind;
+    return count > 1 ? `${count} ${said}` : withArticle(said);
   });
+  const severalOfOne = [...alike.values()].some((w) => w.count > 1);
   return [
     ...(first.length > 0 ? [sentence(first, drugs.some(isSeveral), at)] : []),
-    ...(second.length > 0 ? [sentence(second, false, first.length > 0 ? '' : at)] : []),
+    ...(second.length > 0 ? [sentence(second, severalOfOne, first.length > 0 ? '' : at)] : []),
     // Who had it is said above; "named as the suspect" would say it twice.
     ...(named.length > 0 ? [] : suspectSentences(e)),
   ];

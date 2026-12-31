@@ -92,7 +92,7 @@ const picklists: Record<string, unknown[]> = {
     item('U', 'Unknown Type Drug'),
     item('X', 'Over 3 Drug Types'),
   ],
-  DrugMeasurement: [item('GM', 'Gram'), item('XX', 'Not Reported')],
+  DrugMeasurement: [item('GM', 'Gram'), item('NP', 'Number of Plants'), item('XX', 'Not Reported')],
 };
 const list = (codes: [string, string][]) => ({ codes: codes.map(([code, meaning]) => ({ code, meaning })) });
 const codeLists = {
@@ -334,6 +334,24 @@ describe('the page of drugs or a weapon found', () => {
     await user.click(button(/^Save as draft/));
     expect(await screen.findByText(/Nothing is saved yet: this is not on the report/)).toHaveFocus();
     expect(sent).toHaveLength(0);
+  });
+
+  it('counts in plants only what the save takes that way, and drops it where the drug is changed', async () => {
+    mount('t1');
+    const measures = async () => {
+      await user.click(button(/Measured in/));
+      const offered = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      await user.keyboard('{Escape}');
+      return offered;
+    };
+    await user.click(await screen.findByRole('button', { name: 'Add a drug' }));
+    await pick(/Which drug\?/, 'Marijuana');
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '4');
+    await pick(/Measured in/, 'Number of Plants');
+    await pick(/Which drug\?/, 'Cocaine');
+    expect(await measures()).toEqual(['Gram']);
+    await user.click(button('Add this drug'));
+    expect(button(/Measured in/)).toHaveAccessibleDescription(/Choose what the amount is measured in/);
   });
 
   it('holds the submit, and no draft, for what was found and for what they were doing with it', async () => {

@@ -310,6 +310,10 @@ public sealed partial class EntryFillTableTests
         Assert.Contains("Over 3", NibrsCodes.DrugType.Codes.Single(c => c.Code == "X").Meaning, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("notMeasured = 'XX'", source, StringComparison.Ordinal);
         Assert.Contains("overThreeKinds = 'X'", source, StringComparison.Ordinal);
+        // "Number of plants" is offered for the drugs the save takes it for (error 367).
+        Assert.Contains($"plantsMeasure = '{NibrsCodes.MeasurementPlants}'", source, StringComparison.Ordinal);
+        var plants = Regex.Match(source, @"plantDrugs: readonly string\[\] = \[(?<codes>[^\]]*)\]").Groups["codes"].Value;
+        Assert.Equal(NibrsCodes.PlantDrugTypes.Order(), Regex.Matches(plants, "[A-Z]").Select(m => m.Value).Order());
     }
 
     /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>
