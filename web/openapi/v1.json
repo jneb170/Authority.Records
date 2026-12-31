@@ -1475,13 +1475,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "structure": {
+            "$ref": "#/components/schemas/AgencyStructureSetUp"
           }
         },
         "required": [
           "agencyId",
           "name",
           "code",
-          "defaults"
+          "defaults",
+          "structure"
         ],
         "type": "object"
       },
@@ -1714,6 +1718,12 @@
             },
             "type": "array"
           },
+          "defaultUnits": {
+            "items": {
+              "$ref": "#/components/schemas/SetupUnit"
+            },
+            "type": "array"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/AgencySetupField"
@@ -1726,11 +1736,20 @@
             },
             "type": "array"
           },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySetupRole"
+            },
+            "type": "array"
+          },
           "stillToAdd": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "unitsStillToAdd": {
+            "type": "string"
           }
         },
         "required": [
@@ -1739,7 +1758,10 @@
           "applies",
           "stillToAdd",
           "administratorStillToAdd",
-          "administratorRoles"
+          "administratorRoles",
+          "roles",
+          "defaultUnits",
+          "unitsStillToAdd"
         ],
         "type": "object"
       },
@@ -1819,6 +1841,58 @@
           "value",
           "lock",
           "regionOnly"
+        ],
+        "type": "object"
+      },
+      "AgencySetupRole": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notRetired": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "description",
+          "notRetired"
+        ],
+        "type": "object"
+      },
+      "AgencyStructureSetUp": {
+        "properties": {
+          "rolesRenamed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rolesRetired": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unitsCreated": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rolesRenamed",
+          "rolesRetired",
+          "unitsCreated"
         ],
         "type": "object"
       },
@@ -58290,6 +58364,15 @@
           "name": {
             "type": "string"
           },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/SetupRole"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "state": {
             "type": "string"
           },
@@ -58301,6 +58384,15 @@
           },
           "timeZoneId": {
             "type": "string"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/SetupUnit"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -58471,6 +58563,44 @@
           "where",
           "text",
           "law"
+        ],
+        "type": "object"
+      },
+      "SetupRole": {
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retire": {
+            "default": false,
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "SetupUnit": {
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -69119,7 +69249,7 @@
     },
     "/api/v1/agencies": {
       "post": {
-        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency. administrator, which may be left out, makes the agency's first administrator as POST /users would: a home agency of the new one, the Admin role and any other given (never one whose permissions the caller does not hold: 403), and a temporary password the application generates, in this answer only (administrator.temporaryPassword), which they must replace at their first sign-in, within 7 days. What refuses them is a 400 under administrator.email or another field of theirs, or a 403, and then no agency is made either. If the account fails after that, the agency stands, administrator is null and administratorNotCreated says so and what to do: add them with POST /users or, where an account was left with no role, give it one or delete it first.",
+        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. No charges are loaded. Audited, under the new agency. roles, which may be left out, changes the default roles: each entry names one by its key, with the agency's name for it, or retire to start without it. A role left out keeps the code's name, and every role the code's permissions: setup makes no role and changes no permission. Admin is never retired, nor a role a setting names, nor one the caller holds that grants more than Admin does. units, which may be left out, creates up to 50 units at the top of the agency's structure, each with a name and a code of its own; nobody is put in them. A refusal is a 400 under the entry's place (Roles[2].Name, Units[0].Code). administrator, which may be left out, makes the agency's first administrator as POST /users would: a home agency of the new one, the Admin role and any other given (none that roles retires, and never one whose permissions the caller does not hold: 403), and a temporary password the application generates, in this answer only (administrator.temporaryPassword), which they must replace at their first sign-in, within 7 days. What refuses them is a 400 under administrator.email or another field of theirs, or a 403, and then no agency is made either. If the account fails after that, the agency stands, administrator is null and administratorNotCreated says so and what to do: add them with POST /users or, where an account was left with no role, give it one or delete it first.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -69150,7 +69280,7 @@
     },
     "/api/v1/agencies/setup-defaults": {
       "get": {
-        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists what the new agency has from its region without storing anything, and what the region locked. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges). administratorStillToAdd is the line of stillToAdd about the first administrator, which POST /agencies can make instead, and administratorRoles the roles they can be given.",
+        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists what the new agency has from its region without storing anything, and what the region locked. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges). administratorStillToAdd is the line of stillToAdd about the first administrator, which POST /agencies can make instead, and administratorRoles the roles they can be given. roles lists the default roles, each with why a new agency cannot start with it retired (notRetired, null when it can), defaultUnits the units it can start from, and unitsStillToAdd the line of stillToAdd about units.",
         "responses": {
           "200": {
             "content": {
@@ -102103,7 +102233,7 @@
     },
     "/api/v1/reports/investigators": {
       "get": {
-        "description": "The investigators of the cases you may open (the cases source: incident.read and case.read). key is the investigator filter's value (a user id), label the user's name, or A former user. Needs reports.run, reports.officer and the source's reads, and for the whole list reports.build (refused as report-needs-permission, naming the one you lack). With keys (repeat it for each value, ?keys=...&keys=..., 1 to 50 of them, as a saved report's filter holds them), only those values are listed and reports.build is not needed: a reader who runs a saved report without building sees the names its filter holds. Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each investigator.",
+        "description": "The investigators of the cases you may open (the cases source: incident.read and case.read). key is the investigator filter's value (a user id), label the user's name, User without a name (an account whose name is an email) or A former user. Needs reports.run, reports.officer and the source's reads, and for the whole list reports.build (refused as report-needs-permission, naming the one you lack). With keys (repeat it for each value, ?keys=...&keys=..., 1 to 50 of them, as a saved report's filter holds them), only those values are listed and reports.build is not needed: a reader who runs a saved report without building sees the names its filter holds. Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each investigator.",
         "parameters": [
           {
             "in": "query",
@@ -104340,7 +104470,7 @@
     },
     "/api/v1/users/display-names": {
       "get": {
-        "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
+        "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set or an email for a name, is left out.",
         "parameters": [
           {
             "in": "query",

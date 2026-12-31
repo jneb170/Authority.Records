@@ -110,6 +110,10 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
         await host.ClearUserNamesAsync(admin.UserId);
         supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
         Assert.Equal(JsonValueKind.Null, supplement.GetProperty("changedBy").ValueKind);
+        // Nor is one whose name is an e-mail address, as an old account can have.
+        await host.NameUserAsync(admin.UserId, admin.Email, string.Empty);
+        supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
+        Assert.Equal(JsonValueKind.Null, supplement.GetProperty("changedBy").ValueKind);
 
         var second = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
         using var secondClient = await host.SignedInAsync(second);

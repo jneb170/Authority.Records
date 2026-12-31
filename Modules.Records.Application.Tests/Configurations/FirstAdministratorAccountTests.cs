@@ -140,7 +140,7 @@ public sealed class FirstAdministratorAccountTests
         Assert.Empty(f.Audit.Entries);
 
         // The result shows the password to whoever reads the answer, and to no log that prints it.
-        var result = new AgencySetUpResult(NewAgency, "Main Police", "MPD", new AgencyDefaultsResult(NewAgency, [], []), account);
+        var result = new AgencySetUpResult(NewAgency, "Main Police", "MPD", new AgencyDefaultsResult(NewAgency, [], []), AgencyStructureSetUp.None, account);
         Assert.DoesNotContain(account.TemporaryPassword, result.ToString());
         Assert.Equal([AuditSubject.ById(AuditSubjects.User, account.Id)], result.GetAuditSubjects());
     }
@@ -170,7 +170,7 @@ public sealed class FirstAdministratorAccountTests
         Assert.Contains("DuplicateUserName", row.Payload);
         Assert.DoesNotContain("rivera", row.Payload + row.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(row.Subjects);
-        Assert.Empty(new AgencySetUpResult(NewAgency, "Main Police", "MPD", new AgencyDefaultsResult(NewAgency, [], []), null, notCreated).GetAuditSubjects());
+        Assert.Empty(new AgencySetUpResult(NewAgency, "Main Police", "MPD", new AgencyDefaultsResult(NewAgency, [], []), AgencyStructureSetUp.None, null, notCreated).GetAuditSubjects());
     }
 
     [Fact]

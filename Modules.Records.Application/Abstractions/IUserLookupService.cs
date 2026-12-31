@@ -27,10 +27,20 @@ public interface IUserLookupService
 
     /// <summary>
     /// The names of those of <paramref name="userIds"/> who belong to <paramref name="jurisdictionId"/>, as a client may
-    /// show them beside a record (who created, changed or locks it). Name only: a user with no name set is left out
-    /// rather than shown by e-mail address, and so is anyone outside the jurisdiction.
+    /// show them beside a record (who created, changed or locks it). Name only: a user with no name set, or whose name is
+    /// an email (<see cref="Common.AccountNames.NameButNoEmail"/>), is left out rather than shown by e-mail address, and so
+    /// is anyone outside the jurisdiction.
     /// </summary>
     Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(
         IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
         => Task.FromResult(new Dictionary<Guid, string>());
+
+    /// <summary>
+    /// As <see cref="GetNamesInJurisdictionAsync"/>, but with a name that is an email told as the account holds it, so that
+    /// whoever manages users can tell such accounts apart. Only for a read whose reader is shown emails
+    /// (<c>admin.users</c>), or one that takes them out itself.
+    /// </summary>
+    Task<Dictionary<Guid, string>> GetNamesAsHeldAsync(
+        IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
+        => GetNamesInJurisdictionAsync(userIds, jurisdictionId, cancellationToken);
 }

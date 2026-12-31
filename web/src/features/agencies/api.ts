@@ -7,6 +7,8 @@ import type { components } from '../../api/schema.gen';
 export type SetupDefaults = components['schemas']['AgencySetupDefaults'];
 export type SetupField = components['schemas']['AgencySetupField'];
 export type SetupRegionValue = components['schemas']['AgencySetupRegionValue'];
+export type SetupRole = components['schemas']['SetupRole'];
+export type SetupUnit = components['schemas']['SetupUnit'];
 export type SetUpAgencyRequest = components['schemas']['SetUpAgencyCommand'];
 export type SetUpResult = components['schemas']['AgencySetUpResult'];
 

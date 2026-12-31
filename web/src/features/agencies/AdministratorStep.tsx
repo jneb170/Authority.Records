@@ -1,13 +1,19 @@
 // The setup's step for the agency's first administrator (roadmap 1.5 PR 9): their name, the e-mail address they sign in with,
 // and any role besides Admin. The account is made with the agency, by the rules of the Users page, with a temporary password
 // the last page shows once. It may be left for later: then the Users page adds them, as before this step.
-import { useController, type UseFormReturn } from 'react-hook-form';
+import { useController, useWatch, type UseFormReturn } from 'react-hook-form';
 import { CheckboxField } from '../../components/fields';
 import { FormTextField, fieldId } from '../../components/form';
 import { temporaryPasswordDays } from '../../components/TemporaryPassword';
 import { limits } from '../users/userForm';
 import type { SetupDefaults } from './api';
-import { administratorRoleNames, adminRole, formId, type SetupFieldName, type SetupValues } from './setupForm';
+import {
+  administratorRoleNames,
+  formId,
+  otherAdministratorRoles,
+  type SetupFieldName,
+  type SetupValues,
+} from './setupForm';
 import styles from './agencies.module.css';
 
 export function AdministratorStep({
@@ -23,6 +29,8 @@ export function AdministratorStep({
   const add = useController({ name: 'addAdministrator', control });
   const roles = useController({ name: 'roles', control });
   const chosen = roles.field.value;
+  // By the names the roles were given on their step, and without those the agency starts without.
+  const agencyRoles = useWatch({ control, name: 'agencyRoles' });
   const rolesError = roles.fieldState.error?.message;
   const rolesId = fieldId(formId, 'roles');
   return (
@@ -88,22 +96,20 @@ export function AdministratorStep({
             aria-describedby={rolesError ? `${rolesId}-error` : undefined}
           >
             <legend>{labels.roles}</legend>
-            <p className={styles.roles}>{administratorRoleNames(defaults, chosen)}</p>
+            <p className={styles.roles}>{administratorRoleNames(defaults, { agencyRoles, roles: chosen })}</p>
             <details>
               <summary>Give other roles too</summary>
               <div className={styles.checks}>
-                {defaults.administratorRoles
-                  .filter((role) => role.name !== adminRole)
-                  .map((role) => (
-                    <CheckboxField
-                      key={role.name}
-                      label={role.displayName}
-                      isSelected={chosen.includes(role.name)}
-                      onChange={(selected) =>
-                        roles.field.onChange(selected ? [...chosen, role.name] : chosen.filter((r) => r !== role.name))
-                      }
-                    />
-                  ))}
+                {otherAdministratorRoles(defaults, agencyRoles).map(({ role, name }) => (
+                  <CheckboxField
+                    key={role}
+                    label={name}
+                    isSelected={chosen.includes(role)}
+                    onChange={(selected) =>
+                      roles.field.onChange(selected ? [...chosen, role] : chosen.filter((r) => r !== role))
+                    }
+                  />
+                ))}
               </div>
             </details>
             {rolesError && (

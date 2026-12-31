@@ -4,6 +4,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
@@ -404,7 +405,7 @@ internal sealed class BuilderLabels
         if (shown.Contains(C.Investigator))
         {
             var ids = Ids(C.Investigator).ToList();
-            var names = await run.Users.GetNamesInJurisdictionAsync(ids, run.JurisdictionId, cancellationToken);
+            var names = await ReportPeople.InvestigatorNamesAsync(run.Users, ids, run.JurisdictionId, cancellationToken);
             foreach (var id in ids)
                 labels._labels[(C.Investigator, id.ToString("D"))] = names.TryGetValue(id, out var name) ? name : "A former user";
         }
