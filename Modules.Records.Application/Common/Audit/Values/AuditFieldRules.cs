@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Lookups;
 
 namespace Modules.Records.Application.Common.Audit.Values;
 
@@ -73,6 +74,9 @@ public static partial class AuditFieldRules
         [(typeof(EvidenceDispositionTermsVersion), nameof(EvidenceDispositionTermsVersion.RecipientNameId))] = new(AuditFieldForm.Key),
         [(typeof(EvidenceDispositionRequest), nameof(EvidenceDispositionRequest.CancelReason))] = Said,
         [(typeof(EvidenceDispositionDecision), nameof(EvidenceDispositionDecision.Note))] = Said,
+
+        // The ID the state issued to an operator is in no row of the audit log (1G.1, D7).
+        [(typeof(LookupOperator), nameof(LookupOperator.StateUserId))] = Said,
 
         [(typeof(NameIdentifier), nameof(NameIdentifier.Value))] = Number(AuditIdentifier.MiscellaneousNumber),
         [(typeof(NameEmail), nameof(NameEmail.Address))] = Number(AuditIdentifier.Email),

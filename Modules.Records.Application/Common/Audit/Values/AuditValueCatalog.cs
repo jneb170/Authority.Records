@@ -6,6 +6,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Entities.Lookups;
 using Modules.Records.Domain.Entities.Organization;
 
 namespace Modules.Records.Application.Common.Audit.Values;
@@ -51,6 +52,7 @@ public static class AuditValueCatalog
     private const string WhoMayOpen = "Its own entry says who may open the record, by rules of its own.";
     private const string Numbered = "Each numbered version is kept and one that is live is never edited, so the versions say what a change was from and to.";
     private const string WrittenOnce = "Written once and never changed.";
+    private const string OfALookup = "A lookup is a log of its own, which no person edits; what was asked is kept encrypted, and its own entry says that somebody asked.";
 
     private static AuditValueRule Record(string? permission = null) => new(AuditValueClass.Record, [], permission);
 
@@ -169,6 +171,8 @@ public static class AuditValueCatalog
         [typeof(InterfaceConnection)] = Setting(Permissions.InterfaceRead),
         [typeof(InterfaceConnectionAcceptance)] = Setting(Permissions.InterfaceRead),
         [typeof(JurisdictionPicklistCopy)] = Setting(),
+        // Who may ask the state and national files (1G.1, D7), for who keeps the operators.
+        [typeof(LookupOperator)] = Setting(Permissions.LookupOperators),
         [typeof(NameNickname)] = Setting(),
         [typeof(NarrativeTemplate)] = Setting(),
         [typeof(OrgUnit)] = Setting(),
@@ -234,6 +238,10 @@ public static class AuditValueCatalog
         [typeof(ReportAreaStamp)] = Left(Derived),
         [typeof(ReportAreaStampHistory)] = Left(Derived),
         [typeof(UserRecordChange)] = Left(Derived),
+        [typeof(Lookup)] = Left(OfALookup),
+        [typeof(LookupSource)] = Left(OfALookup),
+        [typeof(LookupToken)] = Left(OfALookup),
+        [typeof(LookupOperatorChange)] = Left("An operator record's own history, only ever added to."),
         [typeof(HiddenNarrativeTemplate)] = Left(Personal),
         [typeof(LayerNarrativeTemplate)] = Left("Mostly one user's own wording. Its own entry says that it changed and does not quote it."),
         [typeof(PinnedRecord)] = Left(Personal),
