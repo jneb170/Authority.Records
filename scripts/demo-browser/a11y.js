@@ -184,6 +184,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")', 'button:has-text("Change type")'], waitFor: '[role="dialog"]', as: 'entry page change type' },
     // An assault's page with the family violence section and the questions of an aggravated one (4.13 PR 11).
     { route: '/app/incidents/start', clicks: ['a:has-text("Assault or family violence")', 'label:has-text("this is family violence")', 'label:has-text("Used or showed a weapon")', 'button:has-text("Add a person who is not on file")'], waitFor: '#entry-violence-title', as: 'assault page with family violence' },
+    // A burglary's page with every question it asks at a hotel, and vandalism's as it opens (4.13 PR 12a).
+    { route: '/app/incidents/start', clicks: ['a:has-text("Burglary"):not(:has-text("Vehicle"))', 'label:has-text("Hotel or motel room")', '#entry-anything-taken label:has-text("Yes")'], waitFor: 'legend:has-text("What was taken")', as: 'burglary page an item' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Vandalism")'], waitFor: 'legend:has-text("What was damaged")', as: 'vandalism page' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

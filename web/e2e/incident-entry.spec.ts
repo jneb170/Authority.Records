@@ -387,6 +387,61 @@ test('a shoplifting entered by keyboard alone, with the shop as its victim, file
   noErrors();
 });
 
+test('a burglary entered by keyboard alone files how they got in, with a truck taken from the garage as an item', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('burglary');
+  await page.getByRole('link', { name: /^Burglary/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Burglary/ })).toBeVisible();
+  await fillDateTime(page, 'Last seen fine', aMinute(2));
+
+  const press = async (question: string | RegExp, option: string | RegExp) => {
+    await page
+      .getByRole('radiogroup', { name: question })
+      .getByRole('radio', { name: option, exact: typeof option === 'string' })
+      .focus();
+    await page.keyboard.press('Space');
+  };
+  await press('Did they get in?', 'Yes');
+  await press('How did they get in?', /^By force/);
+  await expect(stateReport(page)).toContainText('Force (F)');
+  await press('Kind of place', /^Home/);
+  await press('Do we know who did it?', 'Nobody saw anyone');
+  await press('Was anything taken?', 'Yes');
+  await taken(page)
+    .getByRole('button', { name: /Kind of item/ })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.type('Trucks');
+  await page.keyboard.press('Enter');
+  await taken(page).getByRole('textbox', { name: 'Value, in dollars' }).focus();
+  await page.keyboard.type('9000');
+  await page.keyboard.press('Enter');
+  await expect(taken(page).getByRole('button', { name: 'Another item' })).toBeFocused();
+  await press(/chosen out of bias/, 'No');
+  await keepsLayoutRules(page, 'the burglary page');
+
+  await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' The side door of the garage was split at the lock.');
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  expect(saves).toEqual([201]);
+  const state = await nibrsOf(page);
+  expect(state.offenses).toMatchObject([
+    { offenseCode: '220', details: { attemptedCompleted: 'C', methodOfEntry: 'F', biasMotivations: ['88'] } },
+  ]);
+  expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['7']);
+  noErrors();
+});
+
 test('an assault with family violence entered by keyboard alone goes in one save, and family violence is never answered for the officer', async ({
   page,
 }) => {
@@ -746,6 +801,38 @@ test.describe('on a phone', () => {
     await expect(section.getByRole('radio', { name: /^It may be/ })).toBeChecked();
     await expect(page.getByText(/What you answered about an assault is kept on this page/)).toBeVisible();
     expect(await fits()).toBe(true);
+    noErrors();
+  });
+
+  test('vandalism fits a phone, with what was damaged and its cost', async ({ page }) => {
+    const noErrors = watchForErrors(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const chooseIn = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /^Vandalism/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Vandalism/ })).toBeVisible();
+    await fillDateTime(page, 'When it happened, or last seen fine', aMinute(3));
+    await chooseIn('Do we know who did it?', 'Nobody saw anyone');
+    await chooseIn(/chosen out of bias/, 'No');
+    const damaged = page.getByRole('region', { name: 'What was damaged' });
+    await damaged.getByRole('button', { name: /Kind of thing/ }).tap();
+    await page.getByRole('option', { name: /^Automobiles/ }).tap();
+    await damaged.getByRole('textbox', { name: 'Cost to repair or replace, in dollars' }).fill('450');
+    await keepsLayoutRules(page, 'the vandalism page on a phone');
+    await damaged.getByRole('button', { name: 'Add the item' }).tap();
+    await expect(stateReport(page)).toContainText('Completed (C)');
+    expect(await fits()).toBe(true);
+    await page.getByRole('button', { name: /^Save as draft/ }).tap();
+    await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+    const state = await nibrsOf(page);
+    expect(state.offenses).toMatchObject([{ offenseCode: '290', details: { attemptedCompleted: 'C' } }]);
+    expect(state.property?.segments?.map((segment) => segment.lossType)).toEqual(['4']);
     noErrors();
   });
 
