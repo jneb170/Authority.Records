@@ -298,8 +298,9 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         // Which they are today, as the specification lists them (1.3R, "As built (PR 9)").
         Assert.Equal(
             [
-                RoleNames.Investigator, RoleNames.InvestigationsSupervisor, RoleNames.Records, RoleNames.RecordsSupervisor,
-                RoleNames.EvidenceTechnician, RoleNames.InternalAffairs, RoleNames.CustodianOfRecords, RoleNames.RecordsManagementOfficer,
+                RoleNames.Officer, RoleNames.Investigator, RoleNames.InvestigationsSupervisor, RoleNames.Dispatcher, RoleNames.Records,
+                RoleNames.RecordsSupervisor, RoleNames.EvidenceTechnician, RoleNames.InternalAffairs, RoleNames.Auditor, RoleNames.CustodianOfRecords,
+                RoleNames.RecordsManagementOfficer,
             ], kept);
     }
 

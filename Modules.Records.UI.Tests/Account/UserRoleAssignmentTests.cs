@@ -188,7 +188,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.DoesNotContain(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Admin));
         var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
         var supervisor = await UserAsync("sergeant@a.test", [RoleNames.Supervisor], AgencyA);
-        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
+        var analyst = await UserAsync("analyst@a.test", [RoleNames.Analyst], AgencyA);
 
         var reset = (await Service(admin).ResetPasswordAsync(supervisor.Id)).Result;
 
@@ -215,7 +215,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
         _audit.Fail = false;
 
         // A user who holds no restricted access is reset with no such row, and so is one's own account.
-        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id)).Result.Succeeded);
+        Assert.True((await Service(admin).ResetPasswordAsync(analyst.Id)).Result.Succeeded);
         Assert.Empty(_audit.Entries);
     }
 

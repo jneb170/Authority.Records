@@ -524,8 +524,8 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         var officer = await UserAsync(RoleNames.Officer, agency);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/v1/users/{officer.UserId}",
             Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor]))).StatusCode);
-        var clerk = await UserAsync(RoleNames.Officer, agency);
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/users/{clerk.UserId}/password-reset")).StatusCode);
+        var analyst = await UserAsync(RoleNames.Analyst, agency);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/users/{analyst.UserId}/password-reset")).StatusCode);
         var warnings = (await host.AuditRowsOfAsync(admin.UserId)).Where(r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction).ToList();
         Assert.Equal(["UserSignInReset", "UserRoleAssigned"], warnings.Select(w => w.EventType));
         Assert.Contains(officer.UserId.ToString(), warnings[1].Payload);

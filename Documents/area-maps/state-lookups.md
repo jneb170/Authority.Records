@@ -1,6 +1,6 @@
 # Area map: state and national lookups
 
-**Checked on top of `9262294996e59ff7e09c54c4079deb5396296cce` (master, 31 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and
+**Checked on top of `a2136d9ab0aad962f98a2c26eead6ae08c4fcccb` (master, 31 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and
 read about 60 lines from there.
 
 Roadmap 1G.1, built as PRs 18a, 18b and 19 of 1G.0: `Documents/specs/1G.1-state-and-national-lookups.md` (its "As built" sections say what stands and
@@ -25,9 +25,9 @@ log line or error (D11, D12). Only a signed-in person asks (D5). No product conn
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `RunLookup.cs` | 30-281 | `RunLookupCommand` (30), `RunLookupValidator` (55), `ILookupDesk` (93), `RunLookupHandler` (103), `IsRepeatedAsync` (189), `EnsureNamedAsync` (203), `LogAsync` (217), `RefusedAsync` (243) | The ask, in the order of D17; the three answers to an id used before (D10). |
+| `RunLookup.cs` | 30-288 | `RunLookupCommand` (30), `RunLookupValidator` (55), `ILookupDesk` (100), `RunLookupHandler` (110), `IsRepeatedAsync` (196), `EnsureNamedAsync` (210), `LogAsync` (224), `RefusedAsync` (250) | The ask, in the order of D17; the three answers to an id used before (D10). |
 | `LookupFields.cs` | 17-269 | `LookupFields` (17), `LookupAskedText` (114), `LookupFieldRules` (130) | What is typed for each kind, what is stored of it (encrypted) and its rules. |
-| `LookupConnections.cs` | 12-42 | `LiveSwitch` (12), `LookupConnections` (23) | The one live switch, with the checks shared with the delivery worker (D33). |
+| `LookupConnections.cs` | 12-44 | `LiveSwitch` (12), `LookupConnections` (23) | The one live switch, with the checks shared with the delivery worker (D33). |
 | `IInterfaceAsker.cs` | 17-96 | `IInterfaceAsker` (17), `LookupAsk` (38), `LookupPart` (45), `LookupStateRefusal` (51), `LookupReading` (70), `LookupAnswer` (86) | The port. No message key, tag or layout of a switch appears above it (D2). |
 | `LookupHold.cs` | 8-443 | `LookupOwner` (8), `LookupClocks` (11), `HeldLookup` (60), `LookupHold` (403) | The answers in memory, for one person, session and agency; the clocks (D12, D25). |
 | `GetLookup.cs` | 24-193 | `GetLookupQuery` (24), `LookupAnswersDto` (32), `GetLookupHandler` (57), `RecordShownAsync` (125), `LookupWords` (183) | Reading one's own; "shown at" and the view's audit row come first (D17). |

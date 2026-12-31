@@ -57,7 +57,8 @@ public sealed class RunLookupValidator : AbstractValidator<RunLookupCommand>
     /// <summary>What an id that is none says, and one that somebody else used (D10): the same, so nothing is learned from it.</summary>
     public const string BadId = "This lookup could not be started. Close the form and open it again.";
 
-    public RunLookupValidator(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+    // A context for each read, not one injected: validators are scoped, and two commands sent at once would share it (ScopedContextHolderTests).
+    public RunLookupValidator(IApplicationDbContextFactory contexts, ITenantProvider tenant, TimeProvider clock)
     {
         RuleFor(c => c.Id).NotEmpty().WithMessage(BadId);
         RuleFor(c => c.Kind).IsInEnum();
@@ -65,10 +66,11 @@ public sealed class RunLookupValidator : AbstractValidator<RunLookupCommand>
         When(c => c.Asked is not null && Enum.IsDefined(c.Kind), () =>
             RuleFor(c => c.Asked).CustomAsync(async (asked, context, cancellationToken) =>
             {
-                var rules = new LookupFieldRules(context.InstanceToValidate.Kind, clock, (picklist, code, ct) =>
+                var rules = new LookupFieldRules(context.InstanceToValidate.Kind, clock, async (picklist, code, ct) =>
                 {
                     var agencyId = tenant.GetAgencyId();
-                    return db.PicklistItems.AsNoTracking().AnyAsync(p => p.AgencyId == agencyId && p.PicklistType == picklist && p.IsActive && p.Value == code, ct);
+                    await using var lease = contexts.Create();
+                    return await lease.Context.PicklistItems.AsNoTracking().AnyAsync(p => p.AgencyId == agencyId && p.PicklistType == picklist && p.IsActive && p.Value == code, ct);
                 });
                 foreach (var failure in (await rules.ValidateAsync(asked, cancellationToken)).Errors)
                     // Not the value: a validation failure is told in the answer and may be logged, and what was typed belongs in neither.
@@ -80,8 +82,13 @@ public sealed class RunLookupValidator : AbstractValidator<RunLookupCommand>
         RuleFor(c => c.Reason).Must((c, reason) => c.RecordId is null || string.IsNullOrWhiteSpace(reason)).WithMessage("Choose the record or type a reason, not both.");
         RuleFor(c => c.Reason).Must(r => string.IsNullOrWhiteSpace(r) || r.Trim().Length is >= RunLookupCommand.ReasonMinLength and <= RunLookupCommand.ReasonMaxLength)
             .WithMessage($"A typed reason has {RunLookupCommand.ReasonMinLength} to {RunLookupCommand.ReasonMaxLength} characters.");
-        RuleFor(c => c.Reason).MustAsync(async (c, reason, cancellationToken) => c.RecordId is not null || !string.IsNullOrWhiteSpace(reason)
-                || !(await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken)).IsLookupReasonRequired())
+        RuleFor(c => c.Reason).MustAsync(async (c, reason, cancellationToken) =>
+            {
+                if (c.RecordId is not null || !string.IsNullOrWhiteSpace(reason))
+                    return true;
+                await using var lease = contexts.Create();
+                return !(await AgencySettings.ReadAsync(lease.Context, tenant.GetAgencyId(), cancellationToken)).IsLookupReasonRequired();
+            })
             .WithMessage("Choose the record this lookup is for, or type the reason.");
         RuleFor(c => c.RunForName).Must((c, name) => c.RunForUserId is null || string.IsNullOrWhiteSpace(name)).WithMessage("Choose one person it is run for.");
         RuleFor(c => c.RunForName).Must(n => n is null || n.Trim().Length <= RunLookupCommand.RunForNameMaxLength)

@@ -21,12 +21,14 @@ public sealed record LiveSwitch(Guid ConnectionId, string ConnectorKey, string? 
 /// after the lookup is logged. The connection's health does not stop anyone trying (D27).
 /// </summary>
 public sealed class LookupConnections(
-    IApplicationDbContext db, IAgencyDirectory agencies, IAgencyModules modules, IInterfaceConnectorRegistry registry, IFieldProtector protector,
+    IApplicationDbContextFactory contexts, IAgencyDirectory agencies, IAgencyModules modules, IInterfaceConnectorRegistry registry, IFieldProtector protector,
     IOptionsMonitor<InterfaceHostOptions> host, TimeProvider clock)
 {
     public async Task<LiveSwitch?> FindAsync(Guid agencyId, CancellationToken cancellationToken)
     {
-        // Read from the database each time, past anything this context holds: the second look is there to see what changed since the first.
+        // A context of its own for each look, and no tracking: the second look is there to see what changed since the first, and requests sent at once in one scope share this service.
+        await using var lease = contexts.Create();
+        var db = lease.Context;
         if (await db.InterfaceConnections.AsNoTracking()
                 .Where(c => c.AgencyId == agencyId && c.SystemKind == InterfaceSystemKind.StateSwitch && c.Status == InterfaceConnectionStatus.Live)
                 .Select(c => new { c.Id, c.ConnectorKey, c.DeviceName })
