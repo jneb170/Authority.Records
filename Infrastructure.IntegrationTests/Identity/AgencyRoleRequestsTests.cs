@@ -98,18 +98,19 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     [Fact]
     public async Task A_copy_holds_the_sources_grants_as_held_now_and_is_based_on_its_default()
     {
-        var officer = await Send(new CreateAgencyRoleCommand("Reserve officer", null, RoleNames.Officer, null, false));
-        var row = await RowAsync(officer.Role);
-        Assert.Equal(RoleNames.Officer, row.BasedOn);
-        Assert.True(RoleGrants.Held(officer.Role, row).OrderBy(g => g.Key).SequenceEqual(RoleGrants.Held(RoleNames.Officer, null).OrderBy(g => g.Key)));
-        Assert.True(row.DefaultsSeenGrants!.SetEquals(RoleGrants.StoredDefaults(RoleNames.Officer)));
-        Assert.StartsWith($"Role {officer.Role} (\"Reserve officer\") created, copied from Officer, based on Officer: holds ", (await RoleMessagesAsync("Created")).Single());
+        // The Analyst role: Admin holds all of it, which is not so of Officer since lookups (1G.1, D6).
+        var analyst = await Send(new CreateAgencyRoleCommand("Second analyst", null, RoleNames.Analyst, null, false));
+        var row = await RowAsync(analyst.Role);
+        Assert.Equal(RoleNames.Analyst, row.BasedOn);
+        Assert.True(RoleGrants.Held(analyst.Role, row).OrderBy(g => g.Key).SequenceEqual(RoleGrants.Held(RoleNames.Analyst, null).OrderBy(g => g.Key)));
+        Assert.True(row.DefaultsSeenGrants!.SetEquals(RoleGrants.StoredDefaults(RoleNames.Analyst)));
+        Assert.StartsWith($"Role {analyst.Role} (\"Second analyst\") created, copied from Analyst, based on Analyst: holds ", (await RoleMessagesAsync("Created")).Single());
 
         // A copy of a custom role is based on the default that role is based on; grants given replace the source's.
-        var copy = await Send(new CreateAgencyRoleCommand("Reserve sergeant", null, officer.Role,
+        var copy = await Send(new CreateAgencyRoleCommand("Third analyst", null, analyst.Role,
             [new RoleGrantInput(Permissions.IncidentRead, "agency")], false));
         var copied = await RowAsync(copy.Role);
-        Assert.Equal((RoleNames.Officer, Permissions.IncidentRead), (copied.BasedOn, copied.Permissions));
+        Assert.Equal((RoleNames.Analyst, Permissions.IncidentRead), (copied.BasedOn, copied.Permissions));
     }
 
     [Fact]
@@ -411,13 +412,13 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     [Fact]
     public async Task A_custom_roles_reset_row_says_it_was_reset_to_its_default()
     {
-        var made = await Send(new CreateAgencyRoleCommand("Reserve officer", null, RoleNames.Officer,
+        var made = await Send(new CreateAgencyRoleCommand("Second analyst", null, RoleNames.Analyst,
             [new RoleGrantInput(Permissions.IncidentRead, "agency")], false));
         await Send(new ResetAgencyRoleCommand(made.Role, made.Version, ConfirmRestrictedAccess: false));
 
         var row = await RowAsync(made.Role);
-        Assert.True(RoleGrants.Stored(RoleGrants.Held(made.Role, row)).SetEquals(RoleGrants.StoredDefaults(RoleNames.Officer)));
-        Assert.StartsWith($"Role {made.Role} (\"Reserve officer\") reset to the default (the Officer default as it is now, which it does not follow): added ",
+        Assert.True(RoleGrants.Stored(RoleGrants.Held(made.Role, row)).SetEquals(RoleGrants.StoredDefaults(RoleNames.Analyst)));
+        Assert.StartsWith($"Role {made.Role} (\"Second analyst\") reset to the default (the Analyst default as it is now, which it does not follow): added ",
             (await RoleMessagesAsync("PermissionsChanged")).Single());
     }
 

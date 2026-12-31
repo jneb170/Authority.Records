@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
@@ -157,7 +158,9 @@ public sealed class InterfaceConnectorGuardTests
     public void A_message_type_goes_one_way_and_a_connector_declares_the_catalogs_own()
     {
         Assert.All(InterfaceMessageTypes.All,
-            t => Assert.True(t.Direction is InterfaceDirection.Inbound or InterfaceDirection.Outbound, $"{t.Key} goes {t.Direction}"));
+            t => Assert.True(t.Direction is InterfaceDirection.Inbound or InterfaceDirection.Outbound or InterfaceDirection.Asks, $"{t.Key} goes {t.Direction}"));
+        // Only a lookup asks (1G.0 D39; 1G.1), and it does nothing else.
+        Assert.Equal(LookupMessageTypes.All.Select(t => t.Key).Order(), InterfaceMessageTypes.All.Where(t => t.Direction == InterfaceDirection.Asks).Select(t => t.Key).Order());
 
         // A copy that claims another direction is judged by the catalog's entry, and refused.
         var turned = LoopbackConnector.Declared with

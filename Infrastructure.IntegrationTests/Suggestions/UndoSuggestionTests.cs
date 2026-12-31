@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
@@ -15,6 +16,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Entities.Lookups;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 
@@ -242,7 +244,7 @@ public sealed class UndoSuggestionTests : SuggestionHarness
         Assert.Equal("Incident not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UndoSuggestionCommand(suggestion)))).Message);
     }
 
-    public static TheoryData<string> Additions => ["opened", "saved", "narrative", "arrest", "footage", "evidence hold", "restriction", "other call"];
+    public static TheoryData<string> Additions => ["opened", "saved", "narrative", "arrest", "footage", "evidence hold", "restriction", "other call", "lookup"];
 
     [Theory]
     [MemberData(nameof(Additions))]
@@ -287,6 +289,15 @@ public sealed class UndoSuggestionTests : SuggestionHarness
                 break;
             case "restriction":
                 await RestrictAsync(report);
+                break;
+            case "lookup":
+                await using (var db = CreateDb())
+                {
+                    db.Lookups.Add(Lookup.Ask(
+                        new LookupAsking(Guid.NewGuid(), JurisdictionId, AgencyA, Officer, LookupKind.Vehicle, 1, AuditSubjects.Incident, report, null, null, Now),
+                        new LookupSending(Guid.NewGuid(), "switch", "TX0430100", "TX-A100", "AR.1"), [1], [], [("national", "NCIC")]));
+                    await db.SaveChangesAsync();
+                }
                 break;
             case "other call":
                 await using (var db = CreateDb())
