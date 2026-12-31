@@ -203,8 +203,12 @@ public sealed class CourtOrderSealedTracesTests : CourtOrderEndingHarness
 
         await SealedAsync((CourtOrders.ArrestRecord, closed.ArrestId), (CourtOrders.IncidentRecord, closed.IncidentId));
         await AssertToldAsync((0, 0), (1, 0), ofClosed);
+        var orders = new List<Guid>();
         foreach (var r in new[] { closed, open })
-            await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
+        {
+            orders.Add(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
+            await CarryOutAsync(orders[^1]);
+        }
 
         async Task AssertAfterwardsAsync()
         {
@@ -223,8 +227,19 @@ public sealed class CourtOrderSealedTracesTests : CourtOrderEndingHarness
             Assert.Equal(2, await db.CourtOrderStoreCounts.CountAsync(c => c.Store == "VehicleStatusEntries"));
 
         // The backup is from before the seal.
+        await CompletedAsync(orders[0], TimeSpan.FromDays(3));
         await RestoreAsync();
         await CheckAsync();
         await AssertAfterwardsAsync();
+
+        // One that somebody was saving meanwhile, from a report they had read before the restore, is the custodian's too: no order says any more that the report was sealed.
+        await PlantAsync("VehicleStatusEntries", ("VehicleId", ofClosed), ("StatusId", stolen), ("EffectiveDate", DateTime.UtcNow.Date.AddDays(-2)),
+            ("SourceOwnerType", InvolvementOwnerTypes.Incident), ("SourceOwnerId", closed.IncidentId));
+        AfterCommit.RemovedAgain(orders[0], [], [], [], DateTime.UtcNow - Due);
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        await using (var db = CreateDb())
+            Assert.Equal([(null, true), (null, true)],
+                (await db.VehicleStatusEntries.IgnoreQueryFilters().Where(e => e.VehicleId == ofClosed).ToListAsync()).Select(e => (e.SourceOwnerId, e.IsFromSealedReport)));
+        await AssertToldAsync((0, 0), (2, 0), ofClosed);
     }
 }

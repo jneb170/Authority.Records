@@ -2,7 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.PremiseNotes;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
@@ -156,6 +162,48 @@ public sealed class CourtOrderLearnedTextsTests : CourtOrderPersonForgottenHarne
         await SealedAsync((CourtOrders.ArrestRecord, sealedOne.ArrestId), (CourtOrders.IncidentRecord, sealedOne.IncidentId));
         AsClerk();
         Assert.Equal((6, 0), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
+    }
+
+    [Fact]
+    public async Task A_note_that_names_a_victim_protected_at_the_place_is_read_by_whoever_may_see_the_name_and_that_is_on_the_trail()
+    {
+        var r = await QuietArrestAsync("AR-26-CO1");
+        var at = await LearnedAsync(r.IncidentId);
+        var named = await NoteAsync(at.Place, r.IncidentId, "Ask Odalys Harbinger to hold the dog.");
+        // Protected on a report that has nothing to do with the order, and the place is their home.
+        var victim = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new AcquireNameLockCommand(victim));
+        await Send(new SaveNameAddressCommand(victim, null, at.Place, null, null, null));
+        await Send(new ReleaseNameLockCommand(victim));
+        var pseudonym = await Send(new RecordVictimPseudonymCommand(
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))),
+            "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await DeliverOutboxAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        async Task<List<AuditLogReadModel>> OpensAsync()
+        {
+            await using var db = CreateDb();
+            return await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().Where(a => a.EventType == nameof(GetPremiseNotesQuery)).ToListAsync();
+        }
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+
+        ActWith(Clerk.Except([Permissions.RecordsPseudonym]).ToHashSet());
+        var review = await TextsAsync(orderId);
+        Assert.Equal(Texts, SaidIn(review));
+        Assert.Equal(1, review.HiddenUnread);
+        var itemId = CourtOrderTextReview.IdOf(orderId, "PremiseNotes", named, "Remarks");
+        Assert.DoesNotContain(review.Texts, t => t.ItemId == itemId);
+        Assert.Empty(await OpensAsync());
+
+        ActWith(Clerk);
+        review = await TextsAsync(orderId);
+        Assert.Equal((7, 0), (review.Texts.Count, review.HiddenUnread));
+        Assert.Equal("Ask Odalys Harbinger to hold the dog.", review.Texts.Single(t => t.ItemId == itemId).Text);
+        // On a row of the place's own, which names no order.
+        var opened = Assert.Single(await OpensAsync());
+        Assert.Equal(new Guid?[] { at.Place, pseudonym }.Order(), Named(opened).Order());
+        Assert.DoesNotContain(orderId.ToString(), opened.Message + opened.Payload, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

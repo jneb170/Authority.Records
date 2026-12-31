@@ -61,7 +61,7 @@ public sealed class CourtOrderAfterCommit(
 
     // The orders whose records were removed again after a restore, when, and which lines: their second look is counted from then,
     // and the records database may not say that they were carried out.
-    private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines)> _removedAgain = new();
+    private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines, IReadOnlySet<Guid> Sealed)> _removedAgain = new();
 
     // The rows of another agency's own log that its administrator was told of. A restart forgets them, and the alerts are asked then.
     private readonly ConcurrentDictionary<Guid, bool> _told = new();
@@ -93,13 +93,15 @@ public sealed class CourtOrderAfterCommit(
     /// <summary>
     /// The records of <paramref name="lines"/> were removed again after a restore, at <paramref name="at"/>. A request may have been
     /// running then too, so what it wrote about them is looked for once none can be. <paramref name="told"/> are the rows of other agencies' own
-    /// logs that they were told of already.
+    /// logs that they were told of already. <paramref name="sealedRecords"/> are those of the records that were sealed: a backup from before the order was entered
+    /// has no line that says so.
     /// </summary>
-    internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, IEnumerable<Guid> told, DateTime at)
+    internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, IEnumerable<Guid> told, IEnumerable<Guid> sealedRecords, DateTime at)
     {
         foreach (var row in told)
             _told.TryAdd(row, true);
-        _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet()), (_, before) => (at, before.Lines.Union(lines).ToHashSet()));
+        _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet(), sealedRecords.ToHashSet()),
+            (_, before) => (at, before.Lines.Union(lines).ToHashSet(), before.Sealed.Union(sealedRecords).ToHashSet()));
     }
 
     /// <summary>
@@ -352,7 +354,7 @@ public sealed class CourtOrderAfterCommit(
             .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => new { EntryId = l.JournalEntryId!.Value, l.RecordId, l.WasSealed })
             .ToListAsync(cancellationToken);
         var lines = written.Select(l => l.EntryId).ToHashSet();
-        var ofSealed = written.Where(l => l.WasSealed).Select(l => l.RecordId).ToHashSet();
+        var ofSealed = written.Where(l => l.WasSealed).Select(l => l.RecordId).Concat(again.Sealed ?? Enumerable.Empty<Guid>()).ToHashSet();
         entries.RemoveAll(e => !lines.Contains(e.Id) && again.Lines?.Contains(e.LineId) != true);
         if (entries.Count == 0)
             return;

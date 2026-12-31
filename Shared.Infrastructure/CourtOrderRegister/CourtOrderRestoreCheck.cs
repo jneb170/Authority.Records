@@ -880,7 +880,8 @@ public sealed partial class CourtOrderRestoreCheck(
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
         if (of.Lines.Any(l => l.AreRowsBack))
-            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), removal.LeftToAgencies.SelectMany(a => a.Rows), DateTime.UtcNow);
+            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), removal.LeftToAgencies.SelectMany(a => a.Rows),
+                done.Gone.Where(r => r.WasSealed).Select(r => r.RecordId), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
     }

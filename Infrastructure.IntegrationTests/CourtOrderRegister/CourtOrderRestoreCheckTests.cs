@@ -936,7 +936,7 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         await AfterCommit.RunAsync(null, CancellationToken.None);
         Assert.NotEmpty(await TracesAsync([r.ArrestId], MayNameIt));
 
-        AfterCommit.RemovedAgain(orderId, [], [], DateTime.UtcNow - CourtOrderAfterCommit.SweepAgainAfter);
+        AfterCommit.RemovedAgain(orderId, [], [], [], DateTime.UtcNow - CourtOrderAfterCommit.SweepAgainAfter);
         await AfterCommit.RunAsync(null, CancellationToken.None);
         Assert.Empty(await TracesAsync([r.ArrestId, "Straggler"], MayNameIt));
     }
