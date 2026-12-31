@@ -110,8 +110,8 @@ internal sealed record CourtOrderSubjectLine(Guid Id, string RecordType, Guid Re
     public IReadOnlyList<Guid> Involvements { get; init; } = [];
 
     /// <summary>
-    /// Again, a report whose person no row of the journal's names: they had no entry and no offender row there, and only an arrest or a citation
-    /// that the same order removed says who they were. It goes with those, or none of them does.
+    /// Again, a report whose person no row of the journal's names: they had no entry and no offender row there, so only an arrest or a citation
+    /// that the same order removed can say who they were, unless they only drove or owned something there. It goes with those, or none of them does.
     /// </summary>
     public bool IsNamedByOthers =>
         TakesPersonOut && RecordType == CourtOrders.IncidentRecord && Journaled is { } went
@@ -135,9 +135,14 @@ internal sealed record CourtOrderSubjectIdentity(string? Basis, Guid? Substitute
 
 /// <summary>What the journal says went with one line.</summary>
 /// <param name="EntryId">The entry that says so; the latest, of a line carried out twice with a restore in between.</param>
-/// <param name="WrittenAtUtc">When that entry was written: everything that belonged to the line's record then went with it, and is in the journal.</param>
-internal sealed record CourtOrderJournaledLine(Guid EntryId, DateTime WrittenAtUtc, IReadOnlyList<CourtOrderJournalContent> Contents)
+/// <param name="Entries">What each entry of the line says, with when it was written, the latest last.</param>
+internal sealed record CourtOrderJournaledLine(Guid EntryId, IReadOnlyList<(DateTime WrittenAtUtc, CourtOrderJournalContent Content)> Entries)
 {
+    /// <summary>When the latest entry was written: everything that belonged to the line's record then went with it, and is in the journal.</summary>
+    public DateTime WrittenAtUtc => Entries[^1].WrittenAtUtc;
+
+    public IReadOnlyList<CourtOrderJournalContent> Contents { get; } = Entries.Select(e => e.Content).ToList();
+
     /// <summary>The rows, by table: the id of each, or where the table's rows have none, the column and the id each was found by.</summary>
     public IEnumerable<(string Table, string? Column, Guid Id)> Rows =>
         Contents.SelectMany(c => c.Rows.SelectMany(t => t.Value.Select(row => Read(t.Key, row)))).Distinct();

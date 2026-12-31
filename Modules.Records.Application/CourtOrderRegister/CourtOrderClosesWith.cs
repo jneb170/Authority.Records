@@ -46,7 +46,7 @@ public sealed record CourtOrderClosesWithDto(
 
 /// <summary>What one sealed incident takes with it.</summary>
 /// <param name="OtherPeople">
-/// The people on the report who are not the order's subject; null when the caller cannot read name records, or when a victim on the report has a pseudonym and
+/// The people on the report who are not the order's subject, whoever drove or owned a vehicle on it or owned an item among them; null when the caller cannot read name records, or when a victim on the report has a pseudonym and
 /// the caller may not see the name.
 /// </param>
 /// <param name="OtherPeopleNotShown">How many more there are, or how many there are in all when <paramref name="OtherPeople"/> is null.</param>
@@ -224,7 +224,8 @@ public sealed class GetCourtOrderClosesWithHandler(
 
     /// <summary>
     /// The people on each report but the subject, each once, with the name record of those the caller may see. An offender or a victim of its crime data counts, linked
-    /// to the report as a person or not. A merge leaves a line on the retired name where the report already lists the survivor: that is one person too.
+    /// to the report as a person or not, and so does who drove or owned a vehicle on it, or owned an item: shown to whoever may read what names them. A merge
+    /// leaves a line on the retired name where the report already lists the survivor: that is one person too.
     /// </summary>
     private async Task<ILookup<Guid, (Guid NameId, CourtOrderCandidatePersonDto? Seen)>> PeopleAsync(
         IReadOnlyList<Guid> incidentIds, IReadOnlySet<Guid> person, CancellationToken cancellationToken)
@@ -239,14 +240,17 @@ public sealed class GetCourtOrderClosesWithHandler(
             .Concat(await db.Incidents.AsNoTracking().ReadToDecide(access).Where(i => incidentIds.Contains(i.Id))
                 .SelectMany(i => i.Victims, (i, v) => new { OwnerId = i.Id, v.NameId }).Where(v => v.NameId != null)
                 .Select(v => new { v.OwnerId, NameId = v.NameId!.Value }).ToListAsync(cancellationToken))
-            .Distinct().Where(x => !person.Contains(x.NameId)).ToList();
+            .Select(x => (x.OwnerId, x.NameId, MayBeTold: true))
+            .Concat((await CourtOrderDriversAndOwners.OnAsync(db, access, InvolvementOwnerTypes.Incident, incidentIds, cancellationToken))
+                .Select(x => (OwnerId: x.RecordId, x.NameId, MayBeTold: access.MayBeTold(x.ByVehicle))))
+            .Where(x => !person.Contains(x.NameId)).ToList();
         var survivorOf = await CourtOrderInvolvements.SurvivorsAsync(db, access, on.Select(x => x.NameId).ToList(), cancellationToken);
-        var people = on.Select(x => (x.OwnerId, NameId: survivorOf[x.NameId])).Distinct().ToList();
+        var people = on.GroupBy(x => (x.OwnerId, NameId: survivorOf[x.NameId])).Select(g => (g.Key.OwnerId, g.Key.NameId, MayBeTold: g.Any(x => x.MayBeTold))).ToList();
         var nameIds = people.Select(x => x.NameId).Distinct().ToList();
         var seen = await db.NameReadModels.AsNoTracking().WhereVisibleTo(access).Where(n => nameIds.Contains(n.Id))
             .Select(n => new CourtOrderCandidatePersonDto(n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
             .ToDictionaryAsync(n => n.NameId, cancellationToken);
-        return people.ToLookup(x => x.OwnerId, x => (x.NameId, seen.GetValueOrDefault(x.NameId)));
+        return people.ToLookup(x => x.OwnerId, x => (x.NameId, x.MayBeTold ? seen.GetValueOrDefault(x.NameId) : null));
     }
 
     /// <summary>
