@@ -74,6 +74,32 @@ describe('the sentences of a saved draft', () => {
     expect(sentences({ property })).toBe('No suspect was seen.');
   });
 
+  it('of a burglary say how they got in and what was taken, a vehicle among it', () => {
+    const burglary = (details: object, propertyLoss: string | null = null) => ({
+      offenses: [{ offenseCode: '220', propertyLoss, details }],
+      offenders: [],
+    });
+    const said = (over: object) => savedSentences('Burglary', draft(over), 'America/Chicago', '24h');
+    const property = [item({ propertyDescriptionCode: '37', make: 'Ford', model: '', color: '' })];
+    expect(said({ property, nibrs: burglary({ attemptedCompleted: 'C', methodOfEntry: 'F' }) })).toBe(
+      'Ana Rivera reported that 100 Main St was entered between 12/23/2026 at 20:00 and 12/24/2026 at 07:30. Entry was forced. A Ford (truck) was reported taken.',
+    );
+    expect(said({ property: [], nibrs: burglary({ attemptedCompleted: 'A', methodOfEntry: 'F' }, '1') })).toBe(
+      'Ana Rivera reported that someone tried to enter 100 Main St between 12/23/2026 at 20:00 and 12/24/2026 at 07:30.',
+    );
+  });
+
+  it('of vandalism say what was damaged, and nothing of what was taken', () => {
+    const property = [
+      item(),
+      item({ roleValue: '4', propertyDescriptionCode: '29', make: '', model: '', color: '', value: 300 }),
+    ];
+    const nibrs = { offenses: [{ offenseCode: '290', propertyLoss: null, details: {} }], offenders: [] };
+    expect(savedSentences('Vandalism', draft({ property, nibrs }), 'America/Chicago', '24h')).toBe(
+      'Ana Rivera reported that a home at 100 Main St was damaged between 12/23/2026 at 20:00 and 12/24/2026 at 07:30. The cost was estimated at $300.',
+    );
+  });
+
   it('say nothing of a suspect where the report says two things', () => {
     expect(sentences({ persons: [person('ReportingParty'), person('Suspect')] })).not.toMatch(/suspect/i);
   });

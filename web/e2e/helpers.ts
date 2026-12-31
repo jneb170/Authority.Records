@@ -645,9 +645,22 @@ export async function fillDateTime(scope: Page | Locator, label: string, value: 
   await timePart.blur();
 }
 
-/** Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it. */
+/**
+ * Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it: its
+ * animations, and then its place itself, the same in four frames running, since a script moves a list to where it fits.
+ */
 export async function standsStill(part: Locator): Promise<void> {
-  await part.evaluate((el) => Promise.all(el.getAnimations().map((move) => move.finished)));
+  await part.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((move) => move.finished));
+    let last = '';
+    for (let same = 0; same < 3;) {
+      await new Promise(requestAnimationFrame);
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const now = [x, y, width, height].join();
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+  });
 }
 
 /** Types into a picker and chooses the first result with the keyboard. */

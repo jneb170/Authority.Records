@@ -43,7 +43,7 @@ const type = {
   pattern: 'Information',
   charges: [],
 } as unknown as EntryChoice;
-const unbuilt = { ...type, id: 't2', name: 'Vandalism', pattern: 'Vandalism' };
+const unbuilt = { ...type, id: 't2', name: 'Found property', pattern: 'FoundProperty' };
 
 function Shell() {
   useFocusOnNavigate();
@@ -132,7 +132,7 @@ describe('WhatHappenedScreen', () => {
       '/incidents/start/t1?call=c1',
     );
     // A type whose page is not built opens the blank report.
-    expect(screen.getByRole('link', { name: /Vandalism/ })).toHaveAttribute('href', '/incidents/new?call=c1');
+    expect(screen.getByRole('link', { name: /Found property/ })).toHaveAttribute('href', '/incidents/new?call=c1');
     expect(screen.queryByRole('link', { name: 'Start from a call' })).not.toBeInTheDocument();
     expect(await screen.findByText(/From call 26-C100/)).toBeInTheDocument();
   });

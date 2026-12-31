@@ -23,7 +23,7 @@ export const openedParts = (pattern: string, openParts: readonly string[]): Part
   ...new Set<PartKey>([
     'narratives',
     'people',
-    // What was taken is asked of a theft of any kind, and of no assault.
+    // What was taken or damaged is asked of every crime but an assault.
     ...(crimeOf(pattern) && crimeOf(pattern) !== 'Assault' ? (['property'] as const) : []),
     ...openParts.map((part) => partOf[part]).filter((part) => part !== undefined),
   ]),

@@ -242,6 +242,76 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Empty(await db.VehicleInvolvements.IgnoreQueryFilters().Where(l => l.OwnerId == id).ToListAsync());
     }
 
+    /// <summary>The parts of a burglary and of vandalism, as their pages send them (roadmap 4.13, entry by type, PR 12a).</summary>
+    private static object Building(string code, string? methodOfEntry, Guid role, string kind, object facts, object[] filledAnswers) => new
+    {
+        startKey = Guid.NewGuid(), description = "The back door of the shop", occurredOn = OccurredOn,
+        property = new object[]
+        {
+            new
+            {
+                @ref = "i1", @new = new { details = new { propertyDescriptionCode = kind, isIdentifiable = true, serialNumberState = "Unknown" } },
+                roles = new object[] { new { roleId = role, facts } },
+            },
+        },
+        offenses = new object[]
+        {
+            new
+            {
+                @ref = "o1", offenseCode = code,
+                details = new
+                {
+                    attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" },
+                    locationType = methodOfEntry is null ? "20" : "19", methodOfEntry, premisesEntered = methodOfEntry is null ? (int?)null : 3,
+                },
+            },
+        },
+        unknownOffender = true,
+        filledAnswers,
+    };
+
+    [Fact]
+    public async Task A_burglary_is_saved_with_how_they_got_in_and_a_vehicle_taken_as_an_item()
+    {
+        var scene = await SceneAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var before = await RowsAsync(scene.Agency);
+        object Method(string value) => new { answer = "11", @ref = "o1", value, kind = "FromEntries" };
+        // Rooms or units entered (10) is always the officer's own: the list takes no such entry, and nothing is saved.
+        object[] rooms = [Method("F"), new { answer = "10", @ref = "o1", value = "3", kind = "FromEntries" }];
+        var refused = await Problem.ReadAsync(await client.PostAsync(Route, Building("220", "F", scene.Stolen, "37", new { value = 9000 }, rooms)), HttpStatusCode.BadRequest);
+        Assert.True(refused.GetProperty("errors").TryGetProperty("FilledAnswers", out _), refused.GetRawText());
+        Assert.Equal(before, await RowsAsync(scene.Agency));
+
+        var started = await ReadAsync(await client.PostAsync(Route, Building("220", "F", scene.Stolen, "37", new { value = 9000 }, [Method("F")])), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        var incident = await StoredAsync(id);
+        var offense = Assert.Single(incident.Offenses);
+        Assert.Equal(("220", "C", "F", 3, "19"), (offense.OffenseCode, offense.AttemptedCompleted, offense.MethodOfEntry, offense.PremisesEntered, offense.LocationType));
+        Assert.Equal(("11", "F"), Assert.Single(incident.FilledAnswers.Select(a => (a.Answer, a.Value))));
+        // The truck is an item of the report: no vehicle is made for it.
+        Assert.Equal(before with { Incidents = before.Incidents + 1, Items = before.Items + 1, ItemLinks = before.ItemLinks + 1 }, await RowsAsync(scene.Agency) with { Outbox = before.Outbox });
+    }
+
+    [Fact]
+    public async Task Vandalism_is_saved_with_what_was_damaged_and_the_cost_to_put_it_right()
+    {
+        var scene = await SceneAsync();
+        var damaged = await host.AddPicklistItemAsync(scene.Agency, PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossDamaged, "Damaged");
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+
+        // A building can be damaged, where it could never be taken (error 390).
+        var started = await ReadAsync(await client.PostAsync(Route, Building("290", null, damaged, "29", new { value = 450 }, [])), HttpStatusCode.Created);
+
+        var id = started.GetProperty("incidentId").GetGuid();
+        var offense = Assert.Single((await StoredAsync(id)).Offenses);
+        Assert.Equal(("290", "C", null), (offense.OffenseCode, offense.AttemptedCompleted, offense.MethodOfEntry));
+        using var scope = host.Services.CreateScope();
+        var link = await scope.ServiceProvider.GetRequiredService<AppDbContext>().PropertyInvolvements.IgnoreQueryFilters().SingleAsync(l => l.OwnerId == id);
+        Assert.Equal((damaged, 450L), (link.RoleId, link.Value));
+    }
+
     [Fact]
     public async Task Every_question_about_property_and_vehicles_comes_at_once_and_the_answers_save_the_report_and_stay_on_the_trail()
     {

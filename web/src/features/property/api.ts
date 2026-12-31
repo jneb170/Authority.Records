@@ -69,7 +69,7 @@ export type SerialState = (typeof SerialStates)[keyof typeof SerialStates];
 export const PropertyCodes = { drugs: '10', firearms: '13', money: '20' } as const;
 
 /** DE 14 loss types the incident's rules name (NibrsCodes.Property.cs): a role's `value`. */
-export const LossTypes = { recovered: '5', stolen: '7' } as const;
+export const LossTypes = { damaged: '4', recovered: '5', stolen: '7' } as const;
 
 export const propertyKeys = {
   all: ['property'] as const,

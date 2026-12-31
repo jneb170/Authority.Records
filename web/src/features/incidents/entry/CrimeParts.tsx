@@ -16,15 +16,23 @@ import { formatCalendarDate } from '../people';
 import {
   answersAboutOffense,
   asksForce,
+  asksPremises,
+  asksTaken,
   attachedAhead,
   biasKey,
-  canBeTaken,
   cargoAsked,
   codes,
   crimeOffenses,
+  isMotorVehicle,
+  isStructure,
+  itemGoesWith,
+  itemsHeld,
   kindsOfTheft,
   noBiasAnswer,
+  savesItems,
+  takenAnswer,
   whyNoOffense,
+  withItems,
   type BiasAnswer,
   type Crime,
   type CrimeAnswers,
@@ -34,9 +42,12 @@ import {
   type OwnAnswers,
   type StagedItem,
   type StateAnswers,
+  type TakingCrime,
 } from './fills';
 import { asksCircumstances, asksWeaponAndInjury, holdsAssault, notAskedOf } from './assault';
+import { holdsBurglary } from './burglary';
 import { whatTheyDidId } from './AssaultParts';
+import { premisesId } from './BurglaryParts';
 import { familyViolenceQuestionId } from './ViolencePart';
 import { listed as listedWords } from './sentences';
 import { itemLabel, itemNames, takeItemOff } from './startRequest';
@@ -85,18 +96,35 @@ export function serialProblem(typed: string): string | undefined {
 /** The line that says an item typed in is not on the report yet: the page puts the focus here when it holds its save. */
 export const itemHoldId = 'entry-item-hold';
 export const takenQuestionId = 'entry-anything-taken';
+/** What one item is called on each page: what was taken, and what was damaged. */
+const takenLabels = {
+  title: 'What was taken',
+  kind: 'Kind of item',
+  value: 'Value, in dollars',
+};
+const damagedLabels = {
+  title: 'What was damaged',
+  kind: 'Kind of thing',
+  value: 'Cost to repair or replace, in dollars',
+};
 const addItemId = 'entry-add-item';
 const usingId = 'entry-suspected-of-using';
 const kindOfTheftId = 'entry-kind-of-theft';
 const forceId = 'entry-force';
 
-/** The crimes that ask what was taken: an assault does not. */
-export type TakingCrime = Exclude<Crime, 'Assault'>;
-
-/** The pattern's one plain question for attempted or completed (data element 7). */
+/** Whether anything was taken: on a theft also the pattern's one plain question for attempted or completed (data element 7). */
 export const takenQuestion: Record<TakingCrime, string> = {
   VehicleBurglary: 'Was anything taken?',
   Theft: 'Did they get away with anything?',
+  Burglary: 'Was anything taken?',
+};
+
+/** What answers "attempted or completed" for each crime that is asked, in the page's words. */
+const outcomeAskedBy: Record<Exclude<Crime, 'Assault'>, string> = {
+  VehicleBurglary: 'Answer “Was anything taken?” above.',
+  Theft: 'Answer “Did they get away with anything?” above.',
+  Burglary: 'Answer “Did they get in?” above.',
+  Vandalism: 'List what was damaged, above.',
 };
 
 const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
@@ -146,7 +174,7 @@ export function TheftPart({ answers, onChange, ctx, held, vehicleBurglary, heldT
   );
 }
 
-/** The line to robbery. A vehicle burglary asks it only where it was answered before the type was changed. */
+/** The line to robbery. A vehicle burglary and a burglary ask it only where it was answered before the type was changed. */
 export function ForceQuestion({
   answers,
   onChange,
@@ -170,7 +198,8 @@ export const robberyText =
   'With force or a threat this is a robbery for the state report. Choose the offense in the NIBRS part.';
 
 export interface TakenPartProps {
-  crime: TakingCrime;
+  /** Of vandalism it is what was damaged, with no question first: the damage is what is reported. */
+  crime: Exclude<Crime, 'Assault'>;
   /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
   canAdd: boolean;
   answers: CrimeAnswers;
@@ -186,7 +215,7 @@ export interface TakenPartProps {
   typingHeld: boolean;
 }
 
-/** "Was anything taken?" and the items, on a vehicle burglary each with "Was it attached to the car?". */
+/** "Was anything taken?" and the items, on a vehicle burglary each with "Was it attached to the car?"; or what was damaged. */
 export function TakenPart({
   crime,
   canAdd,
@@ -195,11 +224,19 @@ export function TakenPart({
   descriptions,
   offenseCodes,
   recovery,
-  typing,
+  typing: typedNow,
   onTyping,
   typingHeld,
 }: TakenPartProps) {
   const kindId = useId();
+  const listed = itemsHeld(crime, answers);
+  const damaged = crime === 'Vandalism';
+  const labels = damaged ? damagedLabels : takenLabels;
+  // Whether what is listed is saved: with nothing taken it stays on the page, which says that it is not.
+  const saved = savesItems(crime, answers);
+  const answer = asksTaken(crime) ? takenAnswer(crime, answers) : '';
+  // Damage is why the report is written, so its first item's fields stand open; nothing is typed in them yet.
+  const typing = typedNow ?? (damaged && canAdd && listed.length === 0 ? emptyItem : undefined);
   const asksAttached = crime === 'VehicleBurglary';
   const [wrong, setWrong] = useState<{
     field: 'descriptionCode' | 'value' | 'serialNumber' | 'recoveredOn';
@@ -209,6 +246,16 @@ export function TakenPart({
   const valueId = useId();
   const serialId = useId();
   const recoveredId = useId();
+  // A vehicle's VIN is on its own record and a building has no such facts, so neither is asked for them. What was typed before
+  // the kind was chosen stays in view: it is never dropped unsaid, and its field does not go from under the cursor once emptied.
+  const [stays, setStays] = useState<readonly string[]>([]);
+  // The kind the field shows: one chosen under another type of report may be off this one's list, and then none is.
+  const kind = descriptions.find((d) => d.value === typing?.descriptionCode)?.value ?? '';
+  const ofBuilding = isStructure(kind);
+  const asksSerial =
+    typing !== undefined &&
+    (typing.serialNumber !== '' || stays.includes('serialNumber') || !(ofBuilding || isMotorVehicle(kind)));
+  const asksOf = (field: 'make' | 'model' | 'color') => !ofBuilding || typing?.[field] !== '' || stays.includes(field);
   const set = (field: keyof TypedItem) => (value: string) => {
     if (!typing) return;
     if (wrong?.field === field) setWrong(undefined);
@@ -222,7 +269,7 @@ export function TakenPart({
   };
   const errorOf = (field: NonNullable<typeof wrong>['field']) =>
     wrong?.field === field ? { error: wrong.says } : undefined;
-  const names = itemNames(answers.items);
+  const names = itemNames(listed);
   const typed = holdsTypedItem(typing);
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
   /** What is wrong with a date recovered, by the property part's own rules. */
@@ -232,12 +279,24 @@ export function TakenPart({
 
   const add = () => {
     if (!typing) return;
-    if (!typing.descriptionCode) return refuse('descriptionCode', 'Choose what kind of item it is.');
+    // One chosen under another type of report may be off this one's list: the field then shows nothing chosen.
+    if (!descriptions.some((d) => d.value === typing.descriptionCode))
+      return refuse(
+        'descriptionCode',
+        damaged ? 'Choose what kind of thing it is.' : 'Choose what kind of item it is.',
+      );
     const value = typing.value.trim().replace(/[,$\s]/g, '');
-    if (value !== '' && !/^\d+$/.test(value)) return refuse('value', 'The value is whole dollars, with no cents.');
+    if (value !== '' && !/^\d+$/.test(value))
+      return refuse('value', `The ${damaged ? 'cost' : 'value'} is whole dollars, with no cents.`);
     if (Number(value) > factLimits.valueMax)
-      return refuse('value', `The value cannot be more than $${factLimits.valueMax.toLocaleString('en-US')}.`);
-    const serialError = serialProblem(typing.serialNumber);
+      return refuse(
+        'value',
+        `The ${damaged ? 'cost' : 'value'} cannot be more than $${factLimits.valueMax.toLocaleString('en-US')}.`,
+      );
+    const serialError =
+      typing.serialNumber.trim() !== '' && isMotorVehicle(typing.descriptionCode)
+        ? 'A vehicle’s VIN goes on the vehicle’s own record, after the first save. Leave this blank.'
+        : serialProblem(typing.serialNumber);
     if (serialError) return refuse('serialNumber', serialError);
     const recoveredOn = typing.recovered ? (typing.recoveredOn ?? '') : undefined;
     const dateError = recoveredOn === undefined ? undefined : recoveryProblem(recoveredOn);
@@ -254,8 +313,8 @@ export function TakenPart({
       serialNumber: typing.serialNumber.trim(),
       recoveredOn,
     };
-    const items = [...answers.items, item];
-    onChange({ ...answers, items });
+    const items = [...listed, item];
+    onChange(withItems(crime, answers, items));
     setWrong(undefined);
     setSaid(`${itemNames(items).get(item.ref) ?? itemLabel(item)} added.`);
     // Most reports have one item, so the empty fields go. The button for another has the focus: Enter opens them again.
@@ -271,47 +330,61 @@ export function TakenPart({
 
   return (
     <div className={own.who}>
-      <ChoiceField
-        id={takenQuestionId}
-        label={takenQuestion[crime]}
-        options={yesNo}
-        value={answers.anythingTaken}
-        onChange={(value) => {
-          onChange({ ...answers, anythingTaken: value as CrimeAnswers['anythingTaken'] });
-          if (value === 'yes' && canAdd && answers.items.length === 0 && !typing) onTyping(emptyItem);
-          // With No, what is typed stays, as the items listed do: the line below says that it will not be saved.
-          if (value === 'no' && !typed) onTyping(undefined);
-        }}
-      />
+      {asksTaken(crime) && crime === 'Burglary' && answers.gotIn === 'no' ? (
+        <p id={takenQuestionId} tabIndex={-1} className={own.quiet}>
+          They did not get in, so nothing is asked of what was taken.
+        </p>
+      ) : (
+        asksTaken(crime) && (
+          <ChoiceField
+            id={takenQuestionId}
+            label={takenQuestion[crime]}
+            options={yesNo}
+            value={answers.anythingTaken}
+            onChange={(value) => {
+              onChange({ ...answers, anythingTaken: value as CrimeAnswers['anythingTaken'] });
+              if (value === 'yes' && canAdd && listed.length === 0 && !typing) onTyping(emptyItem);
+              // With No, what is typed stays, as the items listed do: the line below says that it will not be saved.
+              if (value === 'no' && !typed) onTyping(undefined);
+            }}
+          />
+        )
+      )}
       <p role="status" className="sr-only">
         {said}
       </p>
-      {answers.anythingTaken === 'no' && answers.items.length > 0 && (
+      {answer === 'no' && listed.length > 0 && (
         <p className={own.quiet}>
-          The {answers.items.length === 1 ? 'item' : `${answers.items.length} items`} listed before will not be saved.
-          Answer Yes to keep {answers.items.length === 1 ? 'it' : 'them'}.
+          The {listed.length === 1 ? 'item' : `${listed.length} items`} listed before will not be saved. Answer Yes to
+          {answers.anythingTaken === 'yes' ? ' “Did they get in?” to' : ''} keep {listed.length === 1 ? 'it' : 'them'}.
         </p>
       )}
-      {answers.anythingTaken === 'no' && typed && (
-        <p className={own.quiet}>The item you were typing will not be saved. Answer Yes to go on with it.</p>
-      )}
-      {answers.anythingTaken === 'yes' && !canAdd && (
+      {answer === 'no' && typed && (
         <p className={own.quiet}>
-          Your roles don’t let you put property on a report. Somebody who may can add what was taken once it is saved.
+          The item you were typing will not be saved. Answer Yes{' '}
+          {answers.anythingTaken === 'yes' ? 'to “Did they get in?” ' : ''}to go on with it.
         </p>
       )}
-      {answers.anythingTaken === 'yes' && canAdd && (
+      {saved && !canAdd && (
+        <p className={own.quiet}>
+          Your roles don’t let you put property on a report. Somebody who may can add what was{' '}
+          {damaged ? 'damaged' : 'taken'} once it is saved.
+        </p>
+      )}
+      {saved && canAdd && (
         <>
-          {answers.items.length > 0 && (
-            <ul className={own.people} aria-label="What was taken">
-              {answers.items.map((item) => (
+          {listed.length > 0 && (
+            <ul className={own.people} aria-label={labels.title}>
+              {listed.map((item) => (
                 <li key={item.ref} className={own.person}>
                   <span className={own.personName}>
                     <strong>{names.get(item.ref) ?? itemLabel(item)}</strong>
                     <span className={own.quiet}>
                       {' '}
                       {item.descriptionLabel}
-                      {item.value ? ` · $${Number(item.value).toLocaleString('en-US')}` : ' · value not known'}
+                      {item.value
+                        ? ` · $${Number(item.value).toLocaleString('en-US')}`
+                        : ` · ${damaged ? 'cost' : 'value'} not known`}
                       {item.serialNumber ? (
                         <>
                           {' · serial number '}
@@ -321,10 +394,11 @@ export function TakenPart({
                       {item.propertyItemId ? ` · on file, No. ${item.recordNumber ?? ''}`.trimEnd() : null}
                       {item.recoveredOn ? ` · recovered ${formatCalendarDate(item.recoveredOn) ?? ''}` : null}
                     </span>
-                    {offenseCodes.length > 0 && !canBeTaken(item.descriptionCode, offenseCodes) && (
+                    {offenseCodes.length > 0 && !itemGoesWith(item.descriptionCode, offenseCodes) && (
                       <span className={own.itemProblem}>
-                        The state report takes no item of this kind in this kind of theft. Check the kind of theft, or
-                        take the item off.
+                        {crime === 'Theft'
+                          ? 'The state report takes no item of this kind in this kind of theft. Check the kind of theft, or take the item off.'
+                          : 'The state report takes no item of this kind in this offense. Take the item off.'}
                       </span>
                     )}
                     {item.recoveredOn && recoveryProblem(item.recoveredOn) && (
@@ -351,9 +425,12 @@ export function TakenPart({
                   <Button
                     variant="quiet"
                     onPress={() => {
-                      onChange({ ...answers, items: takeItemOff(answers.items, item.ref) });
+                      onChange(withItems(crime, answers, takeItemOff(listed, item.ref)));
                       setSaid(`${names.get(item.ref) ?? itemLabel(item)} taken off.`);
-                      focusWhenPresent(() => document.getElementById(typing ? kindId : addItemId));
+                      // The fields stand open again once the last damaged item is off.
+                      focusWhenPresent(() =>
+                        document.getElementById(typing || (damaged && listed.length === 1) ? kindId : addItemId),
+                      );
                     }}
                   >
                     Take off<span className="sr-only"> {names.get(item.ref) ?? itemLabel(item)}</span>
@@ -364,7 +441,7 @@ export function TakenPart({
           )}
           {typing ? (
             <fieldset className={own.newPerson}>
-              <legend>{answers.items.length === 0 ? 'What was taken' : 'Another item'}</legend>
+              <legend>{listed.length > 0 ? 'Another item' : labels.title}</legend>
               {typingHeld && (
                 <p id={itemHoldId} tabIndex={-1} className={own.entryError}>
                   Nothing is saved yet: this item is not on the report. Add it, or press “Don’t add this item”, and save
@@ -374,38 +451,55 @@ export function TakenPart({
               <div className={own.newPersonFields}>
                 <SelectField
                   id={kindId}
-                  label="Kind of item"
-                  description="A stolen vehicle, a motorcycle say, is added after the first save."
+                  label={labels.kind}
+                  description={
+                    isMotorVehicle(kind)
+                      ? 'Its plate and VIN go on the vehicle’s own record, under Vehicles after the first save.'
+                      : damaged
+                        ? 'A car, a home or a shop is on the list too.'
+                        : crime === 'Burglary'
+                          ? 'A vehicle taken in the burglary is one of its items.'
+                          : 'A stolen vehicle, a motorcycle say, is added after the first save.'
+                  }
                   options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
                   selectedKey={typing.descriptionCode || null}
                   placeholder="Choose"
-                  onSelectionChange={set('descriptionCode')}
+                  onSelectionChange={(code) => {
+                    setStays((['serialNumber', 'make', 'model', 'color'] as const).filter((f) => typing[f] !== ''));
+                    set('descriptionCode')(code);
+                  }}
                   {...errorOf('descriptionCode')}
                 />
-                <TextField
-                  label="Make"
-                  value={typing.make}
-                  onChange={set('make')}
-                  onKeyDown={onKey}
-                  maxLength={propertyLimits.make}
-                />
-                <TextField
-                  label="Model"
-                  value={typing.model}
-                  onChange={set('model')}
-                  onKeyDown={onKey}
-                  maxLength={propertyLimits.model}
-                />
-                <TextField
-                  label="Color"
-                  value={typing.color}
-                  onChange={set('color')}
-                  onKeyDown={onKey}
-                  maxLength={propertyLimits.color}
-                />
+                {asksOf('make') && (
+                  <TextField
+                    label="Make"
+                    value={typing.make}
+                    onChange={set('make')}
+                    onKeyDown={onKey}
+                    maxLength={propertyLimits.make}
+                  />
+                )}
+                {asksOf('model') && (
+                  <TextField
+                    label="Model"
+                    value={typing.model}
+                    onChange={set('model')}
+                    onKeyDown={onKey}
+                    maxLength={propertyLimits.model}
+                  />
+                )}
+                {asksOf('color') && (
+                  <TextField
+                    label="Color"
+                    value={typing.color}
+                    onChange={set('color')}
+                    onKeyDown={onKey}
+                    maxLength={propertyLimits.color}
+                  />
+                )}
                 <TextField
                   id={valueId}
-                  label="Value, in dollars"
+                  label={labels.value}
                   description="Leave blank if not known."
                   value={typing.value}
                   onChange={set('value')}
@@ -414,20 +508,22 @@ export function TakenPart({
                   maxLength={12}
                   {...errorOf('value')}
                 />
-                <TextField
-                  id={serialId}
-                  label="Serial number"
-                  description="As marked on it. Leave blank if not known."
-                  value={typing.serialNumber}
-                  onChange={set('serialNumber')}
-                  onKeyDown={onKey}
-                  maxLength={propertyLimits.serialAsMarked}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  mono
-                  {...errorOf('serialNumber')}
-                />
+                {asksSerial && (
+                  <TextField
+                    id={serialId}
+                    label="Serial number"
+                    description="As marked on it. Leave blank if not known."
+                    value={typing.serialNumber}
+                    onChange={set('serialNumber')}
+                    onKeyDown={onKey}
+                    maxLength={propertyLimits.serialAsMarked}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    mono
+                    {...errorOf('serialNumber')}
+                  />
+                )}
               </div>
               {asksAttached && (
                 <ChoiceField
@@ -464,16 +560,20 @@ export function TakenPart({
               )}
               <div className={own.newPersonActions}>
                 <Button onPress={add}>Add the item</Button>
-                <Button
-                  variant="quiet"
-                  onPress={() => {
-                    onTyping(undefined);
-                    setWrong(undefined);
-                    focusWhenPresent(() => document.getElementById(addItemId));
-                  }}
-                >
-                  Don’t add this item
-                </Button>
+                {typedNow && (
+                  <Button
+                    variant="quiet"
+                    onPress={() => {
+                      onTyping(undefined);
+                      setWrong(undefined);
+                      focusWhenPresent(() =>
+                        document.getElementById(damaged && listed.length === 0 ? kindId : addItemId),
+                      );
+                    }}
+                  >
+                    Don’t add this item
+                  </Button>
+                )}
               </div>
             </fieldset>
           ) : (
@@ -484,7 +584,7 @@ export function TakenPart({
                 focusWhenPresent(() => document.getElementById(kindId));
               }}
             >
-              {answers.items.length === 0 ? 'Add an item' : 'Another item'}
+              {listed.length === 0 ? 'Add an item' : 'Another item'}
             </Button>
           )}
         </>
@@ -514,6 +614,8 @@ export const openQuestionId = (question: OpenQuestion, crime: Crime, answers: Cr
       return crime === 'Assault' ? whatTheyDidId : kindOfTheftId;
     case 'force':
       return forceId;
+    case 'premises':
+      return premisesId;
     case 'victimType':
       return victimTypeId(question.personRef);
     case 'bias':
@@ -543,6 +645,8 @@ export interface StateBlockProps {
   addsPeople: boolean;
   /** Whether a business has the role Suspect: it is no offender for the state report, which the block then says. */
   suspectsNoPerson?: boolean;
+  /** Whether this user's roles let the page list items: vandalism's "attempted or completed" rests on what was damaged. */
+  listsItems: boolean;
 }
 
 /** "For the state report": what was filled in, what the officer chose, and what is always asked. */
@@ -559,6 +663,7 @@ export function StateBlock({
   checkedBy,
   addsPeople,
   suspectsNoPerson = false,
+  listsItems,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
   const offenseCodes = state.offenses.map((o) => o.offenseCode);
@@ -625,7 +730,7 @@ export function StateBlock({
               <span className={own.quiet}>
                 {crime === 'VehicleBurglary'
                   ? ' Follows “Was it attached to the car?”.'
-                  : ctx.typeKind
+                  : ctx.typeKind || crime === 'Burglary' || crime === 'Vandalism'
                     ? ' Follows from the type.'
                     : ` Follows “${kindQuestion}”.`}
               </span>
@@ -646,12 +751,15 @@ export function StateBlock({
                     : `The charge on this report is not ${patternName ?? 'a crime of this kind'} for the state report. Choose the offense in the report’s NIBRS part once it is saved.`}
                 </>
               )}
-              {crime !== 'Assault' && why !== 'kind' && answersAboutOffense(answers) && (
-                <span className={own.stateLine}>
-                  What you answered about the offense (the kind of place, bias and the rest) is not saved while it is
-                  so. It is back when {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
-                </span>
-              )}
+              {crime !== 'Assault' &&
+                why !== 'kind' &&
+                (answersAboutOffense(answers) || (crime === 'Burglary' && holdsBurglary(answers))) && (
+                  <span className={own.stateLine}>
+                    What you answered about the offense ({crime === 'Burglary' && 'how they got in, '}the kind of place,
+                    bias and the rest) is not saved while it is so. It is back when{' '}
+                    {why === 'force' ? 'that answer changes' : 'the charge is taken off'}.
+                  </span>
+                )}
               {/* An assault's answers about a victim go with the offense too, also before anybody has said what was done. */}
               {crime === 'Assault' &&
                 (answersAboutOffense(answers) || holdsAssault({ ...answers, whatTheyDid: '' })) && (
@@ -684,7 +792,17 @@ export function StateBlock({
                     )}
                   </>
                 ) : (
-                  crime !== 'Assault' && <span className={own.quiet}>Answer “{takenQuestion[crime]}” above.</span>
+                  crime !== 'Assault' && (
+                    <>
+                      <span className={own.quiet}>
+                        {crime === 'Vandalism' && !listsItems
+                          ? 'Your roles don’t let you list what was damaged.'
+                          : outcomeAskedBy[crime]}
+                      </span>
+                      {/* No question of this page says that somebody tried and damaged nothing. */}
+                      {crime === 'Vandalism' && <> {change('attempted', 'attempted or completed')}</>}
+                    </>
+                  )
                 )}
                 {crime !== 'Assault' && open === 'attempted' && (
                   <SelectField
@@ -696,13 +814,39 @@ export function StateBlock({
                 )}
               </Dd>
             </div>
-            {crime !== 'Assault' && answers.anythingTaken === 'no' && (
+            {crime === 'Burglary' && (
+              <div>
+                <dt>Method of entry</dt>
+                <Dd>
+                  {first.details.methodOfEntry ? (
+                    <>
+                      <strong>{words(lists?.methodOfEntry, first.details.methodOfEntry)}</strong> {mark('11')}
+                    </>
+                  ) : (
+                    <span className={own.quiet}>
+                      Answer “
+                      {answers.gotIn === ''
+                        ? 'Did they get in?'
+                        : answers.gotIn === 'yes'
+                          ? 'How did they get in?'
+                          : 'Did they use force?'}
+                      ” above.
+                    </span>
+                  )}
+                </Dd>
+              </div>
+            )}
+            {asksTaken(crime) && takenAnswer(crime, answers) === 'no' && (
               <div>
                 <dt>Property</dt>
                 {isFilled('14') ? (
                   <Dd>
                     <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
-                    <span className={own.quiet}> Follows “{takenQuestion[crime]}”.</span>
+                    <span className={own.quiet}>
+                      {' '}
+                      Follows “
+                      {crime === 'Burglary' && answers.gotIn === 'no' ? 'Did they get in?' : takenQuestion[crime]}”.
+                    </span>
                   </Dd>
                 ) : (
                   <Dd standIn>
@@ -734,6 +878,20 @@ export function StateBlock({
                 )}
               </Dd>
             </div>
+            {asksPremises(crime, answers, ctx) && (
+              <div>
+                <dt>Rooms or units entered</dt>
+                <Dd>
+                  {first.details.premisesEntered ? (
+                    <>
+                      <strong>{first.details.premisesEntered}</strong> <span className={own.quiet}>your answer</span>
+                    </>
+                  ) : (
+                    <span className={own.quiet}>Answer how many, under the kind of place above.</span>
+                  )}
+                </Dd>
+              </div>
+            )}
             <div>
               <dt>Victim</dt>
               <Dd>

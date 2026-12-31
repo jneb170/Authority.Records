@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   answersAfterChange,
   attachedAhead,
-  canBeTaken,
   cargoAsked,
   chargeIsOutside,
   fillTable,
   filledLocationType,
+  itemGoesWith,
   kindsOfPlace,
   kindsOfTheft,
   noCrimeAnswers,
@@ -122,7 +122,11 @@ describe('the location type (9)', () => {
   it.each(kindsOfPlace.filter((k) => k.locationType))('is $locationType for "$label" (place)', (kind) => {
     const a = page({ kindOfPlace: kind.id });
     expect(filledLocationType(a, ctx)).toBe(kind.locationType);
-    const rule = ['07', '08', '12', '24'].includes(kind.locationType ?? '') ? 'place-store' : 'place';
+    const rule = ['07', '08', '12', '24'].includes(kind.locationType ?? '')
+      ? 'place-store'
+      : ['05', '14', '19'].includes(kind.locationType ?? '')
+        ? 'place-building'
+        : 'place';
     expect(filledOf(a)).toContain(`${rule} 9@offense-23F=${kind.locationType} FromEntries`);
   });
   it('is the place’s own premise type before the page’s question', () => {
@@ -136,7 +140,7 @@ describe('the location type (9)', () => {
       expect(crimeState('VehicleBurglary', a, ctx).offenses[0]?.details.locationType).toBe(code || null);
       expect(crimeState('VehicleBurglary', a, ctx).filled.map((f) => f.answer)).not.toContain('9');
       // The place's own kind still goes first, and that is filled in.
-      expect(filledOf(a, { ...ctx, placePremiseType: '05' })).toContain('place 9@offense-23F=05 FromEntries');
+      expect(filledOf(a, { ...ctx, placePremiseType: '05' })).toContain('place-building 9@offense-23F=05 FromEntries');
     },
   );
 });
@@ -273,8 +277,8 @@ describe('a charge of another offense (E3)', () => {
 
 describe('the kinds of item', () => {
   it('leave out motor vehicles and structures, which these offenses cannot have stolen (error 390)', () => {
-    for (const code of ['03', '05', '24', '28', '37', '29', '35']) expect(canBeTaken(code)).toBe(false);
-    for (const code of ['07', '13', '20', '38', '77']) expect(canBeTaken(code)).toBe(true);
+    for (const code of ['03', '05', '24', '28', '37', '29', '35']) expect(itemGoesWith(code)).toBe(false);
+    for (const code of ['07', '13', '20', '38', '77']) expect(itemGoesWith(code)).toBe(true);
   });
 });
 
@@ -426,10 +430,10 @@ describe('a theft', () => {
   });
 
   it('offers no kind of item that error 390 refuses from a shop or a pocket', () => {
-    expect(canBeTaken('01', ['23C'])).toBe(false);
-    expect(canBeTaken('01', ['23H'])).toBe(true);
-    expect(canBeTaken('66', ['23A'])).toBe(false);
-    expect(canBeTaken('66', ['23C'])).toBe(true);
+    expect(itemGoesWith('01', ['23C'])).toBe(false);
+    expect(itemGoesWith('01', ['23H'])).toBe(true);
+    expect(itemGoesWith('66', ['23A'])).toBe(false);
+    expect(itemGoesWith('66', ['23C'])).toBe(true);
   });
 });
 

@@ -505,7 +505,7 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [4.13-pr12a](4.13-pr12a.md) | vandalism, burglary, a stolen vehicle and fraud on the entry page | L | Opus `high` | proposed: vandalism and burglary, then the other two | 4.13 PR 11 |
+| [4.13-pr12a](4.13-pr12a.md) | second part: a stolen vehicle and fraud on the entry page | M | Opus `high` | none | 4.13 PR 12a, first part |
 
 ### Post-MVP items 11, 12, 14 and 17
 

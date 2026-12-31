@@ -67,7 +67,9 @@ import { personRolePicklist } from '../people';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
 import { holdsAssault, joinedAssault } from './assault';
+import { holdsBurglary } from './burglary';
 import { DonePart, HowTheyKnow, asksWhatWasDone } from './AssaultParts';
+import { EntryPart as BurglaryEntry, PremisesPart } from './BurglaryParts';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
 import { ChangeTypeOnPage } from './ChangeTypeDialog';
 import {
@@ -83,15 +85,21 @@ import {
 import {
   answersAfterChange,
   asksForce,
-  canBeTaken,
+  asksPremises,
+  asksTaken,
   chargeIsOutside,
   crimeOffenses,
   crimeState,
   holdsTheft,
+  itemGoesWith,
+  itemsHeld,
+  itemsSaved,
   noCrimeAnswers,
   openQuestions,
   placesOffered,
+  savesItems,
   whoDidItChoices,
+  withItems,
   type CrimeAnswers,
   type FillContext,
   type KindOfPlace,
@@ -275,7 +283,7 @@ type Saved =
 const problemId = `${formId}-problem`;
 const savedId = `${formId}-saved`;
 /** The line that says why the items hold the save. */
-const stolenRoleHoldId = `${formId}-stolen-role`;
+const itemRoleHoldId = `${formId}-stolen-role`;
 /** Submit and open refuse a report that lacks what the agency requires; its draft lists that itself. */
 const incompleteCode = 'incident.incomplete';
 const typeOffCode = 'incident.entry-type.off';
@@ -358,11 +366,17 @@ function EntryForm({
   const { crime } = pattern;
   const isCrime = crime !== undefined;
   const [crimeAnswers, setCrimeAnswers] = useState<CrimeAnswers>(noCrimeAnswers);
-  const [typingItem, setTypingItem] = useState<TypedItem>();
+  // One item half typed on each list: what somebody took is never what was damaged after a change of type.
+  const [typingItems, setTypingItems] = useState<{ taken?: TypedItem | undefined; damaged?: TypedItem | undefined }>(
+    {},
+  );
   const [itemHeld, setItemHeld] = useState(false);
   // The items hold the save: the agency's list gives this page no role to put them on the report in.
-  const [stolenRoleHeld, setStolenRoleHeld] = useState(false);
+  const [itemRoleHeld, setItemRoleHeld] = useState(false);
   const isAssault = crime === 'Assault';
+  const isVandalism = crime === 'Vandalism';
+  const itemList = isVandalism ? 'damaged' : 'taken';
+  const typingItem = typingItems[itemList];
   const [heldQuestions, setHeldQuestions] = useState<readonly OpenQuestion[]>([]);
   const [narrativeError, setNarrativeError] = useState<string>();
   const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
@@ -378,7 +392,7 @@ function EntryForm({
   const violence = useViolenceSection({ isAsked: isCrime, people, roles: personRoles.data ?? [], settings });
   const [violenceOpened, setViolenceOpened] = useState(false);
   const itemRoleId = (value: string) => itemRoles.data?.find((r) => r.isActive && r.value === value)?.id;
-  const stolenRoleId = itemRoleId(LossTypes.stolen);
+  const lossRoleId = itemRoleId(isVandalism ? LossTypes.damaged : LossTypes.stolen);
   const recoveredRoleId = itemRoleId(LossTypes.recovered);
   // The type's own charge. One the officer added is theirs, also where the type would put it on: it is never listed as filled in.
   const putOn = typeChargeOf(type);
@@ -417,7 +431,7 @@ function EntryForm({
   };
   // And so with a question about an item taken off, or of a page where nothing was taken after all.
   const changeCrime = (next: CrimeAnswers) => {
-    const held = (ref: string) => next.anythingTaken === 'yes' && next.items.some((i) => i.ref === ref);
+    const held = (ref: string) => crime !== undefined && itemsSaved(crime, next).some((i) => i.ref === ref);
     if (questions?.items.some((q) => [q.ref, ...q.sameAs.map((s) => s.ref)].some((ref) => !held(ref))))
       setQuestions(undefined);
     setCrimeAnswers(next);
@@ -482,12 +496,12 @@ function EntryForm({
     : violence.held.answer !== '' ||
       (isCrime &&
         (violenceOpened || signsOfViolence(crimeAnswers, violence.asks, fillContext.victimRefs, offenderRefs)));
-  // An assault asks nothing of what was taken: what another type was told of it stays on the page, and is not saved.
-  const taking = isAssault ? undefined : crime;
-  const takenItems = taking && crimeAnswers.anythingTaken === 'yes' ? crimeAnswers.items : [];
+  // An assault asks nothing of what was taken or damaged: what another type was told of it stays on the page, and is not saved.
+  const listing = isAssault ? undefined : crime;
+  const savedItems = crime ? itemsSaved(crime, crimeAnswers) : [];
   /** Whether the agency's list gives no role to put one of them on the report in, as stolen or as recovered. */
   const lacksRole = (items: readonly StagedItem[]) =>
-    (items.length > 0 && !stolenRoleId) || (items.some((i) => i.recoveredOn) && !recoveredRoleId);
+    (items.length > 0 && !lossRoleId) || (items.some((i) => i.recoveredOn) && !recoveredRoleId);
 
   // The sentences that start the narrative (E17): made again from the entries while the box holds only what was made, and
   // never after the officer's first keystroke (E18, rule 6).
@@ -514,14 +528,17 @@ function EntryForm({
         to: writtenTime(values.occurredTo, settings.timeDisplayFormat),
         anythingTaken: crimeAnswers.anythingTaken,
         // Field by field: an item's serial number is on the page and never in a sentence (E18, rule 5).
-        items: crimeAnswers.items.map((i) => ({
+        items: itemsHeld(crime, crimeAnswers).map((i) => ({
           kind: i.descriptionLabel,
+          code: i.descriptionCode,
           make: i.make,
           model: i.model,
           color: i.color,
           value: i.value,
         })),
         whoDidIt: crimeAnswers.whoDidIt,
+        gotIn: crimeAnswers.gotIn,
+        methodOfEntry: crimeAnswers.methodOfEntry,
       }),
     );
   }, [
@@ -560,7 +577,8 @@ function EntryForm({
     formState.isDirty ||
     people.length > 0 ||
     holdsTyped(typing) ||
-    holdsTypedItem(typingItem) ||
+    holdsTypedItem(typingItems.taken) ||
+    holdsTypedItem(typingItems.damaged) ||
     crimeAnswers !== noCrimeAnswers ||
     holdsSection(violence.held) ||
     staged.add.length > 0 ||
@@ -612,15 +630,14 @@ function EntryForm({
     // is gone, and the state report's answers follow those that remain.
     crime: crime
       ? {
-          items: with_.items ?? takenItems,
-          stolenRoleId,
+          items: with_.items ?? savedItems,
+          lossRoleId,
           recoveredRoleId,
           state: crimeState(
             crime,
             {
-              ...crimeAnswers,
+              ...withItems(crime, crimeAnswers, with_.items ?? itemsHeld(crime, crimeAnswers)),
               ...joinedAssault(crimeAnswers, with_.people ?? people),
-              items: with_.items ?? crimeAnswers.items,
               victimTypes: joinedVictimTypes(crimeAnswers.victimTypes, with_.people ?? people),
             },
             contextOf(with_.people ?? people, premiseType),
@@ -792,10 +809,10 @@ function EntryForm({
   };
 
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
-  const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
+  const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[], context: FillContext) => {
     if (!crime) return false;
     // Not one left from before "nothing was taken": the page says that it is not saved.
-    const held = taking !== undefined && crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
+    const held = savesItems(crime, crimeAnswers) && holdsTypedItem(typingItem);
     setItemHeld(held);
     if (held) {
       focusWhenPresent(() => document.getElementById(itemHoldId));
@@ -803,9 +820,9 @@ function EntryForm({
     }
     // Not a refusal of the server: nothing was sent, so it is said where the items are, beside what to do.
     const noRole = lacksRole(items);
-    setStolenRoleHeld(noRole);
+    setItemRoleHeld(noRole);
     if (noRole) {
-      focusWhenPresent(() => document.getElementById(stolenRoleHoldId));
+      focusWhenPresent(() => document.getElementById(itemRoleHoldId));
       return true;
     }
     if (then === 'draft') return false;
@@ -813,7 +830,7 @@ function EntryForm({
     const unanswered: OpenQuestion[] = [
       // Not where the question could not be read: the report asks it once it is saved.
       ...(isAssault && violence.held.answer === '' && !violence.loadError ? [{ ask: 'familyViolence' } as const] : []),
-      ...openQuestions(crime, crimeAnswers, fillContext),
+      ...openQuestions(crime, crimeAnswers, context),
     ];
     setHeldQuestions(unanswered);
     const [first] = unanswered;
@@ -836,7 +853,18 @@ function EntryForm({
       async () => {
         if (heldByTyping()) return;
         if (heldByViolence()) return;
-        if (heldByCrime(then, answered.items ?? takenItems)) return;
+        // A place still being read may be a hotel, whose rooms are asked before the submit; a draft waits for no question.
+        let context = fillContext;
+        if (then === 'finish' && crime === 'Burglary' && location.value && !place.data) {
+          // As while it is being sent: what is typed meanwhile would not be in this save.
+          if (inFlight.current) return;
+          inFlight.current = true;
+          setBusy(then);
+          context = contextOf(people, await premiseTypeOfPlace());
+          inFlight.current = false;
+          setBusy(undefined);
+        }
+        if (heldByCrime(then, answered.items ?? savedItems, context)) return;
         const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
           const what = (p: StagedPerson) => (p.organization ? 'business' : 'person');
@@ -848,7 +876,7 @@ function EntryForm({
         // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
-          { id: searchId, label: searchLabel(people.length, taking !== undefined) },
+          { id: searchId, label: searchLabel(people.length, listing !== undefined) },
         ];
         if (unpicked.hold(boxes, { then, answered })) return;
         const joined = answered.people;
@@ -863,7 +891,7 @@ function EntryForm({
         }
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
-        if (items) setCrimeAnswers((a) => ({ ...a, items }));
+        if (items && crime) setCrimeAnswers((a) => withItems(crime, a, items));
         if (answered.withoutType) setWithoutType(true);
         await send(then, answered);
       },
@@ -881,6 +909,8 @@ function EntryForm({
     setProblem(undefined);
     setWithoutType(false);
     setHeldQuestions([]);
+    // It speaks of the item typed on the list of the type before.
+    setItemHeld(false);
     // It speaks of the sentences of the type before.
     setNarrativeError(undefined);
     setTypeSaid(`This report is now: ${next.name}. What you entered is kept.`);
@@ -1018,28 +1048,44 @@ function EntryForm({
           />
         </div>
       )}
-      {crime === 'VehicleBurglary' && asksForce(crime, offenseCodes, crimeAnswers.force) && (
+      {crime === 'Burglary' && (
+        <div className={own.whatAsks}>
+          <BurglaryEntry answers={crimeAnswers} onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })} />
+        </div>
+      )}
+      {crime !== 'Theft' && asksTaken(crime) && asksForce(crime, offenseCodes, crimeAnswers.force) && (
         <div className={own.whatAsks}>
           <ForceQuestion answers={crimeAnswers} onChange={changeCrime} />
         </div>
       )}
-      {isAssault && (holdsTheft(crimeAnswers) || holdsTypedItem(typingItem)) && (
+      {crime && !asksTaken(crime) && (holdsTheft(crimeAnswers, crime) || holdsTypedItem(typingItems.taken)) && (
         <p className={own.quiet}>
           What you answered about a theft, and what was taken, is kept on this page, and is not saved with this type of
           report.
         </p>
       )}
-      {taking && holdsAssault(crimeAnswers) && (
+      {crime && !isVandalism && (crimeAnswers.damaged.length > 0 || holdsTypedItem(typingItems.damaged)) && (
+        <p className={own.quiet}>What was damaged is kept on this page, and is not saved with this type of report.</p>
+      )}
+      {crime && crime !== 'Burglary' && holdsBurglary(crimeAnswers) && (
+        <p className={own.quiet}>
+          What you answered about how they got in is kept on this page, and is not saved with this type of report.
+        </p>
+      )}
+      {listing && holdsAssault(crimeAnswers) && (
         <p className={own.quiet}>
           What you answered about an assault is kept on this page, and is not saved with this type of report.
         </p>
       )}
-      {!crime && crimeAnswers !== noCrimeAnswers && (
-        <p className={own.quiet}>
-          What was taken and your answers for the state report are kept on this page, and are not saved with this type
-          of report.
-        </p>
-      )}
+      {!crime &&
+        (crimeAnswers !== noCrimeAnswers ||
+          holdsTypedItem(typingItems.taken) ||
+          holdsTypedItem(typingItems.damaged)) && (
+          <p className={own.quiet}>
+            What was taken or damaged and your answers for the state report are kept on this page, and are not saved
+            with this type of report.
+          </p>
+        )}
     </section>
   );
   const whenPart = (
@@ -1107,6 +1153,19 @@ function EntryForm({
             )}
           </div>
         ))}
+      {asksPremises(crime, crimeAnswers, fillContext) && (
+        <div className={own.asked}>
+          <PremisesPart
+            answers={crimeAnswers}
+            onChange={(changed) => changeCrime({ ...crimeAnswers, ...changed })}
+            error={
+              heldQuestions.some((q) => q.ask === 'premises') && crimeAnswers.premisesEntered === ''
+                ? askedText
+                : undefined
+            }
+          />
+        </div>
+      )}
     </section>
   );
   const whoPart = [
@@ -1136,7 +1195,7 @@ function EntryForm({
           typingHeld={typingHeld}
           quickRoles={isCrime ? quickRoles : undefined}
           // Only a person is the victim of an assault.
-          takesBusinesses={taking !== undefined}
+          takesBusinesses={listing !== undefined}
         />
       )}
       {isCrime && (
@@ -1170,33 +1229,40 @@ function EntryForm({
       )}
     </section>,
   ];
-  const takenPart = taking && (
+  const itemsPart = listing && (
     <section key="taken" className={styles.card} aria-labelledby="entry-taken-title">
       <h2 id="entry-taken-title" className={styles.cardTitle} tabIndex={-1}>
-        What was taken
+        {isVandalism ? 'What was damaged' : 'What was taken'}
       </h2>
       {partProblem('property')}
-      {stolenRoleHeld && lacksRole(takenItems) && (
-        <p id={stolenRoleHoldId} tabIndex={-1} className={own.entryError}>
+      {itemRoleHeld && lacksRole(savedItems) && (
+        <p id={itemRoleHoldId} tabIndex={-1} className={own.entryError}>
           Nothing is saved yet: the agency’s list of property roles has none for{' '}
-          {stolenRoleId ? 'a recovered' : 'a stolen'} item, or it could not be read. Take the items off, save, and add
-          them on the report.
+          {lossRoleId ? 'a recovered' : isVandalism ? 'a damaged' : 'a stolen'} item, or it could not be read. Take the
+          items off, save, and add them on the report.
         </p>
       )}
       {(itemKinds.error ?? itemRoles.error) && (
         <ProblemMessage error={itemKinds.error ?? itemRoles.error} action="Could not load the lists for an item" />
       )}
       <TakenPart
-        crime={taking}
+        // What is wrong with an item typed on one list is never said of the other's.
+        key={itemList}
+        crime={listing}
         canAdd={writesItems}
         answers={crimeAnswers}
         onChange={changeCrime}
-        descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTaken(d.value, offenseCodes))}
+        descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && itemGoesWith(d.value, offenseCodes))}
         offenseCodes={offenseCodes}
-        recovery={recoveredRoleId ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) } : undefined}
+        // Nothing damaged is got back.
+        recovery={
+          recoveredRoleId && !isVandalism
+            ? { today: todayIn(zone), occurredOn: occurredOnDate(values.occurredOn) }
+            : undefined
+        }
         typing={typingItem}
         onTyping={(next) => {
-          setTypingItem(next);
+          setTypingItems((all) => ({ ...all, [itemList]: next }));
           if (!next) setItemHeld(false);
         }}
         typingHeld={itemHeld}
@@ -1231,7 +1297,7 @@ function EntryForm({
   );
   const parts = isAssault
     ? [whatPart, ...whoPart, donePart, whenPart, violenceCard]
-    : [whatPart, whenPart, ...whoPart, takenPart, violenceCard];
+    : [whatPart, whenPart, ...whoPart, itemsPart, violenceCard];
 
   return (
     <>
@@ -1516,6 +1582,7 @@ function EntryForm({
               <StateBlock
                 crime={crime}
                 addsPeople={writesParts}
+                listsItems={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
                 state={state}
@@ -1535,7 +1602,7 @@ function EntryForm({
               key={timesAsked}
               questions={questions}
               people={people}
-              items={takenItems}
+              items={savedItems}
               isSending={busy !== undefined}
               zone={zone}
               clock={settings.timeDisplayFormat}
@@ -1555,7 +1622,7 @@ function EntryForm({
                   people: answered,
                   notTheSame: answeredReports(notTheSameReportAs, otherEvents),
                   // Only where the page has items: those listed before "nothing was taken" are kept, and not answered.
-                  ...(takenItems.length > 0 && { items }),
+                  ...(savedItems.length > 0 && { items }),
                 })
               }
             />
