@@ -270,6 +270,8 @@ describe('the person screen', () => {
       // The person's assignments sit under the personnel key, the members of a unit under the units key.
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'personnel'] });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'units'] });
+      // What they may do follows their units, where the agency organizes access by unit.
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'person-access', P2] });
       invalidate.mockClear();
     };
 

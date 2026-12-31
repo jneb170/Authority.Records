@@ -43,6 +43,8 @@ export type ReviewPerson = components['schemas']['ReviewPersonDto'];
 export type ReviewRole = components['schemas']['ReviewRoleDto'];
 export type RoleHolders = components['schemas']['RoleHoldersDto'];
 export type RoleHolder = components['schemas']['RoleHolderDto'];
+export type AssignRoleRequest = components['schemas']['AssignRoleRequest'];
+export type RoleToGive = components['schemas']['UserRoleOptionDto'];
 
 /** Which of two reads of the same thing: the one of whoever manages it, or the access review's (audit.read), which says the same. */
 export type Reader = 'manager' | 'reviewer';
@@ -68,7 +70,9 @@ export const adminKeys = {
   allRoles: ['admin', 'roles', 'all'] as const,
   roleSettings: ['admin', 'roles', 'settings'] as const,
   reviewRoles: ['admin', 'roles', 'review'] as const,
+  rolesToGive: ['admin', 'roles', 'to-give'] as const,
   // Not under roles, as below: what a role grants is not who holds it.
+  holders: ['admin', 'role-holders'] as const,
   roleHolders: (role: string) => ['admin', 'role-holders', role] as const,
   permissions: ['admin', 'permissions'] as const,
   // Not under roles: each read is a line of the audit trail, so a save does not ask again for what it is about to replace.
@@ -253,6 +257,53 @@ export const endAssignment = (id: string, body: EndAssignmentRequest) =>
  */
 export const cancelAssignment = (id: string, expectedVersion: number) =>
   unwrap(() => api.DELETE('/api/v1/assignments/{id}', { params: { path: { id }, query: { expectedVersion } } }));
+
+/**
+ * The agency's roles that can be given for dates, its own included and none it has retired (admin.users): `agencyRoles` of the Users
+ * screen's options, asked for here because one feature does not reach into another. `roles` there are the ones held for good.
+ */
+export const rolesToGiveQuery = queryOptions({
+  queryKey: adminKeys.rolesToGive,
+  queryFn: async ({ signal }): Promise<RoleToGive[]> =>
+    (await unwrap(() => api.GET('/api/v1/users/options', { signal }))).agencyRoles,
+});
+
+/** Gives somebody a role in this agency from a day, today or later, until its last day, or with none (`endsOn` null). */
+export const assignRole = (userId: string, body: AssignRoleRequest) =>
+  unwrap(() => api.POST('/api/v1/personnel/{userId}/roles', { params: { path: { userId } }, body }));
+
+/** A nearer last day for a role given to somebody, from the version the person's roles were read at. */
+export const endRoleAssignment = (id: string, endsOn: string, expectedVersion: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/role-assignments/{id}/end', { params: { path: { id } }, body: { endsOn, expectedVersion } }),
+  );
+
+/** Stops a role somebody has now, at once. */
+export const revokeRoleAssignment = (id: string, expectedVersion: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/role-assignments/{id}/revoke', { params: { path: { id } }, body: { expectedVersion } }),
+  );
+
+/** Calls off a role before it starts, or on its first day; it stays in the history as cancelled. */
+export const cancelRoleAssignment = (id: string, expectedVersion: number) =>
+  unwrap(() => api.DELETE('/api/v1/role-assignments/{id}', { params: { path: { id }, query: { expectedVersion } } }));
+
+/** Says whether somebody is agency personnel, or, with null, takes back what was said (R27). */
+export const setAffiliation = (userId: string, affiliation: Affiliation) =>
+  unwrap(() =>
+    api.PUT('/api/v1/personnel/{userId}/affiliation', { params: { path: { userId } }, body: { affiliation } }),
+  );
+
+/**
+ * After a change to somebody's roles or units: their page and the personnel list, who holds each role, and, where its section is
+ * open, what they may do today.
+ */
+export const refreshPerson = (client: QueryClient, userId: string) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: adminKeys.personnel }),
+    client.invalidateQueries({ queryKey: adminKeys.personAccess(userId) }),
+    client.invalidateQueries({ queryKey: adminKeys.holders }),
+  ]);
 
 /** Switches a module on or off for the agency, from the version the list returned; answers the new version. */
 export const setModule = (key: string, body: SetModuleRequest) =>

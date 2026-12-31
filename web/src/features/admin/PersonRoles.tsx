@@ -15,17 +15,20 @@ import styles from './person.module.css';
 export function PersonRoles({
   roles,
   settings,
-  changesStanding,
+  actions,
 }: {
   roles: Roles;
   settings: AgencySettings;
-  /** Whether the reader changes the person's standing roles, on the Users screen. */
-  changesStanding: boolean;
+  /**
+   * What the reader may do to a role given for dates that is not over (PersonRoleChanges.tsx); left out for a reader who only reads.
+   * Who changes these changes the roles held for good too, on the Users screen.
+   */
+  actions?: (assignment: RoleAssignment) => ReactNode;
 }) {
   const { held, over } = rolesInOrder(roles.assignments);
   const name = roles.displayName;
   const row = (a: RoleAssignment) => (
-    <AssignmentRow key={a.id} assignment={a} today={roles.today} settings={settings} />
+    <AssignmentRow key={a.id} assignment={a} today={roles.today} settings={settings} actions={actions} />
   );
   return (
     <>
@@ -39,7 +42,7 @@ export function PersonRoles({
                 <h3 className={styles.rowTitle}>{r.displayName}</h3>
                 <p className={styles.rowLine}>
                   For good, in every agency of theirs.
-                  {changesStanding && (
+                  {actions && (
                     <>
                       {' '}
                       Changed on <Link to="/admin/users">Users</Link>.
@@ -64,10 +67,12 @@ function AssignmentRow({
   assignment: a,
   today,
   settings,
+  actions,
 }: {
   assignment: RoleAssignment;
   today: string;
   settings: AgencySettings;
+  actions: ((assignment: RoleAssignment) => ReactNode) | undefined;
 }) {
   const on = (utc: string) => formatInstantDate(utcInstant(utc), settings.timeZoneId);
   const running = a.state === 'Current' || a.state === 'Upcoming';
@@ -97,6 +102,7 @@ function AssignmentRow({
         </p>
         {a.isInactive && running && <Inactive />}
       </div>
+      {actions && running && <div className={styles.rowActions}>{actions(a)}</div>}
     </li>
   );
 }

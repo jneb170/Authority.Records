@@ -30,6 +30,7 @@ import {
   endAssignment,
   personQuery,
   personRolesQuery,
+  refreshPerson,
   setBadgeNumber,
   shiftsQuery,
   unitsQuery,
@@ -38,7 +39,6 @@ import {
   type Personnel,
   type UnitAssignment,
 } from './api';
-import { AffiliationValue } from './AffiliationValue';
 import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import {
   AssignmentKind,
@@ -64,6 +64,8 @@ import {
 } from './assignmentForm';
 import { formatDate, todayIn } from './dates';
 import { PersonAccess } from './PersonAccess';
+import { AffiliationSection } from './PersonAffiliation';
+import { ChangeableRoles } from './PersonRoleChanges';
 import { PersonRoles } from './PersonRoles';
 import { serverErrors, type FieldErrors } from './structureForms';
 import { shiftTimes } from './ShiftsScreen';
@@ -98,6 +100,8 @@ export function PersonScreen({ userId: address }: { userId: string }) {
   const roles = managed.data ?? reviewed.data;
   const name = person?.displayName ?? roles?.displayName;
   const isActive = person?.isActive ?? roles?.isActive ?? true;
+  // The server refuses all three on its own: nobody changes their own, nor a demo account's, nor somebody's they do not manage.
+  const canChange = managed.data !== undefined && !self && !managed.data.isProtectedDemoAccount;
 
   useEffect(() => {
     if (name) document.title = `${name} — Authority Records`;
@@ -152,6 +156,7 @@ export function PersonScreen({ userId: address }: { userId: string }) {
               roles={roles}
               error={managed.error && !isNotFound(managed.error) ? managed.error : reviewed.error}
               isManaged={managed.data !== undefined}
+              canChange={canChange}
               // Told by the review where the reader may read it, by the personnel row otherwise.
               isJurisdictionAdministrator={(roles?.hasHomeAgency ?? person?.hasHomeAgency) === false}
               canManageUsers={canUsers}
@@ -161,7 +166,13 @@ export function PersonScreen({ userId: address }: { userId: string }) {
           {person && <UnitAssignments person={person} self={self} />}
         </div>
         <div className={personStyles.column}>
-          {roles && <AffiliationSection roles={roles} />}
+          {roles && (
+            <AffiliationSection
+              roles={roles}
+              canMark={canChange && roles.hasHomeAgency}
+              why={canUsers ? whyNotMarked(roles, self) : undefined}
+            />
+          )}
           {person && <BadgeNumber person={person} self={self} />}
         </div>
       </div>
@@ -175,6 +186,7 @@ function RolesSection({
   roles,
   error,
   isManaged,
+  canChange,
   isJurisdictionAdministrator,
   canManageUsers,
   self,
@@ -184,6 +196,7 @@ function RolesSection({
   error: unknown;
   /** Whether the reader manages the person's roles, as the server answered. */
   isManaged: boolean;
+  canChange: boolean;
   isJurisdictionAdministrator: boolean;
   canManageUsers: boolean;
   self: boolean;
@@ -201,22 +214,28 @@ function RolesSection({
           : isJurisdictionAdministrator
             ? 'A jurisdiction administrator, whose roles only a Super user manages.'
             : 'You do not manage this person’s roles.';
+  // Focusable from script only: it takes the focus when a change takes away the button that opened its dialog.
+  const heading = (
+    <h2 id={headingId} className={personStyles.sectionTitle} tabIndex={-1}>
+      Roles
+    </h2>
+  );
+  if (canChange && roles && settings.data)
+    return (
+      <section className={personStyles.section} aria-labelledby={headingId}>
+        <ChangeableRoles roles={roles} settings={settings.data} heading={heading} headingId={headingId} />
+      </section>
+    );
   return (
     <section className={personStyles.section} aria-labelledby={headingId}>
-      <h2 id={headingId} className={personStyles.sectionTitle} tabIndex={-1}>
-        Roles
-      </h2>
+      {heading}
       {why && <p className={personStyles.note}>{why}</p>}
       {error && !roles && !isNotFound(error) ? (
         <ProblemMessage error={error} action="Could not load the roles" />
       ) : settings.error ? (
         <ProblemMessage error={settings.error} action="Could not read the agency's time zone" />
       ) : roles && settings.data ? (
-        <PersonRoles
-          roles={roles}
-          settings={settings.data}
-          changesStanding={isManaged && !self && !roles.isProtectedDemoAccount}
-        />
+        <PersonRoles roles={roles} settings={settings.data} />
       ) : (
         !why && <p role="status">Loading the roles…</p>
       )}
@@ -224,23 +243,11 @@ function RolesSection({
   );
 }
 
-/** Whether the person is agency personnel (R27, CJIS IA-4(4)): it says who they are, and gives and takes no access. */
-function AffiliationSection({ roles }: { roles: PersonRolesDto }) {
-  const headingId = 'affiliation-heading';
-  return (
-    <section className={personStyles.section} aria-labelledby={headingId}>
-      <h2 id={headingId} className={personStyles.sectionTitle}>
-        Agency personnel
-      </h2>
-      <p className={personStyles.value}>
-        <AffiliationValue affiliation={roles.affiliation} hasHomeAgency={roles.hasHomeAgency} />
-      </p>
-      <p className={personStyles.note}>
-        A contractor, a vendor’s technician or another agency’s officer is not agency personnel. It gives and takes no
-        access.
-      </p>
-    </section>
-  );
+/** Why somebody who manages users marks nobody here; a jurisdiction administrator's row says it in place of the marker. */
+function whyNotMarked(roles: PersonRolesDto, self: boolean): string | undefined {
+  if (self) return 'Nobody marks themselves: another administrator does, or a jurisdiction administrator.';
+  if (roles.isProtectedDemoAccount) return 'A demo account is not marked while the demo is on.';
+  return undefined;
 }
 
 function personLine(p: Personnel): string {
@@ -380,10 +387,11 @@ function AssignmentHistory({
   // The assignment being cancelled: its button shows it, and no second change starts meanwhile.
   const [cancelling, setCancelling] = useState<string>();
 
-  // The person's assignments and the list's primary unit (both under personnel), and members on a date (under units).
+  // The person's assignments and the list's primary unit (both under personnel), what they may do through their units, and members on
+  // a date (under units).
   const refresh = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: adminKeys.personnel }),
+      refreshPerson(queryClient, person.userId),
       queryClient.invalidateQueries({ queryKey: adminKeys.units }),
     ]);
   const changed = async (message: string) => {

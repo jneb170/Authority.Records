@@ -34,6 +34,11 @@ export function daysUntil(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
+/** The day after a calendar date. */
+export function dayAfter(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
  * Whether a last day is near enough to be marked: from the agency's today, within the days its setting "Mark assignments about to
  * end" gives (`assignmentEndingNoticeDays`; 0 marks none).

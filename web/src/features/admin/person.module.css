@@ -107,6 +107,20 @@
   overflow-wrap: anywhere;
 }
 
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A first and a last day beside each other; one under the other where a date would not fit. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+
 /* What somebody chose or the record holds, inside a line of the app's words. */
 .value {
   color: var(--color-value);
