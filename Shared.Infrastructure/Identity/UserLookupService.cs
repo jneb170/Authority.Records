@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 
 namespace Shared.Infrastructure.Identity;
 
@@ -28,6 +29,12 @@ public sealed class UserLookupService(IServiceScopeFactory scopes) : IUserLookup
     }
 
     public async Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(
+        IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+        (await GetNamesAsHeldAsync(userIds, jurisdictionId, cancellationToken))
+            .Where(u => AccountNames.NameButNoEmail(u.Value) is not null)
+            .ToDictionary(u => u.Key, u => u.Value);
+
+    public async Task<Dictionary<Guid, string>> GetNamesAsHeldAsync(
         IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
     {
         var ids = userIds.Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString()).ToList();

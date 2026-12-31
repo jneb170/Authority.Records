@@ -181,7 +181,7 @@ internal static class LetterRules
 
     /// <summary>
     /// Who signs: an active user of the agency with a name of their own (never the e-mail address a user without one falls
-    /// back to), under the agency's title for whoever answers records requests.
+    /// back to, nor a name that is one), under the agency's title for whoever answers records requests.
     /// </summary>
     public static async Task<ReleaseLetterSigner> SignerAsync(
         IUserDirectory users, Guid agencyId, Guid? signerUserId, ReleaseSettings settings, CancellationToken cancellationToken)

@@ -119,7 +119,8 @@ public enum InterfaceNoDraftReason
     /// <summary>Dispatch named no officer the agency's codes match to an account.</summary>
     OfficerNotMatched = 1,
 
-    /// <summary>The officer could not have started this report themselves: their account is off, or may not write reports or see the call.</summary>
+    /// <summary>The officer may not be named on a report nobody started: their account is off or has no name (an email is none), or may
+    /// not write reports or see the call.</summary>
     OfficerCannotStart,
 
     /// <summary>A report of the call may be written already, or was, and was deleted or voided.</summary>

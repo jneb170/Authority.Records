@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
@@ -424,7 +425,7 @@ internal static class AgencyRoleWriter
         var holders = await store.GetRoleHoldersAsync(agencyId, roleName, organization.TodayIn(agencyId), cancellationToken);
         if (holders.Count > 0)
             throw RoleInUseException.Held(roleName, name, holders
-                .Select(h => Organization.Queries.OrganizationDtos.NameButNoEmail(h.Name) ?? Organization.Queries.OrganizationDtos.UserWithoutName)
+                .Select(h => AccountNames.NameButNoEmail(h.Name) ?? Organization.Queries.OrganizationDtos.UserWithoutName)
                 .Order(StringComparer.Ordinal)
                 .ToList());
 

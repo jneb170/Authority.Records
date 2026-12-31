@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
@@ -22,7 +23,8 @@ public sealed class GetCaseloadHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     ICaseAssigneeDirectory directory,
-    IUserLookupService users) : IRequestHandler<GetCaseloadQuery, IReadOnlyList<CaseloadRowDto>>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetCaseloadQuery, IReadOnlyList<CaseloadRowDto>>
 {
     public async Task<IReadOnlyList<CaseloadRowDto>> Handle(GetCaseloadQuery request, CancellationToken cancellationToken)
     {
@@ -42,7 +44,8 @@ public sealed class GetCaseloadHandler(
             .ToListAsync(cancellationToken);
 
         var assignees = await directory.GetAssigneesAsync(agencyId, cancellationToken);
-        var people = assignees.ToDictionary(a => a.UserId, a => a.DisplayName);
+        var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
+        var people = assignees.ToDictionary(a => a.UserId, a => CaseAssigneeNames.Shown(a.DisplayName, managesUsers));
 
         // Someone who left or changed role, or is not listed, can still hold open cases; they must stay visible.
         var missing = open.Select(o => o.PrimaryInvestigatorUserId!.Value).Distinct().Where(id => !people.ContainsKey(id)).ToList();
@@ -51,9 +54,13 @@ public sealed class GetCaseloadHandler(
             var names = await users.GetDisplayNamesAsync(missing, cancellationToken);
             foreach (var id in missing)
             {
-                if (!names.TryGetValue(id, out var name))
+                if (!names.TryGetValue(id, out var listed))
+                {
                     people[id] = "Unknown user";
-                else if (await directory.CanHoldCasesAsync(id, agencyId, cancellationToken))
+                    continue;
+                }
+                var name = CaseAssigneeNames.Shown(listed, managesUsers);
+                if (await directory.CanHoldCasesAsync(id, agencyId, cancellationToken))
                     people[id] = name;
                 else
                     people[id] = $"{name} (cannot hold cases)";
@@ -82,6 +89,8 @@ public sealed class GetCaseloadHandler(
             })
             .OrderByDescending(r => r.Total)
             .ThenBy(r => r.InvestigatorName, StringComparer.OrdinalIgnoreCase)
+            // Rows that read the same are not left in the directory's order, which is by the email of an account with no name.
+            .ThenBy(r => r.InvestigatorUserId)
             .ToList();
     }
 }
