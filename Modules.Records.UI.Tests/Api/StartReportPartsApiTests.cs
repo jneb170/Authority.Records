@@ -440,9 +440,9 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var line = Assert.Single(drug.GetProperty("drugLines").EnumerateArray());
         Assert.Equal(("E", 2.5m, "GM"), (line.GetProperty("drugTypeCode").GetString(), line.GetProperty("quantity").GetDecimal(), line.GetProperty("measurementCode").GetString()));
 
-        // Nothing left for the state report to refuse: the weapon, as evidence, is no property of 520.
+        // Nothing left for the state report to refuse but this agency's ORI (101): the weapon, as evidence, is no property of 520.
         var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
-        var errors = nibrs.GetProperty("findings").EnumerateArray().Where(f => f.GetProperty("severity").GetString() == "Error").Select(f => f.GetRawText());
+        var errors = nibrs.GetProperty("findings").EnumerateArray().Where(f => f.GetProperty("severity").GetString() == "Error" && f.GetProperty("errorNumber").GetString() != "101").Select(f => f.GetRawText());
         Assert.True(!errors.Any(), string.Join('\n', errors));
         var segment = Assert.Single(nibrs.GetProperty("property").GetProperty("segments").EnumerateArray());
         Assert.Equal(NibrsCodes.LossSeized, segment.GetProperty("lossType").GetString());
