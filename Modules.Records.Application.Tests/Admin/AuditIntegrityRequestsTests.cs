@@ -110,6 +110,7 @@ public sealed class AuditIntegrityRequestsTests
     {
         public Guid GetUserId() => User;
         public bool IsInRole(string role) => false;
+        public bool IsDemoUser => false;
         public bool HasPermission(string permission) => permissions.Contains(permission);
     }
 

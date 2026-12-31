@@ -162,6 +162,8 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         var order = await GetAsync(orderId);
         await Send(new UpdateCourtOrderCommand(orderId, null, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn, order.SubjectName!, order.SubjectDateOfBirth,
             order.Authority, ReturnOnly: true));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
         await AssertWaitsAsync(orderId, "Take the victim off them.");
     }
 

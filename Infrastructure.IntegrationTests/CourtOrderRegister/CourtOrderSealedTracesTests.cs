@@ -28,8 +28,9 @@ public sealed class CourtOrderSealedTracesTests : CourtOrderEndingHarness
         return JsonSerializer.Serialize(list with { ScopeVersion = Guid.Empty, Copies = [.. list.Copies.Select(c => c with { LineIds = [.. c.LineIds.Order()] })] });
     }
 
+    /// <summary>What the certificate says left the agency, as its serializer writes each block by what it is.</summary>
     private async Task<string> CertificateAsync(Guid orderId) =>
-        JsonSerializer.Serialize((await Send(new PrintCourtOrderCertificateCommand(orderId))).Sections.Where(s => s.Code != "header"));
+        JsonSerializer.Serialize((await Send(new PrintCourtOrderCertificateCommand(orderId))).Sections.Single(s => s.Code == "copies").Blocks.Select(b => (object)b));
 
     private async Task<List<string?>> FiledAsync(Guid orderId) =>
         [.. (await CopiesAsync(orderId)).Copies.Where(c => c.Kind == CourtOrders.ProsecutorFilingCopy).Select(c => c.Reference).Order()];
@@ -86,7 +87,10 @@ public sealed class CourtOrderSealedTracesTests : CourtOrderEndingHarness
         await CarryOutReadAsync(later);
         AsClerk();
         Assert.Equal(without, await ListAsync(orderId));
-        Assert.DoesNotContain("Filing", await CertificateAsync(orderId), StringComparison.Ordinal);
+        var certificate = await CertificateAsync(orderId);
+        Assert.Contains("Harris County DA", certificate, StringComparison.Ordinal);
+        Assert.DoesNotContain("Filing", certificate, StringComparison.Ordinal);
+        Assert.DoesNotContain("whoever printed this certificate cannot open", certificate, StringComparison.Ordinal);
     }
 
     [Fact]
