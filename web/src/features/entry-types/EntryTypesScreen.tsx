@@ -239,9 +239,8 @@ export function EntryTypesScreen() {
           <>
             <StatusMessage kind="info" title="Officers start new reports from this list">
               <p>
-                A type on the pattern {withPage.slice(0, -1).join(', ')} or {withPage.slice(-1)} opens a page of its
-                own. A type on any other pattern opens the blank report until its page comes, and what you set up here
-                is kept for it.
+                Each type opens a page of its own, by its pattern: {withPage.slice(0, -1).join(', ')} or{' '}
+                {withPage.slice(-1)}.
               </p>
             </StatusMessage>
             <p className={styles.note}>

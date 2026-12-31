@@ -105,7 +105,7 @@ it.each<[string, Asked]>([
   ['it has no type', { incident: { ...draft, entryType: null } as Incident }],
   [
     'its type is of another kind',
-    { incident: { ...draft, entryType: { ...draft.entryType, pattern: 'FoundProperty' } } as Incident },
+    { incident: { ...draft, entryType: { ...draft.entryType, pattern: 'Information' } } as Incident },
   ],
   ...mayRead.map(
     (missing) =>

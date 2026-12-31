@@ -10,7 +10,7 @@ import { incidentPropertyQuery } from '../../property/api';
 import type { Incident } from '../api';
 import { entryChoicesQuery } from './api';
 import { entryPattern } from './patterns';
-import { savedSentences } from './savedEntries';
+import { savedNoCrimeSentences, savedSentences, type SavedDraft } from './savedEntries';
 import { incidentNibrsQuery } from '../nibrs/api';
 import { incidentPersonsQuery } from '../people';
 
@@ -22,13 +22,13 @@ export function useStartFromEntries(
   editing: boolean,
 ): NarrativeStart | undefined {
   const type = incident.entryType;
-  const crime = type ? entryPattern(type.pattern)?.crime : undefined;
+  const { crime, noCrime } = (type && entryPattern(type.pattern)) ?? {};
   const asks =
     editing &&
     incident.status === 'Draft' &&
     !incident.isDeleted &&
     type != null &&
-    crime !== undefined &&
+    (crime ?? noCrime) !== undefined &&
     // What a sentence would leave out unread is not offered: it would read as if the report did not hold it.
     hasPermission(user, Permissions.recordsRead) &&
     hasPermission(user, Permissions.propertyRead) &&
@@ -43,20 +43,21 @@ export function useStartFromEntries(
     ...locationQuery(incident.locationId ?? ''),
     enabled: starts && Boolean(incident.locationId),
   });
-  if (!starts || !crime || !persons.data || !property.data || !nibrs.data || (incident.locationId && !place.data))
+  if (!starts || !persons.data || !property.data || !nibrs.data || (incident.locationId && !place.data))
     return undefined;
-  const text = savedSentences(
-    crime,
-    {
-      incident,
-      persons: persons.data.people,
-      property: property.data,
-      nibrs: nibrs.data,
-      place: incident.locationId ? place.data : undefined,
-    },
-    incident.occurredOnTimeZoneId ?? settings.timeZoneId,
-    settings.timeDisplayFormat,
-  );
+  const draft: SavedDraft = {
+    incident,
+    persons: persons.data.people,
+    property: property.data,
+    nibrs: nibrs.data,
+    place: incident.locationId ? place.data : undefined,
+  };
+  const on = [incident.occurredOnTimeZoneId ?? settings.timeZoneId, settings.timeDisplayFormat] as const;
+  const text = crime
+    ? savedSentences(crime, draft, ...on)
+    : noCrime
+      ? savedNoCrimeSentences(noCrime, draft, ...on)
+      : '';
   return text
     ? { label: 'Start from the entries', title: 'Narrative', text, alone: 'Add what you saw and did.' }
     : undefined;

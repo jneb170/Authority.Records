@@ -8,6 +8,7 @@ import { entryCodes, type MethodOfEntry } from './burglary';
 import type { Crime, WhoDidIt } from './fills';
 import { drugInWords, isMeasured, isSeveral, weaponWords, type FoundWords } from './found';
 import { fraudWords, type FraudAnswers } from './fraud';
+import type { NoCrime } from './noCrime';
 import type { VehicleWords } from './stolenVehicle';
 
 export interface SentencePerson {
@@ -59,6 +60,10 @@ export interface SentenceEntries {
   /** A burglary's: whether they got in, and how. */
   gotIn?: '' | 'yes' | 'no';
   methodOfEntry?: MethodOfEntry;
+  /** The people in the role of somebody missing or of a runaway. */
+  missing?: readonly SentencePerson[];
+  /** The people in the role Involved, which whoever was checked on is given. */
+  involved?: readonly SentencePerson[];
   /** What was found: drugs, drug equipment and weapons. */
   found?: readonly FoundWords[];
   /** A fraud's: what kind it was. */
@@ -91,8 +96,11 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 /** One of each kind of vehicle and building: the list words them as a class ("Structures-Single Occupancy Dwellings"). */
 const oneOf: Readonly<Record<string, string>> = {
   '03': 'automobile',
+  '04': 'bicycle',
   '05': 'bus',
+  '13': 'firearm',
   '24': 'motor vehicle',
+  '25': 'purse or wallet',
   '28': 'recreational vehicle',
   '37': 'truck',
   '29': 'home',
@@ -118,10 +126,18 @@ export function itemWords(item: SentenceItem): string {
     .filter(Boolean)
     .join(' ');
   if (!named) return one ? withArticle(one) : kind;
-  // A color alone does not say what it is: "a blue automobile", not "a blue (automobile)".
-  if (one && !item.make.trim() && !item.model.trim()) return withArticle(`${named} ${one}`);
+  // A color alone does not say what it is: "a blue automobile", not "a blue (automobile)"; "brown computer hardware/software".
+  if (!item.make.trim() && !item.model.trim() && (one || kind))
+    return one ? withArticle(`${named} ${one}`) : `${named} ${kind}`;
   return `${withArticle(named)}${kind ? ` (${kind})` : ''}`;
 }
+
+/**
+ * "Was" or "were" of the items named. One item the list words as several ("identity documents", "credit/debit cards") takes "were",
+ * unless it is said as one thing ("an Apple iPhone (portable electronic communications)", "a bicycle").
+ */
+const wasOrWere = (items: readonly SentenceItem[]) =>
+  items.length > 1 || items.some((i) => /^(?!an? ).*s$/i.test(itemWords(i))) ? 'were' : 'was';
 
 const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
 
@@ -191,7 +207,7 @@ function takenSentence(
       speaker ? `${speaker} reported that ${nothing} ${where(place)}` : `Nothing was reported taken ${where(place)}`,
     ];
   const what = listed(items.map(itemWords));
-  const verb = items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(items);
   return [
     speaker
       ? `${speaker} reported that ${what} ${verb} taken ${where(place)}`
@@ -293,7 +309,7 @@ export function burglarySentences(e: SentenceEntries): string[] {
     e.anythingTaken === 'no'
       ? ['Nothing was reported taken.']
       : e.anythingTaken === 'yes' && e.items.length > 0
-        ? [`${upperFirst(listed(e.items.map(itemWords)))} ${e.items.length > 1 ? 'were' : 'was'} reported taken.`]
+        ? [`${upperFirst(listed(e.items.map(itemWords)))} ${wasOrWere(e.items)} reported taken.`]
         : [];
   return [
     speaker
@@ -312,7 +328,7 @@ export function vandalismSentences(e: SentenceEntries): string[] {
   const speaker = speakerOf(e);
   if (e.items.length === 0 || !place || !when) return suspectSentences(e);
   const what = listed(e.items.map(itemWords));
-  const verb = e.items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(e.items);
   const values = valuesOf(e.items);
   return [
     speaker
@@ -345,7 +361,7 @@ export function fraudSentences(e: SentenceEntries): string[] {
     ];
   const values = valuesOf(items);
   const what = `${listed(items.map(itemWords))}${items.length === 1 && values.length === 1 ? `, ${written(values)},` : ''}`;
-  const verb = items.length > 1 ? 'were' : 'was';
+  const verb = wasOrWere(items);
   return [
     speaker
       ? `${speaker} reported that ${what} ${verb} taken ${how} ${when}.`
@@ -441,6 +457,58 @@ export function foundSentences(e: SentenceEntries): string[] {
     ...(named.length > 0 ? [] : suspectSentences(e)),
   ];
 }
+
+/**
+ * A missing person's sentences, in order: that they were reported missing, and where and when they were last seen. Never that anybody
+ * was entered in the state or national files, nor why they are gone.
+ */
+export function missingPersonSentences(e: SentenceEntries): string[] {
+  const missing = e.missing ?? [];
+  if (missing.length === 0) return [];
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const several = missing.length > 1;
+  // One of them withheld from this user, or not identified, and none is named.
+  const names = missing.some((m) => m.withheld || m.unidentified) ? '' : listed(missing.map((m) => m.label));
+  const who = names || (several ? 'people' : 'a person');
+  const them = names || (several ? 'the missing people' : 'the missing person');
+  const verb = several ? 'were' : 'was';
+  const speaker = speakerOf(e);
+  return [
+    speaker ? `${speaker} reported ${who} missing.` : `${upperFirst(who)} ${verb} reported missing.`,
+    ...(place && e.from ? [`${upperFirst(them)} ${verb} last seen at ${place} on ${e.from}.`] : []),
+  ];
+}
+
+/** The sentence of found property: what was found, where and when. Whoever reported it says so; how it reached the officer is theirs to write. */
+export function foundPropertySentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const when = whenWords(e);
+  if (e.items.length === 0 || !place || !when) return [];
+  const what = listed(e.items.map(itemWords));
+  const found = `${what} ${wasOrWere(e.items)} found at ${place} ${when}.`;
+  const speaker = speakerOf(e);
+  return [speaker ? `${speaker} reported that ${found}` : upperFirst(found)];
+}
+
+/**
+ * The sentence of a welfare check, once somebody asked for one: on whom, only where one person holds the role, since a second may be
+ * somebody the officer spoke to. How it ended is the officer's to say.
+ */
+export function welfareCheckSentences(e: SentenceEntries): string[] {
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const speaker = speakerOf(e);
+  if (!speaker || !place) return [];
+  const [checked, another] = e.involved ?? [];
+  const named = checked && !another && !checked.withheld && !checked.unidentified ? checked.label : undefined;
+  return [`${speaker} asked for a ${named ? `check on ${named}` : 'welfare check'} at ${place}.`];
+}
+
+/** The sentences of the patterns of no crime. Information has none: its description is the officer's own first sentence. */
+export const noCrimeSentences: Record<NoCrime, (e: SentenceEntries) => string[]> = {
+  MissingPerson: missingPersonSentences,
+  FoundProperty: foundPropertySentences,
+  WelfareCheck: welfareCheckSentences,
+};
 
 /** Each pattern's sentences. */
 export const crimeSentences: Record<Crime, (e: SentenceEntries) => string[]> = {

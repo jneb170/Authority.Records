@@ -15751,6 +15751,16 @@
               "string"
             ]
           },
+          "missingPersonEntryLaw": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MissingPersonEntryLaw"
+              }
+            ]
+          },
           "patterns": {
             "items": {
               "$ref": "#/components/schemas/EntryPatternDto"
@@ -15767,7 +15777,8 @@
         "required": [
           "types",
           "patterns",
-          "identityTheftReportLaw"
+          "identityTheftReportLaw",
+          "missingPersonEntryLaw"
         ],
         "type": "object"
       },
@@ -33623,6 +33634,45 @@
           "photosMoved",
           "involvementsLeft",
           "contactsLeft"
+        ],
+        "type": "object"
+      },
+      "MissingPersonEntryLaw": {
+        "properties": {
+          "adultAge": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "adultAlso": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "adultArticle": {
+            "type": "string"
+          },
+          "childAlso": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "childArticle": {
+            "type": "string"
+          },
+          "withinHours": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "childArticle",
+          "adultArticle",
+          "adultAge",
+          "withinHours",
+          "childAlso",
+          "adultAlso"
         ],
         "type": "object"
       },
