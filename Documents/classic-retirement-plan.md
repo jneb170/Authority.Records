@@ -170,7 +170,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.3R PR 6 (roles screens; built) | Deletes `Roles.razor`, repoints NavMenu link | Done: `/admin/roles` redirects, and the menu's entry opens the React list |
 | ~~1.3-pr7, 1.3R-pr8a~~ | ~~Edit `Users.razor` (`SaveUserAsync`, role toggles)~~ | Done: both target the React Users screen (`web/src/features/users/`, B1b, #703) |
 | 1.3R-pr8b | `MainLayout.razor` role label | Drop the classic header edit; the React shell shows roles |
-| 1.3R-pr9 | `Agencies.razor` calls `SetUpAgencyCommand` | Drop the page mention; the new parameters go last anyway |
+| 1.3R-pr9 (built; packet deleted) | `Agencies.razor` calls `SetUpAgencyCommand` | Done: the React wizard only; the classic form names no role and no unit |
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
 | 1.5-pr6b (1.5-pr6a built; packet deleted, the hint left for 6b's page) | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
 | ~~1.5-pr7b, 1.5-pr8~~ | ~~Blazor dialog on Users; Users table columns~~ | Done: React `ReauthenticatePrompt` only; the React Users table (B1b, #703) |

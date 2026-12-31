@@ -46,6 +46,27 @@ export function serverFieldKey(serverName: string): string {
   return (serverName.split('.').pop() ?? serverName).toLowerCase();
 }
 
+/**
+ * The form's errors with those inside its lists (a charge's counts, a checklist note) brought up by their paths, so
+ * the error summary lists and links them too: it lists only the errors at the top level.
+ */
+export function flatErrors<T extends FieldValues>(errors: FieldErrors<T>): FieldErrors<T> {
+  const flat: Record<string, { message: string }> = {};
+  const walk = (value: unknown, path: string) => {
+    if (!value || typeof value !== 'object') return;
+    const e = value as { message?: unknown; root?: { message?: unknown } };
+    if (typeof e.message === 'string' && e.message) {
+      flat[path] = { message: e.message };
+      return;
+    }
+    if (typeof e.root?.message === 'string' && e.root.message) flat[path] = { message: e.root.message };
+    for (const [key, child] of Object.entries(value))
+      if (key !== 'root' && key !== 'ref') walk(child, `${path}.${key}`);
+  };
+  for (const [key, value] of Object.entries(errors)) walk(value, key);
+  return flat as FieldErrors<T>;
+}
+
 export interface ErrorSummaryProps<T extends FieldValues> {
   formId: string;
   errors: FieldErrors<T>;

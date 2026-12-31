@@ -1,11 +1,11 @@
 // The guided setup of a new agency (roadmap 1.26, Documents/specs/1.26-agency-configuration.md, "Front end"): the
-// agency, then its time zone, clock and numbering with live previews, then its first administrator (roadmap 1.5 PR 9,
-// AdministratorStep.tsx), then a review of what setup stores and what the agency still has to add. It sends the same request
+// agency, then its time zone, clock and numbering with live previews, then its roles and its units (roadmap 1.3R PR 9,
+// StructureSteps.tsx), then its first administrator (roadmap 1.5 PR 9, AdministratorStep.tsx), then a review of what setup stores and what the agency still has to add. It sends the same request
 // as the Set up an agency form on the classic Agencies page (SetUpAgencyCommand, POST /api/v1/agencies), which names no
 // administrator, so the catalog's checks for the chosen state apply unchanged. The administrator's temporary password is in
 // this screen's state alone, and gone when it is left. Only a
 // jurisdiction admin holds jurisdiction.agency-setup (routes.tsx); the server still decides.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
@@ -16,7 +16,7 @@ import { ArrowLeft, ArrowRight, Building2, Check } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField } from '../../components/fields';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, flatErrors } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -24,15 +24,19 @@ import { TemporaryPassword } from '../../components/TemporaryPassword';
 import { formatInstant } from '../../time/zonedTime';
 import { setUpAgency, setupDefaultsQuery, type SetUpResult, type SetupDefaults } from './api';
 import { AdministratorStep } from './AdministratorStep';
+import { RolesStep, UnitsStep } from './StructureSteps';
 import {
   administratorRoleNames,
   fieldOf,
   formId,
+  givenUnits,
   initialValues,
   isKnownZone,
   numberFields,
   previewNumber,
+  ownNameOf,
   regionValueNote,
+  rowLabels,
   serverFieldFor,
   setupLabels,
   setupSchema,
@@ -40,8 +44,10 @@ import {
   steps,
   stillToAdd,
   toSetUpRequest,
+  unitText,
   withoutTitle,
   type AgencyFieldName,
+  type RoleRow,
   type SetupFieldName,
   type SetupValues,
 } from './setupForm';
@@ -73,7 +79,6 @@ export function AgencySetupScreen() {
 function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
   const labels = useMemo(() => setupLabels(defaults), [defaults]);
   const blank = useMemo(() => initialValues(defaults), [defaults]);
-  const fieldFor = useMemo(() => serverFieldFor(defaults), [defaults]);
   const form = useForm<SetupValues>({
     resolver: zodResolver(setupSchema),
     shouldFocusError: false,
@@ -83,7 +88,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
   const [step, setStep] = useState(0);
   const current = steps[Math.min(step, steps.length - 1)] ?? steps[0];
-  const [result, setResult] = useState<{ agency: SetUpResult; administrator: string }>();
+  const [result, setResult] = useState<{ agency: SetUpResult; administrator: string; roles: RoleRow[] }>();
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
@@ -142,11 +147,12 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
         setUnplaced([]);
         try {
           setResult({
-            agency: await setUpAgency(toSetUpRequest(values)),
+            agency: await setUpAgency(toSetUpRequest(values, defaults)),
             administrator: `${values.firstName.trim()} ${values.lastName.trim()}`,
+            roles: values.agencyRoles,
           });
         } catch (e) {
-          const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => fieldFor(serverFieldKey(n)));
+          const { handled, unplaced: rest } = applyServerErrors(e, form, serverFieldFor(defaults, values));
           if (!handled) {
             setSaveError(e);
             return;
@@ -179,6 +185,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
       <SetupDone
         result={result.agency}
         administrator={result.administrator}
+        roles={result.roles}
         defaults={defaults}
         onAnother={() => {
           reset(blank);
@@ -191,9 +198,11 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
   const last = step === steps.length - 1;
   // The summary links to fields, so it lists this step's errors; a refusal on another step moves to that step.
-  const stepErrors: FieldErrors<SetupValues> = Object.fromEntries(
-    Object.entries(formState.errors).filter(([name]) => stepOf(name as SetupFieldName) === step),
-  ) as FieldErrors<SetupValues>;
+  const stepErrors = flatErrors(
+    Object.fromEntries(
+      Object.entries(formState.errors).filter(([name]) => stepOf(name as SetupFieldName) === step),
+    ) as FieldErrors<SetupValues>,
+  );
 
   return (
     <>
@@ -217,8 +226,10 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
             <span className={styles.stepNumber} aria-hidden="true">
               {i < step ? <Check /> : i + 1}
             </span>
-            {s.title}
-            {i < step && <span className="sr-only"> (done)</span>}
+            <span className={styles.stepTitle}>
+              {s.title}
+              {i < step && <span className="sr-only"> (done)</span>}
+            </span>
           </li>
         ))}
       </ol>
@@ -230,7 +241,13 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
           onDismiss={() => setSaveError(undefined)}
         />
       )}
-      <ErrorSummary formId={formId} errors={stepErrors} labels={labels} other={unplaced} submitCount={failedSubmits} />
+      <ErrorSummary
+        formId={formId}
+        errors={stepErrors}
+        labels={{ ...labels, ...rowLabels(form.getValues()) }}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
 
       <Form
         id={formId}
@@ -250,6 +267,8 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
         {current.id === 'agency' && <AgencyStep defaults={defaults} control={control} labels={labels} />}
         {current.id === 'time' && <TimeStep defaults={defaults} control={control} labels={labels} />}
+        {current.id === 'roles' && <RolesStep defaults={defaults} control={control} />}
+        {current.id === 'units' && <UnitsStep defaults={defaults} control={control} />}
         {current.id === 'administrator' && <AdministratorStep defaults={defaults} form={form} labels={labels} />}
         {current.id === 'review' && (
           <ReviewStep defaults={defaults} values={form.getValues()} labels={labels} onChange={goTo} />
@@ -497,6 +516,7 @@ function ReviewStep({
     if (name === 'state' && allowed) return `${allowed.label} (${allowed.code})`;
     return allowed?.label ?? value;
   };
+  const units = givenUnits(values.units);
   const isDefault = (name: AgencyFieldName) => fieldOf(defaults, name)?.defaultValue === values[name];
   const rows: { name: AgencyFieldName; mono?: boolean }[] = [
     { name: 'name' },
@@ -528,12 +548,36 @@ function ReviewStep({
           </div>
         ))}
         <div className={styles.reviewRow}>
+          <dt>Roles</dt>
+          <Dd>
+            <RolesChosen roles={values.agencyRoles} />
+          </Dd>
+          <Dd>
+            <Button variant="quiet" onPress={() => onChange(stepOf('agencyRoles'))}>
+              Change<span className="sr-only"> Roles</span>
+            </Button>
+          </Dd>
+        </div>
+        <div className={styles.reviewRow}>
+          <dt>Units</dt>
+          {units.length === 0 ? (
+            <Dd standIn>None: add any on the Units page</Dd>
+          ) : (
+            <Dd>{units.map(unitText).join(', ')}</Dd>
+          )}
+          <Dd>
+            <Button variant="quiet" onPress={() => onChange(stepOf('units'))}>
+              Change<span className="sr-only"> Units</span>
+            </Button>
+          </Dd>
+        </div>
+        <div className={styles.reviewRow}>
           <dt>First administrator</dt>
           <Dd>
             {values.addAdministrator ? (
               <>
                 {values.firstName.trim()} {values.lastName.trim()}, {values.email.trim()}
-                <span className={styles.muted}> ({administratorRoleNames(defaults, values.roles)})</span>
+                <span className={styles.muted}> ({administratorRoleNames(defaults, values)})</span>
               </>
             ) : (
               'Not now: add them on the Users page'
@@ -561,11 +605,51 @@ function ReviewStep({
       <section aria-labelledby={`${formId}-still`} className={styles.group}>
         <h3 id={`${formId}-still`}>What the agency adds itself</h3>
         <ul>
-          {stillToAdd(defaults, values.addAdministrator ? 'made' : 'none').map((line) => (
+          {stillToAdd(defaults, {
+            administrator: values.addAdministrator ? 'made' : 'none',
+            units: units.length,
+          }).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
       </section>
+    </>
+  );
+}
+
+/** The roles in one glance: how many of the standard ones, and what is not standard about them. */
+function RolesChosen({ roles }: { roles: readonly RoleRow[] }) {
+  const renamed = roles.filter(ownNameOf);
+  const without = roles.filter((role) => role.retired);
+  if (renamed.length === 0 && without.length === 0)
+    return (
+      <>
+        All {roles.length} standard roles<span className={styles.muted}> (the default)</span>
+      </>
+    );
+  return (
+    <>
+      {without.length === 0
+        ? `All ${roles.length} standard roles`
+        : `${roles.length - without.length} of the ${roles.length} standard roles`}
+      {renamed.length > 0 && (
+        <span className={styles.line}>
+          <span className={styles.muted}>Renamed: </span>
+          {renamed.map((role, i) => (
+            <Fragment key={role.role}>
+              {i > 0 && ', '}
+              {ownNameOf(role)}
+              <span className={styles.muted}> ({role.standardName})</span>
+            </Fragment>
+          ))}
+        </span>
+      )}
+      {without.length > 0 && (
+        <span className={styles.line}>
+          <span className={styles.muted}>Left out: </span>
+          {without.map((role) => role.standardName).join(', ')}
+        </span>
+      )}
     </>
   );
 }
@@ -590,12 +674,15 @@ function FromRegion({ defaults, heading: Heading }: { defaults: SetupDefaults; h
 function SetupDone({
   result,
   administrator,
+  roles,
   defaults,
   onAnother,
 }: {
   result: SetUpResult;
   /** The first administrator's name, as typed. */
   administrator: string;
+  /** The roles as they were chosen: the result names those it renamed and retired by their keys. */
+  roles: readonly RoleRow[];
   defaults: SetupDefaults;
   onAnother: () => void;
 }) {
@@ -606,6 +693,9 @@ function SetupDone({
     document.querySelector<HTMLElement>('[data-page-heading]')?.focus();
   }, []);
   const { settingsWritten, picklistsSeeded } = result.defaults;
+  const { rolesRenamed, rolesRetired, unitsCreated } = result.structure;
+  const roleOf = (key: string) => roles.find((r) => r.role === key);
+  const standardName = (key: string) => roleOf(key)?.standardName ?? key;
   // The result names the setting keys stored; the setup fields give their titles.
   const title = (key: string) => defaults.fields.find((f) => f.key === key)?.title ?? key;
   const others = defaults.fromRegion.length
@@ -650,13 +740,28 @@ function SetupDone({
                 ? '1 picklist was given its default items.'
                 : `${picklistsSeeded.length} picklists were given their default items.`}
             </li>
+            {rolesRenamed.length > 0 && (
+              <li>
+                Roles renamed:{' '}
+                {rolesRenamed.map((key) => `${roleOf(key)?.name.trim() ?? key} (${standardName(key)})`).join(', ')}.
+              </li>
+            )}
+            {rolesRetired.length > 0 && (
+              <li>
+                Roles left out: {rolesRetired.map(standardName).join(', ')}. The Roles page lists them as retired and
+                can bring one back.
+              </li>
+            )}
+            {unitsCreated > 0 && (
+              <li>{unitsCreated === 1 ? '1 unit was added.' : `${unitsCreated} units were added.`}</li>
+            )}
           </ul>
         </section>
         <FromRegion defaults={defaults} heading="h2" />
         <section aria-labelledby="setup-next" className={styles.group}>
           <h2 id="setup-next">What to add next</h2>
           <ul>
-            {stillToAdd(defaults, administratorState).map((line) => (
+            {stillToAdd(defaults, { administrator: administratorState, units: unitsCreated }).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
