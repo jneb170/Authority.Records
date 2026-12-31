@@ -128,9 +128,38 @@ internal sealed partial class ReleaseProtections
         var typed = ReleaseSpanFinder.FoldApostrophes((last ?? string.Empty).Trim());
         var apart = SplitSurname.Match(typed) is { Success: true } split ? $"{split.Groups[1].Value} {split.Groups[2].Value}" : null;
         var shortOnes = PrintPseudonyms.AllWordsWithin(typed).Where(word => word.Length < 4).Select(word => Full(first, null, word));
-        var whole = TermsOf([apart, Full(first, null, apart), .. shortOnes], pseudonym, under: null).ToList();
+        var splits = TypedApart(typed).ToList();
+        // And "O'Hollow" of OHollow, whose first part is a letter.
+        string?[] aparts = [apart, .. splits.Select(parts => string.Join(' ', parts)), .. splits.Where(parts => parts[0].Length == 1).Select(parts => string.Join('\'', parts))];
+        var whole = TermsOf([.. aparts, .. aparts.Select(a => Full(first, null, a)), .. shortOnes], pseudonym, under: null).ToList();
+        // With a hyphen, only as it stands: a name's pattern would also look for each side of it by itself, and "De" or "La" is in every text.
+        var hyphened = splits.Select(parts => string.Join('-', parts)).ToList();
+        whole.AddRange(TermsOf([.. hyphened, .. hyphened.Select(h => Full(first, null, h))], pseudonym, under: null).Select(term => term with { IsExact = true }));
         Names.AddRange(whole);
         WholeNames.AddRange(whole);
+    }
+
+    private static readonly string[] Particles =
+        ["de la", "de los", "de las", "van der", "van den", "van de", "del", "de", "di", "da", "du", "la", "le", "van", "von", "mac", "san", "fitz"];
+
+    /// <summary>
+    /// The two or more words that a last name of one word can be typed as: parted at each capital inside it ("DeHollow", "HollowTree"), and behind a particle
+    /// that it begins with, whatever its capitals ("Delaholl"). They are looked for only as a whole, so a split that nobody writes takes nothing out of a text.
+    /// </summary>
+    private static IEnumerable<string[]> TypedApart(string last)
+    {
+        if (!last.All(char.IsLetter))
+            yield break;
+        var at = Enumerable.Range(1, Math.Max(0, last.Length - 2))
+            .Where(i => char.IsUpper(last[i]) && char.IsLower(last[i + 1]) && (i == 1 || char.IsLower(last[i - 1]))).Prepend(0).Append(last.Length).ToList();
+        if (at.Count > 2)
+            yield return at.Zip(at.Skip(1), (from, to) => last[from..to]).ToArray();
+        foreach (var particle in Particles)
+        {
+            var joined = particle.Replace(" ", string.Empty);
+            if (last.Length - joined.Length >= 3 && last.StartsWith(joined, StringComparison.OrdinalIgnoreCase))
+                yield return [.. particle.Split(' '), last[joined.Length..]];
+        }
     }
 
     // "MacDonald" by its capital: a Mack or a Macy has no second word.
