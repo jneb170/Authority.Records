@@ -57,6 +57,8 @@ export interface WhenFieldsProps {
   isReadOnly?: boolean;
   /** A page's own words for a time ("Last seen fine", "Found"): the field is the same one. */
   labels?: Partial<Record<TimeField, string>> | undefined;
+  /** And its own help for one, where the usual words speak of a crime. */
+  helps?: Partial<Record<TimeField, string>> | undefined;
 }
 
 /** Occurred from, occurred to and reported on, in that order, one under the other. */
@@ -70,6 +72,7 @@ export function WhenFields({
   ambiguousLocalTime,
   isReadOnly = false,
   labels,
+  helps,
 }: WhenFieldsProps) {
   return (
     <>
@@ -87,7 +90,7 @@ export function WhenFields({
               label={labels?.[field] ?? timeLabels[field]}
               timeZone={zone}
               isReadOnly={isReadOnly}
-              help={isReadOnly ? undefined : help[field]}
+              help={isReadOnly ? undefined : (helps?.[field] ?? help[field])}
             />
             {!isReadOnly && asks && (
               <SelectField

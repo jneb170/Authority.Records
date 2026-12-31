@@ -37,12 +37,20 @@ export type Crime =
  * found (`found`) is nobody's loss and has a list of its own.
  */
 export type ListingCrime = Exclude<Crime, 'Assault' | 'StolenVehicle' | 'DrugsOrWeapon'>;
-export const listsItems = (crime: Crime | undefined): crime is ListingCrime =>
-  crime !== undefined && crime !== 'Assault' && crime !== 'StolenVehicle' && crime !== 'DrugsOrWeapon';
+export const listsItems = (crime: ItemsOf | undefined): crime is ListingCrime =>
+  crime !== undefined &&
+  crime !== 'Assault' &&
+  crime !== 'StolenVehicle' &&
+  crime !== 'DrugsOrWeapon' &&
+  crime !== 'FoundProperty';
+
+/** Whose items a page lists: a crime's, or those of a report of found property, which is no crime and nobody's loss. */
+export type ItemsOf = Crime | 'FoundProperty';
 
 /** Those that ask what was taken: vandalism asks what was damaged. */
 export type TakingCrime = Exclude<ListingCrime, 'Vandalism'>;
-export const asksTaken = (crime: Crime | undefined): crime is TakingCrime => listsItems(crime) && crime !== 'Vandalism';
+export const asksTaken = (crime: ItemsOf | undefined): crime is TakingCrime =>
+  listsItems(crime) && crime !== 'Vandalism';
 
 export type FillKind = 'FromType' | 'FromEntries' | 'Usual';
 
@@ -366,6 +374,8 @@ export interface CrimeAnswers extends AssaultAnswers, BurglaryAnswers, FoundAnsw
   items: readonly StagedItem[];
   /** "What was damaged", with what it will cost as the value: a list of its own, since nothing taken is damaged by a change of type. */
   damaged: readonly StagedItem[];
+  /** The items of a report of found property, which is no crime. Never what was found on somebody: that is `found`, drugs and weapons. */
+  foundProperty: readonly StagedItem[];
   /** By `biasKey`: a vehicle burglary's by offense code, a theft's one answer under one key whatever kind it is. */
   bias: Readonly<Record<string, BiasAnswer>>;
   own: OwnAnswers;
@@ -386,21 +396,36 @@ export const noCrimeAnswers: CrimeAnswers = {
   anythingTaken: '',
   items: [],
   damaged: [],
+  foundProperty: [],
   bias: {},
   own: {},
 };
 
-/** The items this crime's page lists, whether or not they are saved: what was damaged, what was found, or what was taken. */
-export const itemsHeld = (crime: Crime, a: Pick<CrimeAnswers, 'items' | 'damaged' | 'found'>) =>
-  crime === 'Vandalism' ? a.damaged : crime === 'DrugsOrWeapon' ? a.found : a.items;
+/** Where each page keeps the items it lists: those that were damaged, found on somebody, found with no crime, or taken. */
+const listOf = (of: ItemsOf) =>
+  of === 'Vandalism'
+    ? 'damaged'
+    : of === 'DrugsOrWeapon'
+      ? 'found'
+      : of === 'FoundProperty'
+        ? 'foundProperty'
+        : 'items';
 
-/** The answers with that list in place of the one this crime's page lists. */
-export const withItems = (crime: Crime, a: CrimeAnswers, items: readonly StagedItem[]): CrimeAnswers =>
-  crime === 'Vandalism'
-    ? { ...a, damaged: items }
-    : crime === 'DrugsOrWeapon'
-      ? { ...a, found: items }
-      : { ...a, items };
+/** The items this page lists, whether or not they are saved. */
+export const itemsHeld = (of: ItemsOf, a: Pick<CrimeAnswers, 'items' | 'damaged' | 'found' | 'foundProperty'>) =>
+  a[listOf(of)];
+
+/** The answers with that list in place of the one this page lists. */
+export const withItems = (of: ItemsOf, a: CrimeAnswers, items: readonly StagedItem[]): CrimeAnswers => ({
+  ...a,
+  [listOf(of)]: items,
+});
+
+/** Whether anything of a crime's page is answered: a report of no crime keeps it on the page and saves none of it. */
+export const holdsCrime = (a: CrimeAnswers) =>
+  (Object.keys(noCrimeAnswers) as (keyof CrimeAnswers)[]).some(
+    (key) => key !== 'foundProperty' && a[key] !== noCrimeAnswers[key],
+  );
 
 /** "Was anything taken?" as it stands: nobody took anything from where they did not get in. */
 export const takenAnswer = (
@@ -409,8 +434,11 @@ export const takenAnswer = (
 ): CrimeAnswers['anythingTaken'] => (crime === 'Burglary' && a.gotIn === 'no' ? 'no' : a.anythingTaken);
 
 /** Whether the page puts items on the report as it is answered now: those of a "yes", and always what was damaged or found. */
-export const savesItems = (crime: Crime, a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn'>) =>
-  crime === 'Vandalism' || crime === 'DrugsOrWeapon' || (asksTaken(crime) && takenAnswer(crime, a) === 'yes');
+export const savesItems = (crime: ItemsOf, a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn'>) =>
+  crime === 'Vandalism' ||
+  crime === 'DrugsOrWeapon' ||
+  crime === 'FoundProperty' ||
+  (asksTaken(crime) && takenAnswer(crime, a) === 'yes');
 
 /** Whether the page was told that nothing was got away with: of a stolen vehicle, that nobody took it. */
 export const nobodyGotAnything = (
@@ -420,8 +448,8 @@ export const nobodyGotAnything = (
 
 /** The items the one save puts on the report. */
 export const itemsSaved = (
-  crime: Crime,
-  a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn' | 'items' | 'damaged' | 'found'>,
+  crime: ItemsOf,
+  a: Pick<CrimeAnswers, 'anythingTaken' | 'gotIn' | 'items' | 'damaged' | 'found' | 'foundProperty'>,
 ): readonly StagedItem[] => (savesItems(crime, a) ? itemsHeld(crime, a) : []);
 
 /**

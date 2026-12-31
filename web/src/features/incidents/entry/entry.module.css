@@ -159,6 +159,28 @@
   justify-items: start;
 }
 
+/* A person's description, under everything else of theirs and as wide as the entry. */
+.description {
+  flex-basis: 100%;
+}
+
+/* The reminder on a missing person: two times side by side, and what they are. Quiet: it raises no alarm. */
+.twoTimes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+
+.twoTimes dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.twoTimes dd {
+  margin: 0;
+}
+
 .who > * {
   max-width: 100%;
 }

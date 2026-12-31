@@ -16,7 +16,7 @@ import { heightInches, heightText } from '../../../components/typedHeight';
 import { fieldId } from '../../../components/form';
 import { NameSearch } from '../../arrests/ArresteePicker';
 import { NamePicklists } from '../../names/api';
-import { personRolePicklist } from '../people';
+import { personLimits, personRolePicklist } from '../people';
 import { UnidentifiedFields } from '../UnidentifiedFields';
 import {
   emptyUnidentified,
@@ -56,6 +56,11 @@ export interface WhoPartProps {
   typingHeld: boolean;
   /** The roles a pattern's page asks for, each one press for a person who has none yet ("Victim, and reported it"). */
   quickRoles?: readonly { label: string; roleIds: string[]; personOnly?: boolean }[] | undefined;
+  /**
+   * The roles of somebody missing: whoever holds one is asked what they look like and what they wore. An answer given before the type
+   * or the role was changed stays in view, and is saved.
+   */
+  describedRoleIds?: readonly string[] | undefined;
   /** A business or another organization can be put on too: whom a crime was against. */
   takesBusinesses?: boolean;
 }
@@ -79,6 +84,7 @@ export function WhoPart({
   onTyping,
   typingHeld,
   quickRoles,
+  describedRoleIds,
   takesBusinesses = false,
 }: WhoPartProps) {
   const roles = useQuery(picklistQuery(personRolePicklist));
@@ -253,6 +259,21 @@ export function WhoPart({
                   />
                 )}
                 {p.roleIds.length > 0 && wrong && <p className={own.entryError}>{wrong.join(' ')}</p>}
+                {!p.unidentified &&
+                  !p.organization &&
+                  (p.describedAs !== undefined || p.roleIds.some((id) => describedRoleIds?.includes(id))) && (
+                    <div className={own.description}>
+                      <TextField
+                        label="Description and clothing at the time"
+                        placeholder="Height, build, hair; clothes, shoes, bag"
+                        value={p.describedAs ?? ''}
+                        onChange={(describedAs) => change(p.ref, { describedAs })}
+                        multiline
+                        rows={2}
+                        maxLength={personLimits.description}
+                      />
+                    </div>
+                  )}
                 {again && canAdd && !typing && (
                   <Button id={`${searchId}-change-${p.ref}`} variant="quiet" onPress={() => open(again)}>
                     Change<span className="sr-only"> {p.label}</span>
@@ -293,6 +314,7 @@ export function WhoPart({
               nameId: n.id,
               recordNumber: n.recordNumber,
               label: n.label,
+              ...(n.dateOfBirth && { filedBirth: n.dateOfBirth }),
               filed: { lastName: n.lastName, firstName: n.firstName ?? '', middleName: n.middleName ?? '' },
               ...(n.nameType === 'Business' && { organization: true }),
               roleIds: [],

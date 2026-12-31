@@ -27,3 +27,8 @@ it('opens the vehicles of a stolen vehicle too, where one nobody took stands', (
 it('opens no property on a report of no crime, and nothing for a part this page does not know', () => {
   expect(openedParts('Information', ['SomethingNew'])).toEqual(['narratives', 'people']);
 });
+it('opens property on a report of found property, and not on the other reports of no crime', () => {
+  expect(openedParts('FoundProperty', [])).toEqual(['narratives', 'people', 'property']);
+  expect(openedParts('MissingPerson', [])).toEqual(['narratives', 'people']);
+  expect(openedParts('WelfareCheck', [])).toEqual(['narratives', 'people']);
+});

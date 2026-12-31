@@ -3,7 +3,9 @@ import {
   assaultSentences,
   burglarySentences,
   foundSentences,
+  foundPropertySentences,
   fraudSentences,
+  missingPersonSentences,
   stolenVehicleSentences,
   vehicleInWords,
   writtenDate,
@@ -12,6 +14,7 @@ import {
   totalLoss,
   vandalismSentences,
   vehicleBurglarySentences,
+  welfareCheckSentences,
   writtenPlace,
   writtenTime,
   type SentenceEntries,
@@ -435,5 +438,75 @@ describe('the sentences of drugs or a weapon found', () => {
     expect(found({ found: [], suspects: [], whoDidIt: '' })).toEqual([]);
     expect(found({ found: [heroin], place: undefined, suspects: [], whoDidIt: '' })).toEqual([]);
     expect(found({ found: [heroin], from: '', suspects: [], whoDidIt: '' })).toEqual([]);
+  });
+});
+
+describe('the sentences of a missing person', () => {
+  const said = (over: Partial<SentenceEntries> = {}) =>
+    missingPersonSentences(entries({ items: [], anythingTaken: '', missing: [{ label: 'Ada Okafor' }], ...over }));
+  it('say who reported whom missing, and when and where they were last seen', () => {
+    expect(said()).toEqual([
+      'Ana Rivera reported Ada Okafor missing.',
+      'Ada Okafor was last seen at 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+    expect(said({ reportedBy: undefined })[0]).toBe('Ada Okafor was reported missing.');
+  });
+  it('speak of two as two, and name nobody where one of them is withheld or not identified', () => {
+    const two = [{ label: 'Ada Okafor' }, { label: 'Ben Okafor' }];
+    expect(said({ missing: two })).toEqual([
+      'Ana Rivera reported Ada Okafor and Ben Okafor missing.',
+      'Ada Okafor and Ben Okafor were last seen at 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+    expect(said({ missing: [...two.slice(0, 1), { label: 'Name No. 7', withheld: true }] }).join(' ')).toBe(
+      'Ana Rivera reported people missing. The missing people were last seen at 100 Main St, Plano on 12/23/2026 at 22:00.',
+    );
+    expect(said({ missing: [{ label: 'Unknown', unidentified: true }], reportedBy: undefined })[0]).toBe(
+      'A person was reported missing.',
+    );
+  });
+  it('leave out where they were last seen until both the place and the time are there, and say nothing with nobody missing', () => {
+    expect(said({ place: undefined })).toHaveLength(1);
+    expect(said({ from: '' })).toHaveLength(1);
+    expect(said({ missing: [] })).toEqual([]);
+  });
+  it('never say that anybody was entered anywhere', () => {
+    expect(said().join(' ')).not.toMatch(/enter|NCIC|TCIC|clearinghouse|state|national/i);
+  });
+});
+
+describe('the sentence of found property', () => {
+  it('says what was found, where and when, and who said so', () => {
+    const to = '';
+    expect(foundPropertySentences(entries({ to }))).toEqual([
+      'Ana Rivera reported that a black Dell Latitude (computer hardware/software) was found at 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+    expect(foundPropertySentences(entries({ to, reportedBy: undefined, items: [laptop, bag] }))).toEqual([
+      'A black Dell Latitude (computer hardware/software) and purses/handbags/wallets were found at 100 Main St, Plano on 12/23/2026 at 22:00.',
+    ]);
+  });
+  it('waits for the item, the place and the time', () => {
+    expect(foundPropertySentences(entries({ items: [] }))).toEqual([]);
+    expect(foundPropertySentences(entries({ place: undefined }))).toEqual([]);
+    expect(foundPropertySentences(entries({ from: '' }))).toEqual([]);
+  });
+});
+
+describe('the sentence of a welfare check', () => {
+  const said = (involved: SentenceEntries['involved'], over: Partial<SentenceEntries> = {}) =>
+    welfareCheckSentences(entries({ items: [], anythingTaken: '', involved, ...over }));
+  it('says who asked for it and where, and on whom where one person is it', () => {
+    expect(said([{ label: 'Joe Marsh' }])).toEqual([
+      'Ana Rivera asked for a check on Joe Marsh at 100 Main St, Plano.',
+    ]);
+    expect(said([])).toEqual(['Ana Rivera asked for a welfare check at 100 Main St, Plano.']);
+    expect(said([{ label: 'Joe Marsh' }, { label: 'Kay Marsh' }])).toEqual([
+      'Ana Rivera asked for a welfare check at 100 Main St, Plano.',
+    ]);
+    expect(said([{ label: 'Name No. 7', withheld: true }])[0]).toBe(
+      'Ana Rivera asked for a welfare check at 100 Main St, Plano.',
+    );
+  });
+  it('says nothing of a check nobody is named as asking for', () => {
+    expect(said([{ label: 'Joe Marsh' }], { reportedBy: undefined })).toEqual([]);
   });
 });

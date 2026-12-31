@@ -59,6 +59,13 @@ export interface StagedPerson {
    * this user may see only by a pseudonym, so a name in parts is never a pseudonym.
    */
   filed?: NameParts | undefined;
+  /** The date of birth on file, as the name search gave it, for the age a missing person's article goes by. Never shown. */
+  filedBirth?: string | undefined;
+  /**
+   * What they look like and what they wore, of somebody missing: the report's own description of them, saved with their role. Defined
+   * once it was asked, so its field stays while it is there to read. Somebody not identified is described in `unidentified`.
+   */
+  describedAs?: string | undefined;
   /** A business or another organization, never a person: it has a name and no parts of one, and cannot be a suspect. */
   organization?: boolean | undefined;
   /** Somebody not identified, as described: never matched with a name on file, so never a question. */
@@ -112,6 +119,10 @@ export interface EntryPage {
   sentences?: string | undefined;
   /** A crime pattern's part of the save: what was taken, and the state report's answers with the list of those filled in. */
   crime?: CrimePart | undefined;
+  /** A report of found property: its items, and the agency's role for them. Another report of no crime has none. */
+  foundProperty?: { items: readonly StagedItem[]; roleId: string | undefined } | undefined;
+  /** The agency's roles of somebody missing: a description is saved with one of these where the person holds one. */
+  missingRoleIds?: readonly string[] | undefined;
   /** The family violence section, once the officer answered whether it is family violence (E15). */
   familyViolence?: ViolencePart | undefined;
 }
@@ -163,18 +174,20 @@ export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, str
  * report counts the two apart, and takes the second with its date (data element 17). A new one goes by its kind, make, model and
  * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
  * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
- * officer answered "Use this one" for is sent as the record on file and nothing new.
+ * officer answered "Use this one" for is sent as the record on file and nothing new. Of what was only found (`isLoss` false) no value is
+ * asked, so with none the report does not say that nobody knows it.
  */
 const itemRequest = (
   item: StagedItem,
   lossRoleId: string,
   recoveredRoleId: string | undefined,
+  isLoss = true,
 ): components['schemas']['StartReportItemRequest'] => {
   const { drug } = item;
   const facts = {
     value: wholeDollars(item.value),
     // The state takes no value of a drug, so none is said to be unknown.
-    isValueUnknown: wholeDollars(item.value) === null && !drug,
+    isValueUnknown: wholeDollars(item.value) === null && !drug && isLoss,
     ...(drug && {
       drugLines: [
         {
@@ -234,6 +247,12 @@ const newName = (
   notDuplicateReason: review?.notDuplicateReason ?? null,
 });
 
+/** The role a person's description is saved with: one of somebody missing where they hold it, else their first. */
+const describedRole = (p: StagedPerson, missingRoleIds: readonly string[] = []) =>
+  (p.describedAs ?? '').trim() === '' || p.unidentified
+    ? undefined
+    : (p.roleIds.find((id) => missingRoleIds.includes(id)) ?? p.roleIds[0]);
+
 /**
  * The body. The same page gives the same body, so a second press or a retry after a lost answer is answered with the
  * report the first one saved (E22). A charge the type put on is named in `filledAnswers`, as an answer nobody chose.
@@ -268,7 +287,11 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
               : newName(p.fresh ?? emptyPerson, p.review, p.organization),
           }),
       roles: p.roleIds.map(
-        (roleId) => (p.unidentified && unidentifiedRowRequest(p.unidentified, roleId)) || { roleId },
+        (roleId) =>
+          (p.unidentified && unidentifiedRowRequest(p.unidentified, roleId)) || {
+            roleId,
+            ...(roleId === describedRole(p, page.missingRoleIds) && { descriptionAtTime: p.describedAs?.trim() }),
+          },
       ),
       differentFromRefs: p.nameId ? [] : p.differentFromRefs,
     })),
@@ -304,6 +327,13 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       unknownOffender: crime.state.unknownOffender,
       cargoTheft: crime.state.cargoTheft,
     }),
+    // Of no crime, only found property has any: every other report of no crime keeps the body, and the digest, of an information report.
+    ...(page.foundProperty &&
+      page.foundProperty.items.length > 0 && {
+        property: page.foundProperty.items.flatMap((i) =>
+          page.foundProperty?.roleId ? [itemRequest(i, page.foundProperty.roleId, undefined, false)] : [],
+        ),
+      }),
     ...(page.familyViolence && { familyViolence: violenceRequest(page.familyViolence) }),
   };
 }
@@ -488,6 +518,7 @@ export function takeRecordOnFile(
           ? {
               ...p,
               roleIds: [...new Set([...p.roleIds, ...typed.roleIds])],
+              describedAs: p.describedAs || typed.describedAs,
               joined: [...(p.joined ?? []), ref, ...(typed.joined ?? [])],
             }
           : p,
@@ -769,6 +800,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     JSON.stringify([
       p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined, p.organization),
       [...p.roleIds].sort(),
+      (p.describedAs ?? '').trim(),
     ]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
   const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
@@ -786,7 +818,7 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
   const saysOfItem = (i: StagedItem) =>
     JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, '', 'recovered'));
-  const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
+  const itemsOf = (page: EntryPage) => page.crime?.items ?? page.foundProperty?.items ?? [];
   // Without the answer to its duplicate question, which is no change of the vehicle.
   const vehicle = (page: EntryPage) => {
     const { vehicles = [], property = [] } = page.crime?.vehicle ?? {};

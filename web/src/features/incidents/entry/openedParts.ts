@@ -23,8 +23,10 @@ export const openedParts = (pattern: string, openParts: readonly string[]): Part
   ...new Set<PartKey>([
     'narratives',
     'people',
-    // What was taken or damaged is asked of every crime but an assault.
-    ...(crimeOf(pattern) && crimeOf(pattern) !== 'Assault' ? (['property'] as const) : []),
+    // What was taken or damaged is asked of every crime but an assault, and what was found of found property.
+    ...((crimeOf(pattern) && crimeOf(pattern) !== 'Assault') || entryPattern(pattern)?.noCrime === 'FoundProperty'
+      ? (['property'] as const)
+      : []),
     // A stolen vehicle is on the report as property, and one nobody took under Vehicles.
     ...(crimeOf(pattern) === 'StolenVehicle' ? (['vehicles'] as const) : []),
     ...openParts.map((part) => partOf[part]).filter((part) => part !== undefined),
