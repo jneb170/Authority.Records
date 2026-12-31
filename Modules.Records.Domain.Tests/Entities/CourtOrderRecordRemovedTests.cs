@@ -230,18 +230,24 @@ public class CourtOrderRecordRemovedTests
     }
 
     [Fact]
-    public void AnOrderThatWasWithdrawn_HasItsLineEmptied_AndNothingEnds()
+    public void AnOrderThatWasWithdrawn_HasItsLineEmptied_AndForgetsThePersonWithTheLastOne()
     {
         var order = Log(CourtOrderKinds.TexasExpunction);
         var line = Add(order, CourtOrders.Remove);
+        var other = Add(order, CourtOrders.Remove, CourtOrders.CitationRecord);
         order.ProposeClose(CourtOrders.Withdrawn, Typed, Clerk, Now, 0);
         order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, 0);
 
         Assert.True(Remove(order, Gone(line)));
         SaysNothing(line);
         Assert.Null(line.EndedAs);
-        Assert.False(order.IsReduced);
+        Assert.Equal((false, Subject), (order.IsReduced, order.SubjectName));
         Assert.False(Remove(order, Gone(line)));
+
+        Assert.True(Remove(order, Gone(other)));
+        ForgotThePerson(order);
+        Assert.Equal(CourtOrders.Withdrawn, order.Status);
+        Assert.False(Remove(order, Gone(line), Gone(other)));
     }
 
     [Fact]

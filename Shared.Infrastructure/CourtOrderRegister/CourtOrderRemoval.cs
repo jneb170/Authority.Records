@@ -165,6 +165,7 @@ internal sealed partial class CourtOrderRemoval(
         return new CourtOrderRemovalPlan(_obstacles.Distinct().OrderBy(o => position[o.LineId]).ToList(), _survivors, _texts)
         {
             Filings = _taken.Ids("CaseFilings").Select(id => (id, _taken.LineOf("CaseFilings", id))).ToList(),
+            FilingsMoved = [.. _filingsMoved.Keys],
         };
     }
 
@@ -775,8 +776,8 @@ internal sealed partial class CourtOrderRemoval(
         if (!_deleted || order.Again)
             throw new InvalidOperationException("Nothing was carried out.");
         // Each was verified before, or closed now with its last record: the register says who did, and when.
-        _endings = orders.Where(o => o is { IsReduced: true, ReductionJournalEntryId: null })
-            .Select(o => CourtOrderReductionNote.Of(o, o.ClosedByUserId, o.ClosedAtUtc ?? DateTime.UtcNow)).ToList();
+        _endings = orders.Where(CourtOrderReductionNote.IsNeededFor)
+            .SelectMany(o => CourtOrderReductionNote.Of(o, o.ClosedByUserId, o.ClosedAtUtc ?? DateTime.UtcNow)).ToList();
     }
 
     public async Task CommitAsync(CancellationToken cancellationToken)
@@ -803,8 +804,8 @@ internal sealed partial class CourtOrderRemoval(
         AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
         afterCommit.Knows(order.OrderId, _numbers, _peopleTakenOut, DateTime.UtcNow);
         await afterCommit.TryRunAsync(order.OrderId, CancellationToken.None);
-        foreach (var ended in _endings)
-            await afterCommit.TryRunAsync(ended.OrderId, CancellationToken.None);
+        foreach (var ended in _endings.Select(e => e.OrderId).Distinct())
+            await afterCommit.TryRunAsync(ended, CancellationToken.None);
     }
 
     private async Task StampRestrictionsAsync(CancellationToken cancellationToken)

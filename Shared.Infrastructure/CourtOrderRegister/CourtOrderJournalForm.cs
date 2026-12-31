@@ -21,7 +21,9 @@ internal static class CourtOrderJournalForm
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
-        disposition == CourtOrderJournalEntry.Reduced ? IsReduction(content)
+        disposition == CourtOrderJournalEntry.PersonOut ? IsPerson(content)
+        : content.Person is not null ? false
+        : disposition == CourtOrderJournalEntry.Reduced ? IsReduction(content)
         : content.Reduction is not null ? false
         : disposition == CourtOrders.Seal ? IsSeal(content, tables)
         : IsOfMark(disposition) ? IsMark(disposition, content)
@@ -32,19 +34,39 @@ internal static class CourtOrderJournalForm
 
     /// <summary>
     /// An order that ended as one that is reduced can (D28): with its number and kind, what it ended as, and letters as they are recorded, and nothing that went.
-    /// An order of any kind can be left with no record and be reduced once it is verified (B11 (4)); of one that found no records, only an order that asks for one
-    /// of those that forget the person then.
+    /// An order of any kind can be left with no record and be reduced once it is verified (B11 (4)), or once it was withdrawn (PR 10c); of one that found no records,
+    /// only an order that asks for one of those that forget the person then.
     /// </summary>
     private static bool IsReduction(CourtOrderJournalContent content) =>
         content is
         {
             RecordType: AuditSubjects.CourtOrder, Mark: null, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0,
-            Reduction: { Year: > 0, Number: > 0, KindCode: { } kind, Status: { } status, Letters: { } letters, Lines: { } lines } said,
+            Reduction: { } said,
         }
         && content.RecordId != Guid.Empty
+        && IsEnd(said);
+
+    /// <summary>
+    /// What became of the person of an order that was carried out: lines of it, each said once, and where the register forgot them, an order that restricts or seals
+    /// and was verified.
+    /// </summary>
+    private static bool IsPerson(CourtOrderJournalContent content) =>
+        content is
+        {
+            RecordType: AuditSubjects.CourtOrder, Mark: null, Texts: null, Identity: null, Reduction: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0,
+            Person: { KindCode: { } kind, Out: { } gone, InDoubt: { } inDoubt } said,
+        }
+        && content.RecordId != Guid.Empty
+        && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
+        && gone.Concat(inDoubt).Distinct().Count() == gone.Count + inDoubt.Count
+        && (said.Forgotten is not { } end
+            || (effect is CourtOrders.Restrict or CourtOrders.Seal && inDoubt.Count == 0 && gone.Count > 0 && end.Status == CourtOrders.Verified && end.KindCode == kind && IsEnd(end)));
+
+    private static bool IsEnd(CourtOrderJournalReduction said) =>
+        said is { Year: > 0, Number: > 0, KindCode: { } kind, Status: { } status, Letters: { } letters, Lines: { } lines }
         && said.EndedAtUtc != default
         && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
-        && (status == CourtOrders.Verified || CourtOrders.ForgetsPerson(effect, status))
+        && (status is CourtOrders.Verified or CourtOrders.Withdrawn || CourtOrders.ForgetsPerson(effect, status))
         && letters.All(l => l is { Kind: { } letter, Method: { } method } && CourtOrders.LetterKinds.Contains(letter) && CourtOrders.Methods.Contains(method))
         && letters.DistinctBy(l => l.Kind).Count() == letters.Count
         && (status == CourtOrders.Verified || lines.Count == 0);

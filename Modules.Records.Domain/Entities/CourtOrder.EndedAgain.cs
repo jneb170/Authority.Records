@@ -4,7 +4,7 @@ namespace Modules.Records.Domain.Entities;
 
 /// <summary>How an order ended, as the carried-out journal has it (roadmap 1.20 PR 10b; specification 3.3, D28, D29).</summary>
 /// <param name="JournalEntryId">The entry that says so.</param>
-/// <param name="Status"><see cref="CourtOrders.Verified"/> or <see cref="CourtOrders.NoRecords"/>.</param>
+/// <param name="Status"><see cref="CourtOrders.Verified"/>, <see cref="CourtOrders.NoRecords"/>, or <see cref="CourtOrders.Withdrawn"/> for one whose person a later order took out of its records.</param>
 /// <param name="ByUserId">Who ended it.</param>
 /// <param name="ReceivedOn">The day the agency had got the order.</param>
 /// <param name="Letters">Every letter that was recorded as sent by then.</param>
@@ -34,11 +34,12 @@ public sealed partial class CourtOrder
     {
         if (CarriedOutAtUtc is not null || IsFinishedBySystem || CourtOrders.FinalOutcomes.Contains(Status) || (MarksRecords && lines.Count > 0))
             throw new InvalidOperationException("The order is not one that can have been carried out and have ended since.");
-        // Such an order ended because another removed every one of its records: a line of one that is there was taken off before.
+        // Such an order ended because another removed every one of its records: a line of one that is there was taken off before. Not that of an inspection order whose
+        // person a later order took out of it (PR 10c).
         var endedWithItsRecords = IsInspection || MarksRecords;
         CourtOrderGoneRecord? Gone(CourtOrderScopeLine line) => goneRecords.FirstOrDefault(r => r.RecordType == line.RecordType && r.RecordId == line.RecordId);
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId)
-                                   && !(endedWithItsRecords ? Gone(l) is not null
+                                   && !(endedWithItsRecords ? Gone(l) is not null || (IsInspection && l.IsPersonOut)
                                        : l is { Disposition: CourtOrders.Retain, RetainClosed: not true } && lines.All(j => j.RecordId != l.RecordId)));
         foreach (var kept in _scopeLines.Where(l => lines.All(j => j.LineId != l.Id)))
         {
@@ -70,8 +71,10 @@ public sealed partial class CourtOrder
     {
         var canEnd = ended.Status switch
         {
-            CourtOrders.Verified => CarriedOutAtUtc is not null && (CourtOrders.ForgetsPerson(Effect, CourtOrders.Verified) || _scopeLines.TrueForAll(l => l.IsEndedAsRemoved)),
+            CourtOrders.Verified => CarriedOutAtUtc is not null
+                && (CourtOrders.ForgetsPerson(Effect, CourtOrders.Verified) || _scopeLines.TrueForAll(l => l.IsEndedAsRemoved || (IsInspection && l.IsPersonOut))),
             CourtOrders.NoRecords => CarriedOutAtUtc is null && CourtOrders.ForgetsPerson(Effect, CourtOrders.NoRecords),
+            CourtOrders.Withdrawn => CarriedOutAtUtc is null,
             _ => false,
         };
         if (!canEnd || IsReduced || IsFinishedBySystem || (CourtOrders.FinalOutcomes.Contains(Status) && Status != ended.Status))
@@ -79,9 +82,12 @@ public sealed partial class CourtOrder
         // One on which nothing was found has none: what the backup has was taken off before the order was closed.
         if (ended.Status == CourtOrders.NoRecords)
             _scopeLines.Clear();
+        // One that was withdrawn ended so because nobody was left on any of its records.
+        else if (ended.Status == CourtOrders.Withdrawn)
+            _scopeLines.ForEach(l => l.PersonOut(keepName: false));
         // Of an order that found nothing the entry says who ended it, and not who confirmed that nothing was found: that is known where the backup has it.
         if (Status != ended.Status)
-            (ClosedAtUtc, ClosedByUserId) = (ended.AtUtc, ended.Status == CourtOrders.Verified ? ended.ByUserId : null);
+            (ClosedAtUtc, ClosedByUserId) = (ended.AtUtc, ended.Status == CourtOrders.NoRecords ? null : ended.ByUserId);
         SetLettersAsJournaled(ended);
         ReceivedOn = ended.ReceivedOn ?? ReceivedOn;
         Status = ended.Status;
@@ -127,15 +133,15 @@ public sealed partial class CourtOrder
     /// Every line the journal has of the order, one of a record kept closed among them. Whether everyone could open a record that is gone can no longer be asked:
     /// the caller says no.
     /// </param>
-    /// <param name="carriedOutAtUtc">When the journal says that it was carried out; null for one that found no records.</param>
+    /// <param name="carriedOutAtUtc">When the journal says that it was carried out; null for one that found no records, or was withdrawn.</param>
     public static CourtOrder WriteEndedAgain(
         Guid id, Guid jurisdictionId, Guid agencyId, int year, long number, CourtOrderKind kind, IReadOnlyCollection<CourtOrderMarkedLine> lines,
         DateTime? carriedOutAtUtc, CourtOrderEnded ended, DateOnly today, DateTime nowUtc)
     {
         if (id == Guid.Empty || jurisdictionId == Guid.Empty || agencyId == Guid.Empty || year <= 0 || number <= 0)
             throw new ArgumentException("A court order belongs to an agency, and has its number.");
-        if ((ended.Status == CourtOrders.NoRecords) != carriedOutAtUtc is null || (carriedOutAtUtc is null && lines.Count > 0))
-            throw new ArgumentException("An order that was carried out says when, and one that found no records has none.");
+        if ((ended.Status != CourtOrders.Verified) != carriedOutAtUtc is null || (carriedOutAtUtc is null && lines.Count > 0))
+            throw new ArgumentException("An order that was carried out says when, and one that was not has no lines.");
         var order = new CourtOrder
         {
             Id = id, JurisdictionId = jurisdictionId, AgencyId = agencyId, Year = year, Number = number, KindCode = kind.Code, Effect = kind.Effect,
