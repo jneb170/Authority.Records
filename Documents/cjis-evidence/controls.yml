@@ -1391,12 +1391,13 @@ controls:
     status: partly
     stops_at: >-
       Each agency can mark each of its people as agency or non-agency, and every change is audited. It is set over the
-      API: no screen sets it and no list shows who is not marked yet. An administrator with no home agency can't be
-      marked, and nobody marks themselves, so an agency's only administrator needs a second one, or a jurisdiction
-      administrator, to mark them. Marking each person is the agency's.
+      API, whose lists of people say who is not marked yet: no screen sets or shows it. An administrator with no home
+      agency can't be marked, and nobody marks themselves, so an agency's only administrator needs a second one, or a
+      jurisdiction administrator, to mark them. Marking each person is the agency's.
     closed_by: [1.3R PR 7, O15]
     evidence:
       - test: RoleAssignmentApiTests.A_person_is_marked_by_whoever_manages_them_and_by_nobody_else
+      - test: PersonScreenApiTests.The_marker_and_the_roles_are_told_to_whoever_sets_them_and_withheld_from_whoever_only_keeps_the_structure
       - test: UserAffiliationTests.A_marker_is_set_changed_and_taken_away_in_one_agency_alone
       - test: AccountAuditTests.What_an_agency_says_of_a_person_is_told_to_that_agency_alone_with_what_it_said_before
 

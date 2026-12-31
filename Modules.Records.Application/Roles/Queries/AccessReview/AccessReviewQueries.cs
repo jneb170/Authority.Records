@@ -34,7 +34,13 @@ public sealed record GetReviewRolesQuery(bool IncludeRetired = false) : IRequest
 /// <param name="Grants">What it holds, a retired one too, which grants none of it.</param>
 public sealed record ReviewRoleDto(
     string Role, string DisplayName, string Description, string Kind, string? BasedOn, bool IsRetired, bool IsCustomized,
-    IReadOnlyList<RoleGrantDto> Grants);
+    IReadOnlyList<ReviewGrantDto> Grants);
+
+/// <summary>
+/// A permission of a role under review, at its scope as <see cref="RoleGrantDto"/> has it, with the catalogue's words for it and the module it
+/// belongs to: whoever reviews access does not read the catalogue itself, which only a role's editor needs.
+/// </summary>
+public sealed record ReviewGrantDto(string Permission, string Scope, string Description, string Module, string ModuleName);
 
 /// <summary>Who holds one of the agency's roles on a day, today or later, as <see cref="GetRoleHoldersQuery"/> answers.</summary>
 [RequiresPermission(Permissions.AuditRead)]
@@ -53,7 +59,9 @@ public sealed record GetReviewPeopleQuery(int PageNumber = 1, int PageSize = Lis
 /// <param name="DisplayName">"User without a name" for somebody with none set, unless the reader holds <c>admin.users</c>, which alone shows emails.</param>
 /// <param name="IsActive">False for a deactivated account, which signs in to nothing whatever it holds.</param>
 /// <param name="HasHomeAgency">False for a member with no home agency of their own, whom only Super users manage.</param>
-public sealed record ReviewPersonDto(Guid UserId, string DisplayName, bool IsActive, bool HasHomeAgency, IReadOnlyList<HeldRoleDto> HeldRoles)
+/// <param name="Affiliation">Whether they are agency personnel (R27, CJIS IA-4(4)); null while nobody has said.</param>
+public sealed record ReviewPersonDto(
+    Guid UserId, string DisplayName, bool IsActive, bool HasHomeAgency, IReadOnlyList<HeldRoleDto> HeldRoles, UserAffiliation? Affiliation)
     : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, UserId);
@@ -98,7 +106,15 @@ public sealed class GetReviewRolesHandler(IRequestHandler<GetAgencyRolesQuery, I
     public async Task<IReadOnlyList<ReviewRoleDto>> Handle(GetReviewRolesQuery request, CancellationToken cancellationToken) =>
         [.. (await roles.Handle(new GetAgencyRolesQuery(request.IncludeRetired), cancellationToken))
             .OrderBy(r => r.IsRetired)
-            .Select(r => new ReviewRoleDto(r.Name, r.DisplayName, r.Description, r.Kind, r.BasedOn, r.IsRetired, r.IsCustomized, r.Grants))];
+            .Select(r => new ReviewRoleDto(
+                r.Name, r.DisplayName, r.Description, r.Kind, r.BasedOn, r.IsRetired, r.IsCustomized, [.. r.Grants.Select(InWords)]))];
+
+    private static ReviewGrantDto InWords(RoleGrantDto grant)
+    {
+        var module = ModuleCatalog.ForPermission(grant.Permission)
+                     ?? throw new InvalidOperationException($"The permission {grant.Permission} belongs to no module.");
+        return new ReviewGrantDto(grant.Permission, grant.Scope, UserAccessReading.InfoOf(grant.Permission).Description, module.Key, module.Name);
+    }
 }
 
 public sealed class GetReviewRoleHoldersHandler(IRequestHandler<GetRoleHoldersQuery, RoleHoldersDto> holders)
@@ -109,7 +125,7 @@ public sealed class GetReviewRoleHoldersHandler(IRequestHandler<GetRoleHoldersQu
 }
 
 public sealed class GetReviewPeopleHandler(
-    ITenantProvider tenant, IUserDirectory users, IAgencyRolePermissions roles, ICurrentUserContext currentUser)
+    ITenantProvider tenant, IUserDirectory users, IAgencyRolePermissions roles, IUserAffiliations affiliations, ICurrentUserContext currentUser)
     : IRequestHandler<GetReviewPeopleQuery, PagedResult<ReviewPersonDto>>
 {
     public async Task<PagedResult<ReviewPersonDto>> Handle(GetReviewPeopleQuery request, CancellationToken cancellationToken)
@@ -123,12 +139,14 @@ public sealed class GetReviewPeopleHandler(
             .ThenBy(u => u.User.UserId)
             .ToList();
 
+        var markers = await affiliations.GetAllAsync(agencyId, cancellationToken);
         var lastPage = Math.Max(1, (int)Math.Ceiling(all.Count / (double)request.PageSize));
         var page = Math.Clamp(request.PageNumber, 1, lastPage);
         return new PagedResult<ReviewPersonDto>(
             all.Skip((page - 1) * request.PageSize).Take(request.PageSize)
                 .Select(u => new ReviewPersonDto(
-                    u.User.UserId, u.Name, u.User.IsActive, u.User.HasHomeAgency, UserAccessReading.RolesOf(roles, agencyId, u.User)))
+                    u.User.UserId, u.Name, u.User.IsActive, u.User.HasHomeAgency, UserAccessReading.RolesOf(roles, agencyId, u.User),
+                    markers.TryGetValue(u.User.UserId, out var marker) ? marker : null))
                 .ToList(),
             all.Count, page, request.PageSize);
     }
@@ -139,9 +157,11 @@ public sealed class GetReviewPersonRolesHandler(ITenantProvider tenant, IUserDir
 {
     public async Task<UserRoleAssignmentsDto> Handle(GetReviewPersonRolesQuery request, CancellationToken cancellationToken)
     {
-        _ = await AgencyUsers.FindAsync(users, tenant, request.UserId, cancellationToken);
+        var user = await AgencyUsers.FindAsync(users, tenant, request.UserId, cancellationToken);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
-        return await reading.ReadAsync(tenant.GetAgencyId(), account, cancellationToken);
+        var read = await reading.ReadAsync(tenant.GetAgencyId(), account, cancellationToken);
+        // As the review's list names them: an account whose name is its email is not told by it.
+        return read with { DisplayName = OrganizationDtos.ShownName(user, managesUsers: false) };
     }
 }
 

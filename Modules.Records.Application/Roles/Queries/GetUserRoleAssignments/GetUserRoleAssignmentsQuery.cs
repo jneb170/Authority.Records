@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 
@@ -22,8 +23,16 @@ public sealed record GetUserRoleAssignmentsQuery(Guid UserId) : IRequest<UserRol
 /// <param name="Today">Today in the agency's time zone, which each <see cref="RoleAssignmentDto.State"/> is told by.</param>
 /// <param name="Assignments">Latest start first.</param>
 /// <param name="Affiliation">Whether they are agency personnel (R27, CJIS IA-4(4)); null while nobody has said.</param>
+/// <param name="DisplayName">"User without a name" for somebody with none set, never their email.</param>
+/// <param name="IsActive">False for a deactivated account, which signs in to nothing whatever it holds.</param>
+/// <param name="HasHomeAgency">False for a jurisdiction administrator, whom only Super users manage.</param>
+/// <param name="IsProtectedDemoAccount">A demo account while the demo is on: its roles and its marker are not changed.</param>
 public sealed record UserRoleAssignmentsDto(
     Guid UserId,
+    string DisplayName,
+    bool IsActive,
+    bool HasHomeAgency,
+    bool IsProtectedDemoAccount,
     DateOnly Today,
     IReadOnlyList<StandingRoleDto> StandingRoles,
     IReadOnlyList<RoleAssignmentDto> Assignments,
@@ -99,6 +108,7 @@ public sealed class UserRoleReading(
     IAgencyRolePermissions roles,
     IUserOrganization organization,
     IUserAffiliations affiliations,
+    IUserAccountAdministration accounts,
     IUserLookupService names)
 {
     public async Task<UserRoleAssignmentsDto> ReadAsync(Guid agencyId, UserRoleAccount user, CancellationToken cancellationToken)
@@ -107,11 +117,16 @@ public sealed class UserRoleReading(
         var active = roles.ActiveRoles(agencyId).ToHashSet(StringComparer.Ordinal);
         var assigned = await assignments.OfUserAsync(agencyId, user.UserId, cancellationToken);
         var people = await names.GetNamesInJurisdictionAsync(
-            assigned.SelectMany(a => new[] { a.AssignedByUserId, ChangeOf(a).By ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct(),
+            assigned.SelectMany(a => new[] { a.AssignedByUserId, ChangeOf(a).By ?? Guid.Empty }).Where(id => id != Guid.Empty)
+                .Append(user.UserId).Distinct(),
             tenant.GetJurisdictionId(), cancellationToken);
 
         return new UserRoleAssignmentsDto(
             user.UserId,
+            people.GetValueOrDefault(user.UserId) ?? OrganizationDtos.UserWithoutName,
+            user.IsActive,
+            user.HomeAgencyId != Guid.Empty,
+            await accounts.IsProtectedDemoAccountAsync(user.UserId),
             today,
             user.Roles.Select(role => new StandingRoleDto(role, roles.NameOf(agencyId, role), !active.Contains(role))).ToList(),
             assigned.Select(a =>

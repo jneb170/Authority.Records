@@ -30,6 +30,9 @@ public interface IUserAffiliations
     /// <summary>The person's marker in the agency; null when none is set.</summary>
     Task<UserAffiliation?> GetAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default);
 
+    /// <summary>Every marker of the agency, by person: whoever is not in it has none.</summary>
+    Task<IReadOnlyDictionary<Guid, UserAffiliation>> GetAllAsync(Guid agencyId, CancellationToken cancellationToken = default);
+
     /// <summary>Sets the person's marker in the agency, or takes it away when null. Setting what is set changes nothing.</summary>
     Task SetAsync(Guid agencyId, Guid userId, UserAffiliation? affiliation, CancellationToken cancellationToken = default);
 }

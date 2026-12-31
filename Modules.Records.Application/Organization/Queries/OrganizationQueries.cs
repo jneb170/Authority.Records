@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions.Audit;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Users;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Organization;
 
@@ -54,6 +56,10 @@ public sealed record UnitAssignmentDto(
 /// agency (officers of record, post-MVP item 1), or null. <see cref="UnitEndsOn"/> is the nearest last day, today or later, of any
 /// unit assignment of theirs, one still to start included, and <see cref="RoleEndsOn"/> that of the roles assigned to them (the
 /// owner's ruling of 9 December, 1.3R); null when none ends, and the roles' for a reader without <c>admin.users</c> as well.
+/// <see cref="Affiliation"/> says whether they are agency personnel (CJIS IA-4(4), 1.3R PR 5c), null while nobody has, and for a reader
+/// without <c>admin.users</c>, who sets it. <see cref="HasHomeAgency"/> is false for a jurisdiction administrator, a member of the agency
+/// whom only Super users manage: nobody gives one a role for dates, or marks one. It says what they hold, so it is null for a reader
+/// without <c>admin.users</c>, as their roles are withheld.
 /// </summary>
 public sealed record PersonnelDto(
     Guid UserId,
@@ -65,7 +71,9 @@ public sealed record PersonnelDto(
     string? PrimaryUnitName,
     string? BadgeNumber = null,
     DateOnly? UnitEndsOn = null,
-    DateOnly? RoleEndsOn = null);
+    DateOnly? RoleEndsOn = null,
+    UserAffiliation? Affiliation = null,
+    bool? HasHomeAgency = null);
 
 /// <summary>A member of a unit on a date.</summary>
 public sealed record UnitMemberDto(Guid UserId, string DisplayName, UnitAssignmentDto Assignment);
@@ -84,6 +92,14 @@ public sealed record GetShiftsQuery(bool IncludeInactive = false) : IRequest<IRe
 [RequiresPermission(Permissions.AdminOrg)]
 [Audited(AuditKind.Admin)]
 public sealed record GetPersonnelQuery : IRequest<IReadOnlyList<PersonnelDto>>;
+
+/// <summary>
+/// One of the agency's users as <see cref="GetPersonnelQuery"/> lists them, for the person screen (the owner's ruling of 13 December, Q3,
+/// 1.3R). Anybody the list does not name is "User not found.".
+/// </summary>
+[RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
+public sealed record GetPersonQuery(Guid UserId) : IRequest<PersonnelDto>;
 
 /// <summary>Every assignment of one user in the active agency, cancelled ones included, newest first.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
@@ -121,15 +137,37 @@ public sealed class GetShiftsHandler(IApplicationDbContext db, ITenantProvider t
     }
 }
 
-public sealed class GetPersonnelHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IUserOrganization organization,
-    ICurrentUserContext currentUser)
-    : IRequestHandler<GetPersonnelQuery, IReadOnlyList<PersonnelDto>>
+public sealed class GetPersonQueryValidator : AbstractValidator<GetPersonQuery>
 {
-    public async Task<IReadOnlyList<PersonnelDto>> Handle(GetPersonnelQuery request, CancellationToken cancellationToken)
+    public GetPersonQueryValidator() => RuleFor(q => q.UserId).NotEqual(Guid.Empty);
+}
+
+public sealed class GetPersonnelHandler(PersonnelReading reading) : IRequestHandler<GetPersonnelQuery, IReadOnlyList<PersonnelDto>>
+{
+    public Task<IReadOnlyList<PersonnelDto>> Handle(GetPersonnelQuery request, CancellationToken cancellationToken) =>
+        reading.ReadAsync(_ => true, cancellationToken);
+}
+
+public sealed class GetPersonHandler(PersonnelReading reading) : IRequestHandler<GetPersonQuery, PersonnelDto>
+{
+    public async Task<PersonnelDto> Handle(GetPersonQuery request, CancellationToken cancellationToken) =>
+        (await reading.ReadAsync(u => u.UserId == request.UserId, cancellationToken)).SingleOrDefault() ?? throw UserAccountRefusals.NotFound();
+}
+
+/// <summary>
+/// The agency's users as an <c>admin.org</c> holder reads them, all (<see cref="GetPersonnelQuery"/>) or one (<see cref="GetPersonQuery"/>):
+/// the one copy of what such a reader is not shown.
+/// </summary>
+public sealed class PersonnelReading(
+    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IUserOrganization organization,
+    IUserAffiliations affiliations, ICurrentUserContext currentUser)
+{
+    public async Task<IReadOnlyList<PersonnelDto>> ReadAsync(Func<AgencyUserDto, bool> which, CancellationToken cancellationToken)
     {
         var agencyId = tenant.GetAgencyId();
-        var people = await users.GetAgencyUsersAsync(agencyId, cancellationToken);
+        var people = (await users.GetAgencyUsersAsync(agencyId, cancellationToken)).Where(which).ToList();
+        if (people.Count == 0)
+            return [];
         var unitNames = await db.OrgUnits.AsNoTracking().Where(u => u.AgencyId == agencyId)
             .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
@@ -138,6 +176,7 @@ public sealed class GetPersonnelHandler(
             .ToDictionaryAsync(p => p.UserId, cancellationToken);
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
+        var markers = managesUsers ? await affiliations.GetAllAsync(agencyId, cancellationToken) : null;
         return people.Select(p =>
         {
             var primary = organization.For(agencyId, p.UserId).PrimaryUnitId;
@@ -146,7 +185,9 @@ public sealed class GetPersonnelHandler(
             return new PersonnelDto(p.UserId, name, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
                 primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null, record?.BadgeNumber,
                 UnitEndsOn: record?.Assignments.Where(a => !a.IsCancelled && a.EndsOn >= today).Min(a => a.EndsOn),
-                RoleEndsOn: managesUsers ? p.HeldFromToday.Min(h => h.EndsOn) : null);
+                RoleEndsOn: managesUsers ? p.HeldFromToday.Min(h => h.EndsOn) : null,
+                Affiliation: markers is not null && markers.TryGetValue(p.UserId, out var marker) ? marker : null,
+                HasHomeAgency: managesUsers ? p.HasHomeAgency : null);
         }).ToList();
     }
 }

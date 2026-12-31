@@ -492,6 +492,9 @@ public static class SettingAreas
     /// <summary>What the home page tells each user (roadmap 4.4).</summary>
     public const string HomePage = "Home page";
 
+    /// <summary>The agency's people, their units and their roles (roadmap 1.3R).</summary>
+    public const string UsersAndRoles = "Users and roles";
+
     /// <summary>
     /// How long a session lasts (roadmap 1.5): CJIS bounds every value, and changing one needs <c>admin.users</c> besides
     /// <c>admin.config</c> (D9), because it decides who stays signed in.
@@ -507,5 +510,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, UsersAndRoles, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

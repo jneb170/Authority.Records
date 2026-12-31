@@ -403,6 +403,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.RecordsReviewFrom, "On" }, { ConfigurationKeys.RecordsReviewFrom, "2026-13-01" }, { ConfigurationKeys.RecordsReviewFrom, "soon" },
         { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
         { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
+        { ConfigurationKeys.AssignmentEndingNoticeDays, null }, { ConfigurationKeys.AssignmentEndingNoticeDays, " 07 " },
+        { ConfigurationKeys.AssignmentEndingNoticeDays, "0" }, { ConfigurationKeys.AssignmentEndingNoticeDays, "61" },
         { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
         { ConfigurationKeys.SearchResultsPerGroup, "4" }, { ConfigurationKeys.SearchResultsPerGroup, "51" },
         { ConfigurationKeys.SearchSoundsLike, null }, { ConfigurationKeys.SearchSoundsLike, " off " }, { ConfigurationKeys.SearchSoundsLike, "Maybe" },
@@ -879,6 +881,7 @@ public sealed class SettingsCatalogTests
                 return Modules.Records.Application.Incidents.RecordsChecks.RecordsReviewSetting.From(await AgencySettings.ReadAsync(db, agencyId, ct))
                     is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ConfigurationKeys.DefaultRecordsReviewFrom;
             // The search reads both through AgencySettings, as SearchAllHandler does.
+            case ConfigurationKeys.AssignmentEndingNoticeDays:
             case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.AttachmentFileKinds: return string.Join(",", (await AttachmentSettings.ReadAsync(db, agencyId, ct)).FileKinds);
@@ -1189,6 +1192,20 @@ public sealed class SettingsCatalogTests
         var area = SettingsCatalog.All.Where(d => d.Area == SettingAreas.SignInAndSessions).ToList();
         Assert.NotEmpty(area);
         Assert.All(area, d => Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, d.Permission));
+    }
+
+    [Fact]
+    public void How_far_ahead_an_ending_assignment_is_marked_is_the_agencys_choice_from_none_to_sixty_days()
+    {
+        // Roadmap 1.3R: a notice on a screen, which no law sets and nothing else follows from.
+        var notice = SettingsCatalog.Get(ConfigurationKeys.AssignmentEndingNoticeDays);
+        Assert.Equal((SettingAreas.UsersAndRoles, 0, 60, "14"),
+            (notice.Area, notice.MinimumFor(StateProfile.Texas), notice.Maximum, notice.Default(StateProfile.Texas)));
+        Assert.Equal("14", notice.Default(new StateProfile("OK")));
+        Assert.Null(notice.LegalBasis(StateProfile.Texas));
+        Assert.All(new[] { "0", "1", "14", "60" }, value => Assert.Null(notice.Validate(value)));
+        Assert.All(new[] { "-1", "61", "1.5", "two weeks", "" }, value => Assert.NotNull(notice.Validate(value)));
+        Assert.Equal(("0", "14"), (notice.Resolve("0", StateProfile.Texas), notice.Resolve("90", StateProfile.Texas)));
     }
 
     [Fact]

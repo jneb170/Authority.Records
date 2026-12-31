@@ -37,7 +37,9 @@ public static class RoleAssignmentApiEndpoints
                 + "the roles given in this agency for dates, latest start first, what is over, revoked or cancelled included. state is "
                 + "Upcoming, Current, Ended, Revoked or Cancelled by today's date in the agency (today). endsOn is the last day, null for "
                 + "good. isRetired and isInactive mark a role that grants nothing now. Send version back as expectedVersion to change an "
-                + "assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). 404 for a "
+                + "assignment. affiliation is Agency or NonAgency, null while nobody has said (PUT /personnel/{userId}/affiliation). "
+                + "isProtectedDemoAccount: a demo account while the demo is on, whose roles and affiliation nobody changes. The roles that can "
+                + "be given are agencyRoles in GET /users/options. 404 for a "
                 + "person you don't manage or who is not of this agency.");
 
         personnel.MapPost("/{userId:guid}/roles", async (Guid userId, AssignRoleRequest body, ISender sender, CancellationToken ct) =>
