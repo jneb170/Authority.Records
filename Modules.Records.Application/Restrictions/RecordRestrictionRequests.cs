@@ -546,7 +546,10 @@ public sealed class GetRecordRestrictionsHandler(
             .Concat(listed.Where(e => e.UserId is not null).Select(e => e.UserId!.Value))
             .Distinct()
             .ToList();
-        var names = await users.GetNamesInJurisdictionAsync(userIds, record.JurisdictionId, cancellationToken);
+        // Whoever manages users tells an account with an email for a name by it, so as to take the right one off the list.
+        var names = currentUser.HasPermission(Permissions.AdminUsers)
+            ? await users.GetNamesAsHeldAsync(userIds, record.JurisdictionId, cancellationToken)
+            : await users.GetNamesInJurisdictionAsync(userIds, record.JurisdictionId, cancellationToken);
         var unitIds = listed.Where(e => e.UnitId is not null).Select(e => e.UnitId!.Value).Distinct().ToList();
         var units = await db.OrgUnits.AsNoTracking()
             .Where(u => u.AgencyId == record.AgencyId && unitIds.Contains(u.Id))

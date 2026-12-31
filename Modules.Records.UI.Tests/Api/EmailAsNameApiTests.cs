@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -111,12 +112,29 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
     public async Task The_case_assignees_and_the_caseload_name_them_by_the_email_only_to_whoever_manages_users()
     {
         var agency = await AgencyAsync();
-        var (old, name) = await OldAccountAsync(agency);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        // Two accounts whose emails for names sort against their ids, so that an order an email decided would show.
+        var pair = new[] { await host.CreateUserAsync(RoleNames.Officer, agency), await host.CreateUserAsync(RoleNames.Officer, agency) }
+            .OrderBy(a => a.UserId).ToArray();
+        var (old, name) = (pair[0], $"zz-{pair[0].Email}");
+        await host.NameUserAsync(old.UserId, name, string.Empty);
+        await host.NameUserAsync(pair[1].UserId, $"aa-{pair[1].Email}", string.Empty);
         var blank = await host.CreateUserAsync(RoleNames.Officer, agency);
         await host.ClearUserNamesAsync(blank.UserId);
+        // Somebody who still holds a case here and is no longer a member.
+        var former = await host.CreateUserAsync(RoleNames.Officer, await AgencyAsync());
+        await host.NameUserAsync(former.UserId, former.Email, string.Empty);
+        await host.AddMembershipAsync(former.UserId, agency);
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.InvestigationsSupervisor, agency));
         using var own = await host.SignedInAsync(old);
+
+        var incidentId = await ApiRecords.CreateCompleteIncidentAsync(admin, "Burglary of a building");
+        await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incidentId}/open"));
+        var caseId = (await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incidentId}/case"), HttpStatusCode.Created))
+            .GetProperty("summary").GetProperty("id").GetGuid();
+        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{caseId}/assign", new { investigatorUserId = former.UserId }));
+        await host.RemoveMembershipAsync(former.UserId, agency);
 
         foreach (var (client, told) in new[] { (admin, true), (supervisor, false) })
         {
@@ -125,22 +143,61 @@ public sealed class EmailAsNameApiTests(ApiTestHost host) : IClassFixture<ApiTes
                          ("/api/v1/cases/assignees", "userId", "displayName"), ("/api/v1/cases/caseload", "investigatorUserId", "investigatorName"),
                      })
             {
-                var response = await client.GetAsync(url);
-                var people = (await JsonAsync(response)).EnumerateArray()
-                    .ToDictionary(p => p.GetProperty(id).GetGuid(), p => p.GetProperty(property).GetString());
-                Assert.Equal((told ? name : Unnamed, told ? blank.Email : Unnamed), (people[old.UserId], people[blank.UserId]));
-                // In the order of the names shown, so a place in the list says nothing of an email that is not. The signed-in
-                // person heads the assignees.
-                if (url.EndsWith("assignees", StringComparison.Ordinal))
-                    Assert.Equal(people.Values.Skip(1).Order(StringComparer.OrdinalIgnoreCase), people.Values.Skip(1));
+                var people = (await ListAsync(client, url))
+                    .Select(p => (Id: p.GetProperty(id).GetGuid(), Name: p.GetProperty(property).GetString()!)).ToList();
+                var byId = people.ToDictionary(p => p.Id, p => p.Name);
+                Assert.Equal((told ? name : Unnamed, told ? blank.Email : Unnamed), (byId[old.UserId], byId[blank.UserId]));
+                if (url.EndsWith("caseload", StringComparison.Ordinal))
+                    Assert.Equal($"{(told ? former.Email : Unnamed)} (cannot hold cases)", byId[former.UserId]);
                 // Rows that read the same are in no order an email decides.
-                else if (!told)
-                    Assert.Equal(people.Where(p => p.Value == Unnamed).Select(p => p.Key).Order(), people.Where(p => p.Value == Unnamed).Select(p => p.Key));
+                if (!told)
+                    Assert.Equal(people.Where(p => p.Name == Unnamed).Select(p => p.Id).Order(),
+                        people.Where(p => p.Name == Unnamed).Select(p => p.Id));
             }
         }
 
         // Their own place in the picker, where they are "You".
         var mine = (await ListAsync(own, "/api/v1/cases/assignees"))[0];
         Assert.Equal((old.UserId, Unnamed), (mine.GetProperty("userId").GetGuid(), mine.GetProperty("displayName").GetString()));
+    }
+
+    [Fact]
+    public async Task The_code_matching_and_a_records_access_list_name_them_by_the_email_only_to_whoever_manages_users()
+    {
+        var agency = await AgencyAsync();
+        var (old, name) = await OldAccountAsync(agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+
+        var connection = (await JsonAsync(await admin.PostAsync("/api/v1/interfaces/connections",
+            new { connectorKey = "cad-file-import", name = "Dispatch" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        foreach (var (client, told) in new[] { (admin, true), (auditor, false) })
+        {
+            var codes = (await ListAsync(client, $"/api/v1/interfaces/connections/{connection}/crosswalks"))
+                .SelectMany(l => l.GetProperty("ourCodes").EnumerateArray())
+                .Where(c => c.GetProperty("value").GetString() == old.UserId.ToString("D"))
+                .Select(c => c.GetProperty("label").GetString());
+            Assert.Equal(told ? name : "A user with no name", Assert.Single(codes));
+        }
+
+        // Whoever manages users and also restricts records: a supervisor who is an administrator too.
+        var managerAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        await JsonAsync(await admin.PostAsync($"/api/v1/personnel/{managerAccount.UserId}/roles",
+            new { role = RoleNames.Admin, startsOn = await host.AgencyTodayAsync(agency), confirmRestrictedAccess = true }), HttpStatusCode.Created);
+        using var manager = await host.SignedInAsync(managerAccount);
+
+        var incidentId = await ApiRecords.CreateIncidentAsync(supervisor);
+        var url = $"/api/v1/records/incidents/{incidentId}";
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{url}/restrictions", new { category = "Sensitive", reason = "Informant" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"{url}/access-list",
+            new { userIds = new[] { old.UserId, supervisorAccount.UserId, managerAccount.UserId }, unitIds = Array.Empty<Guid>() })).StatusCode);
+        foreach (var (client, told) in new[] { (manager, true), (supervisor, false) })
+        {
+            var listed = (await JsonAsync(await client.GetAsync($"{url}/restrictions"))).GetProperty("users").EnumerateArray()
+                .Single(u => u.GetProperty("userId").GetGuid() == old.UserId);
+            Assert.Equal(told ? name : "Unknown user", listed.GetProperty("name").GetString());
+        }
     }
 }
