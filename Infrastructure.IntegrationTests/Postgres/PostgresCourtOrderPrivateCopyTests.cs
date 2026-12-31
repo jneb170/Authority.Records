@@ -63,6 +63,18 @@ public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
         await PlantAsync("CitationOffenseDetails", ("CitationId", citationId), ("OccurredAtText", "900 block of Larkspur"));
         var caseId = await OpenCaseAsync(r.IncidentId);
         await FileAsync(caseId, r.NameId, r.ArrestId);
+        // What a record names beside its people, and the numbers of what goes with it.
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("TagNumber", "E-26-551"));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 90771L), ("RecipientNameId", await CreateNameAsync("Larkmoor", "Percival", born)));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("ReceivedByName", "Ines Ravensmoor (aunt)"), ("ExternalReference", "LAB-26-0093"));
+        await using (var db = CreateDb())
+        {
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, r.NameId, AgencyA, UserA, ["Driver's license"],
+                new NameProposedValues { DriversLicenseNumber = "40718826" }, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await TellAsync(r.IncidentId, "Property", "Item E-26-551 went to Percival Larkmoor, by Ines Ravensmoor, lab LAB-26-0093, licence 40718826 shown.");
 
         var orderId = (await Send(new LogCourtOrderCommand(
             CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, null,
@@ -95,6 +107,8 @@ public sealed class PostgresCourtOrderPrivateCopyTests : CourtOrderSealHarness
         Assert.Contains($"{CourtOrderTexts.Mark} told [Jordan Pine] of it.", printed);
         Assert.Contains("Orson Vexley saw citation CT-26-7C2.", printed);
         Assert.Contains("Speeding on Larkspur", printed);
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"Item {mark} went to {mark}, by {mark}, lab {mark}, licence {mark} shown.", printed.Single(t => t!.StartsWith("Item", StringComparison.Ordinal)));
         Assert.All((await GetAsync(orderId)).Inspection!.CopyLines, l => Assert.True(l.IsReady));
 
         await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));

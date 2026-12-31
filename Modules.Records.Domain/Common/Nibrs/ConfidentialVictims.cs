@@ -11,15 +11,19 @@ public static class ConfidentialVictims
     /// <summary>
     /// Offenses that are none of the four by themselves. Every other code keeps the victim's name, one that nobody knows among them: the sexual offenses
     /// (11A to 11D, 36A, 36B, 360, 370) and what is reported with them (40A to 40C), kidnapping (100), intimidation (13C, which stalking is reported
-    /// under), extortion (210, a threat to publish a picture), trafficking (64A, 64B) and smuggling (30C), nonviolent family offenses (90F), and "all other offenses"
-    /// (90Z), which holds the violation of a protective order and whatever a state has that the FBI has no name for.
+    /// under), extortion (210, a threat to publish a picture), trafficking (64A, 64B) and smuggling (30C), nonviolent family offenses (90F), disorderly conduct (90C), which
+    /// indecent exposure is reported under, and "all other offenses" (90Z), which holds the violation of a protective order and whatever a state has that the FBI has no name
+    /// for.
     /// </summary>
     private static readonly HashSet<string> Ordinary = new(StringComparer.OrdinalIgnoreCase)
     {
         "101", "103", "200", "220", "23A", "23B", "23C", "23D", "23E", "23F", "23G", "23H", "240", "250", "26A", "26B", "26C", "26D", "26E", "26F", "26G",
         "26H", "270", "280", "290", "30A", "30B", "30D", "35A", "35B", "39A", "39B", "39C", "39D", "49A", "49B", "49C", "510", "520", "521", "522", "526", "58A",
-        "58B", "61A", "61B", "620", "720", "90B", "90C", "90D", "90G", "90J", "90K", "90L", "90M",
+        "58B", "61A", "61B", "620", "720", "90B", "90D", "90G", "90J", "90K", "90L", "90M",
     };
+
+    /// <summary>Offenses that hold too much for their code to say what happened: they can be one of the four, and mostly are none.</summary>
+    private static readonly HashSet<string> HoldsAnything = new(StringComparer.OrdinalIgnoreCase) { "90C", "90Z" };
 
     /// <summary>Violence that is family violence or not, by who they were to each other: killings, robbery and the two assaults.</summary>
     private static readonly HashSet<string> BetweenAnybody = new(StringComparer.OrdinalIgnoreCase) { "09A", "09B", "09C", "120", "13A", "13B" };
@@ -36,6 +40,13 @@ public static class ConfidentialVictims
         familyViolence == true
         || offenseCodes.Count == 0
         || offenseCodes.Any(code => !Ordinary.Contains(code) && !(familyViolence == false && BetweenAnybody.Contains(code)));
+
+    /// <summary>
+    /// Whether one of the codes says so by itself, which a missing code, one that nobody knows, disorderly conduct and "all other offenses" do not: what a citation on a report
+    /// says of the report's victims. Most of them are for the traffic, and have no code.
+    /// </summary>
+    public static bool SaySo(IReadOnlyCollection<string> offenseCodes, bool? familyViolence) =>
+        familyViolence == true || offenseCodes.Any(code => NibrsOffenses.IsKnown(code) && !HoldsAnything.Contains(code) && AreConcealed([code], familyViolence));
 
     /// <summary>
     /// What a report says of it: yes where its officer said so or left it open, or where a victim was, or can have been, family to an offender; no where the

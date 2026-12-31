@@ -16,6 +16,7 @@ public class ConfidentialVictimsTests
     [InlineData("64B")] // trafficking, involuntary servitude
     [InlineData("13C")] // intimidation, which stalking is reported under
     [InlineData("100")] // kidnapping
+    [InlineData("90C")] // disorderly conduct, which indecent exposure is reported under
     [InlineData("90F")] // family offenses, nonviolent
     [InlineData("90Z")] // all other offenses
     [InlineData("")]    // a charge without a code
@@ -33,7 +34,7 @@ public class ConfidentialVictimsTests
     {
         // A code that joins the list later is one of them until somebody says otherwise here.
         Assert.Equal(
-            ["100", "11A", "11B", "11C", "11D", "13C", "210", "30C", "360", "36A", "36B", "370", "40A", "40B", "40C", "64A", "64B", "90F", "90Z"],
+            ["100", "11A", "11B", "11C", "11D", "13C", "210", "30C", "360", "36A", "36B", "370", "40A", "40B", "40C", "64A", "64B", "90C", "90F", "90Z"],
             NibrsOffenses.All.Select(o => o.Code).Where(code => ConfidentialVictims.AreConcealed([code], false)).Order(StringComparer.Ordinal));
     }
 
@@ -47,6 +48,23 @@ public class ConfidentialVictimsTests
         Assert.True(ConfidentialVictims.AreConcealed([code], null));
         Assert.True(ConfidentialVictims.AreConcealed([code], true));
         Assert.False(ConfidentialVictims.AreConcealed([code], false));
+    }
+
+    [Theory]
+    [InlineData("11A", false, true)]
+    [InlineData("13C", null, true)]
+    [InlineData("13B", null, true)]   // who they were to each other is not known
+    [InlineData("13B", false, false)]
+    [InlineData("220", null, false)]
+    [InlineData("220", true, true)]
+    [InlineData("90C", null, false)]  // can be an indecent exposure, and mostly is not
+    [InlineData("90Z", null, false)]
+    [InlineData("", null, false)]     // a traffic charge has no code
+    [InlineData("ZZZ", null, false)]
+    public void A_code_says_so_by_itself_only_where_it_leaves_nothing_open(string code, bool? familyViolence, bool says)
+    {
+        Assert.Equal(says, ConfidentialVictims.SaySo([code], familyViolence));
+        Assert.Equal(familyViolence == true, ConfidentialVictims.SaySo([], familyViolence));
     }
 
     [Fact]
