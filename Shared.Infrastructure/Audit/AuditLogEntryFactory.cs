@@ -13,6 +13,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.Retention;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
@@ -257,20 +258,29 @@ internal static partial class AuditLogEntryFactory
     private const int AuditMessageMaxLength = 512;
 
     /// <summary>
-    /// The settings the application writes beside a change of another (roadmap 1.11, D27), said as what they mean: a change that waits, and
-    /// the states whose evidence rules still apply. Null for any other key.
-    /// </summary>
-    /// <summary>
-    /// The evidence retention rules a save changed, each from what it was; null for any other setting, or where none changed. The stored
-    /// value names all twelve, and two of them side by side are longer than a message (the payload holds both).
+    /// The rules on how long evidence or records are kept that a save changed, each from what it was; null for any other setting, or where
+    /// none changed. The stored value names every rule, and two of them side by side are longer than a message (the payload holds both).
     /// </summary>
     private static string? RetentionRulesChanged(AgencyConfigurationSetDomainEvent set)
     {
-        if (set.Key != ConfigurationKeys.EvidenceRetentionRules)
+        IEnumerable<string> changed;
+        if (set.Key == ConfigurationKeys.EvidenceRetentionRules)
+        {
+            var (was, now) = (EvidenceRetentionRules.FromSetting(set.PreviousValue), EvidenceRetentionRules.FromSetting(set.Value));
+            changed = EvidenceRetentionRules.Names.Where(n => was[n] != now[n]).Select(n => $"{n} from {was[n]} to {now[n]}");
+        }
+        else if (RetentionRuleSet.All.FirstOrDefault(s => s.Key == set.Key) is { } rules)
+        {
+            var (was, now) = (rules.FromSetting(set.PreviousValue), rules.FromSetting(set.Value));
+            changed = rules.Slots.Where(s => was[s.Name] != now[s.Name])
+                .Select(s => $"{s.Name} from {was[s.Name].Write(s.Band)} to {now[s.Name].Write(s.Band)}");
+        }
+        else
+        {
             return null;
-        var (was, now) = (EvidenceRetentionRules.FromSetting(set.PreviousValue), EvidenceRetentionRules.FromSetting(set.Value));
-        var changed = EvidenceRetentionRules.Names.Where(n => was[n] != now[n]).Select(n => $"{n} from {was[n]} to {now[n]}").ToList();
-        return changed.Count == 0 ? null : string.Join(", ", changed);
+        }
+        var text = string.Join(", ", changed);
+        return text.Length == 0 ? null : text;
     }
 
     /// <summary>
@@ -286,15 +296,22 @@ internal static partial class AuditLogEntryFactory
 
     private static string Ranked(string order) => string.Join(", ", order.Split(',').Select(r => RoleNames.DisplayName(r)));
 
+    /// <summary>
+    /// The settings the application writes beside a change of another (roadmap 1.11, D27; 1.20R, D6), said as what they mean: a change that
+    /// waits, and the states whose evidence rules or records schedule still apply. Null for any other key.
+    /// </summary>
     private static string? DescribeKeptByTheApplication(string key, string value, string by)
     {
         if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
             return $"Configuration {setting.Key} changes on {waiting.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC to " +
-                   $"{(waiting.Value is null ? "its default" : $"\"{waiting.Value}\"")}: what a change loosens of how evidence is kept waits.{by}";
-        return key == ConfigurationKeys.EvidenceFormerStates
-            ? "The agency left a state while it held evidence. Evidence rules still applied, until (UTC): " +
-              $"{string.Join(", ", FormerState.Read(value).Select(s => $"{UsStates.NameOf(s.Code)} {s.UntilUtc:yyyy-MM-dd HH:mm}"))}.{by}"
-            : null;
+                   $"{(waiting.Value is null ? "its default" : $"\"{waiting.Value}\"")}: what a change loosens of how {(setting.Area == SettingAreas.Evidence ? "evidence is" : "records are")} kept waits.{by}";
+        var left = key switch
+        {
+            ConfigurationKeys.EvidenceFormerStates => "The agency left a state while it held evidence. Evidence rules still applied, until (UTC): ",
+            ConfigurationKeys.RetentionFormerStates => "The agency left a state while its records schedule let records go. States' records schedules still applied, until (UTC): ",
+            _ => null,
+        };
+        return left is null ? null : $"{left}{string.Join(", ", FormerState.Read(value).Select(s => $"{UsStates.NameOf(s.Code)} {s.UntilUtc:yyyy-MM-dd HH:mm}"))}.{by}";
     }
 
     private static bool IsLockOverridden(Type type) =>

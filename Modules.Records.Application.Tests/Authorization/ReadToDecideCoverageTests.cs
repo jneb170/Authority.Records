@@ -231,6 +231,10 @@ public sealed class ReadToDecideCoverageTests
                 "Which reports, cases, prosecutions and court orders hold an item (roadmap 1.11, D11): whether a disposition is refused, the "
                 + "list's on-hold filter and a hold's code. A record's id goes out only when the reader sees that record, and an order's only "
                 + "with court-order.read (EvidenceHoldViews, D24)."),
+            ["Retention/RetentionFacts.cs"] = (5,
+                "Every record of one report family, with its cases (roadmap 1.20R, D1 and D4): statuses, end times, offense codes and ids, by which "
+                + "the schedule says whether the family is kept. A date goes out only where the records the reader sees give the same answer by "
+                + "themselves; otherwise the family reads as kept, with no reason (RetentionFacts.ToldToReader)."),
             ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
                 "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
                 + "withheld from a reader who does not see a report that decides it (D24)."),

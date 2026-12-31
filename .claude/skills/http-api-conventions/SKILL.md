@@ -69,6 +69,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - user roles (1.3 PR 7b: `/users/{id}/roles`, over the role writer, with the last-administrator rule; Super's `/agencies/{agencyId}/roles/{role}/reset`)
 - separation of duties (1.3 PR 7c: `/separation-rules`, `/separation-rules/{id}`, `/separation-rules/{id}/users`, `/permission-conflicts`, `/permission-conflicts/{id}`; 403 `separation-of-duties` with `rule`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope` and a line's `/rows`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
+- records retention (1.20R PR 2: `/retention/records/{type}/{id}`, where a record stands on the agency's schedule; `Kept` never says why)
 - the search across indices (1.14 PR 4: `POST /search`, two at once for a user, 429 `search-busy`, 503 `search-timeout` and `search-rebuilding`)
 - attachments (1.8 PR 5: `/{incidents|arrests|citations|cases}/{id}/attachments`, the list with `newFilesWithheld` and the multipart upload; `/attachments/{id}` with PATCH, DELETE, `content`, `download` and `restore`; 429 `upload-busy`, 400 `invalid-upload`, 408 `upload-timeout`, 413 `too-large`, 415 `attachment-kind-not-allowed`, 422 `attachment-limit-reached`, 500 `attachment-integrity`)
 - a case filing's packet (`OutputApiEndpoints`: `/filings/{id}/packet`, `/packet/pdf`, and since 1.8 PR 7b `/packet/bundle`, a ZIP of the packet and the files its disclosure sent; 429 `download-busy`, 500 `attachment-integrity`)

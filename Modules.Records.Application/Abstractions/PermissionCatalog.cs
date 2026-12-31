@@ -88,6 +88,11 @@ public static class PermissionCatalog
         new(Permissions.CourtOrderWrite, "Court orders", "Log court orders and work them: details, the records each covers, holds, closing without an effect"),
         new(Permissions.CourtOrderConfirm, "Court orders", "Confirm, as a second person, the records a court order covers"),
         new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
+        new(Permissions.RetentionRead, "Records retention", "See where a record stands on the agency's retention schedule"),
+        new(Permissions.RetentionHold, "Records retention", "Hold records so that they are kept whatever the schedule says, and release the hold"),
+        new(Permissions.RetentionWrite, "Records retention", "Propose records whose retention period has ended for destruction"),
+        new(Permissions.RetentionApprove, "Records retention", "Change how long records are kept, with the permission to change settings, and approve a destruction of records"),
+        new(Permissions.RetentionCarryOut, "Records retention", "Carry out an approved destruction of records; destroyed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
         new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
@@ -153,6 +158,8 @@ public static class PermissionCatalog
         // must see every item of a request, and a custodian the item they move.
         Permissions.EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceApproveDisposition, Permissions.EvidenceHold,
         Permissions.EvidenceAudit, Permissions.EvidenceManage,
+        // Records retention (roadmap 1.20R, D24): every act is on records whose place on the schedule the actor must be able to see.
+        Permissions.RetentionHold, Permissions.RetentionApprove, Permissions.RetentionCarryOut,
         // The interface engine (roadmap 1G.0, D35): every act on connections, keys, messages and the ledger is on
         // connections the actor must be able to see; working the review queue is not (its reviewers see what they review),
         // and a call's remarks are on a call the reader must be able to see.
@@ -168,7 +175,7 @@ public static class PermissionCatalog
     /// <summary>
     /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
     /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>incident.correct-number</c>, <c>incident.records-check</c>, <c>arrest.approve</c>,
-    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>, and
+    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c>, <c>retention.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>, and
     /// <c>admin.org</c> and <c>admin.roles</c> require <c>config.read</c>, which reads the units, shifts and settings their screens
     /// work on (1.3R PR 4, the rulings of 9 and 13 December 2026), as <c>admin.geofile</c> does <c>location.read</c>, which reads
     /// the layers its screen changes (roadmap 1.12 PR 5a). A permission is held only together with
@@ -242,6 +249,7 @@ public static class PermissionCatalog
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
         [RoleNames.Auditor] = "Auditor: reads the audit log, audits evidence storage locations and sees the agency's interfaces with other systems and their audit, with no access to reports, arrests or citations.",
         [RoleNames.CustodianOfRecords] = "Custodian of records: the only people who can open a record a court sealed, and who work the court orders that seal one. Reads no records by itself, so give its members a role that does, normally Records clerk. An agency needs at least one custodian before it can seal a record, and two for one to confirm the other's work.",
+        [RoleNames.RecordsManagementOfficer] = "Records management officer: decides how long the agency keeps its records, and approves each destruction of records. Reads no records and changes no settings by itself, so give the officer a role that does as well. Until the agency names one, nobody can change the schedule or approve a destruction.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

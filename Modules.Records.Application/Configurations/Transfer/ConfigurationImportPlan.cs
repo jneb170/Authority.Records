@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Evidence;
+using Modules.Records.Application.Retention;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
@@ -410,6 +411,10 @@ internal static partial class ConfigurationImportPlan
         if (definition.Key == ConfigurationKeys.AgencyState && holdsEvidence && context.State.Code != target.State.Code
             && currentUser?.HasPermission(Permissions.EvidenceManage) != true)
             return Row(ImportRowKind.Refused, value, EvidenceStateChange.Refusal);
+        // The same of the state's records schedule (roadmap 1.20R, D6).
+        if (definition.Key == ConfigurationKeys.AgencyState && context.State.Code != target.State.Code
+            && RetentionStateChange.LetsRecordsGo(target) && currentUser?.HasPermission(Permissions.RetentionApprove) != true)
+            return Row(ImportRowKind.Refused, value, RetentionStateChange.Refusal);
         if (definition.NotApplicable(context.State) is not null)
             return Row(ImportRowKind.Skipped, value, $"Not used by an agency in {context.State.Name}.");
         if (definition.Validate(value, context) is { } error)

@@ -80,6 +80,7 @@ using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+using Modules.Records.Application.Retention;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -1040,6 +1041,79 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         // The NIBRS work queue with the marks of its incident reports (decision 8). The records clerk holds nibrs.report.
         await SendAsync(RecordsClerkEmail, new GetNibrsWorkQueueQuery());
+    }
+
+    [PostgresFact]
+    public async Task WhereARecordStandsOnTheRecordsSchedule_IsAnswered_ForReportsArrestsAndCitations()
+    {
+        await EnsureAccountAsync(RecordsClerkEmail, RoleNames.Records, enrolMfa: true);
+        var clerk = await UserAsync(RecordsClerkEmail);
+        string[] keys =
+        [
+            ConfigurationKeys.AgencyState, ConfigurationKeys.RecordsRetentionRulesIncidents, ConfigurationKeys.RecordsRetentionRulesArrests,
+            ConfigurationKeys.RecordsRetentionRulesCitations,
+        ];
+        Task StoreAsync(IReadOnlyDictionary<string, string> values) => InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            await db.AgencyConfigurations.IgnoreQueryFilters().Where(c => c.AgencyId == clerk.AgencyId && keys.Contains(c.Key)).ExecuteDeleteAsync();
+            db.AgencyConfigurations.AddRange(values.Select(v => new AgencyConfiguration(clerk.JurisdictionId, clerk.AgencyId, v.Key, v.Value)));
+            await db.SaveChangesAsync();
+            return true;
+        });
+
+        var (before, records) = await InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var stored = await db.AgencyConfigurations.Where(c => keys.Contains(c.Key)).ToDictionaryAsync(c => c.Key, c => c.Value);
+            // Reports with the most beside them (a filing with the prosecutor, an arrest, a citation), closed ones, and arrests and citations of their own.
+            var incidents = await db.CaseFilings.Select(f => f.IncidentId).Distinct().Take(3)
+                .Concat(db.IncidentArrestLinks.Select(l => l.IncidentId).Distinct().Take(3))
+                .Concat(db.IncidentCitationLinks.Select(l => l.IncidentId).Distinct().Take(3))
+                .Concat(db.Incidents.Where(i => i.Status == RecordStatus.Closed).Select(i => i.Id).Take(5)).Distinct().ToListAsync();
+            var arrests = await db.Arrests.Select(a => a.Id).Take(5).ToListAsync();
+            var citations = await db.Citations.Select(c => c.Id).Take(5).ToListAsync();
+            return (stored, incidents.Select(id => (InvolvementOwnerTypes.Incident, id))
+                .Concat(arrests.Select(id => (InvolvementOwnerTypes.Arrest, id)))
+                .Concat(citations.Select(id => (InvolvementOwnerTypes.Citation, id))).ToList());
+        });
+        Assert.All((string[])[InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation],
+            type => Assert.Contains(records, r => r.Item1 == type));
+
+        // A schedule that lets records go, in a state that has none of its own, so that every answer is worked out.
+        const string Rules = "A=30y|X-1,B=20y|X-1,C=10y|X-1,D=8y|X-1,E=5y|X-1,N=3y|X-1";
+        await StoreAsync(new Dictionary<string, string>
+        {
+            [ConfigurationKeys.AgencyState] = "OK", [ConfigurationKeys.RecordsRetentionRulesIncidents] = Rules,
+            [ConfigurationKeys.RecordsRetentionRulesArrests] = Rules, [ConfigurationKeys.RecordsRetentionRulesCitations] = Rules,
+        });
+        try
+        {
+            // A report closed a month ago with nothing beside it: its period is under way.
+            using var writer = await SignedInAsync(OfficerEmail);
+            var closed = (await ReadOkAsync(await writer.PostAsync("/api/v1/incidents", new { description = "Records schedule sweep" }),
+                "incident for the records schedule", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+            await InApiScopeAsync(AdminEmail, async services =>
+            {
+                var monthAgo = DateTime.UtcNow.AddDays(-30);
+                return await services.GetRequiredService<AppDbContext>().Incidents.Where(i => i.Id == closed).ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.Status, RecordStatus.Closed).SetProperty(i => i.ClosedAtUtc, monthAgo)
+                    .SetProperty(i => EF.Property<DateTime?>(i, "ModifiedAt"), monthAgo));
+            });
+            var underWay = await SendAsync(RecordsClerkEmail, new GetRecordRetentionStatusQuery(InvolvementOwnerTypes.Incident, closed));
+            Assert.Equal(("NotYet", "N", "X-1"), (underWay!.Standing, underWay.Band, underWay.ScheduleItem));
+
+            // The seeded ones run every query there is, whatever keeps them: a case, a prosecution or evidence.
+            var answers = 0;
+            foreach (var email in new[] { RecordsClerkEmail, AdminEmail })
+                foreach (var (type, id) in records)
+                    answers += await SendAsync(email, new GetRecordRetentionStatusQuery(type, id)) is null ? 0 : 1;
+            Assert.True(answers > records.Count, $"{answers} answers about {records.Count} records.");
+        }
+        finally
+        {
+            await StoreAsync(before);
+        }
     }
 
     [PostgresFact]

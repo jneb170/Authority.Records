@@ -48,6 +48,7 @@ describe('the page of a standard role', () => {
         'Investigator',
         'Officer',
         'Records',
+        'RecordsManagementOfficer',
         'RecordsSupervisor',
         'Super',
         'Supervisor',
