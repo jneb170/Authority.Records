@@ -416,7 +416,7 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         await Assert.ThrowsAsync<ValidationException>(() => Send(new GetJurisdictionAuditLogsQuery(asked with { SearchText = "without dates" })));
         var refused = (await RowsAsync(new(Category: AuditCategories.AuditRead, Outcome: AuditOutcomes.Rejected))).Single();
         Assert.Contains("\"Criteria\":{\"Request\"", refused.Payload.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
-        // In another agency the number is no record's.
+        // In another agency the number is no report's, arrest's or citation's.
         var elsewhere = AuditLogReadModel.CreateAccess(
             Entry(AuditKind.View, nameof(AuditKind.View), nameof(GetJurisdictionAuditLogsQuery)) with
             {
@@ -447,7 +447,8 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
         ActInRole(RoleNames.Super);
         var all = (await Send(new GetSuperAuditLogsQuery(Asked()))).Items.ToDictionary(r => r.Id);
         Assert.All(new[] { before, after, refused, own }, r => Assert.Equal(AuditLogQueryExecutor.SealedRecordType, all[r.Id].RecordType));
-        Assert.Equal((after.Payload, false), (all[elsewhere.Id].Payload, all[elsewhere.Id].RecordRestricted));
+        // Without a type the number is that of the name on the sealed arrest too: the agencies share the index, and nothing but the arrest closes it.
+        Assert.Equal(withType ? (after.Payload, false) : (string.Empty, true), (all[elsewhere.Id].Payload, all[elsewhere.Id].RecordRestricted));
     }
 
     /// <summary>

@@ -594,6 +594,9 @@ public sealed class CourtOrderTextReading(
         // Why some were disposed of (D20) says nothing of whom it was typed about, so it is also only for somebody no restriction keeps from anything.
         ["FieldContactDisposals"] = [Permissions.FieldContactManage],
         ["VehicleInvolvements"] = [Permissions.VehicleRead],
+        // An agency's own words beside an entry the agencies share, learned from a record on the order (PR 10d): as the vehicle's and the place's pages ask.
+        ["PremiseNotes"] = [Permissions.LocationRead],
+        ["VehicleStatusEntries"] = [Permissions.VehicleRead],
         // Evidence: a text of an item is for whoever sees the item too.
         ["EvidenceCustodyEvents"] = [Permissions.EvidenceRead],
         ["EvidenceDispositionDecisions"] = [Permissions.EvidenceRead],
@@ -737,6 +740,11 @@ public sealed class CourtOrderTextReading(
                 .ToListAsync(cancellationToken)).ToHashSet(),
             "CallsForService" => (await db.CallsForService.AsNoTracking().WhereVisibleTo(access, db).Where(c => ids.Contains(c.Id)).Select(c => c.Id)
                 .ToListAsync(cancellationToken)).ToHashSet(),
+            // The indexes are the jurisdiction's. An entry that was deleted since still has the row, and its words are read by whoever reads the index.
+            "Vehicles" => !access.CanReadVehicles ? [] : (await db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(v => ids.Contains(v.Id))
+                .Select(v => v.Id).ToListAsync(cancellationToken)).ToHashSet(),
+            "Locations" => !access.CanReadLocations ? [] : (await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(l => ids.Contains(l.Id))
+                .Select(l => l.Id).ToListAsync(cancellationToken)).ToHashSet(),
             _ => new HashSet<Guid>(),
         };
     }

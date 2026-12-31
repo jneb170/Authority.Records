@@ -24,7 +24,8 @@ internal sealed partial class CourtOrderRemoval
     private static readonly CourtOrderKeyRule[] Holds = [CourtOrderKeyRule.GoesWith, CourtOrderKeyRule.Stops];
 
     /// <summary>The records a text is said to belong to. An evidence item has readers of its own beside the report's.</summary>
-    private static readonly HashSet<string> Belonging = [.. CourtOrderGather.OpenedWhole, "EvidenceItems"];
+    private static readonly HashSet<string> Belonging =
+        [.. CourtOrderGather.OpenedWhole, "EvidenceItems", .. CourtOrderGather.LearnedBesideIndex.Values.Select(of => of.Table)];
 
     private List<(string Table, Guid Id, Guid Line)> _textSeeds = [];
     private List<CourtOrderText>? _texts;
@@ -81,12 +82,14 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// The texts: of the rows that stay and were joined to a removed one, through their children, a report's narratives, the requests
     /// about it and its dispatch calls. A name record and an index entry did not point at the record, and what each learned from it is deleted; the state's
-    /// reports are cut by their own rule.
+    /// reports are cut by their own rule. An agency's row beside an index entry that says what was learned from the record stays, and what was typed on it is read
+    /// (PR 10d); not beside a seal, which closes the row with its report.
     /// </summary>
     private async Task ReadTextsAsync(List<(string Table, Guid Id, Guid Line)> neighbours, CancellationToken cancellationToken)
     {
-        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).Concat(_returnedTo).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
-            { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) }).ToList();
+        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).Concat(_returnedTo).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names"
+            && ((!order.BesideSeal && CourtOrderGather.LearnedBesideIndex.ContainsKey(n.Table)) || CourtOrderStoreCatalog.Find(n.Table) is
+                { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) })).ToList();
         var texts = await GatherTextsAsync(hold: !order.OnlyLook, cancellationToken);
         _saysWhoHolds = await SayingWhoHoldsAsync(db, texts.Select(t => (t.Table, t.Row, t.Column, t.Text)), cancellationToken);
         if (order.Again)
@@ -98,8 +101,10 @@ internal sealed partial class CourtOrderRemoval
         _texts = [.. _requestsDecided, .. _fileDecisions];
         var decided = await ReviewsAsync(cancellationToken);
         var above = await AboveAsync(texts.Select(t => (t.Table, t.Row)), cancellationToken);
+        var learned = await LearnedFromAsync(texts.Select(t => (t.Table, t.Row)), cancellationToken);
         foreach (var text in texts)
         {
+            var records = learned.GetValueOrDefault((text.Table, text.Row)) ?? above[(text.Table, text.Row)];
             var table = _tables[text.Table];
             var reviewed = decided.GetValueOrDefault(CourtOrderTextReview.IdOf(order.OrderId, text.Table, text.Row, text.Column)) is { } review
                            && review.Answers(order.ScopeVersion, text.Digest)
@@ -109,8 +114,8 @@ internal sealed partial class CourtOrderRemoval
                 table.MaxLengths.TryGetValue(text.Column, out var length) ? length : null,
                 CanRedact: !order.BesideSeal && !CannotRedact(text.Table, text.Row, text.Column),
                 CanDeleteRequest: !order.BesideSeal && text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
-                above[(text.Table, text.Row)].Stay.Where(r => Belonging.Contains(r.Table)).ToList(),
-                above[(text.Table, text.Row)].Go.Where(r => Belonging.Contains(r.Table)).ToList(),
+                records.Stay.Where(r => Belonging.Contains(r.Table)).ToList(),
+                records.Go.Where(r => Belonging.Contains(r.Table)).ToList(),
                 reviewed));
         }
     }
@@ -253,6 +258,28 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>What a row belongs to, itself included: the rows that stay, and those the order takes.</summary>
     private sealed record Owners(IReadOnlyCollection<(string Table, Guid Id)> Stay, IReadOnlyCollection<(string Table, Guid Id)> Go);
+
+    /// <summary>
+    /// For each row beside an index entry (<see cref="CourtOrderGather.LearnedBesideIndex"/>): the entry it is of, and the report it was learned from, which the order
+    /// takes or leaves without the person. Whoever may open both has read it on the entry's page.
+    /// </summary>
+    private async Task<Dictionary<(string Table, Guid Id), Owners>> LearnedFromAsync(
+        IEnumerable<(string Table, Guid Id)> rows, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<(string Table, Guid Id), Owners>();
+        foreach (var group in rows.Distinct().Where(r => CourtOrderGather.LearnedBesideIndex.ContainsKey(r.Table)).GroupBy(r => r.Table, r => r.Id))
+        {
+            var (column, entry) = CourtOrderGather.LearnedBesideIndex[group.Key];
+            foreach (var row in await _tables.SelectAsync(_tables[group.Key], _tables[group.Key].KeyColumns[0], group.ToList(),
+                         [column, nameof(VehicleStatusEntry.SourceOwnerType), nameof(VehicleStatusEntry.SourceOwnerId)], cancellationToken))
+            {
+                (string Table, Guid Id)[] of = row[^2] is string type && FindTableOf(type) is { } table ? [(table, CourtOrderTables.ToGuid(row[^1]))] : [];
+                found[(group.Key, CourtOrderTables.ToGuid(row[0]))] = new Owners(
+                    [(entry, CourtOrderTables.ToGuid(row[^3])), .. of.Where(r => !_taken.Has(r.Table, r.Id))], of.Where(r => _taken.Has(r.Table, r.Id)).ToList());
+            }
+        }
+        return found;
+    }
 
     /// <summary>For each row, what it belongs to, up to the records a reader opens as one.</summary>
     private async Task<Dictionary<(string Table, Guid Id), Owners>> AboveAsync(

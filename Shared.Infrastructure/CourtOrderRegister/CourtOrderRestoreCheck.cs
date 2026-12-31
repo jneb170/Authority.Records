@@ -257,7 +257,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 continue;
             stillBack.Add(order.Key);
             if (apply && CanRepeat(order)) // otherwise it is a person's to carry out again
-                await LeaveToTheSystemAsync(order.ToList(), closed[order.Key].ToHashSet(), cancellationToken);
+                await LeaveToTheSystemAsync(order.ToList(), closed[order.Key].ToHashSet(), SealedWhen(seals, order.Min(e => e.Entry!.WrittenAtUtc)), cancellationToken);
             unresolved += left.DistinctBy(e => e.Entry!.LineId).Count();
             held += (await HideAsync(left, isBack: true)).Hidden;
         }
@@ -274,7 +274,7 @@ public sealed partial class CourtOrderRestoreCheck(
         // An order to destroy that keeps a record closed is not one of them: its entries in the seal's form are held by themselves.
         var sealing = seals.Where(e => !IsOfRetainedLine(e)).Select(e => e.Entry!.OrderId)
             .Concat(journal.Where(e => e.IsOfSeal && !IsOfRetainedLine(e)).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
-        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
+        var (set, notSet, failed) = await SetMarksAsync(marks, toHide, seals, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
         var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, wentAt, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         (set, unresolved) = (set + setSeals, unresolved + notSealed);
@@ -659,7 +659,9 @@ public sealed partial class CourtOrderRestoreCheck(
     /// tries again.
     /// </summary>
     /// <param name="closed">The lines of the order whose record the journal says was sealed with it.</param>
-    private async Task LeaveToTheSystemAsync(IReadOnlyList<CourtOrderJournaled> entries, IReadOnlySet<Guid> closed, CancellationToken cancellationToken)
+    /// <param name="wereSealed">The records that were sealed when it was carried out (<see cref="SealedWhen"/>).</param>
+    private async Task LeaveToTheSystemAsync(
+        IReadOnlyList<CourtOrderJournaled> entries, IReadOnlySet<Guid> closed, IReadOnlySet<Guid> wereSealed, CancellationToken cancellationToken)
     {
         var of = entries[0].Entry!;
         try
@@ -667,7 +669,7 @@ public sealed partial class CourtOrderRestoreCheck(
             await using var scope = scopes.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(of.JurisdictionId);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var order = await CourtOrderRepeat.FindAsync(db, RecordAccess.AllOf(of.AgencyId), of.OrderId, DispositionsOf(entries), closed,
+            var order = await CourtOrderRepeat.FindAsync(db, RecordAccess.AllOf(of.AgencyId), of.OrderId, DispositionsOf(entries), closed, wereSealed,
                 scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(of.AgencyId), cancellationToken);
             if (order is not null && await order.AwaitAsync(db, DateTime.UtcNow, cancellationToken))
                 await db.SaveChangesAsync(cancellationToken);
@@ -794,7 +796,7 @@ public sealed partial class CourtOrderRestoreCheck(
         await using var removal = new CourtOrderRemoval(
             db, await db.Database.BeginTransactionAsync(cancellationToken), of, scopes, store, afterCommit, tombstones, logger);
 
-        var order = await CourtOrderRepeat.FindAsync(db, access, of.OrderId, all.ToDictionary(l => l.Id, l => l.Disposition), closed,
+        var order = await CourtOrderRepeat.FindAsync(db, access, of.OrderId, all.ToDictionary(l => l.Id, l => l.Disposition), closed, of.WereSealed,
             scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(of.AgencyId), cancellationToken);
         var plan = await removal.PlanAsync(
             await CourtOrderRepeat.PersonNamesAsync(

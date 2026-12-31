@@ -348,8 +348,11 @@ public sealed class CourtOrderAfterCommit(
         var again = _removedAgain.GetValueOrDefault(orderId);
         // Only what this records database says was carried out, or was removed from it again: in one restored to before the order, the
         // records are there again.
-        var lines = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
-            .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken);
+        var written = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
+            .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => new { EntryId = l.JournalEntryId!.Value, l.RecordId, l.WasSealed })
+            .ToListAsync(cancellationToken);
+        var lines = written.Select(l => l.EntryId).ToHashSet();
+        var ofSealed = written.Where(l => l.WasSealed).Select(l => l.RecordId).ToHashSet();
         entries.RemoveAll(e => !lines.Contains(e.Id) && again.Lines?.Contains(e.LineId) != true);
         if (entries.Count == 0)
             return;
@@ -396,7 +399,7 @@ public sealed class CourtOrderAfterCommit(
             foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Empties, CourtOrderKeyRule.RefersTo, CourtOrderKeyRule.Stops))
             {
                 var table = tables[store.Table];
-                var found = (await tables.SelectAsync(table, table.Column(key.Column), rows.Ids(of), [], cancellationToken))
+                var found = (await tables.SelectAsync(table, table.Column(key.Column), rows.Ids(of), [table.Column(key.Column)], cancellationToken))
                     .Where(r => !rows.Has(store.Table, CourtOrderTables.KeyOf(table, r)) && !theirs.Has(store.Table, CourtOrderTables.KeyOf(table, r))).ToList();
                 if (found.Count > 0 && table.HasOwnId && CourtOrderGather.LogsOfTheirAgency.Contains(store.Table))
                 {
@@ -409,7 +412,8 @@ public sealed class CourtOrderAfterCommit(
                 foreach (var row in found)
                 {
                     if (key.Rule == CourtOrderKeyRule.Empties)
-                        swept += await tables.UpdateAsync(table, CourtOrderTables.ToGuid(row[0]), table.Emptying(key), cancellationToken);
+                        swept += await tables.UpdateAsync(table, CourtOrderTables.ToGuid(row[0]),
+                            table.Emptying(key).Concat(ofSealed.Contains(CourtOrderTables.ToGuid(row[^1])) ? table.StayingClosed() : []).ToDictionary(), cancellationToken);
                     else
                         unresolved++;
                 }
