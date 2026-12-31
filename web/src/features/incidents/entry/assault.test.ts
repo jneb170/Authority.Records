@@ -189,6 +189,12 @@ describe('how the victim knows them', () => {
     const back = { ...a, known: { ...a.known, [pairKey('v1', 's1')]: '' }, injuries: { ...a.injuries, v1: [] } };
     const over = joinedAssault(back, [{ ref: 'v1', joined: ['v2'] }]);
     expect([over.known[pairKey('v1', 's1')], over.injuries.v1]).toEqual(['SE', ['M']]);
+    // Each answer moves once: what is taken off the entry it went into stays off at the next save.
+    const people = [{ ref: 'v1', joined: ['v2'] }];
+    const once = joinedAssault(a, people);
+    const off = { ...once, known: { ...once.known, [pairKey('v1', 's1')]: '' }, injuries: { ...once.injuries, v1: [] } };
+    const again = joinedAssault(off, people);
+    expect([again.known[pairKey('v1', 's1')], again.injuries.v1]).toEqual(['', []]);
   });
 });
 

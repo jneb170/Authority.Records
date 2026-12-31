@@ -160,11 +160,13 @@ const withAnswersOf = (own: TypedVictim, other: TypedVictim): TypedVictim => ({
 
 /**
  * The section with an entry that went into another one, as the same record on file: what was said of it is said of that one.
- * Somebody is off the list only where every entry of theirs was taken off it, so unticking a duplicate takes nobody off.
+ * `listed` is who stood on the list before the two were joined. Somebody stays off it where an entry of theirs was taken off
+ * and none was on it: unticking one of two listed entries takes nobody off, and one that never stood there lists nobody.
  */
 export function joinedSection(
   held: HeldSection,
   people: readonly { ref: string; joined?: readonly string[] | undefined }[],
+  listed: readonly string[],
 ): HeldSection {
   const folds = people.flatMap((p) => {
     const joined = (p.joined ?? []).filter((ref) => !held.folded.includes(ref));
@@ -185,7 +187,12 @@ export function joinedSection(
     listed: [...new Set(held.listed.map(now))],
     takenOff: [
       ...held.takenOff.filter((ref) => !folding.has(ref)),
-      ...folds.filter((f) => [f.into, ...f.joined].every((ref) => held.takenOff.includes(ref))).map((f) => f.into),
+      ...folds
+        .filter((f) => {
+          const entries = [f.into, ...f.joined];
+          return entries.some((ref) => held.takenOff.includes(ref)) && !entries.some((ref) => listed.includes(ref));
+        })
+        .map((f) => f.into),
     ],
     folded: [...held.folded, ...into.keys()],
   };

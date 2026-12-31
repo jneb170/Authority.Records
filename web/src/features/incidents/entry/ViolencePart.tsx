@@ -79,9 +79,9 @@ export function useViolenceSection({
     names: new Map(people.map((p) => [p.ref, p.label])),
     /** The part of the save, of the people as a duplicate question's answers left them. */
     partOf: (all: readonly StagedPerson[]): ViolencePart | undefined =>
-      violencePart(asks, joinedSection(held, all), listable(all, roles)),
+      violencePart(asks, joinedSection(held, all, typed.listed), listable(all, roles)),
     /** The entries that went into another one, as the same record on file. */
-    join: (all: readonly StagedPerson[]) => setHeld((h) => joinedSection(h, all)),
+    join: (all: readonly StagedPerson[]) => setHeld((h) => joinedSection(h, all, typed.listed)),
     /** What the answers given still lack, said on their fields: the id of the first of them, or undefined. */
     check: () => {
       setRefused([]);

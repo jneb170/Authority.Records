@@ -94,9 +94,9 @@ describe('who the section can list', () => {
     const held = answered('Yes', { takenOff: ['p3'], listed: ['p2'] });
     const typed = withVictim(held, 'p3', { injury: 'Visible' });
     const people = [{ ref: 'p1', joined: ['p3'] }, { ref: 'p2' }];
-    const joined = joinedSection({ ...held, ...typed }, people);
+    const joined = joinedSection({ ...held, ...typed }, people, ['p2']);
     expect([joined.listed, joined.victims.p1?.injury]).toEqual([['p2'], 'Visible']);
-    expect(joinedSection(held, [{ ref: 'p1' }])).toBe(held);
+    expect(joinedSection(held, [{ ref: 'p1' }], [])).toBe(held);
   });
 
   it('joins a duplicate’s answers question by question, and keeps the entry’s own where both have one', () => {
@@ -110,7 +110,7 @@ describe('who the section can list', () => {
       breathingImpeded: 'yes',
       lethality: 'High',
     });
-    const joined = joinedSection({ ...answered('Yes'), ...both }, [{ ref: 'p1', joined: ['p3'] }]);
+    const joined = joinedSection({ ...answered('Yes'), ...both }, [{ ref: 'p1', joined: ['p3'] }], []);
     expect(joined.victims.p1).toEqual({
       notice: 'yes',
       noticeGivenAt: time,
@@ -123,17 +123,19 @@ describe('who the section can list', () => {
     });
   });
 
-  it('takes nobody off the list for a duplicate that was unticked, and keeps off whom every entry took off', () => {
+  it('takes nobody off the list for a duplicate that was unticked, and keeps off whom no entry had on it', () => {
     const people = [{ ref: 'p1', joined: ['p3'] }];
-    const onList = (takenOff: string[]) =>
-      sectionNow(joinedSection(answered('Yes', { takenOff }), people), [ana]).listed;
-    expect(onList(['p3'])).toEqual(['p1']);
-    expect(onList(['p1'])).toEqual(['p1']);
-    expect(onList(['p1', 'p3'])).toEqual([]);
+    const onList = (takenOff: string[], before: string[]) =>
+      sectionNow(joinedSection(answered('Yes', { takenOff }), people, before), [ana]).listed;
+    expect(onList(['p3'], ['p1'])).toEqual(['p1']);
+    expect(onList(['p1'], ['p3'])).toEqual(['p1']);
+    expect(onList(['p1', 'p3'], [])).toEqual([]);
+    // The duplicate never stood there (a witness, say), so it does not put them back.
+    expect(onList(['p1'], [])).toEqual([]);
     // Once: what the officer unticks afterwards stands when the save works the fold out again.
-    const joined = joinedSection(answered('Yes'), people);
+    const joined = joinedSection(answered('Yes'), people, ['p1', 'p3']);
     const off = change(joined, [ana], (t) => withListed(sectionRecord(asks, [ana]), t, 'p1', false));
-    expect(sectionNow(joinedSection(off, people), [ana]).listed).toEqual([]);
+    expect(sectionNow(joinedSection(off, people, []), [ana]).listed).toEqual([]);
   });
 
   it('lists every victim on a yes, also one ticked for a notice and unticked under a no', () => {

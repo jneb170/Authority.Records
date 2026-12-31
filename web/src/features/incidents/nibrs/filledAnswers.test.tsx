@@ -152,6 +152,22 @@ it('marks each answer that was filled in, in words of their own, and no other', 
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it('marks the weapon, the injury and the relationship an assault had filled in', async () => {
+  const assault = filledIn({ answers: [...rows('o1', '13'), ...rows('v1', '33', '35')] });
+  view = {
+    ...assault,
+    offenses: assault.offenses.map((o) => ({ ...o, details: { ...o.details, weapons: [{ code: '40', automatic: false }] } })),
+    victims: assault.victims.map((v) => ({
+      ...v,
+      details: { ...v.details, injuries: ['M'], relationships: [{ offenderSequenceNumber: 0, code: 'SE' }] },
+    })),
+  };
+  show();
+  await screen.findByText(note);
+  for (const term of ['Weapon or force', 'Injury', 'Relationship'])
+    expect(fact(term)).toHaveTextContent(/filled in, check it$/);
+});
+
 it('stays open, with nothing to close it, on a draft nobody has checked, for whoever may change it', async () => {
   show();
   await screen.findByText(note);

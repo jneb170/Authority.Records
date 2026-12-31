@@ -1097,6 +1097,7 @@ function OffensesBlock({
                       : (d.weapons ?? [])
                           .map((w) => meaningOf(codes.weaponForce, w.code) + (w.automatic ? ' (automatic)' : ''))
                           .join(', ')}
+                    {mark('13', o.id)}
                   </Fact>
                   <Fact term="Offender suspected of using">
                     {(d.offenderSuspectedOfUsing ?? [])
@@ -1238,6 +1239,7 @@ function VictimsBlock({
                   {person && (
                     <Fact term="Injury">
                       {(d.injuries ?? []).map((c) => meaningOf(codes.injury, c)).join(', ') || '—'}
+                      {mark('33', v.id)}
                     </Fact>
                   )}
                   {person && (
@@ -1248,6 +1250,7 @@ function VictimsBlock({
                             `Offender ${offenderLabel(r.offenderSequenceNumber)}: ${meaningOf(codes.relationship, r.code)}`,
                         )
                         .join('; ') || '—'}
+                      {mark('35', v.id)}
                     </Fact>
                   )}
                   {(d.circumstances ?? []).length > 0 && (

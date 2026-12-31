@@ -182,7 +182,8 @@ export function joinedAssault(
     all: Readonly<Record<string, T>>,
     keyOf: (key: string) => string,
   ) => {
-    const next: Record<string, T> = { ...all };
+    // Moved, not copied: a later save must not bring back what the officer has taken off since.
+    const next: Record<string, T> = Object.fromEntries(Object.entries(all).filter(([key]) => keyOf(key) === key));
     for (const [key, value] of Object.entries(all)) if (!next[keyOf(key)]?.length) next[keyOf(key)] = value;
     return next;
   };
