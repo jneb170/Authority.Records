@@ -69,8 +69,9 @@ public sealed partial class EntryFillTableTests
         // The two of a theft from a car are the other page's; its victim's row names them.
         Assert.Equal(theft.Except(rows["victim-offenses"].Values), rows["victim-theft"].Values);
 
-        // "asksCargoTheft" in fills.ts: of the thefts, 23D, 23F and 23H ask about cargo theft.
-        Assert.Equal(theft.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
+        // "asksCargoTheft" in fills.ts: of the offenses of these pages, a burglary and 23D, 23F and 23H ask about cargo theft.
+        string[] filed = ["220", "290", .. theft, .. EntryPatterns.Get(EntryPatterns.Assault).OffenseCodes];
+        Assert.Equal(filed.Where(NibrsCodes.CargoTheftOffenses.Contains), ListOf("cargoTheftOffenses"));
 
         // Each uses property, so "nothing taken" may be answered None on any.
         Assert.All(theft, code => Assert.True(NibrsOffenseFields.UsesProperty(code)));
@@ -126,6 +127,49 @@ public sealed partial class EntryFillTableTests
         Assert.Equal(pattern.OffenseCodes.Where(NibrsOffenseFields.UsesWeapons), ListOf("weaponAndInjuryOffenses", "assault.ts"));
         Assert.Equal(pattern.OffenseCodes.Where(code => NibrsOffenseFields.UsesInjury([code])), ListOf("weaponAndInjuryOffenses", "assault.ts"));
         Assert.Equal(["13A"], pattern.OffenseCodes.Where(code => NibrsOffenseFields.Circumstances([code]).Count > 0));
+    }
+
+    /// <summary>
+    /// A burglary and vandalism (roadmap 4.13, entry by type, PR 12a): one offense each, a burglary with how they got in and, at a
+    /// hotel or rented storage, how many rooms or units, and "nothing taken" beside an attempt and a completed one alike.
+    /// </summary>
+    [Fact]
+    public void A_burglary_and_vandalism_are_the_offense_the_server_has_for_them()
+    {
+        var rows = Rows().ToDictionary(r => r.Id);
+        foreach (var (pattern, type, victim) in new[]
+        {
+            (EntryPatterns.Burglary, "burglary-type", "victim-burglary"), (EntryPatterns.Vandalism, "vandalism-type", "victim-vandalism"),
+        })
+        {
+            Assert.Equal(EntryPatterns.Get(pattern).OffenseCodes, rows[type].Values);
+            Assert.Equal(EntryPatterns.Get(pattern).OffenseCodes, rows[victim].Values);
+        }
+
+        // How they got in is a burglary's alone, and both of its answers are on the page, under the words the page has for them.
+        Assert.True(NibrsOffenseFields.UsesMethodOfEntry("220"));
+        Assert.False(NibrsOffenseFields.UsesMethodOfEntry("290"));
+        Assert.Equal(NibrsCodes.MethodOfEntry.Codes.Select(c => c.Code), rows["entry-method"].Values);
+        var entry = Regex.Match(Source("burglary.ts"), @"entryCodes = \{ force: '(?<force>\w)', noForce: '(?<none>\w)' \}");
+        Assert.Equal("Force", NibrsCodes.MethodOfEntry.Codes.Single(c => c.Code == entry.Groups["force"].Value).Meaning);
+        Assert.Equal("No Force", NibrsCodes.MethodOfEntry.Codes.Single(c => c.Code == entry.Groups["none"].Value).Meaning);
+        Assert.Equal(NibrsOffenseFields.PremisesEnteredLocationTypes("220").Order(), ListOf("premisesCounted", "burglary.ts").Order());
+
+        // The kinds of building: an office, a hotel, rented storage.
+        var places = NibrsCodes.LocationType.Codes.ToDictionary(c => c.Code, c => c.Meaning);
+        Assert.Equal(["05", "14", "19"], rows["place-building"].Values);
+        Assert.Equal(rows["place-building"].Values, ListOf("buildingTypes"));
+        Assert.Contains("Office", places["05"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Hotel", places["14"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Storage", places["19"], StringComparison.OrdinalIgnoreCase);
+
+        // "None" beside a burglary they got into (error 081), and never on vandalism, which was done only where something was damaged.
+        Assert.Contains(NibrsOffenseFields.PropertyLossAnswers("220", "C"), c => c.Code == NibrsCodes.LossNone);
+        Assert.Empty(NibrsOffenseFields.PropertyLossAnswers("290", "C"));
+
+        // Error 390: a building cannot be taken in a burglary and a vehicle can; the table has no row for vandalism.
+        Assert.Equal(NibrsIncidentCheck.IllogicalDescriptions["220"].Order(), ListOf("structures").Order());
+        Assert.False(NibrsIncidentCheck.IllogicalDescriptions.ContainsKey("290"));
     }
 
     /// <summary>The page's plain words beside the state's own, so a code that means something else than the page says is seen here.</summary>

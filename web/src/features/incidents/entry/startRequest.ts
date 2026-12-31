@@ -116,10 +116,10 @@ export interface EntryPage {
 
 /** What a crime pattern's page adds to the one save. */
 export interface CrimePart {
-  /** The items taken, each put on the report in the role whose loss is Stolen. */
+  /** The items taken or damaged, each put on the report in the role of that loss. */
   items: readonly StagedItem[];
-  /** The agency's role for a stolen item (`PropertyInvolvementRole`, the one whose value is loss type 7). */
-  stolenRoleId: string | undefined;
+  /** The agency's role for them (`PropertyInvolvementRole`): the one whose value is loss type 7, stolen, or 4, damaged. */
+  lossRoleId: string | undefined;
   /** And its role for a recovered one (loss type 5), which an item already got back is put on in as well. */
   recoveredRoleId?: string | undefined;
   state: StateAnswers;
@@ -153,7 +153,7 @@ export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, str
 }
 
 /**
- * An item as the save takes it, on the report as stolen with its value, and as recovered too where it was got back: the state
+ * An item as the save takes it, on the report as stolen or as damaged with its value, and as recovered too where it was got back: the state
  * report counts the two apart, and takes the second with its date (data element 17). A new one goes by its kind, make, model and
  * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
  * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
@@ -161,12 +161,12 @@ export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, str
  */
 const itemRequest = (
   item: StagedItem,
-  stolenRoleId: string,
+  lossRoleId: string,
   recoveredRoleId: string | undefined,
 ): components['schemas']['StartReportItemRequest'] => {
   const facts = { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null };
   const roles = [
-    { roleId: stolenRoleId, facts },
+    { roleId: lossRoleId, facts },
     ...(item.recoveredOn && recoveredRoleId ? [{ roleId: recoveredRoleId, involvedOn: item.recoveredOn, facts }] : []),
   ];
   if (item.propertyItemId) return { ref: item.ref, propertyItemId: item.propertyItemId, roles, differentFromRefs: [] };
@@ -224,7 +224,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const added = page.charges.map((c) => c.id).filter((id) => id !== typeCharge?.id);
   const narrative = narrativeToSave(page);
   const crime = page.crime;
-  const stolenRoleId = crime?.stolenRoleId;
+  const lossRoleId = crime?.lossRoleId;
   return {
     startKey: page.startKey,
     entryTypeId: page.withoutType ? null : page.type.id,
@@ -269,7 +269,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     notTheSameReportAs: [...page.notTheSameReportAs],
     // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
     ...(crime && {
-      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId, crime.recoveredRoleId)) : [],
+      property: lossRoleId ? crime.items.map((i) => itemRequest(i, lossRoleId, crime.recoveredRoleId)) : [],
       offenses: crime.state.offenses,
       victims: crime.state.victims,
       offenders: crime.state.offenders,
@@ -688,6 +688,8 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
     ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
     ['weapon or force', ofOffenses((o) => o.details.weapons?.map((w) => w.code), '13')],
+    ['how they got in', ofOffenses((o) => o.details.methodOfEntry, '11')],
+    ['rooms or units entered', ofOffenses((o) => o.details.premisesEntered)],
     ['property', ofOffenses((o) => o.propertyLoss)],
     [
       'victims',

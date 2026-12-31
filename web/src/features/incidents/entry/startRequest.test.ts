@@ -549,7 +549,7 @@ describe('a crime pattern’s part of the save', () => {
     victimRefs: ['a'],
     suspectRefs: [],
   });
-  const crime = { items: [laptop], stolenRoleId: 'role-stolen', state };
+  const crime = { items: [laptop], lossRoleId: 'role-stolen', state };
 
   it('sends none of its keys from a page without one, so that page’s body is as it was', () => {
     const body = toStartRequest(page(), zone, modes);
@@ -744,7 +744,7 @@ describe('a crime pattern’s part of the save', () => {
       const all = { ...answers, ...with_ };
       return {
         items: all.anythingTaken === 'yes' ? all.items : [],
-        stolenRoleId: 'role-stolen',
+        lossRoleId: 'role-stolen',
         state: crimeState('VehicleBurglary', all, { ...context, ...ctx }),
       };
     };
@@ -870,7 +870,7 @@ describe('an assault', () => {
   };
   const crimeOf = (with_: Partial<CrimeAnswers> = {}, victim = 'a') => ({
     items: [],
-    stolenRoleId: 'role-stolen',
+    lossRoleId: 'role-stolen',
     state: crimeState(
       'Assault',
       { ...answers, ...with_ },

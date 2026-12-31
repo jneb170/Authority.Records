@@ -64,6 +64,28 @@ describe('answersToFollow', () => {
       expect(answersToFollow(draft({ property }), nowhere)).toEqual([]);
   });
 
+  it('does so on a burglary, a vehicle taken in it among its items', () => {
+    const burglary = (over: object) => draft({ offenses: [offense('o1', '220', {}, '1')], victims: [], ...over });
+    const now = [
+      { answer: '7', entryId: 'o1', value: 'C' },
+      { answer: '14', entryId: 'o1', value: null },
+    ];
+    for (const code of ['07', '37'])
+      expect(answersToFollow(burglary({ property: stolen(code) }), nowhere)).toEqual(now);
+    // Beside a vehicle theft the vehicle is that offense's.
+    const offenses = [offense('o1', '220', {}, '1'), offense('o2', '240')];
+    expect(answersToFollow(burglary({ offenses, property: stolen('37') }), nowhere)).toEqual([]);
+    expect(answersToFollow(burglary({ offenses, property: stolen('37', '07') }), nowhere)).toEqual(now);
+    // Beside a theft or a robbery an item is that offense's: an attempt to get in stays one.
+    const besideRobbery = [offense('o1', '220', {}, '1'), offense('o2', '120')];
+    for (const code of ['07', '03', '37'])
+      expect(answersToFollow(burglary({ offenses: besideRobbery, property: stolen(code) }), nowhere)).toEqual([]);
+    const besideTheft = [offense('o1', '220', {}, '1'), offense('o2', '23H')];
+    expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('07') }), nowhere)).toEqual([]);
+    // A theft cannot hold a vehicle, so that one was taken in the burglary.
+    expect(answersToFollow(burglary({ offenses: besideTheft, property: stolen('03') }), nowhere)).toEqual(now);
+  });
+
   it('leaves another offense of the report as the officer entered it', () => {
     const nibrs = draft({
       offenses: [offense('o1', '290', {}, '1')],

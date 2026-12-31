@@ -129,7 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
-        '**Vehicle burglary**, **Theft** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft” and “Report an assault”.',
+        '**Vehicle burglary**, **Theft**, **Burglary**, **Vandalism** and **Assault or family violence** have pages of their own too: see “Report something taken from a car”, “Report a theft”, “Report a burglary”, “Report vandalism” and “Report an assault”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -189,6 +189,51 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'report-a-burglary',
+      title: 'Report a burglary',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'burglary break-in broken into house home garage shed shop hotel storage forced entry stolen',
+      intro:
+        'One page holds the whole report. It fills in most of the state report from what you enter, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Burglary**.',
+        'Answer **Did they get in?** Then answer how they got in or, if they did not, whether they used force. A door kicked in or a lock picked is force.',
+        'Enter **Last seen fine** and **Found**, choose the **Location**, and answer **Kind of place**. At a hotel or rented storage, enter how many rooms or units.',
+        'Under **Who**, add who lives there or the business, and who reported it. Answer **Do we know who did it?**',
+        'Answer **Was anything taken?** With Yes, add each item. A car or truck that was taken is one of the items.',
+        'Check **For the state report**. Choose **Change** beside an answer that is wrong, and answer the question about bias.',
+        'Add what you saw and did to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'A theft inside the burglary is part of it. You do not add a second offense for the state report.',
+        'After the first save, add a stolen vehicle’s own record, a suspect’s vehicle, photos and evidence on the report.',
+        'Something taken from a car is not a burglary for the state report: see “Report something taken from a car”.',
+      ],
+    },
+    {
+      id: 'report-vandalism',
+      title: 'Report vandalism',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'vandalism criminal mischief damage broken window graffiti keyed scratched mailbox',
+      intro:
+        'One page holds the whole report. It fills in most of the state report from what you enter, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Vandalism**.',
+        'Enter when it happened or was last seen fine, and choose the **Location**. Answer **Kind of place**.',
+        'Under **Who**, add whose property it is, a person or a business, and who reported it. Answer **Do we know who did it?**',
+        'Under **What was damaged**, choose the **Kind of thing**, enter what it will cost to repair or replace, and choose **Add the item**.',
+        'Check **For the state report**, and answer the question about bias.',
+        'Add what you saw and did to the narrative. Then choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'After the first save, add photographs, a suspect’s vehicle and the damaged car’s own record on the report.',
+      ],
+    },
+    {
       id: 'report-an-assault',
       title: 'Report an assault',
       topic: 'reports',
@@ -210,7 +255,7 @@ export const officerGuide: Guide = {
       notes: [
         'An officer assaulted on duty: add them as the victim. Then choose their kind of victim in the NIBRS part after the first save.',
         'Photographs, an arrest and the victim’s choice of a pseudonym are added after the first save.',
-        'On a theft or a vehicle burglary, **Family violence** is under **Not on this report**.',
+        'On a theft, a burglary, a vehicle burglary or vandalism, **Family violence** is under **Not on this report**.',
       ],
     },
     {
@@ -264,7 +309,7 @@ export const officerGuide: Guide = {
         'Choose **Save the family violence section**. It is saved by itself.',
       ],
       notes: [
-        'On the page of a new assault, theft or vehicle burglary you can answer it before the first save. It is saved with the report.',
+        'On the page of a new assault, theft, burglary, vehicle burglary or vandalism report you can answer it before the first save. It is saved with the report.',
         'A Texas agency asks for this section before you can submit a report that shows signs of family violence, unless it has changed that setting.',
         'The section then lists what is still owed, such as a notice or photographs.',
       ],

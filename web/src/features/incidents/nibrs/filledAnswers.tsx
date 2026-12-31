@@ -58,6 +58,7 @@ export function filledWords(nibrs: IncidentNibrs, lists: NibrsCodeLists): string
         (o.details.weapons ?? [])
           .map(({ code }) => (code === '99' ? 'no weapon or force' : lower(meaningOf(lists.weaponForce, code))))
           .join(' and '),
+      has('11', o.id) && `method of entry: ${lower(meaningOf(lists.methodOfEntry, o.details.methodOfEntry))}`,
     ]),
     ...nibrs.victims.flatMap((v) => {
       // Each half only while it is listed itself: the other is then the officer's own answer.

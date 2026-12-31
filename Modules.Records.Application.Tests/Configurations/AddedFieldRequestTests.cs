@@ -145,6 +145,9 @@ public sealed partial class AddedFieldRequestTests
         "What did they do?", "Was a weapon or force used?", "Something else, from the state’s full list", "Not saved",
         // The theft page's, and a business typed in under Who.
         "What kind of theft?", "Was any force or threat used, or did the victim resist?", "Name of the business",
+        // The burglary page's, and what one damaged thing is called on the vandalism page.
+        "What was damaged", "Kind of thing", "Cost to repair or replace, in dollars",
+        "Did they get in?", "How did they get in?", "Did they use force?",
         // "Change type" on a draft: the type to change to, and what the change does.
         "Type of report", "Comes off", "Goes on", "Stays", "Your answers",
         // What the submission check says is missing.

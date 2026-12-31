@@ -8,7 +8,16 @@ import type { ReportProperty } from '../../property/api';
 import type { Incident } from '../api';
 import type { IncidentNibrs } from '../nibrs/api';
 import type { ReportPerson } from '../people';
-import { canBeTaken, codes, isPatternOffense, type Crime, type WhoDidIt } from './fills';
+import { entryCodes } from './burglary';
+import {
+  codes,
+  crimeOffenses,
+  isPatternOffense,
+  itemGoesWith,
+  noCrimeAnswers,
+  type Crime,
+  type WhoDidIt,
+} from './fills';
 import { crimeSentences, sentencesText, writtenPlace, writtenTime, type SentencePerson } from './sentences';
 import { writtenName } from './startRequest';
 
@@ -20,8 +29,9 @@ export interface SavedDraft {
   place: Location | undefined;
 }
 
-/** The value of the property role Stolen, as the state counts it (type of loss 7). */
+/** The values of the property roles Stolen and Damaged, as the state counts them (types of loss 7 and 4). */
 const stolenRole = '7';
+const damagedRole = '4';
 
 /**
  * A person as a sentence names them: by the pseudonym on file for them, whoever reads, since a narrative leaves the agency;
@@ -49,9 +59,15 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
   const { incident, nibrs, place } = draft;
   const inRole = (value: string) => draft.persons.filter((p) => p.roleValue === value);
   const time = (utc: string | null | undefined) => (utc ? writtenTime(toLocalInput(utcInstant(utc), zone), clock) : '');
-  const items = draft.property.filter((i) => i.roleValue === stolenRole && canBeTaken(i.propertyDescriptionCode));
+  const role = crime === 'Vandalism' ? damagedRole : stolenRole;
+  // The kinds of item the pattern's one offense takes; of a theft, whatever its kind, those of any theft.
+  const takes = crime === 'Vandalism' || crime === 'Burglary' ? crimeOffenses(crime, noCrimeAnswers, {}) : [];
+  const items = draft.property.filter((i) => i.roleValue === role && itemGoesWith(i.propertyDescriptionCode, takes));
   const thefts = nibrs.offenses.filter((o) => isPatternOffense(o.offenseCode, crime));
   const nothingTaken = thefts.length > 0 && thefts.every((o) => o.propertyLoss === codes.lossNone);
+  const [burglary] = crime === 'Burglary' ? thefts : [];
+  const outcome = burglary?.details.attemptedCompleted;
+  const method = burglary?.details.methodOfEntry;
   const suspects = inRole('Suspect').map(savedPerson);
   const unknown = nibrs.offenders.some((o) => o.isUnknown);
   // Nobody seen and a suspect on the report say two things: nothing is said of it.
@@ -77,12 +93,15 @@ export function savedSentences(crime: Crime, draft: SavedDraft, zone: string, cl
       // Field by field: a serial number is on the report and never in a sentence (E18, rule 5).
       items: items.map((i) => ({
         kind: i.propertyDescriptionLabel,
+        code: i.propertyDescriptionCode,
         make: i.itemWithheld ? '' : (i.make ?? ''),
         model: i.itemWithheld ? '' : (i.model ?? ''),
         color: i.itemWithheld ? '' : (i.color ?? ''),
         value: i.isValueUnknown || i.value === null ? '' : String(i.value),
       })),
       whoDidIt,
+      gotIn: outcome === codes.completed ? 'yes' : outcome === codes.attempted ? 'no' : '',
+      methodOfEntry: method === entryCodes.force || method === entryCodes.noForce ? method : '',
     }),
   );
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   assaultSentences,
+  burglarySentences,
   itemWords,
   theftSentences,
   totalLoss,
+  vandalismSentences,
   vehicleBurglarySentences,
   writtenPlace,
   writtenTime,
@@ -248,5 +250,57 @@ describe('the sentences of an assault', () => {
     expect(second({ suspects: two })).toBe('Ana Rivera was named as the victim, and suspects were named.');
     expect(second({ victims: two, suspects: two })).toBe('Victims and suspects were named.');
     expect(second({ victims: withheld, suspects: withheld })).toBe('A victim and a suspect were named.');
+  });
+});
+
+describe('the sentences of a burglary', () => {
+  const when = 'between 12/23/2026 at 22:00 and 12/24/2026 at 07:30';
+  it('say that the place was entered, how, and what was taken', () => {
+    const truck = { kind: 'Trucks', code: '37', make: 'Ford', model: '', color: 'red', value: '9000' };
+    expect(
+      burglarySentences(entries({ gotIn: 'yes', methodOfEntry: 'F', items: [laptop, truck], whoDidIt: 'nobody' })),
+    ).toEqual([
+      `Ana Rivera reported that 100 Main St, Plano was entered ${when}.`,
+      'Entry was forced.',
+      'A black Dell Latitude (computer hardware/software) and a red Ford (truck) were reported taken.',
+      'No suspect was seen.',
+    ]);
+  });
+  it('say what was answered and no more', () => {
+    const said = burglarySentences(entries({ gotIn: 'yes', anythingTaken: 'no', reportedBy: undefined }));
+    expect(said).toEqual([`100 Main St, Plano was reported entered ${when}.`, 'Nothing was reported taken.']);
+    expect(burglarySentences(entries({ gotIn: 'yes', methodOfEntry: 'N', items: [] }))).toEqual([
+      `Ana Rivera reported that 100 Main St, Plano was entered ${when}.`,
+      'Entry was not forced.',
+    ]);
+    expect(burglarySentences(entries({ gotIn: '', whoDidIt: 'nobody' }))).toEqual(['No suspect was seen.']);
+  });
+  it('say of an attempt that someone tried, and nothing of the force or of what was taken', () => {
+    const tried = { gotIn: 'no', methodOfEntry: 'F' } as const;
+    expect(burglarySentences(entries(tried))).toEqual([
+      `Ana Rivera reported that someone tried to enter 100 Main St, Plano ${when}.`,
+    ]);
+    expect(
+      burglarySentences(entries({ ...tried, to: '', reportedBy: undefined, place: { line: '', withheld: true } })),
+    ).toEqual(['An attempt to enter the location on 12/23/2026 at 22:00 was reported.']);
+  });
+});
+
+describe('the sentences of vandalism', () => {
+  const car = { kind: 'Automobiles', code: '03', make: 'Honda', model: 'Civic', color: '', value: '1200' };
+  const home = { kind: 'Structures-Single Occupancy Dwellings', code: '29', make: '', model: '', color: '', value: '' };
+  it('say what was damaged, where and when, and the cost', () => {
+    expect(vandalismSentences(entries({ items: [car], to: '' }))).toEqual([
+      'Ana Rivera reported that a Honda Civic (automobile) at 100 Main St, Plano was damaged on 12/23/2026 at 22:00.',
+      'The cost was estimated at $1,200.',
+    ]);
+  });
+  it('name a building by one of its kind, and give no cost while an item has none', () => {
+    expect(vandalismSentences(entries({ items: [home, car], to: '', reportedBy: undefined }))).toEqual([
+      'A home and a Honda Civic (automobile) at 100 Main St, Plano were reported damaged on 12/23/2026 at 22:00.',
+    ]);
+  });
+  it('say nothing of the damage while nothing is listed', () => {
+    expect(vandalismSentences(entries({ items: [], whoDidIt: 'nobody' }))).toEqual(['No suspect was seen.']);
   });
 });

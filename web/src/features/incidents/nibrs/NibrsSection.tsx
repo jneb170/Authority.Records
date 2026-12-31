@@ -1114,7 +1114,10 @@ function OffensesBlock({
                     </Fact>
                   )}
                   {d.methodOfEntry && (
-                    <Fact term="Method of entry">{meaningOf(codes.methodOfEntry, d.methodOfEntry)}</Fact>
+                    <Fact term="Method of entry">
+                      {meaningOf(codes.methodOfEntry, d.methodOfEntry)}
+                      {mark('11', o.id)}
+                    </Fact>
                   )}
                   {d.premisesEntered != null && <Fact term="Rooms or units entered">{d.premisesEntered}</Fact>}
                   {usesProperty(codes, o.offenseCode) && (
