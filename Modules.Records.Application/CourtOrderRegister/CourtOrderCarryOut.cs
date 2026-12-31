@@ -139,6 +139,9 @@ public sealed class CarryOutCourtOrderHandler(
         var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
         var beside = (besideClosed?.Texts ?? []).Where(t => closedLines.Contains(t.LineId) && !own.Contains((t.Store, t.RowId, t.Field))).ToList();
         RefuseUnread(lines, readable, beside, "deleted", "Records that stay open beside one that is kept closed");
+        // Once the texts are decided, so that a name somebody marked in one is no longer there.
+        await RefuseAsync(db, access, lines, readable,
+            await CourtOrderVictimNames.UncoveredAsync(db, access, order, lines, plan.Texts ?? [], cancellationToken), NothingDeleted, cancellationToken);
 
         using var system = SystemAccess.Begin();
         // Whom the agency's other orders on those records are about is asked while the person is still on them (PR 10c).
