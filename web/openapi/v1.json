@@ -5119,7 +5119,10 @@
           },
           "sequence": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "throughSequence": {
             "format": "int64",
@@ -5602,6 +5605,9 @@
               "$ref": "#/components/schemas/AuditSharedLogStatus"
             },
             "type": "array"
+          },
+          "showsEntryNumbers": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5610,7 +5616,8 @@
           "lastVerificationUtc",
           "logs",
           "sharedLogs",
-          "alerts"
+          "alerts",
+          "showsEntryNumbers"
         ],
         "type": "object"
       },
