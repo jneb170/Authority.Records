@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -315,6 +316,7 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
     [InlineData("11A", "[Victim]")]     // rape
     [InlineData("64A", "[Victim]")]     // trafficking
     [InlineData("13C", "[Victim]")]     // intimidation, which stalking is reported under
+    [InlineData("90C", "[Victim]")]     // disorderly conduct, which indecent exposure is reported under
     [InlineData("90Z", "[Victim]")]     // all other offenses
     [InlineData("13B", "[Victim]")]     // an assault that nobody said is no family violence
     [InlineData("220", "Odalys Harbinger")]
@@ -605,6 +607,244 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
         Assert.Equal($"{shown} spoke of Orson Vexley.", await PrintedAsync(r));
     }
 
+    /// <summary>Another arrest on the report, of an adult by every date of birth there is.</summary>
+    private async Task<(Guid ArrestId, Guid NameId)> AlsoArrestedAsync(Record r, string last, string first)
+    {
+        var name = await AdultAsync(last, first);
+        var number = await Send(new CreateArrestCommand(name, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-OTHER"));
+        await using var db = CreateDb();
+        return (await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync(), name);
+    }
+
+    [Theory]
+    [InlineData("15", CourtOrderTexts.Mark)]
+    [InlineData("19", "Wrenna Hollowbrook")]
+    public async Task The_age_entered_for_the_crime_report_of_another_arrest_or_a_citation_makes_a_juvenile(string age, string shown)
+    {
+        var r = await SceneAsync();
+        var (other, _) = await AlsoArrestedAsync(r, "Hollowbrook", "Wrenna");
+        var cited = await CitationAsync(await AdultAsync("Dunmorrow", "Percival"), "CT-26-7C2", r.IncidentNumber);
+        await using (var db = CreateDb())
+        {
+            await db.Arrests.Where(a => a.Id == other).ExecuteUpdateAsync(s => s.SetProperty(a => a.NibrsAge, age));
+            await db.Citations.Where(c => c.Id == cited).ExecuteUpdateAsync(s => s.SetProperty(c => c.NibrsAge, age));
+        }
+        await TellArrestAsync(r.ArrestId, "Wrenna Hollowbrook ran, and Percival Dunmorrow stayed.");
+
+        Assert.Equal(shown == CourtOrderTexts.Mark ? $"{shown} ran, and {shown} stayed." : $"{shown} ran, and Percival Dunmorrow stayed.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("Owner")]
+    [InlineData("Driver")]
+    [InlineData("Arrest")]
+    [InlineData("Contact")]
+    [InlineData("Evidence")]
+    public async Task An_unnamed_victim_can_be_whoever_a_record_beside_the_report_names_and_no_suspect_of_it(string by)
+    {
+        var r = await SceneAsync("11A");
+        await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("VictimType", "I"));
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Suspect");
+        await AlsoArrestedAsync(r, "Dunmorrow", "Percival");
+        await NameBesideAsync(r, by, await AdultAsync("Harbinger", "Odalys"));
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger spoke of Orson Vexley and Percival Dunmorrow.");
+
+        Assert.Equal("[Victim] spoke of Orson Vexley and Percival Dunmorrow.", await PrintedAsync(r));
+    }
+
+    private async Task NameBesideAsync(Record r, string by, Guid nameId)
+    {
+        const string incident = InvolvementOwnerTypes.Incident;
+        switch (by)
+        {
+            case "Owner":
+                await PlantAsync("PropertyInvolvements", ("OwnerType", incident), ("OwnerId", r.IncidentId), ("OwnerNameId", nameId));
+                break;
+            case "Driver":
+                await PlantAsync("VehicleInvolvements", ("OwnerType", incident), ("OwnerId", r.IncidentId), ("DriverNameId", nameId));
+                break;
+            case "Arrest":
+                await Send(new LinkNameInvolvementCommand(
+                    InvolvementOwnerTypes.Arrest, r.ArrestId, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+                break;
+            case "Contact":
+                var contact = await PlantAsync("FieldContacts", ("RecordNumber", 70417L), ("ContactedAtUtc", Occurred));
+                await PlantAsync("FieldContactLinks", ("FieldContactId", contact), ("RecordType", InvolvementOwnerTypes.Arrest), ("RecordId", r.ArrestId));
+                await PlantAsync("FieldContactPersons", ("FieldContactId", contact), ("NameId", nameId));
+                break;
+            default:
+                await ReturnAsync(r, nameId, "E-26-551", 90771);
+                break;
+        }
+    }
+
+    /// <summary>A piece of evidence of the report that is to go back to somebody.</summary>
+    private async Task<Guid> ReturnAsync(Record r, Guid nameId, string tag, long request)
+    {
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("TagNumber", tag));
+        var planted = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", request), ("RecipientNameId", nameId));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", planted), ("EvidenceItemId", item));
+        await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", planted), ("Version", 1), ("RecipientNameId", nameId), ("OrderNumber", "CV-2026-3301"));
+        return item;
+    }
+
+    [Theory]
+    [InlineData("Involved")]
+    [InlineData("Society")]
+    public async Task Somebody_who_is_not_said_to_be_the_victim_does_not_stand_in_for_one_whom_nobody_recorded(string recorded)
+    {
+        var r = await SceneAsync("11A");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "ReportingParty");
+        if (recorded == "Society")
+            await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 1), ("VictimType", "S"));
+        else
+            await PutOnReportAsync(r.IncidentId, await AdultAsync("Dunmorrow", "Percival"), recorded);
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger called.");
+
+        Assert.Equal("[Victim] called.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task The_victim_of_an_arrest_on_no_report_is_anybody_on_it_where_none_is_recorded()
+    {
+        var r = await SceneAsync();
+        var number = await Send(new CreateArrestCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-20).AddHours(11), [], "AR-26-SOLO"));
+        Guid alone;
+        await using (var db = CreateDb())
+            alone = await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, alone, await AdultAsync("Harbinger", "Odalys"),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "ReportingParty")));
+        await TellArrestAsync(alone, "Odalys Harbinger called.");
+
+        Assert.Equal("[Victim] called.",
+            (await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, alone)))).Single(t => t.Field == "Content").AsPrinted);
+    }
+
+    [Theory]
+    [InlineData("13B", "[Victim]")]         // an assault that nobody said is no family violence
+    [InlineData("90Z", "Odalys Harbinger")] // says nothing, as a traffic offense without a code
+    [InlineData("", "Odalys Harbinger")]
+    public async Task A_citation_whose_charge_says_so_by_itself_protects_the_victim_of_its_report(string offense, string shown)
+    {
+        var r = await SceneAsync("35A");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        var citation = await CitationAsync(r.NameId, "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationChargeLinks", ("CitationId", citation), ("ChargeId", await PlantAsync("Charges", ("UcrCode", offense))));
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger called.");
+
+        Assert.Equal($"{shown} called.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task The_offense_entered_for_the_crime_report_of_an_arrest_counts_as_one_it_was_for()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Harbinger", "Odalys"), "Victim");
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NibrsArrestOffenseCode, "11A"));
+        await TellArrestAsync(r.ArrestId, "Odalys Harbinger called.");
+
+        Assert.Equal("[Victim] called.", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task Whom_evidence_went_back_to_and_who_took_it_for_them_is_judged_like_anybody_on_the_report()
+    {
+        var r = await SceneAsync();
+        var item = await ReturnAsync(r, await ChildAsync("Hollowbrook", "Wrenna"), "E-26-551", 90771);
+        await ReturnAsync(r, await AdultAsync("Vexley", "Orson"), "E-26-552", 90772);
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("ReceivedByName", "Ines Ravensmoor (aunt)"), ("ExternalReference", "LAB-26-0093"));
+        await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("OrderNumber", "CR-2026-8812"));
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Ravensmoor", "Odalys"), "Witness"); // leads to whoever took it
+        await TellArrestAsync(r.ArrestId, "Bicycle E-26-551 went back to Wrenna Hollowbrook, by Ines Ravensmoor, her aunt; the phone to Orson Vexley. "
+            + "Request 90771, order CV-2026-3301, lab LAB-26-0093, held in CR-2026-8812.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"Bicycle {mark} went back to {mark}, by {mark}, her aunt; the phone to Orson Vexley. Request {mark}, order {mark}, lab {mark}, held in {mark}.",
+            await PrintedAsync(r));
+        Assert.Empty(await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task Whose_a_vehicle_is_said_to_be_because_of_the_report_and_whom_a_warrant_was_entered_on_first_are_judged_too()
+    {
+        var r = await SceneAsync();
+        var vehicle = await PlantAsync("Vehicles", ("RecordNumber", 50417L));
+        foreach (var owner in new[] { await ChildAsync("Hollowbrook", "Wrenna"), await AdultAsync("Vexley", "Orson") })
+            await PlantAsync("VehiclePersonLinks", ("VehicleId", vehicle), ("NameId", owner), ("SourceOwnerType", InvolvementOwnerTypes.Incident), ("SourceOwnerId", r.IncidentId));
+        var warrant = await PlantAsync("Warrants", ("RecordNumber", 90501L), ("WarrantNumber", "MC-880331"), ("IncidentId", r.IncidentId), ("SubjectNameId", r.NameId));
+        await PlantAsync("WarrantSubjectRelinks", ("WarrantId", warrant), ("FromNameId", await AdultAsync("Dunmorrow", "Percival")), ("ToNameId", r.NameId));
+        await TellArrestAsync(r.ArrestId, "The car is Wrenna Hollowbrook's and Orson Vexley's. The warrant named Percival Dunmorrow first.");
+
+        Assert.Equal($"The car is {CourtOrderTexts.Mark}'s and Orson Vexley's. The warrant named {CourtOrderTexts.Mark} first.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("Đặng", "Linh Dang")]
+    [InlineData("Dang", "Linh Đặng")]
+    [InlineData("Sørensen", "Linh Sorensen")]
+    [InlineData("O'Hollow", "Linh OHollow")]
+    [InlineData("O'Hollow", "Linh O Hollow")]
+    [InlineData("McHollow", "Linh Mc Hollow")]
+    [InlineData("Mc Hollow", "Linh McHollow")]
+    [InlineData("De La Holl", "Linh Delaholl")]
+    [InlineData("Lee Garza", "Linh Lee")]
+    public async Task A_last_name_is_found_however_it_is_joined_or_struck(string last, string written)
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await ChildAsync(last, "Linh"), "Witness");
+        await TellArrestAsync(r.ArrestId, $"{written} saw it.");
+
+        Assert.Equal($"{CourtOrderTexts.Mark} saw it.", await PrintedAsync(r));
+    }
+
+    [Theory]
+    [InlineData("O'Hollow", "OHollow")]
+    [InlineData("McHollow", "Mc Hollow")]
+    [InlineData("Delaholl", "De La Holl")]
+    [InlineData("Đặng", "Dang")]
+    public async Task A_family_is_one_however_its_name_is_joined_or_struck(string child, string adult)
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await ChildAsync(child, "Wrenna"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync(adult, "Petra"), "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("De La Vexley", "Orson"), "Witness"); // no family by "De La"
+
+        Assert.Equal([new PrivateCopyPerson("Witness", "De La Vexley, Orson")], await PeopleAsync(r));
+    }
+
+    [Fact]
+    public async Task Words_that_name_nobody_stay_in_a_text()
+    {
+        var r = await SceneAsync();
+        await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Unknown", "Suspect"), "Suspect");
+        await PutOnReportAsync(r.IncidentId, await CreateNameAsync("Child", "Julia"), "Witness"); // somebody, of unknown age
+        await PlantAsync("ArrestCustodies", ("ArrestId", r.ArrestId), ("ParentName", "Ines Ravensmoor (mother)"));
+        await TellArrestAsync(r.ArrestId, "The suspect ran, his age is unknown. The mother, Ms. Ravensmoor, met Julia Child.");
+
+        Assert.Equal($"The suspect ran, his age is unknown. The mother, Ms. {CourtOrderTexts.Mark}, met {CourtOrderTexts.Mark}", await PrintedAsync(r));
+    }
+
+    [Fact]
+    public async Task What_an_entry_gave_of_somebody_on_file_is_theirs_before_anybody_accepts_it()
+    {
+        var r = await SceneAsync();
+        var other = await AdultAsync("Hollowbrook", "Wrenna");
+        await PutOnReportAsync(r.IncidentId, other, "Witness");
+        await PutOnReportAsync(r.IncidentId, await AdultAsync("Vexley", "Orson"), "Witness");
+        await using (var db = CreateDb())
+        {
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, r.NameId, AgencyA, UserA, ["Driver's license"],
+                new NameProposedValues { DriversLicenseNumber = "40718826" }, DateTime.UtcNow));
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, other, AgencyA, UserA, ["Date of birth"],
+                new NameProposedValues { DateOfBirth = Born }, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await TellArrestAsync(r.ArrestId, "Marlowe Quillfeather showed licence 40718826. Wrenna Hollowbrook and Orson Vexley saw it.");
+
+        Assert.Equal($"Marlowe Quillfeather showed licence {CourtOrderTexts.Mark}. {CourtOrderTexts.Mark} and Orson Vexley saw it.", await PrintedAsync(r));
+    }
+
     [Theory]
     [InlineData("Núñez", "Begoña", "Begona Nunez")]
     [InlineData("Nunez", "Begona", "Begoña Núñez")]
@@ -667,6 +907,36 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderSealHarness
         var both = await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
         Assert.Equal($"Arrest AR-26-CO1 on report {report}, with citation {CourtOrderTexts.Mark}.", both.Single(t => t.Field == "Content").AsPrinted);
     }
+
+    [Fact]
+    public async Task The_other_numbers_of_a_linked_record_and_of_another_order_are_withheld_too()
+    {
+        var r = await SceneAsync();
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlAsync($"UPDATE \"Incidents\" SET \"PreviousIncidentNum\" = '26-00777' WHERE \"Id\" = {r.IncidentId}");
+        var citation = await CitationAsync(await AdultAsync("Vexley", "Orson"), "CT-26-7C2", r.IncidentNumber);
+        await PlantAsync("CitationTexasDetails", ("CitationId", citation), ("DocketNumber", "MC-55123-J"));
+        await PlantAsync("CitationOffenseDetails", ("CitationId", citation), ("ReceiptNumber", "BR-771902"));
+        var warrant = await PlantAsync("Warrants", ("RecordNumber", 90501L), ("WarrantNumber", "MC-880331"), ("SubjectNameId", r.NameId), ("IncidentId", r.IncidentId));
+        await PlantAsync("WarrantCharges", ("WarrantId", warrant), ("OriginalCaseNumber", "DPD-26-4471"));
+        await PlantAsync("WarrantStateFileEntries", ("WarrantId", warrant), ("Number", "W412345678"));
+        await PlantAsync("WarrantLocates", ("WarrantId", warrant), ("HoldingReference", "HCSO-90331"));
+        var (other, _) = await AlsoArrestedAsync(r, "Dunmorrow", "Percival");
+        await SealedAsync((CourtOrders.ArrestRecord, other));
+        await TellArrestAsync(r.ArrestId, "Report 26-00777, docket MC-55123-J, receipt BR-771902, original case DPD-26-4471, NIC W412345678, hold HCSO-90331, "
+            + $"sealed in cause {CauseNumber}.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"Report {mark}, docket {mark}, receipt {mark}, original case {mark}, NIC {mark}, hold {mark}, sealed in cause {mark}.", await PrintedAsync(r));
+
+        // The report's own earlier number, where the order lists the report, and the cause of the inspection order itself.
+        await TellReportAsync(r, "Once 26-00777. Shown under JV-2026-0091.");
+        var listed = await AllWholeAsync(await SaidAsync(r.NameId, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId)));
+        Assert.Equal("Once 26-00777. Shown under JV-2026-0091.", listed.Single(t => t.Text.StartsWith("Once", StringComparison.Ordinal)).AsPrinted);
+    }
+
+    private Task TellReportAsync(Record r, string content) =>
+        Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Supplement", content));
 
     [Fact]
     public async Task A_number_that_a_linked_record_has_too_is_withheld_though_the_order_lists_one_with_it()

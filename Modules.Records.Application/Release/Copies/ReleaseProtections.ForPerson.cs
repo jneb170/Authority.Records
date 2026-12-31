@@ -72,7 +72,11 @@ internal sealed partial class ReleaseProtections
         foreach (var facts in withheld)
         {
             foreach (var (nameType, last, first, middle) in Spelled(facts))
+            {
                 result.AddPersonTerms(nameType, last, first, middle, facts.Shown);
+                if (nameType != NameTypes.Business)
+                    result.AddWholeNames(last, first, facts.Shown);
+            }
             foreach (var birth in facts.Births.Distinct())
                 result.AddBirth(birth, under: null);
             foreach (var phone in facts.Phones.Distinct())
@@ -114,6 +118,24 @@ internal sealed partial class ReleaseProtections
             result.AddIdentifier(value, kind);
         return result;
     }
+
+    /// <summary>
+    /// Forms of a name that are found whole and never by a word of theirs: "Mc Hollow" and "O Hollow" of McHollow and O'Hollow, whose second word is mostly something else,
+    /// and "Wrenna Lee" of Wrenna Lee Garza, whose first last name is too short to be looked for alone.
+    /// </summary>
+    private void AddWholeNames(string? last, string? first, string? pseudonym)
+    {
+        var typed = ReleaseSpanFinder.FoldApostrophes((last ?? string.Empty).Trim());
+        var apart = SplitSurname.Match(typed) is { Success: true } split ? $"{split.Groups[1].Value} {split.Groups[2].Value}" : null;
+        var shortOnes = PrintPseudonyms.AllWordsWithin(typed).Where(word => word.Length < 4).Select(word => Full(first, null, word));
+        var whole = TermsOf([apart, Full(first, null, apart), .. shortOnes], pseudonym, under: null).ToList();
+        Names.AddRange(whole);
+        WholeNames.AddRange(whole);
+    }
+
+    // "MacDonald" by its capital: a Mack or a Macy has no second word.
+    private static readonly System.Text.RegularExpressions.Regex SplitSurname =
+        new(@"^(Mc|MC|mc|Mac(?=\p{Lu})|[OoDdLl](?='))'?(\p{L}{3,})$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
     /// <summary>
     /// The names in the text that are a protected person's. In its plain stretches (<see cref="ReleaseElement.PlainStretches"/>) no word that is only part of
@@ -164,8 +186,8 @@ internal sealed partial class ReleaseProtections
     public static bool IsBusinessOnly(string? copiedType, ReleaseDecideReads.NameFacts? name) => IsBusiness(copiedType, name);
 
     /// <summary>
-    /// A value with each accented letter as the plain one, letter for letter, so that a place in the one is the same place in the other. Null stays null. An accent
-    /// that is typed as a character of its own stays.
+    /// A value with each accented letter as the plain one, letter for letter, so that a place in the one is the same place in the other: "Dang" for Đặng, "Sorensen" for
+    /// Sørensen. Null stays null. An accent that is typed as a character of its own stays, and so does a letter that is written as two without it (æ, ß).
     /// </summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     internal static string? FoldAccents(string? value)
@@ -180,15 +202,41 @@ internal sealed partial class ReleaseProtections
         {
             if (char.IsAscii(c) || char.IsSurrogate(c))
                 return c;
+            // A stroke through a letter is no accent to Unicode, and nobody types it who has not got the key.
+            if (Struck.IndexOf(c) is >= 0 and var struck)
+                return Unstruck[struck];
             var parts = c.ToString().Normalize(System.Text.NormalizationForm.FormD);
             return parts.Length > 1 && parts.Skip(1).All(mark => char.GetUnicodeCategory(mark) == System.Globalization.UnicodeCategory.NonSpacingMark) ? parts[0] : c;
         }
     }
 
+    private const string Struck = "\u0110\u0111\u00D0\u00F0\u00D8\u00F8\u0141\u0142\u0126\u0127\u0166\u0167\u0131";
+    private const string Unstruck = "DdDdOoLlHhTti";
+
     /// <summary>A value as recorded and, where it has accents, without them.</summary>
     private static IEnumerable<string> Spelled(string value) => new[] { value, FoldAccents(value) }.Distinct();
 
-    /// <summary>The names as recorded and, where they have accents, without them.</summary>
+    /// <summary>
+    /// The names as recorded and, where they have accents, without them; each with its last name also in one word, "OHollow" and "Delacruz". None of nobody
+    /// (<see cref="IsNobodys"/>).
+    /// </summary>
     private static IEnumerable<(string? NameType, string? Last, string? First, string? Middle)> Spelled(PersonFacts facts) =>
-        facts.Names.SelectMany(n => new[] { n, (n.NameType, FoldAccents(n.Last), FoldAccents(n.First), FoldAccents(n.Middle)) }).Distinct();
+        facts.Names.Where(n => !IsNobodys(n.Last, n.First, n.Middle))
+            .SelectMany(n => new[] { n, n with { Last = FoldAccents(n.Last), First = FoldAccents(n.First), Middle = FoldAccents(n.Middle) } })
+            .SelectMany(n => n.NameType == NameTypes.Business ? [n] : new[] { n, n with { Last = InOneWord(n.Last) } }).Distinct();
+
+    /// <summary>A last name without the spaces, the hyphens and the apostrophes in it.</summary>
+    internal static string? InOneWord(string? last) =>
+        string.IsNullOrWhiteSpace(last) || last.All(char.IsLetterOrDigit) ? last : string.Concat(last.Where(char.IsLetterOrDigit)) is { Length: > 0 } joined ? joined : last;
+
+    /// <summary>
+    /// What stands in the place of a name nobody knows ("Unknown Suspect", "Baby Boy"): it names nobody, and each of its words stands in every other text. One word is that
+    /// only where it says that the name is not known, since a Boy or a Child can be somebody.
+    /// </summary>
+    private static bool IsNobodys(string? last, string? first, string? middle)
+    {
+        var words = new[] { last, first, middle }.SelectMany(PrintPseudonyms.Words).ToList();
+        return words.Count > 0 && words.All(w => w == "SUSPECT" || PrintPseudonyms.PlaceholderWords.Contains(w))
+            && (words.Count > 1 || words[0] is "UNKNOWN" or "UNIDENTIFIED" or "SUSPECT");
+    }
 }
