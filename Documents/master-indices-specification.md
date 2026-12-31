@@ -238,7 +238,9 @@ One record per vehicle or other conveyance, identified by VIN when known.
 `Documents/specs/1.9-vehicle-index.md` refines 5.1 and 5.2:
 
 - Colour and features are plain columns on the vehicle, not dated rows: each report's copy
-  of the vehicle keeps what that report saw, and the audit log keeps every change.
+  of the vehicle keeps what that report saw. (The audit log names the field that changed, never
+  the old value. From roadmap 1.29 a changed value is kept as a dated fact, which is what
+  section 3 asks of current-kind fields: `Documents/specs/1.29-index-history.md`.)
 - Commercial and hazardous-material indicators are event facts (the report's involvement and
   the citation), not fields of the vehicle.
 - Persons are fixed roles (registered owner, lienholder, lessee, known user) with the basis
