@@ -510,10 +510,10 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
     }
 
     /// <summary>
-    /// An order that kept the report from the public before the person was taken out of it, and still does. It goes on saying whom it was about, by name and with
-    /// the court (specification 3.3, PR 10b, "Limits"), and in no other place than its own row; of the records that are gone it has nothing.
+    /// An order that kept the report from the public before the person was taken out of it, and still does. It says no more whom it was about, nor by which court
+    /// (specification 3.3, PR 10c); of the records that are gone it has nothing.
     /// </summary>
-    protected async Task An_earlier_order_on_a_report_that_stays_says_no_more_than_whom_it_was_about()
+    protected async Task An_earlier_order_on_a_report_that_stays_forgets_the_person_with_the_later_one()
     {
         var r = await SharedReportAsync();
         object[] ids = [r.ArrestId, r.PersonId, r.Suspect, r.Witness];
@@ -527,8 +527,10 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
 
         var look = await LookAsync();
         Same(KeepsTheId, look.Of(ids), "the later order ended");
-        Same(OfTheOrder, look.Of(["Quillfeather", "Marlowe", "1990-04-12", "Wexcombe", "AR-26-CO1"]), "the later order ended");
-        Assert.Equal((CourtOrders.Verified, false), ((await OrderInDbAsync(earlier)).Status, (await OrderInDbAsync(earlier)).IsReduced));
+        Same([], look.Of(["Quillfeather", "Marlowe", "1990-04-12", "Wexcombe", "AR-26-CO1", .. OfTheCourt]), "the later order ended");
+        var order = await OrderInDbAsync(earlier);
+        Assert.Equal((CourtOrders.Verified, false, true), (order.Status, order.IsReduced, order.IsPersonForgotten));
+        Assert.True((await MarksOfAsync(r.IncidentId)).HasFlag(RecordRestrictions.Nondisclosed));
     }
 
     private static readonly string[] HeldBefore =

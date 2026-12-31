@@ -32,17 +32,18 @@ public sealed partial class CourtOrderRestoreCheck
         /// <summary>The order took records away, or people out of them. Any other ended because another order took its records.</summary>
         public bool Removes => Said is { KindCode: { } kind } && CourtOrderKinds.FindAny(kind)?.Effect is CourtOrders.Remove or CourtOrders.ReIdentify;
 
-        /// <summary>Null for an order that found no records: it was never carried out.</summary>
+        /// <summary>Null for an order that found no records, or was withdrawn: it was never carried out.</summary>
         public DateTime? CarriedOutAtUtc =>
-            Said!.Status == CourtOrders.NoRecords ? null
+            Said!.Status != CourtOrders.Verified ? null
             : Lines.Count == 0 ? Said.EndedAtUtc // all it reached was handled by hand, or exempt, or it let somebody look at records
             : Lines.Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
     }
 
-    private static CourtOrderEnded EndOf(CourtOrderJournaled note)
+    private static CourtOrderEnded EndOf(CourtOrderJournaled note) => EndOf(note.Id, note.Content!.Reduction!);
+
+    private static CourtOrderEnded EndOf(Guid entryId, CourtOrderJournalReduction said)
     {
-        var said = note.Content!.Reduction!;
-        return new CourtOrderEnded(note.Id, said.Status, said.EndedAtUtc, said.EndedByUserId, said.ReceivedOn,
+        return new CourtOrderEnded(entryId, said.Status, said.EndedAtUtc, said.EndedByUserId, said.ReceivedOn,
             [.. said.Letters.Select(l => new CourtOrderEndedLetter(l.Kind, l.SentOn, l.Method, l.IsOfEarlierReceipt))]);
     }
 
@@ -154,12 +155,12 @@ public sealed partial class CourtOrderRestoreCheck
         await using var scope = scopes.CreateAsyncScope();
         var orders = scope.ServiceProvider.GetRequiredService<AppDbContext>().CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.AgencyId == agencyId);
         var lines = await orders.SelectMany(o => o.ScopeLines.Where(l => records.Contains(l.RecordId) && l.EndedAs != CourtOrders.EndedAsRemoved),
-            (o, l) => new { l.RecordId, l.Disposition, l.RecordNumber, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null }).ToListAsync(cancellationToken);
+            (o, l) => new { l.RecordId, l.Disposition, l.PersonGone, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null }).ToListAsync(cancellationToken);
         var people = await orders.SelectMany(o => o.ScopeLines.Where(l => l.PersonNameId != null && records.Contains(l.PersonNameId.Value)),
             (o, l) => new { NameId = l.PersonNameId!.Value, l.Disposition, o.Status, IsCarriedOut = o.CarriedOutAtUtc != null }).ToListAsync(cancellationToken);
         var aside = await orders.Where(o => o.CarriedOutAtUtc != null || (o.RemovalAwaitedSinceUtc == null && !o.ScopeLines.Any(l => l.JournalEntryId != null)))
             .SelectMany(o => o.SetAsides.Where(a => records.Contains(a.RecordId)), (_, a) => a.RecordId).ToListAsync(cancellationToken);
-        return lines.Where(l => l.IsCarriedOut ? !CourtOrders.TakesAway(l.Disposition) : CourtOrders.FinalOutcomes.Contains(l.Status) && l.RecordNumber is not null)
+        return lines.Where(l => l.IsCarriedOut ? !CourtOrders.TakesAway(l.Disposition) : CourtOrders.FinalOutcomes.Contains(l.Status) && l.PersonGone != CourtOrders.PersonIsOut)
             .Select(l => l.RecordId).Concat(aside)
             .Concat(people.Where(l => l.IsCarriedOut ? !CourtOrders.TakesAway(l.Disposition) : CourtOrders.FinalOutcomes.Contains(l.Status)).Select(l => l.NameId)).ToHashSet();
     }
@@ -236,7 +237,9 @@ public sealed partial class CourtOrderRestoreCheck
         // record's mark or seal no more, and nothing would put that on again.
         var waits = files || order is { IsFinishedBySystem: true }
             || (order is null && !ended.Removes && there.Count > 0)
-            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? !isLeftOut : order.ScopeLines.Any(l => !l.IsEndedAsRemoved)));
+            || (isVerified && isMarked && (order!.CarriedOutAtUtc is null ? !isLeftOut
+                // One that let somebody see records also ended once its person was on none of them (PR 10c).
+                : order.ScopeLines.Any(l => !l.IsEndedAsRemoved && !(order.IsInspection && l.IsPersonOut))));
         if (waits)
         {
             if (apply)
@@ -278,7 +281,11 @@ public sealed partial class CourtOrderRestoreCheck
             + (isNew ? " The register did not have it: it was written again with its number, its kind and the records the journal names." : string.Empty)
             + (isVerified && !wasCarriedOut ? " The register had it as not carried out." : string.Empty)
             + (keptNumber ? string.Empty : " Its number was given to another order since, so it has a new one."),
-            new { lines = order.ScopeLines.Count, letters = order.Letters.Count, writtenAgain = isNew, wasCarriedOut, foundNoRecords = !isVerified, leftToDo = string.Empty }));
+            new
+            {
+                lines = order.ScopeLines.Count, letters = order.Letters.Count, writtenAgain = isNew, wasCarriedOut,
+                foundNoRecords = said.Status == CourtOrders.NoRecords, leftToDo = string.Empty,
+            }));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         logger.LogWarning(

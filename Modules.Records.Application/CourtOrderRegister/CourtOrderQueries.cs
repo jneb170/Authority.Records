@@ -91,6 +91,10 @@ public sealed record CourtOrderMatterDto(
 /// decided them, those the caller cannot read included. The scope is neither declared nor confirmed while there is one. Null otherwise.
 /// </param>
 /// <param name="Retained">For a record retained and closed (B3): what lifts the retention, the day to look again and how the line ends. Null otherwise.</param>
+/// <param name="PersonToCheck">
+/// Somebody has to say whether the person the order is about is still on this record. Told only to whoever may answer: they read name records, and no victim's name
+/// is kept from them in the agency.
+/// </param>
 /// <param name="RecordRemoved">
 /// True when another order of the agency removed the record since: the line says which kind of record it was and what was done, and <paramref name="RecordId"/> is null.
 /// </param>
@@ -114,7 +118,8 @@ public sealed record CourtOrderScopeLineDto(
     bool? ProtectionOrderNamedWrongPerson,
     int? UndecidedRows,
     CourtOrderRetainedDto? Retained = null,
-    bool RecordRemoved = false);
+    bool RecordRemoved = false,
+    bool PersonToCheck = false);
 
 /// <summary>
 /// What a line that retains a record and keeps it closed says (B3, D16). Once the order is carried out the line is a custodian's of records alone to
@@ -189,6 +194,10 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// The order has ended and the register no longer keeps whom it was about (D28): <c>subjectName</c> is empty, the court's details, the matters and the set-asides
 /// are gone, and a line gives its record's type and what was done, but for a record the order lets the agency keep, whose line stays whole. It takes no change.
 /// </param>
+/// <param name="IsPersonForgotten">
+/// The register no longer keeps whom the order was about, and the order still restricts or seals its records, or was lifted: <c>subjectName</c> is empty, and the
+/// court with its own number of the case, the matters and the set-asides are gone. It can be lifted as any other, by <c>number</c>, which is the register's own.
+/// </param>
 /// <param name="PossibleLetters">
 /// The letters that fit how the order ended, whether its law asks for them or not (D10). One can still have to wait: each of an order that was carried out while
 /// <c>verificationWaitsFor</c> has Restore or Files, and the one that says the records are sealed while it has Candidates.
@@ -251,6 +260,7 @@ public sealed record CourtOrderDto(
     int? TextsLeftAsTheyAre,
     CourtOrderInspectionDto? Inspection,
     bool IsReduced,
+    bool IsPersonForgotten,
     IReadOnlyList<CourtOrderLetterDto> Letters,
     IReadOnlyList<string> PossibleLetters,
     IReadOnlyList<string> LettersOwed,
@@ -445,7 +455,7 @@ internal static class CourtOrderViews
 }
 
 public sealed class GetCourtOrdersHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IRecordsCustodians custodians)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IRecordsCustodians custodians, ICurrentUserContext currentUser)
     : IRequestHandler<GetCourtOrdersQuery, PagedResult<CourtOrderListItemDto>>
 {
     public async Task<PagedResult<CourtOrderListItemDto>> Handle(GetCourtOrdersQuery request, CancellationToken cancellationToken)
@@ -455,11 +465,14 @@ public sealed class GetCourtOrdersHandler(
 
         // Among the open ones, those that ended and still wait for somebody. An order that sealed and whose lift a restored backup lost waits for a custodian of
         // records, who alone is shown it (B6). One that found no records waits for its letter, or for somebody to end it, and the register to forget the person
-        // (D28). One whose records could not be identified waits for the letter its law asks for (D10).
+        // (D28). One whose records could not be identified waits for the letter its law asks for (D10). One of which somebody has to say whether its person is
+        // still on a record waits for those who may be asked, and is not there for anybody else, in the count either (PR 10c).
         var withWaiting = request.Statuses is not { Count: > 0 };
+        IReadOnlyList<Guid> toCheck = withWaiting ? await CourtOrderPeopleOut.ToCheckAsync(db, currentUser, db.Access, cancellationToken) : [];
         var tellTheCourt = CourtOrderKinds.CodesOwing(CourtOrders.CannotIdentifyLetter);
         var query = db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => statuses.Contains(o.Status)
             || (withWaiting && o.Effect == CourtOrders.Seal && o.Lift != null && o.Lift.ConfirmedAtUtc == null && o.Lift.JournalEntryId != null)
+            || toCheck.Contains(o.Id)
             || (withWaiting && o.Status == CourtOrders.NoRecords && !o.IsReduced && CourtOrders.ForgottenWithNoRecords.Contains(o.Effect))
             || (withWaiting && o.Status == CourtOrders.CannotIdentify && tellTheCourt.Contains(o.KindCode)
                 && !o.Letters.Any(l => l.Kind == CourtOrders.CannotIdentifyLetter && !l.IsOfEarlierReceipt)));
@@ -525,6 +538,8 @@ public sealed class GetCourtOrderHandler(
         var access = db.Access;
         var custody = await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+        // Asked of every order, so that no answer takes longer because there is something to check.
+        var mayBeAsked = await CourtOrderPeopleOut.MayBeAskedAsync(db, currentUser, access, cancellationToken) && CourtOrderPeopleOut.IsAskedOf(access, order);
         // A reduced order keeps the internal id of a case it left, as it does its lines', and tells it to nobody (D28).
         var setAsides = order.IsReduced ? [] : order.SetAsides;
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, currentUser, access, order, cancellationToken);
@@ -582,7 +597,7 @@ public sealed class GetCourtOrderHandler(
                         l.KeepsClosed && l.EndAskedAtUtc is not null && !access.SealedRecordsHidden
                         && !(settings.RequiresAnotherUser && l.EndAskedByUserId == callerId),
                         l.IsEndToRepeat),
-                    l.IsEndedAsRemoved)
+                    l.IsEndedAsRemoved, mayBeAsked && l.IsPersonInDoubt)
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), [], null, null, null, null)).ToList(),
@@ -606,7 +621,7 @@ public sealed class GetCourtOrderHandler(
                 order.IsLiftToRepeat),
             kind?.ExemptHelp, custody.IsConfirmedByCustodianOf(order), custody.IsWaitedForBy(order), textsLeft,
             await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
-            order.IsReduced,
+            order.IsReduced, order.IsPersonForgotten,
             order.Letters.OrderBy(l => l.SentOn).ThenBy(l => l.Kind, StringComparer.Ordinal)
                 .Select(l => new CourtOrderLetterDto(l.Kind, CourtOrders.LetterLabel(l.Kind), l.SentOn, l.Method, l.IsOfEarlierReceipt)).ToList(),
             order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0, filesWait),

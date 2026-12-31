@@ -11208,6 +11208,9 @@
               }
             ]
           },
+          "isPersonForgotten": {
+            "type": "boolean"
+          },
           "isReduced": {
             "type": "boolean"
           },
@@ -11449,6 +11452,7 @@
           "textsLeftAsTheyAre",
           "inspection",
           "isReduced",
+          "isPersonForgotten",
           "letters",
           "possibleLetters",
           "lettersOwed",
@@ -12408,6 +12412,10 @@
               "null",
               "string"
             ]
+          },
+          "personToCheck": {
+            "default": false,
+            "type": "boolean"
           },
           "protectionOrderNamedWrongPerson": {
             "type": [

@@ -288,6 +288,9 @@ public sealed class CourtOrderAfterCommit(
             // That an order was reduced is named by the order (PR 10b).
             .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.ReductionJournalEntryId != null)
                 .Select(o => o.ReductionJournalEntryId!.Value).ToListAsync(cancellationToken))
+            // And so is what became of its person (PR 10c).
+            .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.PersonJournalEntryId != null)
+                .Select(o => o.PersonJournalEntryId!.Value).ToListAsync(cancellationToken))
             .ToHashSet();
         foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {
@@ -315,6 +318,10 @@ public sealed class CourtOrderAfterCommit(
                 logger.LogWarning(
                     "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to end the order did not finish, or its end was not recorded "
                     + "before a backup was restored. The system does not act on it. If the order has not ended, somebody has to end it again.", entry.Id, entry.OrderId);
+            else if (entry.Disposition == CourtOrderJournalEntry.PersonOut)
+                logger.LogWarning(
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: what it says of the order's person was not saved, a later entry has taken its "
+                    + "place, or its end was not recorded before a backup was restored. The system does not act on it.", entry.Id, entry.OrderId);
             else
                 logger.LogWarning(
                     "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "

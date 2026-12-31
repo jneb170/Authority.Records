@@ -157,6 +157,28 @@ public sealed class CourtOrderRepeat
         await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
     }
 
+    /// <summary>
+    /// What became of the person of an order in force, as the journal has it (PR 10c), with what stands beside the order as when a later order took them out. The
+    /// caller saves.
+    /// </summary>
+    public static async Task<bool> PersonGoneAgainAsync(
+        IApplicationDbContext db, CourtOrder order, CourtOrderPersonSaid said, bool keepsCourtReference, CancellationToken cancellationToken)
+    {
+        var saysLess = order.PersonAsJournaled(said, keepsCourtReference, DateTime.UtcNow);
+        // The seal, put on again, keeps what it emptied of every name (B7). Whoever is not on the record any more is one the later order took out of it.
+        var access = RecordAccess.AllOf(order.AgencyId);
+        foreach (var line in order.ScopeLines.Where(l => l is { IsEndedAsRemoved: false, PersonGone: not null } && l.NameFields.Count > 0).ToList())
+        {
+            // A case names nobody by itself: whoever is on its report is on it.
+            var record = line.RecordType != CourtOrders.CaseRecord ? line.RecordId
+                : (await CourtOrderInvolvements.IncidentsOfAsync(db, access, [line.RecordId], cancellationToken)).GetValueOrDefault(line.RecordId, line.RecordId);
+            var on = (await CourtOrderNameFieldReading.NamesOnAsync(db, [record], cancellationToken))[record];
+            await CourtOrderRecordsRemoved.GiveUpAsync(db, order, line, line.NameFields.Select(f => f.NameId).Where(n => !on.Contains(n)).ToHashSet(), cancellationToken);
+        }
+        await CourtOrderEnding.ForgetBesideAsync(db, order, cancellationToken);
+        return saysLess;
+    }
+
     /// <summary>The number an order had, or the agency's next one where it was given to another order since the restore.</summary>
     private static async Task<(long Number, bool IsTaken)> TakeNumberAsync(
         IApplicationDbContext db, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CancellationToken cancellationToken)
@@ -208,6 +230,10 @@ public sealed class CourtOrderRepeat
     /// </summary>
     public static Task<IReadOnlyCollection<Guid>> NamesOnSealedAsync(IApplicationDbContext db, IEnumerable<Guid> records, CancellationToken cancellationToken) =>
         CourtOrderNameFieldReading.NamesAsync(db, records.Distinct().ToList(), cancellationToken);
+
+    /// <summary>The names on each of these records, by every way a record names one. In system mode, one answer for everybody.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> records, CancellationToken cancellationToken) =>
+        await CourtOrderNameFieldReading.NamesOnAsync(db, [.. records], cancellationToken);
 
     /// <summary>
     /// What the check emptied of names, by the line that had emptied it, where no line of the register holds it and another order removed the sealed record since: each
