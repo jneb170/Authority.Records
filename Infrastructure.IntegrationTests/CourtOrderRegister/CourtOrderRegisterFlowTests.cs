@@ -320,6 +320,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(OpenCourtOrderInspectionCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(CloseCourtOrderInspectionCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(PrintSealedRecordForInspectionCommand)] = Permissions.RestrictedSealed, // and records.print, which its handler asks for
+            [typeof(GetInspectionCopyReviewQuery)] = Permissions.RestrictedSealed,
+            [typeof(DecideInspectionCopyTextCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(NameInspectionLinePersonCommand)] = Permissions.CourtOrderCarryOut,
         };
         var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
             .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace

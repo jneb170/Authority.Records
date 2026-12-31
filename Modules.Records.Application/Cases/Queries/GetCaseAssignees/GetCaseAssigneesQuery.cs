@@ -19,14 +19,21 @@ public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssignee
 public sealed class GetCaseAssigneesHandler(
     ITenantProvider tenantProvider,
     ICaseAssigneeDirectory directory,
-    IUserLookupService users) : IRequestHandler<GetCaseAssigneesQuery, IReadOnlyList<CaseAssigneeDto>>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetCaseAssigneesQuery, IReadOnlyList<CaseAssigneeDto>>
 {
     public const string SelfRole = "You";
 
     public async Task<IReadOnlyList<CaseAssigneeDto>> Handle(GetCaseAssigneesQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenantProvider.GetAgencyId();
-        var list = (await directory.GetAssigneesAsync(agencyId, cancellationToken)).ToList();
+        var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
+        // Ordered by the name shown, so a place in the list says nothing of an email that is not.
+        var list = (await directory.GetAssigneesAsync(agencyId, cancellationToken))
+            .Select(a => a with { DisplayName = CaseAssigneeNames.Shown(a.DisplayName, managesUsers) })
+            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(a => a.UserId)
+            .ToList();
 
         var me = tenantProvider.GetUserId();
         var mine = list.FindIndex(a => a.UserId == me);
@@ -39,7 +46,7 @@ public sealed class GetCaseAssigneesHandler(
         else if (me != Guid.Empty && await directory.CanHoldCasesAsync(me, agencyId, cancellationToken))
         {
             var name = await users.GetDisplayNameAsync(me, cancellationToken) ?? "Me";
-            list.Insert(0, new CaseAssigneeDto(me, name, SelfRole));
+            list.Insert(0, new CaseAssigneeDto(me, CaseAssigneeNames.Shown(name, managesUsers), SelfRole));
         }
 
         return list;

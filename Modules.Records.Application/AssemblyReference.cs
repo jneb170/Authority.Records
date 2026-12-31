@@ -46,6 +46,7 @@ namespace Modules.Records.Application
             services.AddTransient<Interfaces.Suggestions.CallChangeApplier>();
             services.AddTransient<Evidence.Holds.EvidenceLinkHolds>();
             services.AddTransient<CourtOrderRegister.CourtOrderTextReading>();
+            services.AddTransient<CourtOrderRegister.CourtOrderPrivateCopyReview>();
             services.AddTransient<CourtOrderRegister.CourtOrderRecordTrail>();
             services.AddTransient<FieldContacts.Commands.FieldContactServices>();
             services.AddTransient<FieldContacts.FieldContactPresenter>();

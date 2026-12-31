@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
@@ -68,7 +69,7 @@ public sealed class GetRoleHoldersHandler(
             row?.IsRetired == true,
             on,
             holders
-                .Select(h => new RoleHolderDto(h.UserId, OrganizationDtos.NameButNoEmail(h.Name) ?? OrganizationDtos.UserWithoutName, h.IsActive, h.AssignmentId, h.StartsOn, h.EndsOn))
+                .Select(h => new RoleHolderDto(h.UserId, AccountNames.NameButNoEmail(h.Name) ?? OrganizationDtos.UserWithoutName, h.IsActive, h.AssignmentId, h.StartsOn, h.EndsOn))
                 .OrderBy(h => h.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(h => h.UserId).ThenBy(h => h.StartsOn)
                 .ToList());
     }
