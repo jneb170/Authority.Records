@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.History;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
@@ -102,6 +103,31 @@ public static class CourtOrderPastValues
                 if (name is { } from && of.TryGetValue((from, FieldOf[fact.Field]), out var field))
                     found.TryAdd(fact.Id, field);
         return [.. found.Select(f => (f.Key, f.Value))];
+    }
+
+    /// <summary>
+    /// The past values of contact rows that <paramref name="record"/> gave of one of <paramref name="people"/> while their name record was merged, by mistake, into
+    /// another's: the row, and so the value, named that one then (<see cref="IndexFactNames"/>). They are the person's, so they go when an order takes the person
+    /// out of the record (1.29, D15).
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> TypedAsContactAsync(
+        IApplicationDbContext db, Guid record, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    {
+        // Each of the two has an index of its own.
+        var naming = db.IndexFacts.AsNoTracking().Where(f => f.SubjectType == MasterIndexTypes.Name && f.ItemId != null && f.RefersToNameId != null);
+        var said = await naming.Where(f => f.SourceOwnerId == record).Select(f => f.ItemId!.Value).ToListAsync(cancellationToken);
+        said.AddRange(await naming.Where(f => f.AlsoSourceOwnerId == record).Select(f => f.ItemId!.Value).ToListAsync(cancellationToken));
+        if (said.Count == 0)
+            return [];
+        var contacts = await db.Names.AsNoTracking().ReadToDecide(db.Access).SelectMany(n => n.OrganizationContacts).Where(c => said.Contains(c.Id))
+            .Select(c => new { c.Id, c.ContactNameId }).ToDictionaryAsync(c => c.Id, c => (Guid?)c.ContactNameId, cancellationToken);
+        if (contacts.Count == 0)
+            return [];
+        var rows = contacts.Keys.ToList();
+        var facts = await db.IndexFacts.AsNoTracking().Where(f => f.ItemId != null && rows.Contains(f.ItemId.Value)).ToListAsync(cancellationToken);
+        var meant = await IndexFactNames.MeantAsync(db, facts, contacts, cancellationToken);
+        return [.. facts.Where(f => (f.SourceOwnerId == record || f.AlsoSourceOwnerId == record) && meant.TryGetValue(f.Id, out var of) && people.Contains(of.NameId))
+            .Select(f => f.Id)];
     }
 
     /// <summary>What these lines closed.</summary>

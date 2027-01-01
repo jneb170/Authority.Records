@@ -453,6 +453,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>What the person's name records learned from a record.</summary>
     private async Task FindSourcedAsync(Guid record, IReadOnlySet<Guid> people, bool withContacts, OfPerson found, CancellationToken cancellationToken)
     {
+        // One typed of them as a contact while their record was merged into somebody else's names that one (roadmap 1.29): no column says whose it is.
+        found.Rows.AddRange((await CourtOrderPastValues.TypedAsContactAsync(db, record, people, cancellationToken)).Select(id => ("IndexFacts", id)));
         // A past value of somebody else's record that names them (roadmap 1.29) is theirs, and nobody is asked about it: it goes, whoever the detail names now.
         string[] columns = withContacts ? ["NameId", "SubjectId", "RefersToNameId", "ContactNameId"] : ["NameId", "SubjectId", "RefersToNameId"];
         foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))

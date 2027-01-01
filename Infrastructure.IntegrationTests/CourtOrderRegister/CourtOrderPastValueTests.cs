@@ -122,6 +122,25 @@ public sealed class CourtOrderPastValueTests : CourtOrderEndingHarness
         Assert.Equal([(FbiField, Fbi)], await KeptAsync(line.OrderId));
     }
 
+    /// <summary>
+    /// Whoever reads the list gets each field's digest, and a number that is only counted could be found from it by trying each one. So the digest names the
+    /// entries read and never what they say: with another value in the same entry it is the same.
+    /// </summary>
+    [Fact]
+    public async Task The_digest_of_a_field_does_not_hold_what_it_held_before()
+    {
+        var r = await ArrestedAsync();
+        var line = await OrderAsync(CourtOrders.ArrestRecord, r.ArrestId);
+        var read = (await FieldsAsync(line)).Fields;
+
+        await using (var db = CreateDb())
+            await db.IndexFacts.Where(f => f.Value == WasFbi).ExecuteUpdateAsync(s => s.SetProperty(f => f.Value, "770023EE9"));
+        var other = (await FieldsAsync(line)).Fields;
+
+        Assert.Equal("770023EE9", Assert.Single(other[0].Past).Value);
+        Assert.Equal(read.Select(f => f.Digest), other.Select(f => f.Digest));
+    }
+
     [Fact]
     public async Task What_is_cleared_is_closed_to_everybody_but_a_custodian_and_open_again_with_the_lift()
     {

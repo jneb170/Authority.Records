@@ -349,6 +349,101 @@ public sealed class CourtOrderPastDetailTests : CourtOrderPersonForgottenHarness
         Assert.DoesNotContain("Harbour", past.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The same of an order that takes the person out of a report: the phone the report gave them as a contact named the other record, which the report never
+    /// mentioned, and it is the person's all the same.
+    /// </summary>
+    [Fact]
+    public async Task What_the_report_gave_of_them_as_a_contact_while_they_were_merged_by_mistake_goes_when_they_are_taken_out_of_it()
+    {
+        var (incident, person, _) = await SuspectOnlyAsync();
+        var witness = await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3));
+        var later = await CreateIncidentAsync();
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        var row = await Send(new SaveNameOrganizationContactCommand(bakery, null, person, OrganizationContactRoles.KeyHolder, null, null, null));
+        var merge = await MergedAsync(survivor: witness, retired: person);
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, row, witness, OrganizationContactRoles.KeyHolder, null, null, "806-555-0177", InvolvementOwnerTypes.Incident, incident));
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, row, witness, OrganizationContactRoles.KeyHolder, null, null, "806-555-0188", InvolvementOwnerTypes.Incident, later));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+
+        var order = await TakingOutAsync(incident, person);
+        await ReadTextsAsync(order);
+        await CarryOutAsync(order);
+
+        var left = (await FactsAsync()).Select(f => f.Value ?? string.Empty).ToList();
+        Assert.DoesNotContain(left, value => value.Contains("806-555-0177", StringComparison.Ordinal));
+        // What another report typed then is not the order's record's.
+        Assert.Contains(left, value => value.Contains("806-555-0188", StringComparison.Ordinal));
+        Assert.Empty(await TracesAsync(["806-555-0177"]));
+    }
+
+    /// <summary>
+    /// Whoever reads the list gets each row's digest, and a number that is only counted or masked could be found from it by trying each one. So the digest
+    /// names the entries read and never what they say: with another value in the same entry it is the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_digest_of_a_row_does_not_hold_what_was_said_before(bool isStillTheArrests)
+    {
+        var (r, witness, later) = await BesideAsync();
+        var email = await Send(new SaveNameEmailCommand(witness, null, WasEmail, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        if (isStillTheArrests)
+            await Send(new SaveNameEmailCommand(witness, email, IsEmail, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        else
+            await Send(new SaveNameEmailCommand(witness, email, IsEmail, InvolvementOwnerTypes.Incident, later));
+        await DeliverOutboxAsync();
+        var (order, line) = await OrderAsync(r.ArrestId, r.NameId);
+        var read = Assert.Single((await RowsAsync(order, line)).Rows);
+        Assert.Contains(WasEmail, read.Text, StringComparison.Ordinal);
+
+        await using (var db = CreateDb())
+            await db.IndexFacts.Where(f => f.Value == WasEmail).ExecuteUpdateAsync(s => s.SetProperty(f => f.Value, "marlowe@example.test"));
+        var other = Assert.Single((await RowsAsync(order, line)).Rows);
+
+        Assert.Contains("marlowe@example.test", other.Text, StringComparison.Ordinal);
+        Assert.Equal(read.Digest, other.Digest);
+    }
+
+    /// <summary>
+    /// A value that names no merge the clerk may not see can still have come through one: an edit beside what a merge gave names another, and the undoing
+    /// marks it all the same. A merge that is not found says nothing of whose it was.
+    /// </summary>
+    [Theory]
+    [InlineData("marked by the undoing")]
+    [InlineData("a merge that is not there")]
+    public async Task What_an_undone_merge_brought_and_what_came_from_a_merge_not_found_is_counted_and_not_shown(string how)
+    {
+        var (r, witness, _) = await BesideAsync();
+        var child = await CreateNameAsync("Fennimore", "Odo", new DateTime(2012, 6, 6));
+        var merge = await MergedAsync(survivor: witness, retired: child);
+        await PlantAsync(witness, "work-phone", "{\"number\":\"806-555-0177\"}", r.ArrestId,
+            origin: how == "a merge that is not there" ? IndexFactOrigin.Merge(Guid.NewGuid()) : null);
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await using (var db = CreateDb())
+        {
+            if (how == "marked by the undoing")
+            {
+                var undoneAt = (await db.NameMerges.AsNoTracking().SingleAsync()).UnmergedAtUtc;
+                await db.IndexFacts.Where(f => f.Field == "work-phone").ExecuteUpdateAsync(s => s.SetProperty(f => f.UndoneAtUtc, undoneAt));
+            }
+            db.AddRange(
+                RestrictedRecord.NameStillClosed(child, JurisdictionId, AgencyA, RecordRestrictions.Juvenile, DateTime.UtcNow),
+                new JuvenileOnlyNameRecord(child, child, CourtOrders.NameRecord, JurisdictionId, AgencyA, recordDeleted: true, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await DeliverOutboxAsync();
+        var (order, line) = await OrderAsync(r.ArrestId, r.NameId);
+
+        ActWith(Clerk.Except([Permissions.RestrictedJuvenile]).ToHashSet());
+        var read = await RowsAsync(order, line);
+
+        Assert.Equal((0, 1, 1), (read.Rows.Count, read.Hidden, read.HiddenUndecided));
+    }
+
     /// <summary>No report is the source of a record's own field yet (2b). A value that says one is asked about all the same, and a Social Security number is masked.</summary>
     [Fact]
     public async Task A_past_value_of_the_record_itself_is_told_by_its_field_and_a_social_security_number_is_masked()
