@@ -28,6 +28,8 @@ test('a custom report is built, run, drilled into, saved and shared, and another
   await choose(page, /Records$/, 'Offenses');
   await choose(page, /Show as$/, 'Bar chart, with its table');
   await choose(page, /Rows$/, 'FBI category');
+  // Not the year to date, which counts next to nothing in the demo's seeded reports in the first days of a year.
+  await choose(page, /Period$/, 'Last 28 days');
   await expect(page.getByRole('table')).toHaveCount(0);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   const table = page.getByRole('table', { name: 'New custom report' });

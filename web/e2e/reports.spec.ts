@@ -23,6 +23,9 @@ test('a standard report runs from its URL, and a figure lists exactly the rows i
   await page.getByRole('option', { name: 'None' }).click();
   await page.getByRole('button', { name: /Compare with/ }).click();
   await page.getByRole('option', { name: 'The prior period', exact: true }).click();
+  // A rolling period: year to date holds no seeded offense in the first hours of a year.
+  await page.getByRole('button', { name: /Period$/ }).click();
+  await page.getByRole('option', { name: 'Last 28 days', exact: true }).click();
   await expect(page).not.toHaveURL(/compare=/);
   await page.getByRole('button', { name: 'Run report' }).click();
   await expect(page).toHaveURL(/compare=PriorPeriod/);
