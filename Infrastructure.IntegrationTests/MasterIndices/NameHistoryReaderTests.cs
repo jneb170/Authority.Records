@@ -453,6 +453,37 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         Assert.Contains("Karter", await TextAsync(survivor), StringComparison.Ordinal);
     }
 
+    /// <summary>A row goes with a merge and comes back with its undoing. What was typed on it meanwhile was typed on the other person's page.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_typed_on_a_row_while_it_was_on_a_record_the_reader_is_not_told_of_is_not_shown(bool isProtected)
+    {
+        var name = await PersonAsync();
+        var email = await OldEmailAsync(name, "marcus@example.com");
+        var other = await CreateNameAsync("Karter", "Lena", new DateTime(1990, 2, 2));
+        var merge = await MergeAsync(other, name);
+        await BackdateAsync(merge, days: 3);
+        await Send(new SaveNameEmailCommand(other, email, "lena@shelter.example.com"));
+        await Send(new SaveNameEmailCommand(other, email, "front@example.com"));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        if (isProtected)
+            await ProtectAsync(other);
+        else
+            await MarkJuvenileAsync(MasterIndexTypes.Name, other);
+
+        AsReader(Without());
+        Assert.Contains("lena@shelter.example.com", await TextAsync(name), StringComparison.Ordinal);
+
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        var text = await TextAsync(name);
+        Assert.DoesNotContain("lena@shelter.example.com", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(other.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        // What the row said before, and what the page shows of it now.
+        var entries = Field(await ReadAsync(name), "email").Entries;
+        Assert.Equal(["marcus@example.com", "front@example.com"], entries.Select(e => e.Value));
+    }
+
     /// <summary>Two merges, each of them a mistake: what the first brought went on with the second. The reader may be told of the second and not of the first.</summary>
     [Theory]
     [InlineData(false)]

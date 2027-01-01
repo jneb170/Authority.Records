@@ -288,6 +288,8 @@ internal sealed class NameHistoryReader
         var (closed, undoneAt) = (_closedMerges.Select(m => m.Id).ToHashSet(), _closedMerges.Select(m => m.UndoneAtUtc).ToHashSet());
         _hidden.UnionWith(_facts.Where(f => IsClosed(f.SourceOwnerId) || IsClosed(f.AlsoSourceOwnerId)
                 || f.ClosedByOrderLineId is { } line && !ownLines.Contains(line)
+                // Typed on a row while it was on a record that is not told of, before an undoing gave the row back. Not what the row said before that.
+                || f.ItemId is not null && f.Kind != IndexFactKinds.First && !_told.Contains(f.SubjectId)
                 // An edit beside a part that the merge gave can name another merge: the moment says which undoing marked it.
                 || f.UndoneAtUtc is not null && (f.MergeId is { } merge && closed.Contains(merge) || undoneAt.Contains(f.UndoneAtUtc)
                     // Whose it was first, where it came through another record or beside a part of another one's.
