@@ -51,7 +51,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         var nameLockTimeout = await locks.TimeoutForAsync(reviewerAgencyId, cancellationToken);
 
         var merge = survivor.Merge(retired, request.FieldsFromRetired, request.Reason, evidenceCodes, candidate?.Id,
-            new AgencyCalendar(_agencyClock.UtcNow, _agencyClock.EntryZone(null)),
+            _agencyClock.Calendar,
             _modificationContext, nameLockTimeout);
 
         // Reports in every agency move: the name index is shared by the jurisdiction, and a link

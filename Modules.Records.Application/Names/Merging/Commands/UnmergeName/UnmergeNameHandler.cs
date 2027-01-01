@@ -53,7 +53,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var locks = new MergeLocks(_db, _tenantProvider.GetAgencyId());
         var nameLockTimeout = await locks.TimeoutForAsync(_tenantProvider.GetAgencyId(), cancellationToken);
         var result = survivor.Unmerge(
-            retired, merge, request.Reason, new AgencyCalendar(_agencyClock.UtcNow, _agencyClock.EntryZone(null)), _modificationContext, nameLockTimeout);
+            retired, merge, request.Reason, _agencyClock.Calendar, _modificationContext, nameLockTimeout);
 
         var survivorId = survivor.Id;
         var retiredId = retired.Id;

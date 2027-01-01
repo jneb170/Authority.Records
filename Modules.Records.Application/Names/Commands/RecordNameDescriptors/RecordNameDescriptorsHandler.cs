@@ -43,7 +43,7 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
             request.EffectiveDate,
             new NameDescriptors(request.HeightInches, request.WeightLbs, request.HairColorId, request.EyeColorId, request.SkinToneId),
             source,
-            new AgencyCalendar(_agencyClock.UtcNow, _agencyClock.EntryZone(null)),
+            _agencyClock.Calendar,
             _modificationContext);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

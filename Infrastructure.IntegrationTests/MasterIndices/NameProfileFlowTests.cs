@@ -233,13 +233,13 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         var dto = await Send(new GetNameByIdQuery(nameId));
         Assert.Equal((gray, (int?)null, (int?)69), (dto!.HairColorId, dto.WeightLbs, dto.HeightInches));
 
-        var current = await Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date, null, 180, null, null, null));
+        var current = await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday, null, 180, null, null, null));
         Assert.NotNull(current);
         dto = await Send(new GetNameByIdQuery(nameId));
         Assert.Equal((gray, (int?)180), (dto!.HairColorId, dto.WeightLbs));
 
         // Recording what is already in effect changes nothing.
-        Assert.Null(await Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date, null, 180, null, null, null)));
+        Assert.Null(await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday, null, 180, null, null, null)));
     }
 
     [Fact]
