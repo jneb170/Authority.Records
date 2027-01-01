@@ -68,7 +68,10 @@ beforeEach(() => {
     return new Response(null, { status: 204 });
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function mount() {
   const root = createRootRoute();
@@ -192,7 +195,9 @@ describe('notifications, slow or refused', () => {
   };
 
   it('keeps the few as they read while all are asked for, and when they are refused', async () => {
-    notices = [notice(1, { kind: 'TaskAssigned', recordType: 'Case', dueOn: `${new Date().getFullYear()}-12-31` })];
+    // New year in UTC, still 31 December 2026 in the agency's zone: a day of the agency's year is shown without it.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T00:30:00Z') });
+    notices = [notice(1, { kind: 'TaskAssigned', recordType: 'Case', dueOn: '2026-12-31' })];
     notices.push(...[2, 3, 4, 5, 6].map((n) => notice(n)));
     const { user } = mount();
     const list = await box('Notifications');
