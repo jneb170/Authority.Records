@@ -16,13 +16,16 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IAgencyWallClock _clock;
 
     public AddLicenseAddressToNameHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        ICurrentUserContext currentUser)
+        ICurrentUserContext currentUser,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
@@ -80,7 +83,7 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
             _dbContext.Locations.Add(location);
         }
 
-        var address = name.AddAddress(location.Id, addressTypeId: null, request.AsOf?.Date, toDate: null, source: null, _modificationContext);
+        var address = name.AddAddress(location.Id, addressTypeId: null, request.AsOf?.Date, toDate: null, source: null, _clock.Calendar, _modificationContext);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new AddLicenseAddressResult(address.Id, location.RecordNumber, created);

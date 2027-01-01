@@ -309,7 +309,7 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         Assert.Empty(await FactsAsync());
 
         // A link that somebody changes is a change, where one that a merge moved is none.
-        owner.UpdateEmployer(job, "Acme", retired, "Driver", null, null, source: null, new UserModificationContext(UserA));
+        owner.UpdateEmployer(job, "Acme", retired, "Driver", null, null, source: null, new Modules.Records.Domain.Common.AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), new UserModificationContext(UserA));
         await db.SaveChangesAsync();
 
         Assert.Equal([survivor, retired], (await FactsAsync()).Select(f => f.RefersToNameId));

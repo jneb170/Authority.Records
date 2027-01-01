@@ -116,6 +116,7 @@ internal static class OwnRecordLabels
                 }
                 var described = await vehicles.Include(r => r.Plates).ToListAsync(ct);
                 var labels = await VehicleRules.LabelsAsync(db, tenant, described.Select(r => (PicklistTypes.VehicleMake, r.MakeCode)), ct);
+                var zoneOf = await VehicleRules.RecordingZonesAsync(db, described, ct);
                 foreach (var r in described)
                 {
                     // With a second line for the plate, the first says the make and needs no number; without a plate the number tells it apart.
@@ -123,7 +124,7 @@ internal static class OwnRecordLabels
                     var title = Joined(" ", r.ModelYear?.ToString(CultureInfo.InvariantCulture), MakeName(labels(PicklistTypes.VehicleMake, r.MakeCode)) ?? r.MakeCode, r.Model);
                     found[r.Id] = new Visible(r.RecordNumber, title ?? number, null)
                     {
-                        Detail = () => r.GetCurrentPlates().FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Number)) is { } plate
+                        Detail = () => r.GetCurrentPlates(zoneOf).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Number)) is { } plate
                             ? Joined(" ", plate.StateCode, plate.Number)
                             : title is null ? null : number,
                     };

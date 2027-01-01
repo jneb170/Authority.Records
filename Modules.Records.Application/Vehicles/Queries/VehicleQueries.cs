@@ -370,11 +370,13 @@ internal static class VehicleDtoMapper
         var agencyId = tenantProvider.GetAgencyId();
         var own = vehicle.AgencyId == agencyId;
 
+        var zoneOf = await VehicleRules.RecordingZonesAsync(db, [vehicle], cancellationToken);
+
         // A removed plate is its recording agency's only.
         var plates = vehicle.Plates
             .Where(p => p.IsVisibleTo(agencyId))
             .OrderByDescending(p => p.IsCurrent)
-            .ThenByDescending(p => p.FromDate ?? p.RecordedAtUtc.Date)
+            .ThenByDescending(p => p.CountsFrom(zoneOf))
             .ThenByDescending(p => p.RecordedAtUtc)
             .ToList();
 

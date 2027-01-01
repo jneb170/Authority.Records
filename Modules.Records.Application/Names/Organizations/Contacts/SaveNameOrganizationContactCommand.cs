@@ -32,7 +32,7 @@ public sealed record SaveNameOrganizationContactCommand(
 
 public sealed class SaveNameOrganizationContactCommandValidator : NameProfileCommandValidator<SaveNameOrganizationContactCommand>
 {
-    public SaveNameOrganizationContactCommandValidator()
+    public SaveNameOrganizationContactCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.ContactNameId).NotEmpty().WithMessage("Choose the contact from the name index.");
         RuleFor(x => x.ContactNameId)
@@ -45,8 +45,10 @@ public sealed class SaveNameOrganizationContactCommandValidator : NameProfileCom
             .MaximumLength(NameOrganizationContact.PhoneMaxLength)
             .WithMessage($"Phone must not exceed {NameOrganizationContact.PhoneMaxLength} characters.");
 
-        RuleFor(x => x.FromDate).Must(d => NotFuture(d)).WithMessage("The start date cannot be in the future.");
-        RuleFor(x => x.ToDate).Must(d => NotFuture(d)).WithMessage("The end date cannot be in the future.");
+        RuleFor(x => x.FromDate).Must(d => NotFuture(d, agencyClock)).WithMessage("The start date cannot be in the future.")
+            .When(x => x.ItemId is null);
+        RuleFor(x => x.ToDate).Must(d => NotFuture(d, agencyClock)).WithMessage("The end date cannot be in the future.")
+            .When(x => x.ItemId is null);
         RuleFor(x => x.ToDate)
             .GreaterThanOrEqualTo(x => x.FromDate).WithMessage("The end date cannot be before the start date.")
             .When(x => x.FromDate.HasValue && x.ToDate.HasValue);
@@ -96,13 +98,13 @@ public sealed class SaveNameOrganizationContactHandler : IRequestHandler<SaveNam
         if (request.ItemId is { } itemId)
         {
             name.UpdateOrganizationContact(itemId, contactNameId, request.Role, request.FromDate, request.ToDate,
-                request.Phone, source, DateOnly.FromDateTime(_clock.Now), _modificationContext);
+                request.Phone, source, _clock.Calendar, _modificationContext);
             id = itemId;
         }
         else
         {
             id = name.AddOrganizationContact(request.ContactNameId, request.Role, request.FromDate, request.ToDate, request.Phone,
-                _tenantProvider.GetAgencyId(), source, _modificationContext).Id;
+                _tenantProvider.GetAgencyId(), source, _clock.Calendar, _modificationContext).Id;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

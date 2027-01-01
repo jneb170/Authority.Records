@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -12,7 +13,11 @@ namespace Modules.Records.Application.Vehicles;
 /// </summary>
 public sealed class VehicleDetailsValidator : AbstractValidator<VehicleDetailsInput>
 {
-    public VehicleDetailsValidator()
+    /// <param name="isNew">
+    /// Whether the vehicle is being created. A save of one already on file may hand back the model year another agency,
+    /// further east, saved in its new year, so there the aggregate, which holds the stored year, sets the latest year.
+    /// </param>
+    public VehicleDetailsValidator(IAgencyWallClock agencyClock, bool isNew)
     {
         RuleFor(x => x.VinState)
             .Must(VehicleVinStates.IsSupported)
@@ -29,7 +34,7 @@ public sealed class VehicleDetailsValidator : AbstractValidator<VehicleDetailsIn
         RuleFor(x => x.Vin).MaximumLength(40);
 
         RuleFor(x => x.ModelYear)
-            .InclusiveBetween(Vehicle.EarliestModelYear, DateTime.UtcNow.Year + 1)
+            .Must(y => y >= Vehicle.EarliestModelYear && (!isNew || y <= agencyClock.Now.Year + 1))
             .When(x => x.ModelYear.HasValue)
             .WithMessage($"The model year must be from {Vehicle.EarliestModelYear} to next year.");
 
@@ -62,7 +67,7 @@ public sealed class VehicleDetailsValidator : AbstractValidator<VehicleDetailsIn
 /// <summary>The field rules of a plate as entered (D4).</summary>
 public sealed class VehiclePlateInputValidator : AbstractValidator<VehiclePlateInput>
 {
-    public VehiclePlateInputValidator()
+    public VehiclePlateInputValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.Number)
             .NotEmpty().WithMessage("Enter the plate number.")
@@ -85,7 +90,7 @@ public sealed class VehiclePlateInputValidator : AbstractValidator<VehiclePlateI
             .When(x => x.IsNonExpiring)
             .WithMessage("A non-expiring plate has no expiry year.");
         RuleFor(x => x.ExpiryYear)
-            .InclusiveBetween(Vehicle.EarliestModelYear, DateTime.UtcNow.Year + VehiclePlate.ExpiryYearsAhead)
+            .Must(y => y >= Vehicle.EarliestModelYear && y <= agencyClock.Now.Year + VehiclePlate.ExpiryYearsAhead)
             .When(x => x.ExpiryYear.HasValue)
             .WithMessage($"The expiry year must be from {Vehicle.EarliestModelYear} to {VehiclePlate.ExpiryYearsAhead} years ahead.");
         // Calendar days, as the aggregate compares them: a time of day sent with either date does not count.

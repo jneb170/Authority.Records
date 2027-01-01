@@ -21,7 +21,7 @@ public sealed class VehicleOwnersAndStatusTests
         Vin = "1HGCM82633A004352",
         MakeCode = "HOND",
         ModelYear = 2003
-    });
+    }, Today);
 
     private static VehiclePersonLinkDetails Owner(Guid nameId, string role = VehiclePersonRoles.RegisteredOwner) => new()
     {
@@ -126,7 +126,7 @@ public sealed class VehicleOwnersAndStatusTests
     [Fact]
     public void PersonLinks_NeverMakeAVehicleIdentified()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails { MakeCode = "HOND" });
+        var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails { MakeCode = "HOND" }, Today);
         vehicle.LinkPerson(Owner(Guid.NewGuid()), Context(), Agency, Today);
         Assert.False(vehicle.IsIdentified);
     }

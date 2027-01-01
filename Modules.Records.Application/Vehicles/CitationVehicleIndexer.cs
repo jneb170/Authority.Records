@@ -307,7 +307,7 @@ public static class CitationVehicleIndexer
         Vehicle vehicle;
         try
         {
-            vehicle = new Vehicle(jurisdictionId, agencyId, details, createdFrom: new SourceReport(InvolvementOwnerTypes.Citation, citationId));
+            vehicle = new Vehicle(jurisdictionId, agencyId, details, today, createdFrom: new SourceReport(InvolvementOwnerTypes.Citation, citationId));
             vehicle.RecordPlate(plate, new UserModificationContext(Guid.Empty, isSystem: true), agencyId, today);
         }
         catch (DomainException)

@@ -25,7 +25,7 @@ public sealed class ConcurrencyTouchTests
     public void ATouch_SendsOneUpdateOfTheRow_GuardedByItsRowVersion()
     {
         using var app = Context();
-        var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" });
+        var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" }, DateTime.UtcNow.Date);
         vehicle.ClearDomainEvents();
         app.Vehicles.Attach(vehicle);
 
@@ -45,7 +45,7 @@ public sealed class ConcurrencyTouchTests
     public void AnUntouchedRow_SendsNothing()
     {
         using var app = Context();
-        var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" });
+        var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" }, DateTime.UtcNow.Date);
         app.Vehicles.Attach(vehicle);
 
         Assert.Empty(Commands(app));

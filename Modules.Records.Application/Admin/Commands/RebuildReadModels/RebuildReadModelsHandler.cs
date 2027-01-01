@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Cases;
@@ -281,13 +282,16 @@ public sealed class RebuildReadModelsHandler
         // Agency filter off: an unidentified vehicle is its agency's only (roadmap 1.9, D1), and the rebuild
         // must keep every agency's. Deleted vehicles have no row.
         var vehiclesRebuilt = await RebuildRowsAsync(_db.VehicleReadModels, async () =>
-            (await _db.Vehicles
+        {
+            var vehicles = await _db.Vehicles
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AsNoTracking()
                 .Include(v => v.Plates)
                 .Where(v => v.JurisdictionId == jid)
-                .ToListAsync(cancellationToken))
-            .Select(VehicleReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
+                .ToListAsync(cancellationToken);
+            var zoneOf = await VehicleRules.RecordingZonesAsync(_db, vehicles, cancellationToken);
+            return vehicles.Select(v => VehicleReadModel.From(v, zoneOf)).ToList();
+        }, row => row.Id, jid, cancellationToken);
 
         // ── 12a. Field contacts (every agency's) ─────────────────────────────
         // Deleted ones included, as for the incidents: their row stays, flagged IsDeleted (roadmap 1.17, D17, D19). One that was disposed of

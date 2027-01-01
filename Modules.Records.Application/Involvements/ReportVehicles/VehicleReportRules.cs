@@ -125,7 +125,7 @@ internal static class VehicleReportRules
         // A new role of a vehicle the report has listed keeps that entry's plate seen; otherwise the one current plate.
         if (plateId is null && defaultPlate && !input.NoPlateSeen)
             plateId = plateSource is not null ? plateSource.PlateId
-                : vehicle.GetCurrentPlates() is { Count: 1 } only ? only[0].Id : null;
+                : vehicle.Plates.Where(p => p.IsCurrent).ToList() is { Count: 1 } only ? only[0].Id : null;
 
         VehiclePlate? plate = null;
         if (plateId is { } id)

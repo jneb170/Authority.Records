@@ -167,9 +167,10 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
 
     private Vehicle() { } // EF Core materialization
 
+    /// <param name="today">The acting agency's calendar date: it decides which model year is "next year".</param>
     /// <param name="vinOverrideReason">Why a VIN that raises warnings is right. Required when it raises any.</param>
     /// <param name="createdFrom">The report the vehicle is made from, if any.</param>
-    public Vehicle(Guid jurisdictionId, Guid agencyId, VehicleDetails details, string? vinOverrideReason = null,
+    public Vehicle(Guid jurisdictionId, Guid agencyId, VehicleDetails details, DateTime today, string? vinOverrideReason = null,
         SourceReport? createdFrom = null)
     {
         ArgumentNullException.ThrowIfNull(details);
@@ -184,7 +185,7 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
         CreatedFromOwnerType = createdFrom?.OwnerType;
         CreatedFromOwnerId = createdFrom?.OwnerId;
 
-        var next = Validate(details);
+        var next = Validate(details, today);
         EnsureVinAccepted(next, vinOverrideReason);
         Apply(next);
         RefreshIdentified();
@@ -196,9 +197,9 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     /// The VIN warnings the details would raise that are not already accepted on this vehicle: a VIN
     /// left as it was keeps the override it had. Lets a handler ask before it changes anything.
     /// </summary>
-    public IReadOnlyList<string> NewVinWarnings(VehicleDetails details)
+    public IReadOnlyList<string> NewVinWarnings(VehicleDetails details, DateTime today)
     {
-        var next = Validate(details);
+        var next = Validate(details, today, ModelYear);
         return next.Vin is not null && next.Vin == Vin ? [] : next.Warnings;
     }
 
@@ -212,12 +213,13 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     /// </summary>
     public void EnsureCanEdit(IModificationContext context) => EnsureCanModify(context);
 
-    public IReadOnlyList<string> UpdateDetails(VehicleDetails details, IModificationContext context, string? vinOverrideReason = null)
+    public IReadOnlyList<string> UpdateDetails(
+        VehicleDetails details, IModificationContext context, DateTime today, string? vinOverrideReason = null)
     {
         ArgumentNullException.ThrowIfNull(details);
         EnsureCanModify(context);
 
-        var next = Validate(details);
+        var next = Validate(details, today, ModelYear);
         if (next.Vin is null || next.Vin != Vin)
             EnsureVinAccepted(next, vinOverrideReason);
         else
@@ -331,9 +333,10 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
 
     /// <summary>The plates not removed and not ended, newest first.</summary>
     /// <remarks>A plate with no from date counts from the day it was recorded: that is when it was known to be on.</remarks>
-    public IReadOnlyList<VehiclePlate> GetCurrentPlates() =>
+    /// <param name="zoneOf">An agency's time zone: the day a plate was recorded is the recording agency's, whoever reads it.</param>
+    public IReadOnlyList<VehiclePlate> GetCurrentPlates(Func<Guid, TimeZoneInfo> zoneOf) =>
         _plates.Where(p => p.IsCurrent)
-            .OrderByDescending(p => p.FromDate ?? p.RecordedAtUtc.Date)
+            .OrderByDescending(p => p.CountsFrom(zoneOf))
             .ThenByDescending(p => p.RecordedAtUtc)
             .ToList();
 
@@ -421,7 +424,7 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
             throw new VinWarningsException(next.Warnings);
     }
 
-    private static Normalized Validate(VehicleDetails d)
+    private static Normalized Validate(VehicleDetails d, DateTime today, int? storedModelYear = null)
     {
         var state = d.VinState?.Trim();
         if (!VehicleVinStates.IsSupported(state))
@@ -444,7 +447,8 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
             throw new DomainException("vehicle.vin", "A VIN is recorded only when its state is Known.");
         }
 
-        if (d.ModelYear is { } year && (year < EarliestModelYear || year > DateTime.UtcNow.Year + 1))
+        // The year the vehicle already holds is kept: the index is shared, and an agency further east saved it in its new year.
+        if (d.ModelYear is { } year && (year < EarliestModelYear || (year > today.Year + 1 && year != storedModelYear)))
             throw new DomainException("vehicle.model-year",
                 $"The model year must be from {EarliestModelYear} to next year.");
 

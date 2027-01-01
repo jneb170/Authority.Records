@@ -34,7 +34,7 @@ public sealed class NameOrganizationContactTests
 
     private static NameOrganizationContact Add(
         Name organization, Guid contactNameId, string role, DateTime? from = null, DateTime? to = null, string? phone = null) =>
-        organization.AddOrganizationContact(contactNameId, role, from, to, phone, AgencyId, null, Context);
+        organization.AddOrganizationContact(contactNameId, role, from, to, phone, AgencyId, null, TestCalendar.Utc, Context);
 
     private static NameMerge Merge(Name survivor, Name retired, params string[] fieldsFromRetired) =>
         survivor.Merge(retired, fieldsFromRetired, "Same store", null, null, TestCalendar.Utc, Context, Timeout);
@@ -107,7 +107,7 @@ public sealed class NameOrganizationContactTests
         var other = Add(organization, Guid.NewGuid(), OrganizationContactRoles.KeyHolder);
 
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            organization.UpdateOrganizationContact(other.Id, person, OrganizationContactRoles.KeyHolder, null, null, null, null, Today, Context)).Code);
+            organization.UpdateOrganizationContact(other.Id, person, OrganizationContactRoles.KeyHolder, null, null, null, null, new AgencyCalendar(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc), TimeZoneInfo.Utc), Context)).Code);
     }
 
     [Fact]
@@ -228,11 +228,11 @@ public sealed class NameOrganizationContactTests
         organization.ReviewOrganizationContact(row.Id, new DateOnly(2025, 1, 10), Context);
 
         organization.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.KeyHolder,
-            new DateTime(2021, 3, 1), null, "972-555-0191", null, Today, Context);
+            new DateTime(2021, 3, 1), null, "972-555-0191", null, new AgencyCalendar(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc), TimeZoneInfo.Utc), Context);
         Assert.Equal(new DateOnly(2025, 1, 10), row.ReviewedOn);
 
         organization.UpdateOrganizationContact(row.Id, Guid.NewGuid(), OrganizationContactRoles.KeyHolder,
-            new DateTime(2021, 3, 1), null, "972-555-0191", null, Today, Context);
+            new DateTime(2021, 3, 1), null, "972-555-0191", null, new AgencyCalendar(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc), TimeZoneInfo.Utc), Context);
         Assert.Equal(Today, row.ReviewedOn);
     }
 
@@ -338,7 +338,7 @@ public sealed class NameOrganizationContactTests
         var retired = Organization("Walgreens Community Room", OrganizationTypes.Other);
         var row = Add(retired, Guid.NewGuid(), OrganizationContactRoles.KeyHolder);
         var merge = Merge(survivor, retired);
-        survivor.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.Manager, null, null, null, null, Today, Context);
+        survivor.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.Manager, null, null, null, null, new AgencyCalendar(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc), TimeZoneInfo.Utc), Context);
 
         Assert.Equal("name.merge.contact-role", Assert.Throws<DomainException>(() =>
             survivor.Unmerge(retired, merge, "Two places", TestCalendar.Utc, Context, Timeout)).Code);

@@ -754,7 +754,7 @@ public sealed partial class EvidenceHoldFlowTests
         await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
         await using (var db = CreateDb())
         {
-            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" });
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" }, DateTime.UtcNow.Date);
             db.Vehicles.Add(vehicle);
             await db.SaveChangesAsync();
             await db.PropertyItems.Where(p => p.Id == held.Property).ExecuteUpdateAsync(s => s.SetProperty(p => p.VehicleId, vehicle.Id));
@@ -802,7 +802,7 @@ public sealed partial class EvidenceHoldFlowTests
 
         await using (var db = CreateDb())
         {
-            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" });
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { VinState = VehicleVinStates.Known, Vin = vin, ModelYear = 2007, MakeCode = "FORD", Model = "Mustang" }, DateTime.UtcNow.Date);
             db.Vehicles.Add(vehicle);
             await db.SaveChangesAsync();
             await db.PropertyItems.Where(p => p.Id == held.Property).ExecuteUpdateAsync(s => s.SetProperty(p => p.VehicleId, vehicle.Id));

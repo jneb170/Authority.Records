@@ -249,7 +249,7 @@ public abstract class FieldContactHarness : MasterIndexHarness
         {
             VinState = identified ? VehicleVinStates.Known : VehicleVinStates.Unknown, Vin = identified ? "1HGCM82633A004352" : null,
             ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
-        });
+        }, DateTime.UtcNow.Date);
         if (identified)
             vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
                 new UserModificationContext(Officer), AgencyA, new DateTime(2026, 7, 14));

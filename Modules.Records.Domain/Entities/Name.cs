@@ -313,7 +313,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
         EnsureUnidentifiedIsPerson(nameType, isUnidentified);
         EnsureTypeChangeKeepsNoPersonDetail(nameType);
         EnsureTypeChangeKeepsNoOrganizationDetail(nameType, organizationIdentifierTypeIds);
-        var priorName = PriorNameToKeep(nameType, lastOrBusinessName, keepPriorNameUntil);
+        var priorName = PriorNameToKeep(nameType, lastOrBusinessName, keepPriorNameUntil, calendar);
         if (priorName is not null && priorNameTypeId is null)
             throw new DomainException("name.prior-name.type",
                 "The earlier name cannot be kept: this agency has no \"Maiden or Prior Name\" alias type switched on.");
@@ -538,14 +538,16 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// <param name="dates">The dates the name was used, when the caller sent them; null when it sent none.</param>
     public NameAlias AddAlias(
         Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
-        SourceReport? source, IModificationContext context, (DateTime? FromDate, DateTime? ToDate)? dates = null)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context,
+        (DateTime? FromDate, DateTime? ToDate)? dates = null)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
         var (fromDate, toDate) = dates ?? (null, null);
+        var same = _aliases.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(lastOrBusinessName, firstName, middleName));
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, same?.FromDate, same?.ToDate);
         NameProfileItem.EnsureDateRange(fromDate, toDate);
 
-        var existing = _aliases.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(lastOrBusinessName, firstName, middleName));
-        if (existing is not null)
+        if (same is { } existing)
         {
             if (dates is not null && (existing.FromDate != fromDate?.Date || existing.ToDate != toDate?.Date))
                 throw Duplicate(NameProfileItemKinds.Alias);
@@ -561,10 +563,13 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// caller that never sends them clears nothing.</param>
     public void UpdateAlias(
         Guid aliasId, Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
-        SourceReport? source, IModificationContext context, (DateTime? FromDate, DateTime? ToDate)? dates = null)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context,
+        (DateTime? FromDate, DateTime? ToDate)? dates = null)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
         var alias = Current(_aliases, aliasId);
+        if (dates is { } given)
+            NameProfileItem.EnsureNotFuture(calendar, given.FromDate, given.ToDate, alias.FromDate, alias.ToDate);
         if (_aliases.Any(a => !a.IsRemoved && a.Id != aliasId && a.IsSameAs(lastOrBusinessName, firstName, middleName)))
             throw Duplicate(NameProfileItemKinds.Alias);
         alias.Update(aliasTypeId, lastOrBusinessName, firstName, middleName, source, dates);
@@ -572,12 +577,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     }
 
     /// <summary>Adds a date of birth the person has given besides the primary one.</summary>
-    public NameAdditionalDateOfBirth AddAdditionalDateOfBirth(DateTime dateOfBirth, SourceReport? source, IModificationContext context)
+    public NameAdditionalDateOfBirth AddAdditionalDateOfBirth(
+        DateTime dateOfBirth, SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.AdditionalDateOfBirth, context);
-        EnsureAdditionalDateOfBirth(dateOfBirth);
-
         var existing = _additionalDatesOfBirth.FirstOrDefault(d => !d.IsRemoved && d.DateOfBirth == dateOfBirth.Date);
+        EnsureAdditionalDateOfBirth(dateOfBirth, calendar, existing?.DateOfBirth);
         if (existing is not null)
             return existing;
 
@@ -585,11 +590,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
             new NameAdditionalDateOfBirth(Id, JurisdictionId, context.UserId, source, dateOfBirth), context);
     }
 
-    public void UpdateAdditionalDateOfBirth(Guid itemId, DateTime dateOfBirth, SourceReport? source, IModificationContext context)
+    public void UpdateAdditionalDateOfBirth(
+        Guid itemId, DateTime dateOfBirth, SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.AdditionalDateOfBirth, context);
-        EnsureAdditionalDateOfBirth(dateOfBirth);
         var item = Current(_additionalDatesOfBirth, itemId);
+        EnsureAdditionalDateOfBirth(dateOfBirth, calendar, item.DateOfBirth);
         if (_additionalDatesOfBirth.Any(d => !d.IsRemoved && d.Id != itemId && d.DateOfBirth == dateOfBirth.Date))
             throw Duplicate(NameProfileItemKinds.AdditionalDateOfBirth);
         item.Update(dateOfBirth, source);
@@ -647,9 +653,13 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// </summary>
     public NameAddress AddAddress(
         Guid locationId, Guid? addressTypeId, DateTime? fromDate, DateTime? toDate,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Address, context);
+        var held = toDate is null
+            ? _addresses.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(locationId, addressTypeId))
+            : null;
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, held?.FromDate);
         NameProfileItem.EnsureDateRange(fromDate, toDate);
 
         if (toDate is null)
@@ -665,11 +675,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
 
     public void UpdateAddress(
         Guid itemId, Guid locationId, Guid? addressTypeId, DateTime? fromDate, DateTime? toDate,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Address, context);
-        NameProfileItem.EnsureDateRange(fromDate, toDate);
         var item = Current(_addresses, itemId);
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, item.FromDate, item.ToDate);
+        NameProfileItem.EnsureDateRange(fromDate, toDate);
         if (toDate is null && _addresses.Any(a => !a.IsRemoved && a.Id != itemId && a.IsSameAs(locationId, addressTypeId)))
             throw Duplicate(NameProfileItemKinds.Address);
         item.Update(locationId, addressTypeId, fromDate, toDate, source);
@@ -700,9 +711,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
 
     public NameEmployer AddEmployer(
         string employerName, Guid? employerNameId, string? occupation, DateTime? fromDate, DateTime? toDate,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Employer, context);
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate);
         return Added(_employers,
             new NameEmployer(Id, JurisdictionId, context.UserId, source, employerName, employerNameId, occupation, fromDate, toDate),
             context);
@@ -710,10 +722,11 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
 
     public void UpdateEmployer(
         Guid itemId, string employerName, Guid? employerNameId, string? occupation, DateTime? fromDate, DateTime? toDate,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Employer, context);
         var item = Current(_employers, itemId);
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, item.FromDate, item.ToDate);
         item.Update(employerName, employerNameId, occupation, fromDate, toDate, source);
         Changed(item, context);
     }
@@ -726,13 +739,15 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// <param name="recordedByAgencyId">The recording user's agency, the only one shown who recorded the row (D15).</param>
     public NameOrganizationContact AddOrganizationContact(
         Guid contactNameId, string role, DateTime? fromDate, DateTime? toDate, string? phone, Guid recordedByAgencyId,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
         var contact = new NameOrganizationContact(
             Id, JurisdictionId, context.UserId, recordedByAgencyId, source, contactNameId, role, fromDate, toDate, phone);
         EnsureContactRoleAllowed(OrganizationTypeCode, contact.RoleCode);
-        if (_organizationContacts.FirstOrDefault(c => !c.IsRemoved && c.IsSameAs(contact.ContactNameId, contact.RoleCode)) is { } existing)
+        var held = _organizationContacts.FirstOrDefault(c => !c.IsRemoved && c.IsSameAs(contact.ContactNameId, contact.RoleCode));
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, held?.FromDate, held?.ToDate);
+        if (held is { } existing)
         {
             if (existing.FromDate == contact.FromDate && existing.ToDate == contact.ToDate
                 && string.Equals(existing.Phone, contact.Phone, StringComparison.Ordinal))
@@ -746,16 +761,17 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// <summary>Corrects a contact (D11), under the same rules as <see cref="AddOrganizationContact"/>.</summary>
     public void UpdateOrganizationContact(
         Guid itemId, Guid contactNameId, string role, DateTime? fromDate, DateTime? toDate, string? phone,
-        SourceReport? source, DateOnly today, IModificationContext context)
+        SourceReport? source, AgencyCalendar calendar, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
         var item = Current(_organizationContacts, itemId);
+        NameProfileItem.EnsureNotFuture(calendar, fromDate, toDate, item.FromDate, item.ToDate);
         var roleCode = OrganizationContactRoles.Find(role)
             ?? throw new DomainException(NameOrganizationContact.UnknownRoleCode, $"'{role}' is not a contact role.");
         EnsureContactRoleAllowed(OrganizationTypeCode, roleCode);
         if (_organizationContacts.Any(c => !c.IsRemoved && c.Id != itemId && c.IsSameAs(contactNameId, roleCode)))
             throw DuplicateContact(roleCode);
-        item.Update(contactNameId, roleCode, fromDate, toDate, phone, source, today);
+        item.Update(contactNameId, roleCode, fromDate, toDate, phone, source, DateOnly.FromDateTime(calendar.Today));
         Changed(item, context);
     }
 
@@ -917,14 +933,15 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// save renames it (roadmap 1.13, D6): null when none is asked for or the name does not change (letter case and the spaces
     /// around it aside). Refused for a person, and for an end date in the future.
     /// </summary>
-    private string? PriorNameToKeep(string nameType, string lastOrBusinessName, DateTime? keepPriorNameUntil)
+    private string? PriorNameToKeep(
+        string nameType, string lastOrBusinessName, DateTime? keepPriorNameUntil, AgencyCalendar calendar)
     {
         if (keepPriorNameUntil is not { } until)
             return null;
         if (NameType != NameTypes.Business || nameType != NameTypes.Business)
             throw new DomainException("name.prior-name.organization-only",
                 "Only an organization keeps its earlier name as a prior name when it is renamed.");
-        NameProfileItem.EnsureDateRange(null, until);
+        NameProfileItem.EnsureNotFuture(calendar, null, until);
         return SameText(LastOrBusinessName, lastOrBusinessName) ? null : LastOrBusinessName;
     }
 
@@ -1541,9 +1558,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     private static string FormatFlag(bool value) => value ? "true" : "false";
     private static bool ParseFlag(string? value) => value == "true";
 
-    private void EnsureAdditionalDateOfBirth(DateTime dateOfBirth)
+    private void EnsureAdditionalDateOfBirth(DateTime dateOfBirth, AgencyCalendar calendar, DateTime? stored)
     {
-        if (dateOfBirth.Date > DateTime.UtcNow.Date)
+        // A date the row already holds is not refused: another agency, further east, saved it as its today.
+        if (dateOfBirth.Date > calendar.Today && dateOfBirth.Date != stored?.Date)
             throw new DomainException("name.dob.future", "A date of birth cannot be in the future.");
         if (DateOfBirth?.Date == dateOfBirth.Date)
             throw new DomainException("name.dob.primary", "That is already the primary date of birth.");

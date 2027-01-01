@@ -73,6 +73,24 @@ internal static class VehicleRules
     }
 
     /// <summary>
+    /// The time zone of each agency that recorded an undated plate on these vehicles (their plates loaded), for
+    /// <see cref="Vehicle.GetCurrentPlates"/>. An agency with none orders nothing by its zone, so it is not read.
+    /// </summary>
+    public static async Task<Func<Guid, TimeZoneInfo>> RecordingZonesAsync(
+        IApplicationDbContext db, IEnumerable<Vehicle> vehicles, CancellationToken cancellationToken)
+    {
+        var zones = new Dictionary<Guid, TimeZoneInfo>();
+        foreach (var agencyId in vehicles.SelectMany(v => v.Plates).Where(p => p.FromDate is null)
+                     .Select(p => p.RecordedByAgencyId).Distinct().ToList())
+        {
+            var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+            zones[agencyId] = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        }
+        var fallback = AgencyTimeZone.FromConfigValue(null);
+        return agencyId => zones.GetValueOrDefault(agencyId, fallback);
+    }
+
+    /// <summary>
     /// Each NCIC code must be an active value of its table as the user's agency loaded it, or, when the agency
     /// has loaded none of that table, a code of the embedded NIEM table (D3). A code left as it was is accepted
     /// even if the agency has since deactivated it.
@@ -267,7 +285,7 @@ internal static class VehicleRules
     public static void EnsureRequiredFields(IReadOnlyList<string> required, Vehicle vehicle, IReadOnlyList<string>? presentBefore)
     {
         var applicable = presentBefore is null ? required : required.Where(presentBefore.Contains).ToList();
-        VehicleRequiredFields.EnsureComplete(applicable, vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+        VehicleRequiredFields.EnsureComplete(applicable, vehicle, hasPlate: vehicle.Plates.Any(p => p.IsCurrent));
     }
 
     private static string? Normalize(string? code) =>

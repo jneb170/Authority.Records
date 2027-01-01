@@ -51,12 +51,12 @@ public sealed class SaveNameAddressHandler : IRequestHandler<SaveNameAddressComm
         Guid id;
         if (request.ItemId is { } itemId)
         {
-            name.UpdateAddress(itemId, request.LocationId, request.AddressTypeId, request.FromDate, request.ToDate, source, _modificationContext);
+            name.UpdateAddress(itemId, request.LocationId, request.AddressTypeId, request.FromDate, request.ToDate, source, _agencyClock.Calendar, _modificationContext);
             id = itemId;
         }
         else
         {
-            id = name.AddAddress(request.LocationId, request.AddressTypeId, request.FromDate, request.ToDate, source, _modificationContext).Id;
+            id = name.AddAddress(request.LocationId, request.AddressTypeId, request.FromDate, request.ToDate, source, _agencyClock.Calendar, _modificationContext).Id;
         }
 
         var premisesAfter = OrganizationMatchInputs.CurrentPremisesRowsOf(name, premisesTypeIds, today);
