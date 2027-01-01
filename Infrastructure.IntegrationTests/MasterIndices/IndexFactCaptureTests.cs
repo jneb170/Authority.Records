@@ -204,6 +204,31 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         Assert.Contains(jr.ToString(), named[1].Value);
     }
 
+    /// <summary>The first value of a contact is the day whoever recorded it typed it, not the day of the agency that owns the organization.</summary>
+    [Fact]
+    public async Task The_first_value_of_another_agencys_contact_is_dated_by_that_agencys_day()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Pacific/Kiritimati"));
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        var person = await CreateNameAsync("Harbour", "Odette", Dob);
+
+        // 25 hours between the two clocks, so the day differs whatever the time is.
+        ActAs(UserB, AgencyB);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Pacific/Pago_Pago"));
+        var contact = await Send(new SaveNameOrganizationContactCommand(
+            bakery, null, person, OrganizationContactRoles.KeyHolder, null, null, "806-555-0142"));
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, contact, person, OrganizationContactRoles.KeyHolder, null, null, "806-555-0177"));
+
+        var facts = await FactsAsync();
+        Assert.Equal([IndexFactKinds.First, IndexFactKinds.Changed], facts.Select(f => f.Kind));
+        Assert.All(facts, f =>
+        {
+            var day = DateOnly.FromDateTime(f.RecordedAtUtc.AddHours(-11));
+            Assert.Equal(((Guid?)AgencyB, day, day), (f.RecordedByAgencyId, f.EarliestOn, f.LatestOn));
+        });
+    }
+
     [Fact]
     public async Task A_detail_row_keeps_its_earlier_values_and_says_which_row_and_which_report()
     {

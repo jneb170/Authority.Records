@@ -146,7 +146,8 @@ internal static class IndexFactCapture
         var agencyId = (item as NameOrganizationContact)?.RecordedByAgencyId ?? (item is null ? change.Owner!.AgencyId : (Guid?)null);
         var older = madeAtUtc < beganAtUtc;
         var atUtc = older ? beganAtUtc : madeAtUtc;
-        var day = days.Of(change.Subject.JurisdictionId, change.Owner?.AgencyId ?? agencyId, atUtc);
+        // Whoever typed it (D5): the recording agency where the row keeps it, else the record's own, which for an email or an alias nothing better tells.
+        var day = days.Of(change.Subject.JurisdictionId, agencyId ?? change.Owner?.AgencyId, atUtc);
         return new IndexFact(
             change.Subject, change.Field.Key, change.Before with { Label = label },
             older ? IndexFactDate.RecordedOnOrBefore(day) : IndexFactDate.RecordedOn(day),
@@ -194,7 +195,9 @@ internal static class IndexFactCapture
 
     private static async Task<Days> DaysAsync(AppDbContext db, List<Change> changes, Guid? agencyId, CancellationToken cancellationToken)
     {
-        var agencies = changes.Select(c => c.Owner?.AgencyId).Append(agencyId).OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToList();
+        var agencies = changes.Select(c => c.Owner?.AgencyId)
+            .Concat(changes.Select(c => (c.Entry.Entity as NameOrganizationContact)?.RecordedByAgencyId)).Append(agencyId)
+            .OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToList();
         return new Days(await AgencySettings.ReadAgenciesAsync(db, agencies, [ConfigurationKeys.TimeZoneId], anyJurisdiction: true, cancellationToken), agencies);
     }
 
