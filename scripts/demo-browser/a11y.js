@@ -143,19 +143,19 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents' },
     // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
     // Its empty parts are folded into "Not on this report" (roadmap 4.13); then with one opened from the Sections menu.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
     // Modify opens no part of the form by itself on this report (roadmap 4.13, D6): every part opened, one after another.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', ...['Description', 'Offenses', 'When and where', 'Report numbers', 'Officers'].map((part) => `button[aria-label="Change ${part}"]`)], waitFor: 'button[aria-label="Close Officers"]', as: 'incident editing every part' },
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', ...['Description', 'Offenses', 'When and where', 'Report numbers', 'Officers'].map((part) => `button[aria-label="Change ${part}"]`)], waitFor: 'button[aria-label="Close Officers"]', as: 'incident editing every part' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
     // A form that takes a record from the panel: each row's grip and "Use" (5.1 PR 2), on a phone too.
     { route: '/app/arrests/new', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel button:text-is("Use")', as: 'new arrest beside recent' },
     // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
     // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
     // report, and the dialog that sends one back.
     // Home's cards open their lists under them (the reports waiting for this reviewer); what Records sent back is on the
@@ -164,10 +164,10 @@ const DEFAULT_PAGES = [
     { route: '/app/', recordsCheck: true, waitFor: '[aria-labelledby="home-work-yours"] a:has-text("returned to you")', as: 'home with a report sent back by records' },
     { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
     { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
-    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
-    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW, 'button:has-text("Send back for a correction")'], waitFor: '[role="alertdialog"] textarea', as: 'send back for a correction dialog' },
+    { route: '/app/incidents?q=004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
+    { route: '/app/incidents?q=004596', recordsCheck: true, clicks: [APP_FREE_ROW, 'button:has-text("Send back for a correction")'], waitFor: '[role="alertdialog"] textarea', as: 'send back for a correction dialog' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
-    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
+    { route: '/app/incidents?q=004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
     // harassment case's consent form (a PDF, offered for download only).
     { route: '/app/incidents?q=26-004512', clicks: ['[role="row"][data-href]'], waitFor: 'button:has-text("Preview")', as: 'incident with attachments' },
@@ -208,8 +208,8 @@ const DEFAULT_PAGES = [
     // one line that opens (roadmap 4.13, D5); the other read reports here are crawled with it closed.
     { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]', 'button[aria-label="Open NIBRS"]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
     // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
-    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
-    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
+    { route: '/app/incidents?q=004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
+    { route: '/app/incidents?q=004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
     // A lifecycle dialog (roadmap 1.23 PR 4, R4): Reopen on the seeded closed assault, opened and left unanswered.
     { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'button:text-is("Reopen")'], waitFor: '[role="alertdialog"]', as: 'incident reopen dialog' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
@@ -610,7 +610,8 @@ const DEFAULT_PAGES = [
     { route: '/app/reports' },
     { route: '/app/reports/standard/offenses-by-period-and-area?compare=Both', waitFor: 'table', as: 'offenses report' },
     { route: '/app/reports/standard/clearance', waitFor: 'table', as: 'clearance report' },
-    { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
+    // The last 28 days, not the page's year to date, which has no figure to open in the first days of a year.
+    { route: '/app/reports/standard/offenses-by-period-and-area?period=Last28Days', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
     // Roadmap 1.12 PR 9: only some of the agency's own beats.
     { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['button:has-text("The whole agency")', '[role="option"]:has-text("Patrol beats")'], waitFor: 'fieldset label', as: 'report area choices' },
     { route: '/app/reports/daily-activity' },

@@ -577,7 +577,7 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
         Assert.Contains(audit, a => a.RequestName == nameof(StartReleaseFeeStatementCommand));
         // The amount is in the sealed trail (packet, "Permissions, audit"); the receipt number only in the request's own history.
-        Assert.Contains(audit, a => a.Message.Contains("R-2026-000001: payment recorded: $5.15, cash.", StringComparison.Ordinal));
+        Assert.Contains(audit, a => a.Message.Contains($"R-{Today().Year}-000001: payment recorded: $5.15, cash.", StringComparison.Ordinal));
         Assert.DoesNotContain(audit, a => a.Message.Contains("R-77", StringComparison.Ordinal));
         Assert.Contains((await RequestAsync(requestId)).Entries, e => e.Kind == ReleaseRequests.PaymentRecorded && e.Note!.Contains("$5.15") && e.Note.Contains("R-77"));
         string[] typed = ["Quillfeather", "front desk", "sister"];
