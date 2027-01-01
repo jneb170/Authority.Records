@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101021420_AddIndexFacts")]
+    [Migration("20270101023605_AddIndexFacts")]
     partial class AddIndexFacts
     {
         /// <inheritdoc />
@@ -7156,6 +7156,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(50)");
 
                     b.Property<bool>("IsOfIncident")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOfSealedRecord")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Kind")
@@ -17924,6 +17927,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsFromSealedReport")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")
