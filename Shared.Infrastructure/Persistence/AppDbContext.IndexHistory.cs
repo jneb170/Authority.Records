@@ -15,6 +15,8 @@ public partial class AppDbContext
 
     internal DbSet<IndexFactState> IndexFactStates => Set<IndexFactState>();
 
+    IQueryable<IndexFactState> IApplicationDbContext.IndexFactStates => IndexFactStates;
+
     private readonly List<IndexFact> _factsWritten = [];
 
     private Task KeepIndexHistoryAsync(CancellationToken cancellationToken) =>

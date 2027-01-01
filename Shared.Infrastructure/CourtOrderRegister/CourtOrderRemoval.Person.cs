@@ -455,9 +455,13 @@ internal sealed partial class CourtOrderRemoval
         foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
         {
             var table = _tables[store.Table];
-            foreach (var row in await _tables.SelectAsync(table, table.Column("SourceOwnerId"), [record], columns.SelectMany(table.Columns).Distinct().ToList(), cancellationToken))
-                if (row.Skip(table.KeyColumns.Count).Any(value => IsOneOf(people, value)))
-                    found.Rows.Add((store.Table, CourtOrderTables.ToGuid(row[0])));
+            // A past value can have a second report: a merge kept one of two rows, with what either was learned from.
+            foreach (var source in new[] { "SourceOwnerId", "AlsoSourceOwnerId" }.SelectMany(table.Columns))
+            {
+                foreach (var row in await _tables.SelectAsync(table, source, [record], columns.SelectMany(table.Columns).Distinct().ToList(), cancellationToken))
+                    if (row.Skip(table.KeyColumns.Count).Any(value => IsOneOf(people, value)))
+                        found.Rows.Add((store.Table, CourtOrderTables.ToGuid(row[0])));
+            }
         }
     }
 

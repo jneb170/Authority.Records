@@ -17,18 +17,29 @@ public sealed record IndexFactOrigin
     /// </summary>
     public bool IsSameLink { get; private init; }
 
+    /// <summary>The detail row of the retired record whose parts the row took, where a merge kept one of two that say the same.</summary>
+    public Guid? TakenFromItemId { get; private init; }
+
     private IndexFactOrigin(string code) => Code = code;
 
     public static readonly IndexFactOrigin Edit = new(IndexFactOrigins.Edit);
     public static readonly IndexFactOrigin Report = new(IndexFactOrigins.Report);
 
-    public static IndexFactOrigin Merge(Guid mergeId) => new(IndexFactOrigins.Merge) { MergeId = mergeId };
+    public static IndexFactOrigin Merge(Guid mergeId, Guid? takenFromItemId = null) =>
+        new(IndexFactOrigins.Merge) { MergeId = mergeId, TakenFromItemId = takenFromItemId };
 
     public static IndexFactOrigin Unmerge(Guid mergeId) => new(IndexFactOrigins.Merge) { MergeId = mergeId, Undoes = true };
 
     public static IndexFactOrigin LinkMoved(Guid? mergeId) => new(IndexFactOrigins.Merge) { MergeId = mergeId, IsSameLink = true };
 
     public static IndexFactOrigin Proposal(Guid proposalId) => new(IndexFactOrigins.Proposal) { ProposalId = proposalId };
+
+    /// <summary>
+    /// The same, naming the merge and the proposal that gave a part of the value it repeats: an extension typed beside a number that a merge brought is an
+    /// edit, and its fact holds the number as well. What the origin names itself stays.
+    /// </summary>
+    public IndexFactOrigin Repeating(Guid? mergeId, Guid? proposalId) =>
+        this with { MergeId = MergeId ?? mergeId, ProposalId = ProposalId ?? proposalId };
 }
 
 /// <summary>

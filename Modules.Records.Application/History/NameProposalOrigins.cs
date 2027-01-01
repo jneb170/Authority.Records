@@ -20,6 +20,11 @@ public static class NameProposalOrigins
         .ToFrozenDictionary(p => p, p => typeof(Name).GetProperty(p.Name)
             ?? throw new InvalidOperationException($"A name has no {p.Name}, which a proposal can hold."));
 
+    /// <summary>What a proposal proposes for a property of a name; null where it proposes nothing for it, or the property can't be proposed.</summary>
+    internal static object? ProposedFor(NameProposedValues values, string property) => ByName.GetValueOrDefault(property)?.GetValue(values);
+
+    private static readonly FrozenDictionary<string, PropertyInfo> ByName = Proposed.Keys.ToFrozenDictionary(p => p.Name, StringComparer.Ordinal);
+
     public static async Task SayAsync(IApplicationDbContext db, Name name, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
