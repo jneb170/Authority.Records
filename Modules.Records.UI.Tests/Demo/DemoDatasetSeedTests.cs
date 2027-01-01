@@ -81,6 +81,18 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.All(opened, i => Assert.Contains(i.Id, withCase));
     }
 
+    /// <summary>The seeded numbers keep their year, and the crawl finds a report numbered at seeding by its sequence in any later one.</summary>
+    [Fact]
+    public async Task Reports_numbered_at_seeding_follow_the_seeded_sequence_whatever_the_year()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var numbers = await db.Incidents.IgnoreQueryFilters().AsNoTracking().Select(i => i.IncidentNum).ToListAsync();
+
+        Assert.Contains(numbers, n => n.EndsWith("-004596", StringComparison.Ordinal));
+        Assert.DoesNotContain(numbers, n => n.EndsWith("-000001", StringComparison.Ordinal));
+    }
+
     /// <summary>Roadmap 1.12, D3: found by either street, and never listed as an address that may be an intersection.</summary>
     [Fact]
     public async Task The_two_corners_are_seeded_as_intersections_with_their_reports()

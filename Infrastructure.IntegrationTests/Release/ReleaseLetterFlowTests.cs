@@ -64,6 +64,9 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
     }
 
+    /// <summary>The number of the first request logged: its year is the year it is logged in, which is this one.</summary>
+    private string Number => $"R-{Today().Year}-000001";
+
     private async Task<ReleaseLetterDto> ReadAsync(Guid requestId, Guid letterId) =>
         (await Send(new GetReleaseLetterQuery(requestId, letterId)))!;
 
@@ -126,7 +129,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         var draft = await ReadAsync(requestId, letterId);
         // Addressed from the request: the requester, then their organization and contact as the address.
-        Assert.Equal((ReleaseLetters.Draft, RequesterName, $"Example Gazette\n{RequesterContact}", "R-2026-000001-L1"),
+        Assert.Equal((ReleaseLetters.Draft, RequesterName, $"Example Gazette\n{RequesterContact}", $"{Number}-L1"),
             (draft.Status, draft.RecipientName, draft.Address, draft.Number));
         Assert.Equal("Gov't Code 552.221(f)", draft.Citation);
         Assert.Empty(draft.Missing);
@@ -148,7 +151,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
             Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(draft.Version), TextChecked: false, draft.TextFingerprint))));
 
         var final = await FinalAsync(requestId, letterId);
-        Assert.Equal("R-2026-000001-L1", final.Number);
+        Assert.Equal($"{Number}-L1", final.Number);
         var text = await TextOfAsync(requestId, letterId);
         Assert.StartsWith(draft.Preview.AgencyHeading, text);
         Assert.Contains(RequesterName, text);
@@ -174,7 +177,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             var output = await db.RecordOutputs.SingleAsync(o => o.OutputType == RecordOutputs.ReleaseLetter);
-            Assert.Equal((RecordOutputs.Completed, final.OutputNumber, "Requester of R-2026-000001"), (output.Outcome, output.DisplayNumber, output.Recipient));
+            Assert.Equal((RecordOutputs.Completed, final.OutputNumber, $"Requester of {Number}"), (output.Outcome, output.DisplayNumber, output.Recipient));
             Assert.Equal(final.Sha256, (await db.ReleaseLetterFiles.SingleAsync(f => f.LetterId == letterId)).Sha256);
         }
 
@@ -184,7 +187,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         request = (await Send(new GetReleaseRequestQuery(requestId)))!;
         var entry = Assert.Single(request.Entries);
         Assert.Equal((ReleaseRequests.NoRecordsNotice, Today()), (entry.Kind, entry.OnDate!.Value));
-        Assert.Contains($"Letter R-2026-000001-L1, output {final.OutputNumber}, sent by first-class mail.", entry.Note);
+        Assert.Contains($"Letter {Number}-L1, output {final.OutputNumber}, sent by first-class mail.", entry.Note);
         Assert.False(Assert.Single(request.Letters!).NotSent);
         Assert.Equal(0, Assert.Single((await Send(new GetReleaseRequestsQuery())).Items).LettersNotSent);
 
@@ -277,7 +280,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         await SentAsync(requestId, letterId);
         var entry = Assert.Single((await Send(new GetReleaseRequestQuery(requestId)))!.Entries);
         Assert.Equal(ReleaseRequests.PreviousDetermination, entry.Kind);
-        Assert.StartsWith("OR2025-01234. Letter R-2026-000001-L1", entry.Note);
+        Assert.StartsWith($"OR2025-01234. Letter {Number}-L1", entry.Note);
 
         var byHand = await LogAsync();
         await Send(new RecordReleaseRequestStepCommand(byHand, null, ReleaseRequests.PreviousDetermination, Today(), "OR2025-01234"));
@@ -694,7 +697,7 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
-        Assert.Contains(audit, a => a.Message.Contains("R-2026-000001"));
+        Assert.Contains(audit, a => a.Message.Contains(Number));
         // The victim's own name is in the rows that made the person; what is looked for is what was typed on the letter.
         string[] typed = [RequesterName, RequesterContact, "Marigold", "Do you mean", "7019 0000", "Thistledown", "Foxglove"];
         Assert.All(audit.Where(a => a.RequestName?.Contains("ReleaseLetter", StringComparison.Ordinal) == true),

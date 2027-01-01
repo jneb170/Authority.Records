@@ -81,7 +81,8 @@ test('a visitor looks a beat up and changes nothing', async ({ page }) => {
 test('a report counts by beat, and only the beats chosen', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.goto('/app/reports/standard/offenses-by-period-and-area');
+  // The last 28 days, not the year to date, which holds next to none of the demo's seeded reports in the first days of a year.
+  await page.goto('/app/reports/standard/offenses-by-period-and-area?period=Last28Days');
   const filters = page.getByRole('form', { name: 'Report filters' });
   await filters.getByRole('button', { name: /Rows/ }).click();
   await page.getByRole('option', { name: 'Patrol beats' }).click();

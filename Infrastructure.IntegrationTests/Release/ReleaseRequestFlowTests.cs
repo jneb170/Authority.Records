@@ -55,7 +55,8 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
     {
         var logged = await LogAsync();
 
-        Assert.Matches(@"^R-2026-000001$", logged.Number);
+        // The number has the year the request is logged in, which is this one, whatever day it says it was received.
+        Assert.Equal($"R-{DateOnly.FromDateTime(StartOfAgencyToday().AddHours(12)).Year}-000001", logged.Number);
         Assert.Equal(new DateOnly(2026, 11, 24), logged.DueOn);
 
         var request = await Send(new GetReleaseRequestQuery(logged.Id));

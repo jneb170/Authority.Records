@@ -456,21 +456,21 @@ internal static partial class DemoDataset
     }
 
     /// <summary>
-    /// Continues the incident sequence after the highest "yy-NNNNNN" number already in the agency, so the
-    /// next generated number follows the seeded ones (26-004596 after 26-004595) instead of 26-000001.
+    /// Continues this year's incident sequence after the highest "yy-NNNNNN" number already in the agency, of any year, so the
+    /// next generated number follows the seeded ones (26-004596 after 26-004595, and 27-004596 once the year has turned) instead of
+    /// starting at 000001. The seeded numbers keep their year, and the tour, the crawl and the tests find a generated report by its sequence.
     /// </summary>
     private static async Task EnsureIncidentCounterAsync(AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
         // The agency's year, as the numbers themselves have (RecordNumbers.TakeNextAsync).
         var year = AgencyLocalTime.FromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(ConfigurationKeys.DefaultTimeZoneId)).Local.Year;
-        var prefix = $"{year % 100:00}-";
         var numbers = await db.Incidents.IgnoreQueryFilters()
-            .Where(i => i.AgencyId == agencyId && i.IncidentNum.StartsWith(prefix))
+            .Where(i => i.AgencyId == agencyId && i.IncidentNum.Length == 9 && i.IncidentNum.Substring(2, 1) == "-")
             .Select(i => i.IncidentNum)
             .ToListAsync();
 
         var highest = numbers
-            .Select(n => long.TryParse(n.AsSpan(prefix.Length), out var seq) && n.Length == prefix.Length + 6 ? seq : 0)
+            .Select(n => long.TryParse(n.AsSpan(3), out var seq) ? seq : 0)
             .DefaultIfEmpty(0)
             .Max();
         if (highest == 0)

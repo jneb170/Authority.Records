@@ -19,6 +19,9 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
 {
     private static readonly object ThisYear = new { relative = "YearToDate" };
 
+    /// <summary>The year of the incident <see cref="ApiRecords"/> makes. A test that looks for it names the days: "this year" stops holding it at New Year.</summary>
+    private static readonly object TheIncidentsYear = new { from = "2026-01-01", to = "2026-12-31" };
+
     private static object Definition(params object[] filters) => new
     {
         source = "offenses",
@@ -201,7 +204,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         var page = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/rows", new
         {
             report = new { definition = new { source = "incidents", output = "Rows", rowFields = new[] { "status", "owning-unit" } } },
-            parameters = new { relative = "YearToDate" },
+            parameters = TheIncidentsYear,
             pageSize = 10,
         }));
         Assert.Equal(["status", "owning-unit"], page.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("key").GetString()));
@@ -317,7 +320,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         var list = new { definition = new { source = "incidents", output = "Rows", rowFields = new[] { "status", "owning-unit" } } };
 
         // The list as a CSV: every record it holds is named on the export's access row (D32), and logged as a list of records.
-        var csv = await supervisor.PostAsync("/api/v1/reports/export", new { report = list, format = "csv", parameters = ThisYear });
+        var csv = await supervisor.PostAsync("/api/v1/reports/export", new { report = list, format = "csv", parameters = TheIncidentsYear });
         Assert.True(csv.StatusCode == HttpStatusCode.OK, await csv.Content.ReadAsStringAsync());
         Assert.Equal("text/csv", csv.Content.Headers.ContentType?.MediaType);
         Assert.Equal("attachment", csv.Content.Headers.ContentDisposition?.DispositionType);
@@ -332,7 +335,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
             && r.Message.Contains("custom report (not saved);", StringComparison.Ordinal));
 
         // Its figures as a PDF name no record.
-        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new { report = new { definition = Definition() }, format = "pdf", parameters = ThisYear });
+        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new { report = new { definition = Definition() }, format = "pdf", parameters = TheIncidentsYear });
         Assert.True(pdf.StatusCode == HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync());
         Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
         Assert.StartsWith("custom-report-P-", pdf.Content.Headers.ContentDisposition?.FileNameStar ?? pdf.Content.Headers.ContentDisposition?.FileName);
