@@ -155,6 +155,31 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         });
     }
 
+    /// <summary>The day the later change was made on is the day before the earlier one's, wherever the two were typed: 25 hours are between their clocks.</summary>
+    [Fact]
+    public async Task A_change_by_an_agency_in_an_earlier_zone_is_not_dated_before_what_it_replaces()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Pacific/Kiritimati"));
+        var name = await CreateNameAsync("Carter", "Marcus", Dob, phone: "512-555-0100");
+        var email = await Send(new SaveNameEmailCommand(name, null, "marcus@example.test"));
+        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0199" });
+        await Send(new SaveNameEmailCommand(name, email, "m.carter@example.test"));
+
+        ActAs(UserB, AgencyB);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Pacific/Pago_Pago"));
+        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0147", SecondaryPhone = "512-555-0148" });
+        await Send(new SaveNameEmailCommand(name, email, "carter@example.test"));
+
+        foreach (var facts in (await FactsAsync()).Where(f => f.Field != "secondary-phone").GroupBy(f => f.Field))
+        {
+            Assert.Equal([(Guid?)AgencyA, AgencyB], facts.Skip(1).Select(f => f.RecordedByAgencyId));
+            Assert.Equal(facts.ElementAt(1).EarliestOn, facts.ElementAt(2).EarliestOn);
+        }
+        // What replaces nothing is dated by their own day.
+        var first = (await FactsAsync()).Single(f => f.Field == "secondary-phone");
+        Assert.Equal(DateOnly.FromDateTime(first.RecordedAtUtc.AddHours(-11)), first.EarliestOn);
+    }
+
     [Fact]
     public async Task Codes_and_addresses_keep_their_words_of_the_time()
     {

@@ -92,6 +92,15 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
             : Parts.Count == 1 ? said[0].Words
             : IndexFactCatalog.Json(said.Select(p => (p.Key, p.Words!)));
     }
+
+    /// <summary>The location a value written by <see cref="ValueOf"/> names, whose address is in the label beside it; null for a field of something else.</summary>
+    public Guid? PlaceIn(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || Parts.FirstOrDefault(p => p.Kind == IndexFactPartKind.Place) is not { } place)
+            return null;
+        var id = Parts.Count == 1 ? value : JsonNode.Parse(value)?[place.Key]?.GetValue<string>();
+        return Guid.TryParse(id, out var location) ? location : null;
+    }
 }
 
 /// <summary>

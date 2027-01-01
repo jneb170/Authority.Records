@@ -11,12 +11,14 @@ using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.CourtOrderRegister;
@@ -651,8 +653,11 @@ public sealed class CourtOrderTextReading(
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         var withheld = await WithheldOnRequestsAsync(db, currentUser, texts, cancellationToken);
+        var addressOf = await PlacesOfPastAddressesAsync(texts, cancellationToken);
+        IEnumerable<Guid> PlacesOf(CourtOrderText t) => t.Everywhere.Where(r => r.Table == GetCourtOrderTextReviewHandler.Places).Select(r => r.Id)
+            .Concat(t.Store == PastValues && addressOf.TryGetValue(t.RowId, out var place) ? [place] : []);
         var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser,
-            texts.SelectMany(t => t.Everywhere.Where(r => r.Table == GetCourtOrderTextReviewHandler.Places).Select(r => (r.Id, t.Text))).GroupBy(x => x.Id, x => x.Text)
+            texts.SelectMany(t => PlacesOf(t).Select(id => (Id: id, t.Text))).GroupBy(x => x.Id, x => x.Text)
                 .Select(place => PlaceTyped.Saying(place.Key, string.Join('\n', place))), cancellationToken);
         // No category opens a court's seal (D18): where the agency holds a sealed record, a text that belongs to no record is a custodian's of records
         // to read. One answer for everybody about the agency, asked without a reader, as CourtOrderCustody asks it.
@@ -666,10 +671,27 @@ public sealed class CourtOrderTextReading(
             && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)
             && (!t.IsRemoved || access.CanSeeDeletedAttachments)
             && !withheld.Contains((t.Store, t.RowId))
-            && t.Everywhere.All(r => r.Table != GetCourtOrderTextReviewHandler.Places || words.ShowsWhole(r.Id, t.Text))
+            && PlacesOf(t).All(id => words.ShowsWhole(id, t.Text))
+            && (t.Store != PastValues || !addressOf.ContainsKey(t.RowId) || currentUser.HasPermission(Permissions.LocationRead))
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
         return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)), words);
+    }
+
+    private const string PastValues = "IndexFacts";
+
+    /// <summary>
+    /// The location of each past address among <paramref name="texts"/> (roadmap 1.29): the words kept with it are the location's own, a name it has for who lives
+    /// there too, so they are read as the location is.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, Guid>> PlacesOfPastAddressesAsync(IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
+    {
+        var rows = texts.Where(t => t.Store == PastValues && t.Field == nameof(IndexFact.Label)).Select(t => t.RowId).Distinct().ToList();
+        if (rows.Count == 0)
+            return new Dictionary<Guid, Guid>();
+        return (await db.IndexFacts.AsNoTracking().Where(f => rows.Contains(f.Id)).Select(f => new { f.Id, f.SubjectType, f.Field, f.Value }).ToListAsync(cancellationToken))
+            .Select(f => (f.Id, Place: IndexFactCatalog.Find(f.SubjectType, f.Field)?.PlaceIn(f.Value)))
+            .Where(f => f.Place is not null).ToDictionary(f => f.Id, f => f.Place!.Value);
     }
 
     /// <summary>

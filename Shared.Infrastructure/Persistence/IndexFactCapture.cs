@@ -23,7 +23,11 @@ internal static class IndexFactCapture
     /// <param name="Source">The report a detail row says it came from, before and now.</param>
     private sealed record Change(
         EntityEntry Entry, IndexFactField Field, Name? Owner, IndexFactSubject Subject, IndexFactValue Before, IndexFactValue After,
-        IndexFactOrigin Origin, SourceReport? SourceBefore, SourceReport? Source);
+        IndexFactOrigin Origin, SourceReport? SourceBefore, SourceReport? Source)
+    {
+        /// <summary>The record or the detail row, and the field of it.</summary>
+        public (Guid Of, string Field) Key => (Subject.ItemId ?? Subject.Id, Field.Key);
+    }
 
     /// <param name="written">The facts that earlier saves of this context added, which this one brings up to date.</param>
     internal static async Task ApplyAsync(
@@ -41,7 +45,7 @@ internal static class IndexFactCapture
 
         var now = DateTime.UtcNow;
         var held = await HeldAsync(db, changes, cancellationToken);
-        bool NeedsFirst(Change change) => !change.Before.IsBlank && !held.Contains((change.Subject.ItemId ?? change.Subject.Id, change.Field.Key));
+        bool NeedsFirst(Change change) => !change.Before.IsBlank && !held.ContainsKey(change.Key);
         // No row: no record here is older than the store.
         var beganAtUtc = changes.Exists(NeedsFirst)
             ? await db.IndexFactStates.AsNoTracking().Select(s => (DateTime?)s.BeganAtUtc).SingleOrDefaultAsync(cancellationToken) ?? DateTime.MinValue : default;
@@ -50,12 +54,20 @@ internal static class IndexFactCapture
         foreach (var change in changes)
         {
             var (entry, field, owner, subject) = (change.Entry, change.Field, change.Owner, change.Subject);
+            var newest = held.GetValueOrDefault(change.Key);
             if (NeedsFirst(change))
-                written.Add(First(change, beganAtUtc, days, field.LabelOf(name => entry.Property(name).OriginalValue, words)));
+            {
+                var first = First(change, beganAtUtc, days, field.LabelOf(name => entry.Property(name).OriginalValue, words));
+                written.Add(first);
+                newest = first.LatestOn;
+            }
+            // Agencies in two zones share the record: a change dated before what it replaces would leave the history saying that the old value is the current one.
+            var today = days.Of(subject.JurisdictionId, agencyId ?? owner?.AgencyId, now);
+            var day = newest > today ? newest.Value : today;
             var after = change.After with { Label = field.LabelOf(name => entry.Property(name).CurrentValue, words) };
             var kind = KindOf(change);
             written.Add(new IndexFact(
-                subject, field.Key, after, IndexFactDate.RecordedOn(days.Of(subject.JurisdictionId, agencyId ?? owner?.AgencyId, now)),
+                subject, field.Key, after, IndexFactDate.RecordedOn(day),
                 kind, kind == IndexFactKinds.Changed && field.Identity ? IndexFactSaidBy.Nobody : IndexFactSaidBy.Default,
                 new IndexFactRecording(now, userId, agencyId, ShownFromUtc: now), change.Origin, change.Source));
         }
@@ -143,20 +155,22 @@ internal static class IndexFactCapture
             change.SourceBefore is null ? IndexFactOrigin.Edit : IndexFactOrigin.Report, change.SourceBefore);
     }
 
-    /// <summary>Which fields of the changed records and detail rows have a fact already.</summary>
-    private static async Task<HashSet<(Guid Of, string Field)>> HeldAsync(
+    /// <summary>Which fields of the changed records and detail rows have a fact already, and the newest day one has.</summary>
+    private static async Task<Dictionary<(Guid Of, string Field), DateOnly?>> HeldAsync(
         AppDbContext db, List<Change> changes, CancellationToken cancellationToken)
     {
         var records = changes.Where(c => c.Subject.ItemId is null).Select(c => c.Subject.Id).Distinct().ToList();
         var items = changes.Select(c => c.Subject.ItemId).OfType<Guid>().Distinct().ToList();
         // Each by its own index: a name's fields and its details' are rarely changed in one save.
-        var held = new HashSet<(Guid, string)>();
+        var held = new Dictionary<(Guid, string), DateOnly?>();
         if (records.Count > 0)
-            held.UnionWith((await db.IndexFacts.IgnoreQueryFilters().Where(f => records.Contains(f.SubjectId) && f.ItemId == null)
-                .Select(f => new { f.SubjectId, f.Field }).Distinct().ToListAsync(cancellationToken)).Select(f => (f.SubjectId, f.Field)));
+            foreach (var f in await db.IndexFacts.IgnoreQueryFilters().Where(f => records.Contains(f.SubjectId) && f.ItemId == null)
+                         .GroupBy(f => new { f.SubjectId, f.Field }).Select(g => new { g.Key.SubjectId, g.Key.Field, Newest = g.Max(f => f.LatestOn) }).ToListAsync(cancellationToken))
+                held[(f.SubjectId, f.Field)] = f.Newest;
         if (items.Count > 0)
-            held.UnionWith((await db.IndexFacts.IgnoreQueryFilters().Where(f => f.ItemId != null && items.Contains(f.ItemId.Value))
-                .Select(f => new { f.ItemId, f.Field }).Distinct().ToListAsync(cancellationToken)).Select(f => (f.ItemId!.Value, f.Field)));
+            foreach (var f in await db.IndexFacts.IgnoreQueryFilters().Where(f => f.ItemId != null && items.Contains(f.ItemId.Value))
+                         .GroupBy(f => new { ItemId = f.ItemId!.Value, f.Field }).Select(g => new { g.Key.ItemId, g.Key.Field, Newest = g.Max(f => f.LatestOn) }).ToListAsync(cancellationToken))
+                held[(f.ItemId, f.Field)] = f.Newest;
         return held;
     }
 

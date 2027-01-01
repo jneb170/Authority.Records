@@ -450,7 +450,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>What the person's name records learned from a record.</summary>
     private async Task FindSourcedAsync(Guid record, IReadOnlySet<Guid> people, bool withContacts, OfPerson found, CancellationToken cancellationToken)
     {
-        string[] columns = withContacts ? ["NameId", "SubjectId", "ContactNameId"] : ["NameId", "SubjectId"];
+        // A past value of somebody else's record that names them (roadmap 1.29) is in no list of details to decide: it goes, whoever the detail names now.
+        string[] columns = withContacts ? ["NameId", "SubjectId", "RefersToNameId", "ContactNameId"] : ["NameId", "SubjectId", "RefersToNameId"];
         foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
         {
             var table = _tables[store.Table];

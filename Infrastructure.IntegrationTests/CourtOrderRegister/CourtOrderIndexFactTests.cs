@@ -1,6 +1,10 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Organizations.Contacts;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
@@ -11,7 +15,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// What a court order does to the past values of name records (roadmap 1.29, D15): none outlives its record, its detail row or the report that gave it,
 /// and carrying the order out writes none. That every pointer of the store is followed is in <see cref="CourtOrderExecutorWalkTests"/>.
 /// </summary>
-public sealed class CourtOrderIndexFactTests : CourtOrderExecutorHarness
+public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
 {
     private const string WasPhone = "806-555-0142", WasEmail = "quill@example.test";
 
@@ -83,5 +87,62 @@ public sealed class CourtOrderIndexFactTests : CourtOrderExecutorHarness
 
         Assert.Equal("primary-phone", Assert.Single(await FactsAsync()).Field);
         Assert.Empty(await TracesAsync([WasEmail, "other@example.test"]));
+    }
+
+    /// <summary>The detail names somebody else by now, and the record it is on is neither the person's nor on the order: only what the detail said before leads to them.</summary>
+    [Fact]
+    public async Task A_person_taken_out_of_a_report_is_not_left_in_what_a_contact_of_a_business_was_before()
+    {
+        var r = await QuietArrestAsync("AR-26-CO1");
+        var (bakery, now) = (await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business), await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3)));
+        var contact = await Send(new SaveNameOrganizationContactCommand(
+            bakery, null, r.NameId, OrganizationContactRoles.KeyHolder, null, null, WasPhone, InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, contact, now, OrganizationContactRoles.KeyHolder, null, null, "806-555-0177", InvolvementOwnerTypes.Incident, await CreateIncidentAsync()));
+        await DeliverOutboxAsync();
+        Assert.Equal([(Guid?)r.NameId, now], (await FactsAsync()).Select(f => f.RefersToNameId));
+
+        await CarryOutAsync(await TakingOutAsync(r.IncidentId, r.NameId, r.ArrestId));
+
+        Assert.Equal(now, Assert.Single(await FactsAsync()).RefersToNameId);
+        Assert.Empty(await TracesAsync([WasPhone]));
+    }
+
+    /// <summary>The words kept with a past address are the location's own, which can name who is protected there: they are read as the location's page shows them.</summary>
+    [Fact]
+    public async Task A_past_address_on_a_report_that_stays_is_read_by_whoever_reads_places_and_may_see_who_lives_there()
+    {
+        var r = await QuietArrestAsync("AR-26-CO1");
+        var home = await CreateLocationAsync();
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Locations.SingleAsync(l => l.Id == home)).Property(l => l.CommonPlaceName).CurrentValue = "Harbinger residence";
+            await db.SaveChangesAsync();
+        }
+        // Protected on a report that has nothing to do with the order, and the place is their home.
+        var victim = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new SaveNameAddressCommand(victim, null, home, null, null, null));
+        await Send(new RecordVictimPseudonymCommand(
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim"))),
+            "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        // Somebody else's record learned the address from the report the person is taken out of, and has another one since.
+        var lodger = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        var address = await Send(new SaveNameAddressCommand(lodger, null, home, null, null, null, InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new SaveNameAddressCommand(
+            lodger, address, await CreateLocationAsync("Larkspur Ln"), null, null, null, InvolvementOwnerTypes.Incident, await CreateIncidentAsync()));
+        await DeliverOutboxAsync();
+        var orderId = await TakingOutAsync(r.IncidentId, r.NameId, r.ArrestId);
+
+        var said = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Store == "IndexFacts");
+        Assert.Equal(nameof(IndexFact.Label), said.Field);
+        Assert.Contains("Harbinger residence", said.Text, StringComparison.Ordinal);
+
+        foreach (var without in new[] { Permissions.RecordsPseudonym, Permissions.LocationRead, Permissions.NameRead })
+        {
+            ActWith(Clerk.Except([without]).ToHashSet());
+            var review = await TextsAsync(orderId);
+            Assert.DoesNotContain(review.Texts, t => t.Store == "IndexFacts");
+            Assert.Equal(1, review.HiddenUnread);
+        }
     }
 }
