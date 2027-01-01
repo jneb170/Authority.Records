@@ -1,6 +1,7 @@
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Restrictions;
@@ -271,6 +272,32 @@ public sealed class CourtOrderDetailsAgainTests : CourtOrderPersonForgottenHarne
         await RefusedAsync(NotEntered, orderId, "Linus Harrowgate", Born);
 
         ActWith(Clerk);
+        await EnterAsync(orderId, born: Born);
+        Assert.Equal(SubjectName, (await GetAsync(orderId)).SubjectName);
+    }
+
+    /// <summary>A filing is shown on its case alone, so of a case the caller cannot open it puts nobody on the report.</summary>
+    [Fact]
+    public async Task A_person_who_is_on_a_report_by_a_filing_of_a_case_the_caller_cannot_open_is_not_taken()
+    {
+        var r = await QuietArrestAsync("AR-26-DA3");
+        await NoEntryPutsThemOnAsync(r.NameId, r.IncidentId);
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await DraftFilingAsync(caseId, r.NameId, r.ArrestId);
+        var orderId = await WrittenAgainAsync(() => SealingForAsync(SubjectName, Born, (CourtOrders.IncidentRecord, r.IncidentId)));
+        await MarkAsync(r.ArrestId);
+
+        // Neither the arrest nor the case, which another investigator holds, is theirs to open.
+        ActAs(UserB, AgencyA);
+        var without = Clerk.Except([Permissions.RestrictedSensitive]).ToHashSet();
+        ActWith(without, new Dictionary<string, PermissionScope> { [Permissions.CaseRead] = PermissionScope.Own });
+        Assert.Null(await Send(new GetCaseFilingsQuery(caseId)));
+        Assert.True((await GetAsync(orderId)).DetailsToEnter);
+        await RefusedAsync(NotEntered, orderId, born: Born);
+
+        // Who reads the case is shown the filing, and whom it is against.
+        ActWith(without);
+        Assert.Single((await Send(new GetCaseFilingsQuery(caseId)))!.Filings);
         await EnterAsync(orderId, born: Born);
         Assert.Equal(SubjectName, (await GetAsync(orderId)).SubjectName);
     }

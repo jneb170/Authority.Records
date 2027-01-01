@@ -138,7 +138,7 @@ public static class CourtOrderPeopleOut
 
     /// <summary>
     /// Who is on each of these records now, as far as the caller is shown it: in a role, in the crime data, as the one arrested or cited, on an arrest or a citation of a report
-    /// that they can open, as the one whom a vehicle or an item names where they read those, or as whom a filing is against where they read cases. And whether that is as an
+    /// that they can open, as the one whom a vehicle or an item names where they read those, or as whom a filing is against on a case that they can open. And whether that is as an
     /// offender. The caller can open the records themselves, and is kept from no victim's name.
     /// </summary>
     private static async Task<ILookup<Guid, (Guid NameId, bool AsOffender)>> ShownOnAsync(
@@ -178,9 +178,14 @@ public static class CourtOrderPeopleOut
             foreach (var x in (await CourtOrderDriversAndOwners.OnAsync(db, access, type, ids, cancellationToken)).Where(x => access.MayBeTold(x.ByVehicle)))
                 Add(x.RecordId, x.NameId, asOffender: false);
         if (access.CanReadCases)
-            foreach (var f in await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access).Where(f => records.Contains(f.IncidentId) && f.DiscardedAtUtc == null)
-                         .Select(f => new { f.IncidentId, f.DefendantNameId }).ToListAsync(cancellationToken))
+        {
+            var filings = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access).Where(f => records.Contains(f.IncidentId) && f.DiscardedAtUtc == null)
+                .Select(f => new { f.CaseId, f.IncidentId, f.DefendantNameId }).ToListAsync(cancellationToken);
+            // A filing is shown on its case alone, and a case can be closed to somebody to whom its report is open (their case scope).
+            var cases = await CourtOrderRules.ReadableIdsAsync(db, access, CourtOrders.CaseRecord, filings.Select(f => f.CaseId).Distinct().ToList(), cancellationToken);
+            foreach (var f in filings.Where(f => cases.Contains(f.CaseId)))
                 Add(f.IncidentId, f.DefendantNameId, asOffender: true);
+        }
         return on.Distinct().ToLookup(x => x.Record, x => (x.NameId, x.AsOffender));
     }
 
