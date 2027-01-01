@@ -109,14 +109,14 @@ internal static class CourtOrderEvidence
 
     /// <summary>
     /// What the order itself says becomes of evidence: to return an item, say, or destroy it. That is done before an order that takes a person out of a record is
-    /// called carried out. Nothing on the order's page says it, so it is read from an open request to dispose of evidence that names this order as directing it (1.11, D28), and asked of
-    /// whoever carries the order out: an item that nobody put on a request is known to nobody else.
+    /// called carried out. Nothing on the order's page says it, so it is read from an open request to dispose of evidence that names this order as directing it (1.11, D28), and from what
+    /// was answered on the order (<see cref="CourtOrder.DirectsEvidence"/>): an item that nobody put on a request is known to nobody else.
     /// </summary>
     /// <param name="evidenceInUse">Whether the agency has the evidence module on (<see cref="KnownAsync"/>).</param>
     /// <param name="readable">The lines whose record the caller may know of (<see cref="CourtOrderRules.ReadableLinesAsync"/>).</param>
     /// <returns>
-    /// What stands in the way whatever the caller answers, and the lines they are asked at (<see cref="CarryOutCourtOrderCommand.DirectsEvidence"/>): those that take a person out of a
-    /// record on which an item is in custody. An item that they may not know of is not one they can answer for, so it stands in the way until somebody carries the order out who may.
+    /// What stands in the way whatever was answered, and the lines at which the answer counts: those that take a person out of a record on which an item is in custody. An item that
+    /// the caller may not know of is not one they can go ahead with, so it stands in the way until somebody carries the order out who may.
     /// </returns>
     public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<Guid> Asked)> DirectedAsync(
         IApplicationDbContext db, bool evidenceInUse, Guid orderId, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)

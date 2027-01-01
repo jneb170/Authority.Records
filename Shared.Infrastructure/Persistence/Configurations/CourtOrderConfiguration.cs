@@ -48,6 +48,7 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Ignore(x => x.IsInspection);
         builder.Ignore(x => x.InspectionCopyIsPrivate);
         builder.Ignore(x => x.PersonStateToJournal);
+        builder.Ignore(x => x.AsksOfEvidence);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.

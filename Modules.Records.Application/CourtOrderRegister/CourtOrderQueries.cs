@@ -221,6 +221,9 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// Of an order to destroy that is not carried out yet: the name records of people on what it takes away that are then on no other record that the caller may open,
 /// and are not on the order themselves. Null for any other order, and for a caller who does not read name records.
 /// </param>
+/// <param name="EvidenceAnswer">
+/// Of an order that takes a record away, or a person out of one, once it is received: what was answered of evidence, if anything was. Null for any other order, which is not asked.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -281,6 +284,7 @@ public sealed record CourtOrderDto(
     IReadOnlyList<string> VerificationWaitsFor,
     CourtOrderOfRetainedLineDto? OfRetainedLine,
     IReadOnlyList<CourtOrderNameLeftDto>? NamesLeft,
+    CourtOrderEvidenceAnswerDto? EvidenceAnswer,
     string Version);
 
 /// <summary>A letter about the order that was recorded as sent (D10).</summary>
@@ -537,7 +541,7 @@ public sealed class GetCourtOrderHandler(
                 order.LoggedByUserId, order.ScopedByUserId ?? Guid.Empty, order.ConfirmedByUserId ?? Guid.Empty,
                 order.ClosedByUserId ?? Guid.Empty, order.ProposedByUserId ?? Guid.Empty,
                 order.Lift?.AskedByUserId ?? Guid.Empty, order.Lift?.ConfirmedByUserId ?? Guid.Empty,
-                order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty,
+                order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty, order.EvidenceAnsweredByUserId ?? Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
             .Concat(order.ScopeLines.SelectMany(l => new[] { l.EndAskedByUserId ?? Guid.Empty, l.EndedByUserId ?? Guid.Empty }))
@@ -647,6 +651,9 @@ public sealed class GetCourtOrderHandler(
             order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0, filesWait),
             await CourtOrderRetainedLines.LineOfAsync(db, access, order, cancellationToken),
             await CourtOrderNamesLeft.ReadAsync(db, currentUser, access, order, readable, cancellationToken),
+            order.AsksOfEvidence
+                ? new CourtOrderEvidenceAnswerDto(order.DirectsEvidence, Step(order.EvidenceAnsweredAtUtc, order.EvidenceAnsweredByUserId), order.IsBeforeCarryOut)
+                : null,
             order.ContentVersion.ToString());
     }
 }

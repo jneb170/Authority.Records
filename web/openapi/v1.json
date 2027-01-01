@@ -11302,6 +11302,16 @@
           "effect": {
             "type": "string"
           },
+          "evidenceAnswer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderEvidenceAnswerDto"
+              }
+            ]
+          },
           "exemptHelp": {
             "type": [
               "null",
@@ -11618,7 +11628,37 @@
           "verificationWaitsFor",
           "ofRetainedLine",
           "namesLeft",
+          "evidenceAnswer",
           "version"
+        ],
+        "type": "object"
+      },
+      "CourtOrderEvidenceAnswerDto": {
+        "properties": {
+          "answered": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "canBeAnswered": {
+            "type": "boolean"
+          },
+          "directsEvidence": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "directsEvidence",
+          "answered",
+          "canBeAnswered"
         ],
         "type": "object"
       },

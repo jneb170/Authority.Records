@@ -218,9 +218,10 @@ public sealed class CourtOrderTests
         order.ReleaseHold();
         order.Update(Details(court: "District Court 147"), null, Today);
         order.SetDueOn(new DateOnly(2027, 1, 5), "Quillfeather's attorney asked for time.");
+        order.AnswerEvidence(true, Clerk, Now);
 
         var changes = order.DomainEvents.OfType<CourtOrderChangedDomainEvent>().Select(e => e.What).ToList();
-        Assert.Equal(["record added to scope", "put on hold", "hold released", "details corrected", "date set"], changes);
+        Assert.Equal(["record added to scope", "put on hold", "hold released", "details corrected", "date set", "what it says of evidence answered"], changes);
     }
 
     [Fact]
@@ -942,6 +943,7 @@ public sealed class CourtOrderTests
     {
         ["correct the details"] = o => o.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20), County = "Hays" }, null, Today),
         ["correct the receipt"] = o => o.CorrectReceipt(Receipt(new DateOnly(2026, 11, 17)), 30, Today),
+        ["say what it says of evidence"] = o => o.AnswerEvidence(true, Clerk, Now),
         ["set the date"] = o => o.SetDueOn(new DateOnly(2026, 12, 1), "Sooner."),
         ["add a matter"] = o => o.AddMatter(new CourtOrderMatterDetails("Trespass", null, null, null, null, null), Today),
         ["remove a matter"] = o => o.RemoveMatter(o.Matters[0].Id),

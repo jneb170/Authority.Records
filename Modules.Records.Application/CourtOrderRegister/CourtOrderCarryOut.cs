@@ -17,18 +17,12 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// belongs to them, their copies and their files. An order of nondisclosure deletes nothing: it closes its records to every output for the
 /// public (PR 6b, D15), and can be lifted (<see cref="ConfirmCourtOrderLiftCommand"/>). An order that seals deletes nothing either: it closes its records to
 /// everybody but a custodian of records, who alone carries it out (PR 7b-1b, D18). All of it or none: an order it cannot finish is refused, naming the line, and nothing
-/// changes. The audit row names the order alone (D21).
+/// changes. The audit row names the order alone (D21). What was answered of evidence in custody is read from the order (<see cref="AnswerCourtOrderEvidenceCommand"/>).
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
-/// <param name="DirectsEvidence">
-/// Whether the order says what becomes of evidence that is still in custody: to return an item, destroy it or hand it over (1.11, D28). True waits for that
-/// evidence; false goes ahead, and the evidence stays as it is with its record. Null is no answer, and is refused with
-/// <see cref="CarryOutCourtOrderHandler.EvidenceUnansweredCode"/> where an item is in custody on a record that the order takes a person out of. An answer is about the items the caller may
-/// know of: any other stands in the way, whatever they say (<see cref="CourtOrderEvidence.DirectedAsync"/>).
-/// </param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
-public sealed record CarryOutCourtOrderCommand(Guid Id, Guid ScopeVersion, bool? DirectsEvidence = null) : IRequest;
+public sealed record CarryOutCourtOrderCommand(Guid Id, Guid ScopeVersion) : IRequest;
 
 public sealed class CarryOutCourtOrderValidator : AbstractValidator<CarryOutCourtOrderCommand>
 {
@@ -47,7 +41,7 @@ public sealed class CarryOutCourtOrderHandler(
     /// <summary>The code of the refusal of an order that cannot be carried out completely (D31).</summary>
     public const string CannotFinishCode = "court-order.cannot-finish";
 
-    /// <summary>The code of the refusal that asks for <see cref="CarryOutCourtOrderCommand.DirectsEvidence"/>.</summary>
+    /// <summary>The code of the refusal that asks for <see cref="AnswerCourtOrderEvidenceCommand"/>.</summary>
     public const string EvidenceUnansweredCode = "court-order.evidence-unanswered";
 
     private const string NothingDeleted = "The order was not carried out, and nothing was deleted.";
@@ -133,7 +127,7 @@ public sealed class CarryOutCourtOrderHandler(
             notBuilt.Concat(held).Concat(directed).Concat(heldByFilings).Concat(plan.Obstacles).Concat(closedObstacles)
                 .Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
             NothingDeleted, cancellationToken);
-        RequireEvidenceAnswered(lines, asked, request.DirectsEvidence);
+        RequireEvidenceAnswered(lines, asked, order.DirectsEvidence);
         RefuseUnread(lines, readable, plan.Texts ?? []);
         // Beside a closed record a text is answered, never changed: one the removal lists as well is the removal's (D23).
         var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
@@ -296,20 +290,22 @@ public sealed class CarryOutCourtOrderHandler(
     }
 
     /// <summary>
-    /// Whether the order says what becomes of evidence that is still in custody is asked at each line that takes a person out of a record with such evidence, as far as
-    /// the caller may know of it (<see cref="CourtOrderEvidence.DirectedAsync"/>). "Yes" always waits, also where none was found on the order's records: they know of some.
+    /// What the order says of evidence (<see cref="CourtOrder.DirectsEvidence"/>) is looked at where an item is in custody on a record that the order takes a person out of, as far
+    /// as the caller may know of it (<see cref="CourtOrderEvidence.DirectedAsync"/>): any other stands in the way, whatever was answered. "No" goes ahead, and the evidence stays as it
+    /// is with its record. "Yes" waits for each of those items, and goes ahead once none is left in custody. With no answer the order is refused until somebody gives one.
     /// </summary>
     private static void RequireEvidenceAnswered(List<CourtOrderScopeLine> lines, IReadOnlyList<Guid> asked, bool? directsEvidence)
     {
+        if (asked.Count == 0 || directsEvidence is false)
+            return;
         var at = asked.Select(id => lines.FindIndex(l => l.Id == id) + 1).Order().ToList();
-        var where = at.Count == 0 ? string.Empty : $" {(at.Count == 1 ? "Line" : "Lines")} {string.Join(", ", at)}.";
+        var where = $" {(at.Count == 1 ? "Line" : "Lines")} {string.Join(", ", at)}.";
         if (directsEvidence is true)
             throw new DomainException(CannotFinishCode,
-                $"{NothingDeleted} You answered that the order says what becomes of evidence that is still in custody. That evidence has to be dealt with first, as the order directs.{where}");
-        if (directsEvidence is null && at.Count > 0)
-            throw new DomainException(EvidenceUnansweredCode,
-                $"{NothingDeleted} Evidence is still in custody on records that the order takes a person out of. Say whether the order says what becomes of that evidence: "
-                + $"to return it, destroy it or hand it over.{where}");
+                $"{NothingDeleted} The answer on this order is that it says what becomes of evidence that is still in custody. That evidence has to be dealt with first, as the order directs.{where}");
+        throw new DomainException(EvidenceUnansweredCode,
+            $"{NothingDeleted} Evidence is still in custody on records that the order takes a person out of. Say whether the order says what becomes of that evidence: "
+            + $"to return it, destroy it or hand it over.{where}");
     }
 
     internal const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";

@@ -240,15 +240,33 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     protected AuthDbContext CreateAccountsDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AuthDbContext>();
 
     /// <summary>Carries the order out at the scope it has now.</summary>
-    /// <param name="directsEvidence">Whether the order says what becomes of evidence still in custody on a record it takes a person out of; null where nobody said.</param>
-    protected async Task CarryOutAsync(Guid orderId, bool? directsEvidence = null) =>
-        await Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion), directsEvidence));
+    /// <param name="directsEvidence">What is answered first of evidence still in custody, and kept on the order; null leaves what it has, which is no answer until one is given.</param>
+    protected async Task CarryOutAsync(Guid orderId, bool? directsEvidence = null)
+    {
+        await AnswerEvidenceAsync(orderId, directsEvidence);
+        await Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+    }
 
-    /// <summary>The refusal of an order that cannot be carried out; nothing about it, and nothing it names, has changed.</summary>
+    protected async Task AnswerEvidenceAsync(Guid orderId, bool? directsEvidence)
+    {
+        if (directsEvidence is { } directs)
+            await Send(new AnswerCourtOrderEvidenceCommand(orderId, null, directs));
+    }
+
+    /// <summary>The order as it is before anybody has said whether it says what becomes of evidence: no screen takes an answer back.</summary>
+    protected async Task UnansweredAsync(Guid orderId)
+    {
+        await using var db = CreateDb();
+        await db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == orderId).ExecuteUpdateAsync(s => s
+            .SetProperty(o => o.DirectsEvidence, (bool?)null).SetProperty(o => o.EvidenceAnsweredByUserId, (Guid?)null).SetProperty(o => o.EvidenceAnsweredAtUtc, (DateTime?)null));
+    }
+
+    /// <summary>The refusal of an order that cannot be carried out; nothing about it, and nothing it names, has changed but for what is answered first.</summary>
     protected async Task<DomainException> RefusedAsync(Guid orderId, bool? directsEvidence = null)
     {
+        await AnswerEvidenceAsync(orderId, directsEvidence);
         var before = await ContentAsync();
-        var refused = await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId, directsEvidence));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId));
         Assert.Equal(before, await ContentAsync());
         return refused;
     }

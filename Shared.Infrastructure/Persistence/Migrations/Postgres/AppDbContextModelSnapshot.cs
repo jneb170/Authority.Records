@@ -6768,6 +6768,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("DirectsEvidence")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("DueBasis")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -6786,6 +6789,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("EvidenceAnsweredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EvidenceAnsweredByUserId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateOnly?>("FinalOn")
                         .HasColumnType("date");
