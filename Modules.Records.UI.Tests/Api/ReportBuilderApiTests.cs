@@ -335,7 +335,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
             && r.Message.Contains("custom report (not saved);", StringComparison.Ordinal));
 
         // Its figures as a PDF name no record.
-        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new { report = new { definition = Definition() }, format = "pdf", parameters = ThisYear });
+        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new { report = new { definition = Definition() }, format = "pdf", parameters = TheIncidentsYear });
         Assert.True(pdf.StatusCode == HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync());
         Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
         Assert.StartsWith("custom-report-P-", pdf.Content.Headers.ContentDisposition?.FileNameStar ?? pdf.Content.Headers.ContentDisposition?.FileName);
