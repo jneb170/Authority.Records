@@ -66,7 +66,10 @@ public enum EvidenceHoldEffect
     Allowed = 0,
     Blocked = 1,
 
-    /// <summary>Only a disposition whose basis is the very order that holds the item (D28).</summary>
+    /// <summary>
+    /// Only a disposition whose basis is the very order that holds the item (D28), or another order that directs it, where the one that holds it was read and leaves it
+    /// (<see cref="EvidenceHoldOnItem.LeftToOtherOrders"/>).
+    /// </summary>
     OnThatOrderOnly = 2,
 
     /// <summary>Only with the prosecutor's sign-off (D17), and what the state asks beside it (D18).</summary>

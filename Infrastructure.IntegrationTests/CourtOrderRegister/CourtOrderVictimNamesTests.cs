@@ -58,7 +58,7 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
 
     private async Task AssertWaitsAsync(Guid orderId, params string[] ways)
     {
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
         Assert.StartsWith("The order was not carried out, and nothing was deleted.", refused.Message, StringComparison.Ordinal);
         Assert.Contains($"{Uncovers} {string.Join(", ", ways)}", refused.Message, StringComparison.Ordinal);
@@ -264,7 +264,7 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId);
 
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Contains("This arrest keeps a victim's name or details from a field contact that stays. Take the victim off it.", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Victim, refused.Message, StringComparison.OrdinalIgnoreCase);
 
@@ -320,7 +320,7 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId);
 
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
         Assert.Contains("This line takes a victim's entry off the report, which keeps their name or details from other records that stay. Leave that entry on the report, "
             + "put those records on the order, or take the victim off them.", refused.Message, StringComparison.Ordinal);
@@ -417,7 +417,7 @@ public sealed class CourtOrderVictimNamesTests : CourtOrderEndingHarness
         ActAs(UserB, AgencyA);
         ActWith(Clerk.Where(permission => permission != Permissions.RestrictedSensitive).ToHashSet());
 
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
         Assert.Contains("Something stands in its way.", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("victim", refused.Message, StringComparison.OrdinalIgnoreCase);

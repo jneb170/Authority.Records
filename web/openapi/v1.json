@@ -11678,6 +11678,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "leftToOtherOrders": {
+            "type": "boolean"
+          },
           "lineId": {
             "format": "uuid",
             "type": "string"
@@ -11689,7 +11692,8 @@
         "required": [
           "itemId",
           "tagNumber",
-          "lineId"
+          "lineId",
+          "leftToOtherOrders"
         ],
         "type": "object"
       },

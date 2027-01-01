@@ -29,6 +29,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 table: "CourtOrders",
                 type: "uuid",
                 nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "EvidenceLeftItemIds",
+                table: "CourtOrders",
+                type: "text",
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -44,6 +50,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropColumn(
                 name: "EvidenceAnsweredByUserId",
+                table: "CourtOrders");
+
+            migrationBuilder.DropColumn(
+                name: "EvidenceLeftItemIds",
                 table: "CourtOrders");
         }
     }

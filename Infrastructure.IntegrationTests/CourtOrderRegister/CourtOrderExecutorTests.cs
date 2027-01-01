@@ -107,6 +107,7 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         }
         await DeliverOutboxAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
         HashSet<Guid> already;
         await using (var db = CreateDb())
             already = [.. await db.OutboxMessages.Select(m => m.Id).ToListAsync()];
@@ -185,7 +186,7 @@ public sealed class CourtOrderExecutorTests : CourtOrderExecutorHarness
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Executor.JournalFails = new IOException("No space left on device");
 
-        Assert.Equal("court-order.journal", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.journal", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
         Assert.Equal(3, RecordFiles.Files.Count + StoredFiles.Files.Count);
         await using (var accounts = CreateAccountsDb())

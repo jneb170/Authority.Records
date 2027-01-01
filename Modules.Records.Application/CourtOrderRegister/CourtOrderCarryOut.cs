@@ -133,17 +133,17 @@ public sealed class CarryOutCourtOrderHandler(
             using (SystemAccess.Begin())
                 closedObstacles = await toClose.HoldRecordsAsync(cancellationToken);
         // Outside system mode: what the caller is told is what they may open. And after the plan, which holds the records: evidence taken in at the same moment is there by now.
-        var (directed, asked) = await CourtOrderEvidence.DirectedAsync(db, evidenceInUse, order.Id, lines, readable, cancellationToken);
+        var (directed, withEvidence) = await CourtOrderEvidence.DirectedAsync(db, evidenceInUse, order.Id, lines, readable, cancellationToken);
         var heldByFilings = await CourtOrderEvidence.HeldByFilingsAsync(db, evidenceInUse, plan.Filings, held.Select(o => o.LineId).ToHashSet(), cancellationToken);
         // Said to be done: whoever goes ahead on that has to have seen what is in custody all the same, so it takes somebody who may look.
         var (stillHeld, unseen) = order.EvidenceAnswer == CourtOrders.EvidenceDone
-            ? await CourtOrderEvidence.StillHeldAsync(db, evidenceInUse, lines, readable, cancellationToken) : ([], []);
+            ? await CourtOrderEvidence.StillHeldAsync(db, evidenceInUse, order, readable, cancellationToken) : ([], []);
         var closedLines = lines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
         await RefuseAsync(db, access, lines, readable,
             notBuilt.Concat(held).Concat(directed).Concat(unseen.Select(id => new CourtOrderObstacle(id, HiddenReason))).Concat(heldByFilings).Concat(plan.Obstacles).Concat(closedObstacles)
                 .Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
             NothingDeleted, cancellationToken);
-        RequireEvidenceAnswered(lines, asked, order.EvidenceAnswer, stillHeld.Where(i => request.EvidenceStillHeld?.Contains(i.ItemId) != true).Select(i => i.LineId).Distinct().ToList());
+        RequireEvidenceAnswered(lines, withEvidence, order.EvidenceAnswer, stillHeld.Where(i => request.EvidenceStillHeld?.Contains(i.ItemId) != true).Select(i => i.LineId).Distinct().ToList());
         RefuseUnread(lines, readable, plan.Texts ?? []);
         // Beside a closed record a text is answered, never changed: one the removal lists as well is the removal's (D23).
         var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
@@ -306,14 +306,18 @@ public sealed class CarryOutCourtOrderHandler(
     }
 
     /// <summary>
-    /// What was answered of evidence (<see cref="CourtOrder.EvidenceAnswer"/>). That the order says nothing of it goes ahead, and the evidence stays as it is with its records. That it directs
-    /// some and that is not done yet waits, wherever that evidence is: it may be on a report the order does not name. That it is done goes ahead once the caller was shown what is still in
-    /// custody, for an item that the order does not speak of stays with its record, and one that was forgotten would have nothing left that says it was the order's. With no
-    /// answer the order is refused where an item is in custody on a record that it takes a person out of.
+    /// What was answered of evidence (<see cref="CourtOrder.EvidenceAnswer"/>). With no answer the order waits, whatever is in custody: the only evidence may be on a linked report, which the order
+    /// holds nothing on, and a correction of the paper asks again of an order that was waiting for it. That the order says nothing of evidence, or says to keep it, goes ahead, and the evidence
+    /// stays as it is with its records. That it directs some and that is not done yet waits, wherever that evidence is: it may be on a report the order does not name. That it is done goes ahead
+    /// once the caller was shown what is still in custody, for an item that the order does not speak of stays with its record, and one that was forgotten would have nothing left that says it was
+    /// the order's.
     /// </summary>
-    /// <param name="asked">The lines with such an item, as far as the caller may know of it (<see cref="CourtOrderEvidence.DirectedAsync"/>): any other stands in the way, whatever was answered.</param>
+    /// <param name="withEvidence">
+    /// The lines that take a person out of a record with an item in custody, as far as the caller may know of it (<see cref="CourtOrderEvidence.DirectedAsync"/>): any other stands in the way,
+    /// whatever was answered.
+    /// </param>
     /// <param name="notShown">The lines with an item still in custody that the caller was not shown (<see cref="CourtOrderEvidence.StillHeldAsync"/>).</param>
-    private static void RequireEvidenceAnswered(List<CourtOrderScopeLine> lines, IReadOnlyList<Guid> asked, string? answer, IReadOnlyList<Guid> notShown)
+    private static void RequireEvidenceAnswered(List<CourtOrderScopeLine> lines, IReadOnlyList<Guid> withEvidence, string? answer, IReadOnlyList<Guid> notShown)
     {
         string At(IReadOnlyList<Guid> ids)
         {
@@ -321,18 +325,19 @@ public sealed class CarryOutCourtOrderHandler(
             return at.Count == 0 ? string.Empty : $" {(at.Count == 1 ? "Line" : "Lines")} {string.Join(", ", at)}.";
         }
 
+        // Says nothing of what is in custody, or whether anything is: every order is asked alike.
+        if (answer is null)
+            throw new DomainException(EvidenceUnansweredCode,
+                $"{NothingDeleted} Nobody has answered what this order says of evidence. Read it, and say whether it says to keep an item, or to return, destroy or hand one over, and whether that is done.");
         if (answer == CourtOrders.EvidenceToDo)
             throw new DomainException(CannotFinishCode,
                 $"{NothingDeleted} The answer on this order is that it says what becomes of evidence, and that this is not done yet. Deal with that evidence as the order directs, "
-                + $"then answer that it is done.{At(asked)}");
+                + "then answer that it is done. An item that another order covers as well can go once somebody has answered for that order too and left the item to this one."
+                + At(withEvidence));
         if (answer == CourtOrders.EvidenceDone && notShown.Count > 0)
             throw new DomainException(EvidenceStillHeldCode,
                 $"{NothingDeleted} The answer on this order is that what it says of evidence is done, and evidence is still in custody on its records or on a report linked to them. Look at "
                 + $"each item on the order's page: if the order speaks of one, answer that it is not done yet; if it speaks of none, carry the order out from there.{At(notShown)}");
-        if (answer is null && asked.Count > 0)
-            throw new DomainException(EvidenceUnansweredCode,
-                $"{NothingDeleted} Evidence is still in custody on records that the order takes a person out of. Say whether the order says what becomes of evidence, to return it, "
-                + $"destroy it or hand it over, and whether that is done.{At(asked)}");
     }
 
     internal const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";

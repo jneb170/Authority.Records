@@ -588,7 +588,7 @@ public sealed class GetCourtOrderHandler(
         // What whoever answers of evidence, or carries the order out, has to have looked at. Nothing says that there is any other.
         var stillHeld = order is { AsksOfEvidence: true, IsBeforeCarryOut: true }
             ? (await CourtOrderEvidence.StillHeldAsync(
-                db, modules.IsEnabled(agencyId, ModuleCatalog.Evidence), order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList(), readable, cancellationToken)).Items
+                db, modules.IsEnabled(agencyId, ModuleCatalog.Evidence), order, readable, cancellationToken)).Items
             : null;
         // A record kept closed is a custodian's of records alone, and so is an order to destroy one: nobody else is told that one waits (D21).
         var removals = access.SealedRecordsHidden

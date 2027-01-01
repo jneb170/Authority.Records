@@ -333,7 +333,7 @@ public sealed partial class CourtOrder
         ForgetAuthority();
         // Of an order that marked its records, or let somebody look at them: only one that has no record left comes here.
         Lift?.Reduce();
-        (InspectorName, InspectionPurpose, InspectionReleasedTo) = (null, null, null);
+        (InspectorName, InspectionPurpose, InspectionReleasedTo, EvidenceLeftItemIds) = (null, null, null, null);
         _inspectionPrints.Clear();
         _setAsides.RemoveAll(a => a.RecordType != CourtOrders.CaseRecord || !reduction.CasesLeft.Contains(a.RecordId));
         foreach (var left in _setAsides)

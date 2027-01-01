@@ -120,6 +120,12 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceAnswerHa
     public Task An_answer_that_changes_while_the_order_is_carried_out_stops_it_on_postgres() => AnAnswerThatChangesWhileTheOrderIsCarriedOutStopsItAsync();
 
     [PostgresFact]
+    public Task An_order_that_waits_for_its_evidence_waits_again_once_its_paper_is_corrected_on_postgres() => AnOrderThatWaitsForItsEvidenceWaitsAgainOnceCorrectedAsync();
+
+    [PostgresFact]
+    public Task Only_an_item_that_the_page_shows_is_left_to_another_order_on_postgres() => OnlyAnItemThatThePageShowsIsLeftToAnotherOrderAsync();
+
+    [PostgresFact]
     public Task An_answer_given_since_the_order_was_shown_is_not_carried_out_unseen_on_postgres() => AnAnswerGivenSinceTheOrderWasShownIsNotCarriedOutUnseenAsync();
 
     [PostgresFact]

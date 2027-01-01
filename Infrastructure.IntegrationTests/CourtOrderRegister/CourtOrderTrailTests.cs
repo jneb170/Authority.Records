@@ -228,6 +228,7 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
     {
         var r = await ArrestWithEverythingAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
         var before = await ContentAsync();
         _fails = new InvalidOperationException("The audit trail cannot be written.");
 
@@ -245,6 +246,7 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
     {
         var r = await ArrestWithEverythingAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
         var before = await ContentAsync();
         _fails = new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
 
@@ -371,7 +373,7 @@ public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
         var staying = await EvidenceAsync(InvolvementOwnerTypes.Incident, r.IncidentId, EvidenceStatus.InStorage);
         var (gone, kept) = (await CustodyEntryAsync(removed.Item, DateTime.UtcNow), await CustodyEntryAsync(staying.Item, DateTime.UtcNow));
 
-        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)), CourtOrders.EvidenceNotDirected);
 
         await AssertEmptiedAsync(gone);
         var entry = await EntryOfTrailAsync(kept);

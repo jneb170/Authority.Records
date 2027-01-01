@@ -18,7 +18,8 @@ namespace Shared.Infrastructure.Persistence;
 /// Here and not in each handler, so that no way of reopening a report can be forgotten. What starts a hold: a hold placed; an incident
 /// made a draft or opened again, an incident, arrest or citation voided or restored; an item listed on a report; an arrest or citation
 /// linked to an incident; a case opened or reopened; a filing sent to the prosecutor; a court order's line that removes or
-/// obliterates a record, or its order opened again; a prosecution's conclusion, which may be one recorded again with an earlier day.
+/// obliterates a record, or its order opened again; what was answered of evidence on an order, once it no longer leaves an item to another
+/// order (roadmap 1.20 PR 10e-1); a prosecution's conclusion, which may be one recorded again with an earlier day.
 /// What only ends one (a lift, another release, a report closed) writes nothing: a disposition that saw the hold was refused.
 /// </para>
 /// <para>
@@ -31,8 +32,26 @@ internal static class EvidenceHoldTokens
     /// <returns>The items reached, for <see cref="EvidenceDispositionMarks"/>.</returns>
     public static async Task<IReadOnlySet<Guid>> ApplyAsync(AppDbContext db, CancellationToken cancellationToken)
     {
-        var reached = new HashSet<Guid>();
         var starts = Collect(db.ChangeTracker);
+        var reached = await ReachAsync(db, starts, cancellationToken);
+        foreach (var (order, again) in starts.NoLongerLeft)
+        {
+            var items = (await ReachAsync(db, again, cancellationToken)).Where(id => !order.LeavesEvidence(id)).ToList();
+            // A request on the order's own basis it never held, so nothing starts there and what was approved stands.
+            var own = items.Count == 0 ? [] : await db.Set<EvidenceDispositionItem>().IgnoreQueryFilters().AsNoTracking()
+                .Where(i => i.State == EvidenceDispositionItemState.Open && items.Contains(i.EvidenceItemId)
+                    && db.Set<EvidenceDispositionRequest>().IgnoreQueryFilters().Any(r => r.Id == i.EvidenceDispositionRequestId
+                        && r.TermsVersions.Any(t => t.Version == r.TermsVersion && t.CourtOrderId == order.Id)))
+                .Select(i => i.EvidenceItemId).ToListAsync(cancellationToken);
+            reached.UnionWith(items.Except(own));
+        }
+        return reached;
+    }
+
+    /// <summary>The active evidence items that what starts here reaches, each with its concurrency token written.</summary>
+    private static async Task<HashSet<Guid>> ReachAsync(AppDbContext db, Starts starts, CancellationToken cancellationToken)
+    {
+        var reached = new HashSet<Guid>();
         if (!starts.Any)
             return reached;
 
@@ -165,6 +184,17 @@ internal static class EvidenceHoldTokens
                 case CourtOrder order when entry.State == EntityState.Modified && order.IsOpen && !CourtOrders.IsOpen(Was<string>(entry, nameof(CourtOrder.Status))!):
                     starts.Orders.Add(order.Id);
                     break;
+                // Answered otherwise, or asked again after a correction: it holds what it left to another order until now.
+                case CourtOrder order when entry.State == EntityState.Modified && order.IsOpen:
+                    var (answer, left) = (Was<string>(entry, nameof(CourtOrder.EvidenceAnswer)), Was<string>(entry, nameof(CourtOrder.EvidenceLeftItemIds)));
+                    var again = new Starts();
+                    if (answer == CourtOrders.EvidenceNotDirected && order.EvidenceAnswer != answer)
+                        again.Orders.Add(order.Id);
+                    else if (left is not null)
+                        again.Items.UnionWith(CourtOrder.LeftItems(left).Where(id => !order.LeavesEvidence(id)));
+                    if (again.Any)
+                        starts.NoLongerLeft.Add((order, again));
+                    break;
             }
         }
         return starts;
@@ -200,6 +230,9 @@ internal static class EvidenceHoldTokens
         public HashSet<Guid> Cases { get; } = [];
         public HashSet<Guid> Orders { get; } = [];
         public HashSet<(Guid AgencyId, Guid ItemId)> PropertyItems { get; } = [];
+
+        /// <summary>Orders that left evidence to another order and do so no longer, each with what it holds again.</summary>
+        public List<(CourtOrder Order, Starts Again)> NoLongerLeft { get; } = [];
 
         public bool Any => Items.Count + Reports.Count + Incidents.Count + Prosecutions.Count + Cases.Count + Orders.Count + PropertyItems.Count > 0;
 

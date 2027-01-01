@@ -44,7 +44,11 @@ public static class EvidenceDispositionCodes
 
 /// <summary>One hold over an item, as the disposition rules read it (<see cref="EvidenceHoldRules"/>).</summary>
 /// <param name="CourtOrderId">The order of the register that gives it, for D28's exemption.</param>
-public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerived, Guid? CourtOrderId);
+/// <param name="LeftToOtherOrders">
+/// Somebody has read that order and answered what it says of evidence, and it leaves this item to another one (<see cref="Entities.CourtOrder.LeavesEvidence(Guid)"/>). Without it two orders on one
+/// report that each direct an item would wait for each other for good.
+/// </param>
+public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerived, Guid? CourtOrderId, bool LeftToOtherOrders = false);
 
 /// <summary>
 /// What a disposition is checked against for one item: its state, what holds it, how long it is kept and what the agency asks. Read
@@ -147,8 +151,9 @@ public static class EvidenceDispositionRules
             {
                 case EvidenceHoldEffect.Allowed:
                     break;
+                // Its own hold, and that of another order that leaves the item, where the order that is the basis itself says what becomes of it.
                 case EvidenceHoldEffect.OnThatOrderOnly:
-                    held |= !(byOrder && hold.CourtOrderId == terms.CourtOrderId);
+                    held |= !(byOrder && (hold.CourtOrderId == terms.CourtOrderId || (terms.OrderDirectsDisposition && hold.LeftToOtherOrders)));
                     break;
                 case EvidenceHoldEffect.WithProsecutorSignOff:
                     signOffs.Add(EvidenceSignOffKind.Prosecutor);

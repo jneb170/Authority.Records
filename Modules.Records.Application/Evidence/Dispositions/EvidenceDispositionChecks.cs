@@ -64,6 +64,13 @@ internal sealed class EvidenceDispositionChecks
         var eligibility = await EvidenceEligibility.ReadAsync(db, timeZones, agencyId, cancellationToken);
         var standings = await eligibility.StandingsAsync(items, cancellationToken);
         var holds = await EvidenceHoldFacts.ForItemsAsync(db, items, cancellationToken);
+        // What was answered of evidence on each order that holds one of them (1.20 PR 10e-1): an order that was read may leave an item to another one.
+        var orderIds = holds.Values.SelectMany(h => h).Select(h => h.CourtOrderId).OfType<Guid>().Distinct().ToList();
+        var answers = orderIds.Count == 0 ? []
+            : await db.CourtOrders.ReadToDecide(db.Access).AsNoTracking().Where(o => orderIds.Contains(o.Id))
+                .Select(o => new { o.Id, o.EvidenceAnswer, o.EvidenceLeftItemIds }).ToDictionaryAsync(o => o.Id, cancellationToken);
+        bool Left(Guid? orderId, Guid itemId) =>
+            orderId is { } id && answers.TryGetValue(id, out var order) && CourtOrder.LeavesEvidence(order.EvidenceAnswer, order.EvidenceLeftItemIds, itemId);
 
         var ids = items.Select(i => i.Id).ToList();
         var chains = (await db.EvidenceCustodyEvents.AsNoTracking()
@@ -86,7 +93,7 @@ internal sealed class EvidenceDispositionChecks
                 // Every change of the reason keeps the one before it, so a reason proposed and refused does not count.
                 EverHeldAsEvidence: i.CustodyReason == EvidenceCustodyReason.Evidence
                     || chains[i.Id].Any(e => e.OldCustodyReason == EvidenceCustodyReason.Evidence),
-                (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(h.Reason, h.IsDerived, h.CourtOrderId)).ToList(),
+                (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(h.Reason, h.IsDerived, h.CourtOrderId, Left(h.CourtOrderId, i.Id))).ToList(),
                 standings[i.Id], eligibility.TakenInOn(i), eligibility.Floors, signOffs, eligibility.Today,
                 i.CustodyReason, i.SeizureBasis, stolen.Contains(i.PropertyItemId), i.IsFromPawnshop, laws)),
             items.ToDictionary(i => i.Id, i => new EvidenceItemPeople(

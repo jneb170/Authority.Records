@@ -1889,6 +1889,9 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         ClearProposedClose();
         var from = Status;
         Status = status;
+        // It holds no evidence any more, so nothing is asked of what it leaves to another order.
+        if (!IsOpen)
+            EvidenceLeftItemIds = null;
         MarkContentChanged();
         AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, from, status));
     }

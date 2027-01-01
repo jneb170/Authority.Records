@@ -734,6 +734,8 @@ public sealed class AuditBehaviorTests
         static string Kept(string code) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(new DomainException(code, "Refused.")));
 
         Assert.Equal("{\"Error\":\"DomainException\",\"Code\":\"court-order.status\"}", Kept(Modules.Records.Domain.Common.CourtOrders.ReducedCode));
+        // And so is one over an item named in what was answered of evidence: there would be evidence.
+        Assert.Equal(Kept("court-order.status"), Kept(Modules.Records.Domain.Common.CourtOrders.EvidenceAnswerCode));
     }
 
     [Fact]

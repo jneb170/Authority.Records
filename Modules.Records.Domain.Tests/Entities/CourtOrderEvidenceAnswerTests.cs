@@ -36,6 +36,9 @@ public class CourtOrderEvidenceAnswerTests
 
     private static readonly (string?, Guid?, DateTime?) None = (null, null, null);
 
+    private static readonly Guid Left = Guid.NewGuid();
+    private static readonly Guid Another = Guid.NewGuid();
+
     private static Guid Confirm(CourtOrder order)
     {
         var line = order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
@@ -95,13 +98,52 @@ public class CourtOrderEvidenceAnswerTests
     [InlineData("")]
     [InlineData("done")]
     [InlineData("Yes")]
-    public void Only_one_of_the_three_answers_is_kept(string answer)
+    public void Only_one_of_the_four_answers_is_kept(string answer)
     {
         var order = Log();
 
         Assert.Equal(CourtOrders.EvidenceAnswerCode, Assert.Throws<DomainException>(() => order.AnswerEvidence(answer, Clerk, Now)).Code);
 
         Assert.Equal(None, AnswerOf(order));
+    }
+
+    /// <summary>
+    /// An item that another order says to return or destroy may go although this one covers it too, once somebody has read this one and it leaves the item: never while nobody has answered,
+    /// and never one that it says to keep or that nobody spoke of (1.11, D28).
+    /// </summary>
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(CourtOrders.EvidenceNotDirected, true, true)] // it says nothing of any evidence
+    [InlineData(CourtOrders.EvidenceToKeep, true, false)]
+    [InlineData(CourtOrders.EvidenceToDo, true, false)]
+    [InlineData(CourtOrders.EvidenceDone, true, false)]
+    public void An_order_leaves_an_item_to_another_order_only_where_its_answer_does(string? answer, bool leavesTheOneNamed, bool leavesEveryOther)
+    {
+        var order = Log();
+        if (answer is not null)
+            order.AnswerEvidence(answer, Clerk, Now, [Left]);
+
+        Assert.Equal((leavesTheOneNamed, leavesEveryOther), (order.LeavesEvidence(Left), order.LeavesEvidence(Another)));
+
+        if (answer is null or CourtOrders.EvidenceNotDirected)
+            return;
+        order.AnswerEvidence(answer, Clerk, Later); // the same again, and this time it leaves none
+        Assert.False(order.LeavesEvidence(Left));
+        order.AnswerEvidence(answer, Clerk, Later, [Another, Left, Another]);
+        Assert.Equal(new[] { Left, Another }.Order(), CourtOrder.LeftItems(order.EvidenceLeftItemIds));
+    }
+
+    /// <summary>What is read of it after the order has ended is nothing: it holds no evidence any more.</summary>
+    [Fact]
+    public void An_order_that_has_ended_keeps_no_item_it_left()
+    {
+        var order = Log();
+        order.AnswerEvidence(CourtOrders.EvidenceToKeep, Clerk, Now, [Left]);
+        order.ProposeClose(CourtOrders.Withdrawn, "The court set it aside.", Clerk, Now, undecidedCandidates: 0);
+        if (order.IsOpen)
+            order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+
+        Assert.Equal((CourtOrders.Withdrawn, null), (order.Status, order.EvidenceLeftItemIds));
     }
 
     [Fact]
@@ -134,10 +176,12 @@ public class CourtOrderEvidenceAnswerTests
     public void What_was_answered_of_a_paper_that_was_read_wrong_is_asked_again(string corrected)
     {
         var order = Answered();
+        order.AnswerEvidence(CourtOrders.EvidenceToDo, Clerk, Now, [Left]);
 
         order.Update(Corrected[corrected], null, Today);
 
         Assert.Equal(None, AnswerOf(order));
+        Assert.False(order.LeavesEvidence(Left)); // until somebody has read it again
         Assert.True(order.AsksOfEvidence);
     }
 
@@ -158,6 +202,7 @@ public class CourtOrderEvidenceAnswerTests
     public void Dates_matters_holds_and_the_scope_leave_the_answer()
     {
         var order = Answered();
+        order.AnswerEvidence(CourtOrders.EvidenceToDo, Clerk, Now, [Left]);
 
         order.Update(Details(), null, Today); // saved again as it was
         order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 25) }, new DateOnly(2027, 2, 1), Today);
@@ -171,6 +216,7 @@ public class CourtOrderEvidenceAnswerTests
         order.ReopenScope();
 
         Assert.Equal((CourtOrders.EvidenceToDo, Clerk, Now), AnswerOf(order));
+        Assert.True(order.LeavesEvidence(Left));
     }
 
     /// <summary>The order arrives once more after nobody could tell who it was about: it is another paper.</summary>
@@ -198,5 +244,17 @@ public class CourtOrderEvidenceAnswerTests
 
         Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => order.AnswerEvidence(CourtOrders.EvidenceToDo, Supervisor, Later)).Code);
         Assert.Equal((CourtOrders.EvidenceDone, Clerk, Now), AnswerOf(order));
+    }
+
+    /// <summary>The order goes on holding the evidence of a report that stays until it is verified, so what it leaves is still asked.</summary>
+    [Fact]
+    public void What_an_order_leaves_to_another_stands_while_it_is_carried_out_and_not_verified()
+    {
+        var order = Log();
+        order.AnswerEvidence(CourtOrders.EvidenceToKeep, Clerk, Now, [Left]);
+        var line = Confirm(order);
+        order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval> { [line] = new(Guid.NewGuid(), false) }, filesToDelete: false, Supervisor, Later);
+
+        Assert.Equal((CourtOrders.CarriedOut, true, false), (order.Status, order.LeavesEvidence(Left), order.LeavesEvidence(Another)));
     }
 }

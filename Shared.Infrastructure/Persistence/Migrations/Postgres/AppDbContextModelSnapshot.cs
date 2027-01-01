@@ -6797,6 +6797,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("EvidenceAnsweredByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("EvidenceLeftItemIds")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("FinalOn")
                         .HasColumnType("date");
 

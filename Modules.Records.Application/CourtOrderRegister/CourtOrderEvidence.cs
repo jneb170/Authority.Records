@@ -116,10 +116,10 @@ internal static class CourtOrderEvidence
     /// <param name="evidenceInUse">Whether the agency has the evidence module on (<see cref="KnownAsync"/>).</param>
     /// <param name="readable">The lines whose record the caller may know of (<see cref="CourtOrderRules.ReadableLinesAsync"/>).</param>
     /// <returns>
-    /// What stands in the way whatever was answered, and the lines at which an answer has to be given: those that take a person out of a record on which an item is in custody. An item
-    /// that the caller may not know of is not one they can go ahead with, so it stands in the way until somebody carries the order out who may.
+    /// What stands in the way whatever was answered, and the lines that take a person out of a record on which an item is in custody, which a refusal says while what the order directs is not
+    /// done. An item that the caller may not know of is not one they can go ahead with, so it stands in the way until somebody carries the order out who may.
     /// </returns>
-    public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<Guid> Asked)> DirectedAsync(
+    public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<Guid> WithEvidence)> DirectedAsync(
         IApplicationDbContext db, bool evidenceInUse, Guid orderId, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)
     {
         if (lines.Count == 0)
@@ -145,17 +145,17 @@ internal static class CourtOrderEvidence
         var obstacles = directed.GroupBy(i => byLine.Find(l => there.Exists(t => t.Id == i.Id && t.On == recordOf[l.Id]))?.Id ?? (staying.Count > 0 ? staying[0] : lines[0]).Id)
             .Select(g => new CourtOrderObstacle(g.Key, g.Any(i => known.Contains(i.Id)) ? RequestOpen : CarryOutCourtOrderHandler.HiddenReason)).ToList();
 
-        var asked = new List<Guid>();
+        var withEvidence = new List<Guid>();
         foreach (var line in staying)
         {
             var items = there.Where(t => t.On == recordOf[line.Id]).Select(t => t.Id).ToList();
             var theirs = readable.Contains(line.Id) ? items.Count(known.Contains) : 0;
             if (theirs > 0)
-                asked.Add(line.Id);
+                withEvidence.Add(line.Id);
             if (theirs < items.Count)
                 obstacles.Add(new CourtOrderObstacle(line.Id, CarryOutCourtOrderHandler.HiddenReason));
         }
-        return (obstacles, asked);
+        return (obstacles, withEvidence);
     }
 
     /// <summary>
@@ -171,8 +171,9 @@ internal static class CourtOrderEvidence
     /// being refused there does not tell them that there is one.
     /// </returns>
     public static async Task<(IReadOnlyList<CourtOrderEvidenceHeldDto> Items, IReadOnlyList<Guid> Unseen)> StillHeldAsync(
-        IApplicationDbContext db, bool evidenceInUse, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)
+        IApplicationDbContext db, bool evidenceInUse, CourtOrder courtOrder, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)
     {
+        var lines = courtOrder.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
         var incidentOf = await IncidentsOfCasesAsync(db, lines, cancellationToken);
         var own = lines.Where(l => l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord or CourtOrders.IncidentRecord)
             .Select(l => (LineId: l.Id, Type: l.RecordType, Id: l.RecordId))
@@ -197,7 +198,7 @@ internal static class CourtOrderEvidence
         var seesEveryItem = !evidenceInUse || db.Access.ScopeFor(Permissions.EvidenceRead) == PermissionScope.Agency;
 
         var items = reports.Where(r => readable.Contains(r.LineId) && open.Contains((r.Type, r.Id)))
-            .SelectMany(r => there.Where(i => i.On == r.Id && known.Contains(i.Id)).Select(i => new CourtOrderEvidenceHeldDto(i.Id, i.Tag, r.LineId)))
+            .SelectMany(r => there.Where(i => i.On == r.Id && known.Contains(i.Id)).Select(i => new CourtOrderEvidenceHeldDto(i.Id, i.Tag, r.LineId, courtOrder.LeavesEvidence(i.Id))))
             .DistinctBy(i => i.ItemId).OrderBy(i => order[i.LineId]).ThenBy(i => i.TagNumber, StringComparer.Ordinal).ToList();
         // The last of these is the one that an item decides: taken in on a report that is closed to them, and listed on one that is not.
         var unseen = reports.Where(r => !readable.Contains(r.LineId) || !open.Contains((r.Type, r.Id)) || !seesEveryItem || there.Exists(i => i.On == r.Id && !known.Contains(i.Id)))

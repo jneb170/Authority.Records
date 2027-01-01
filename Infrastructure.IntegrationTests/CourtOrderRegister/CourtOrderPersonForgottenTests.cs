@@ -350,7 +350,7 @@ public sealed class CourtOrderPersonForgottenTests : CourtOrderPersonForgottenHa
                 throw new IOException("The disk is full.");
         };
 
-        Assert.Equal("court-order.journal", (await RefusedAsync(later)).Code);
+        Assert.Equal("court-order.journal", (await RefusedAsync(later, CourtOrders.EvidenceNotDirected)).Code);
         var after = await OrderInDbAsync(earlier);
         Assert.Equal((false, SubjectName, (Guid?)null, before.ContentVersion), (after.IsPersonForgotten, after.SubjectName, after.PersonJournalEntryId, after.ContentVersion));
 

@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -155,6 +156,7 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
     /// <summary>The trail has who answered on which order, and not what, also of an answer that was refused: what a court's order says stays on the order (D25).</summary>
     [Theory]
     [InlineData(CourtOrders.EvidenceNotDirected)]
+    [InlineData(CourtOrders.EvidenceToKeep)]
     [InlineData(CourtOrders.EvidenceToDo)]
     [InlineData(CourtOrders.EvidenceDone)]
     public async Task The_trail_says_that_it_was_answered_and_not_what(string answer)
@@ -173,6 +175,51 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         said.Add(refused.Message + " " + refused.Payload);
         Assert.All(said, s => Assert.DoesNotContain($"\"{answer}\"", s, StringComparison.OrdinalIgnoreCase));
         Assert.All(said, s => Assert.DoesNotContain("\"Answer\"", s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public Task An_order_that_waits_for_its_evidence_waits_again_once_its_paper_is_corrected() => AnOrderThatWaitsForItsEvidenceWaitsAgainOnceCorrectedAsync();
+
+    [Fact]
+    public Task Only_an_item_that_the_page_shows_is_left_to_another_order() => OnlyAnItemThatThePageShowsIsLeftToAnotherOrderAsync();
+
+    /// <summary>An order that says nothing of evidence leaves every item, so there is none to name; and an answer with items is somebody's word, which another answer replaces whole.</summary>
+    [Fact]
+    public async Task An_order_that_says_nothing_of_evidence_names_no_item()
+    {
+        var r = await WithoutTextArrestAsync();
+        var chain = await ListedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToKeep, chain.Item);
+
+        await Assert.ThrowsAsync<ValidationException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected, chain.Item));
+
+        Assert.True(Assert.Single((await GetAsync(orderId)).EvidenceAnswer!.StillHeld!).LeftToOtherOrders);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToKeep);
+        Assert.False(Assert.Single((await GetAsync(orderId)).EvidenceAnswer!.StillHeld!).LeftToOtherOrders);
+    }
+
+    /// <summary>The trail has neither the items that an answer leaves to another order nor that it names any, also where one of them is refused (D21).</summary>
+    [Fact]
+    public async Task The_trail_names_no_item_that_an_answer_leaves_to_another_order()
+    {
+        var r = await WithoutTextArrestAsync();
+        var chain = await ListedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var other = Guid.NewGuid();
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo, chain.Item);
+        await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo, chain.Item, other));
+        await DeliverOutboxAsync();
+
+        await using var db = CreateDb();
+        var refused = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).SingleAsync(a => a.RequestName == nameof(AnswerCourtOrderEvidenceCommand));
+        Assert.Equal([orderId], Named(refused));
+        Assert.Contains("court-order.status", refused.Message + refused.Payload, StringComparison.Ordinal);
+        var said = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == orderId).Select(a => a.Message + " " + a.Payload).ToListAsync();
+        said.AddRange(await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync());
+        said.Add(refused.Message + " " + refused.Payload);
+        Assert.All([chain.Item.ToString(), other.ToString(), nameof(AnswerCourtOrderEvidenceCommand.LeftToOtherOrders), CourtOrders.EvidenceAnswerCode],
+            word => Assert.All(said, s => Assert.DoesNotContain(word, s, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>It is the same of who was shown what is still in custody and is refused: the row has the order, and neither an item nor that there is one (D21).</summary>
@@ -224,6 +271,64 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
 /// <summary>What is also run on PostgreSQL.</summary>
 public abstract class CourtOrderEvidenceAnswerHarness : CourtOrderEvidenceHarness
 {
+    /// <summary>
+    /// The order is known to direct an item on the report that its arrest is linked to, and waits. A typo in the cause number is corrected, which takes the answer back: the order waits until
+    /// somebody has answered again, and does not leave the item there in silence.
+    /// </summary>
+    protected async Task AnOrderThatWaitsForItsEvidenceWaitsAgainOnceCorrectedAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var chain = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, (await RefusedAsync(orderId, CourtOrders.EvidenceToDo)).Code);
+
+        await Send(new UpdateCourtOrderCommand(
+            orderId, null, Court, CauseNumber + "-A", "Example", Today.AddDays(-40), Today.AddDays(-5), SubjectName, new DateOnly(1990, 4, 12)));
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        Assert.Equal(CarryOutCourtOrderHandler.EvidenceUnansweredCode, (await RefusedAsync(orderId)).Code);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceDone);
+        await Send(await CarryOutCommandAsync(orderId, [chain.Item]));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+    }
+
+    /// <summary>
+    /// The items that an answer leaves to another order are of those the page shows whoever answers. One that they may not know of is refused in the words for one there is not, and nothing is kept
+    /// of the answer. What is left is shown on the page, and a correction of the paper takes it back with the answer.
+    /// </summary>
+    protected async Task OnlyAnItemThatThePageShowsIsLeftToAnotherOrderAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var left = await ListedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var kept = await ListedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var elsewhere = await ListedAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync());
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var unknown = await RefusedItemAsync(Guid.NewGuid());
+        Assert.Equal(unknown, await RefusedItemAsync(elsewhere.Item));
+        ActWith(Clerk.Except([Permissions.EvidenceRead]).ToHashSet());
+        Assert.Equal(unknown, await RefusedItemAsync(left.Item));
+        ActWith(Clerk);
+
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo, left.Item);
+        var shown = (await GetAsync(orderId)).EvidenceAnswer!;
+        Assert.Equal(CourtOrders.EvidenceToDo, shown.Answer);
+        Assert.Equal(new[] { (left.Item, true), (kept.Item, false) }.Order(), shown.StillHeld!.Select(i => (i.ItemId, i.LeftToOtherOrders)).Order());
+
+        await Send(new UpdateCourtOrderCommand(
+            orderId, null, Court, CauseNumber + "-A", "Example", Today.AddDays(-40), Today.AddDays(-5), SubjectName, new DateOnly(1990, 4, 12)));
+        Assert.All((await GetAsync(orderId)).EvidenceAnswer!.StillHeld!, i => Assert.False(i.LeftToOtherOrders));
+
+        async Task<(string Code, string Message)> RefusedItemAsync(Guid item)
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo, item));
+            Assert.Null((await GetAsync(orderId)).EvidenceAnswer!.Answer);
+            return (refused.Code, refused.Message);
+        }
+    }
+
     /// <summary>
     /// Somebody reads that the order says nothing of evidence, and another who carries orders out answers that it does before they press. What they press was for what they read: they are told that the
     /// order changed, as for any other change to it, and nothing is deleted.

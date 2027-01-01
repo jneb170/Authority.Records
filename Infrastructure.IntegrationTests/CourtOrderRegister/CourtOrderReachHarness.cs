@@ -467,7 +467,7 @@ public abstract class CourtOrderReachHarness : CourtOrderEndingHarness
             await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Remove, Instruction: "Adviser: remove it."));
         await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.PersonId, r.Suspect, r.Witness);
         await ConfirmAsync(orderId);
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         await ReadTextsAsync(orderId, "Quillfeather");
         await DecideFilesAsync(orderId, file);
         await TellAsync(r.IncidentId, "Follow-up", "Quillfeather came back.");

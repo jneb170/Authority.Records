@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101021347_AddCourtOrderEvidenceAnswer")]
+    [Migration("20270101031137_AddCourtOrderEvidenceAnswer")]
     partial class AddCourtOrderEvidenceAnswer
     {
         /// <inheritdoc />
@@ -6799,6 +6799,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("EvidenceAnsweredByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceLeftItemIds")
+                        .HasColumnType("text");
 
                     b.Property<DateOnly?>("FinalOn")
                         .HasColumnType("date");

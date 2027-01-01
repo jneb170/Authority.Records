@@ -239,10 +239,19 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
 
     protected AuthDbContext CreateAccountsDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AuthDbContext>();
 
-    /// <summary>Carries the order out as it is now.</summary>
-    /// <param name="evidence">What is answered first of evidence (<see cref="CourtOrders.EvidenceAnswers"/>), and kept on the order; null leaves what it has, which is no answer until one is given.</param>
+    /// <summary>Carries the order out as it is now, with an answer on it: an order that takes something away waits for one (1.20 PR 10e-1, default 7).</summary>
+    /// <param name="evidence">
+    /// What is answered first of evidence (<see cref="CourtOrders.EvidenceAnswers"/>), and kept on the order. Null leaves the answer it has. Where nobody has given one and there is no evidence, which
+    /// is what most tests are about, it answers that the order says nothing of evidence; with an item in custody the test has to say what it answers. A test of an order that nobody answered uses
+    /// <see cref="RefusedAsync"/>, which answers nothing by itself.
+    /// </param>
     protected async Task CarryOutAsync(Guid orderId, string? evidence = null)
     {
+        if (evidence is null && (await GetAsync(orderId)).EvidenceAnswer is { Answer: null, CanBeAnswered: true } asked)
+        {
+            Assert.True(asked.StillHeld is null or { Count: 0 }, "Evidence is in custody on the order's records or on a report linked to them: say what is answered of it.");
+            evidence = CourtOrders.EvidenceNotDirected;
+        }
         await AnswerEvidenceAsync(orderId, evidence);
         await Send(await CarryOutCommandAsync(orderId));
     }
@@ -254,10 +263,11 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
         return new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion), Guid.Parse(order.Version), stillHeld);
     }
 
-    protected async Task AnswerEvidenceAsync(Guid orderId, string? answer)
+    /// <param name="left">The items it leaves to another order.</param>
+    protected async Task AnswerEvidenceAsync(Guid orderId, string? answer, params Guid[] left)
     {
         if (answer is not null)
-            await Send(new AnswerCourtOrderEvidenceCommand(orderId, null, answer));
+            await Send(new AnswerCourtOrderEvidenceCommand(orderId, null, answer, left));
     }
 
     /// <summary>The order as it is before anybody has answered what it says of evidence: no screen takes an answer back.</summary>
@@ -265,15 +275,18 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     {
         await using var db = CreateDb();
         await db.CourtOrders.IgnoreQueryFilters().Where(o => o.Id == orderId).ExecuteUpdateAsync(s => s
-            .SetProperty(o => o.EvidenceAnswer, (string?)null).SetProperty(o => o.EvidenceAnsweredByUserId, (Guid?)null).SetProperty(o => o.EvidenceAnsweredAtUtc, (DateTime?)null));
+            .SetProperty(o => o.EvidenceAnswer, (string?)null).SetProperty(o => o.EvidenceAnsweredByUserId, (Guid?)null).SetProperty(o => o.EvidenceAnsweredAtUtc, (DateTime?)null)
+            .SetProperty(o => o.EvidenceLeftItemIds, (string?)null));
     }
 
     /// <summary>The refusal of an order that cannot be carried out; nothing about it, and nothing it names, has changed but for what is answered first.</summary>
+    /// <param name="evidence">What is answered first of evidence; null leaves what it has, which is no answer until one is given.</param>
     protected async Task<DomainException> RefusedAsync(Guid orderId, string? evidence = null)
     {
         await AnswerEvidenceAsync(orderId, evidence);
         var before = await ContentAsync();
-        var refused = await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId));
+        var carryOut = await CarryOutCommandAsync(orderId);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(carryOut));
         Assert.Equal(before, await ContentAsync());
         return refused;
     }

@@ -187,7 +187,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
             ("Protected", @"\x" + Convert.ToHexString(await _keys.Protector.ProtectAsync(remarks.ToJson(), context, CancellationToken.None))));
         await DeliverOutboxAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, second));
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         await ReadTextsAsync(orderId, "The heron man");
         BackUp();
 
@@ -562,7 +562,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         var r = await ArrestAsync(); // the incident's own description waits for a review
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
 
         await WithoutTextAsync(r.IncidentId);
         Executor.JournalFails = new IOException("No space left on device");

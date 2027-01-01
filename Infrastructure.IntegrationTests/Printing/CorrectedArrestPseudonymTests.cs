@@ -112,6 +112,22 @@ public sealed class CorrectedArrestPseudonymTests : MasterIndexHarness
         Assert.Equal($"{text} [A.B.], born {PseudonymText.Withheld}, called.", await NarrativeAsync(report.IncidentId));
     }
 
+    /// <summary>The victim is on the report as a witness too, and was given another pseudonym there. Every output has the one recorded first, or one person would be printed as two.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_victim_with_two_pseudonyms_on_a_report_is_printed_under_the_one_recorded_first(bool isTheOther)
+    {
+        var report = await ReportAsync("Alma Pseudovictim called.");
+        var involvement = await OnReportAsync(report.IncidentId, report.VictimId, "Witness");
+        await Send(new RecordVictimPseudonymCommand(involvement, "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+            await db.VictimPseudonyms.Where(p => p.Pseudonym == "C.D.")
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.RecordedAtUtc, p => isTheOther ? new DateTime(2026, 11, 1) : new DateTime(2099, 1, 1)));
+
+        Assert.Equal(isTheOther ? "[C.D.] called." : "[A.B.] called.", await NarrativeAsync(report.IncidentId));
+    }
+
     [Fact]
     public async Task A_suspect_whose_arrest_was_really_the_victims_is_shown_as_themselves_and_the_arrest_as_the_victims()
     {

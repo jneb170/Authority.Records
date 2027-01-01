@@ -913,7 +913,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
             ? db => db.Database.ExecuteSqlAsync($"UPDATE \"Arrests\" SET \"NameId\" = {r.NameId} WHERE \"Id\" = {r.ArrestId}")
             : db => db.Database.ExecuteSqlAsync($"UPDATE \"NameAliases\" SET \"SourceOwnerType\" = {InvolvementOwnerTypes.Arrest}, \"SourceOwnerId\" = {r.ArrestId}");
 
-        await RefusedAsync(orderId);
+        await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         Executor.BeforeCommit = null;
         await CarryOutAsync(orderId);
