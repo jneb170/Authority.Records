@@ -92,6 +92,12 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// </summary>
     public bool WithWhatWasAsked { get; init; }
 
+    /// <summary>
+    /// The agency whose entries are counted, with those of none; null for every agency's. What another agency's people did with a record that the agencies share is
+    /// emptied alike, and is not this one's to be told of.
+    /// </summary>
+    public Guid? CountedFor { get; init; }
+
     /// <summary>Only entries from then on, where the earlier ones were done before; null for all.</summary>
     public DateTime? WrittenSinceUtc { get; init; }
 }
@@ -111,7 +117,7 @@ public interface IAuditTombstones
     /// Empties the entries that <paramref name="request"/> reaches, in the caller's transaction on <paramref name="db"/>. What the caller
     /// changed has to be saved first. Entries of requests still running are not seen: a caller asks again once none can be.
     /// </summary>
-    /// <returns>How many were emptied, by key. Done again it finds none, and answers none.</returns>
+    /// <returns>How many were emptied, by key, of those that are counted (<see cref="AuditTombstoneRequest.CountedFor"/>). Done again it finds none, and answers none.</returns>
     Task<IReadOnlyList<AuditTombstoneCount>> ReplaceAsync(
         IApplicationDbContext db, AuditTombstoneRequest request, CancellationToken cancellationToken);
 }

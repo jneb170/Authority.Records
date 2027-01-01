@@ -55,6 +55,31 @@ public static class CourtOrderStoreRules
     /// </summary>
     public static bool SaysForWhomANameIsClosed(string table) => table is RestrictionMarks or "JuvenileOnlyNameRecords";
 
+    /// <summary>
+    /// What an order that seals a record decided of the fields of a name on it, and keeps of them (B7). It goes with the name record, whichever order's line holds it, and no
+    /// order counts it: only a custodian finds that other order (D21), and it can be another agency's.
+    /// </summary>
+    public static bool SaysThereIsAnotherOrder(string table) => table == "CourtOrderLineNameFields";
+
+    /// <summary>
+    /// The lists that people have of the records they changed, pinned or opened. A row says in which agency somebody worked with the record: nothing that agency keeps
+    /// on it, so it goes with a record the agencies share whoever's order removes it, and that order is not told of another agency's.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ListsOfPeople = ["UserRecordChanges", "PinnedRecords", "RecentRecords"];
+
+    /// <summary>
+    /// Whether the agency in a row that goes with a record is the one the row belongs to, for which another agency's order waits: a file, a print, an entry of its own.
+    /// Not so of a name record and its read model, which are the jurisdiction's and say who entered them; of the marks that say for whom a name is closed, which say
+    /// whose record closed it or is gone; and of a past value of a name, which is the record's whoever ended it (roadmap 1.29).
+    /// </summary>
+    public static bool SaysWhoseRowItIs(string table, string agencyColumn) =>
+        agencyColumn switch
+        {
+            "AgencyId" => table is not ("Names" or "NameReadModels") && !SaysForWhomANameIsClosed(table),
+            "RecordedByAgencyId" => table != "IndexFacts",
+            _ => true,
+        };
+
     /// <summary>The table of the name records: one stays in use when a record it is on is sealed, less what a custodian decided it does not keep (B7).</summary>
     public const string NamesOfSealedRecords = "Names";
 

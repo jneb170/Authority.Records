@@ -78,6 +78,7 @@ internal sealed partial class CourtOrderRemoval
             ChangedBeforeUtc = DateTime.UtcNow,
             PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
             WithWhatWasAsked = true,
+            CountedFor = order.AgencyId,
             People = _peopleTakenOut,
         }, cancellationToken);
     }

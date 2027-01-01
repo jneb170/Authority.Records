@@ -48,9 +48,6 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
         await SetPhoneAsync(r.NameId, null);
         ActAs(UserA, AgencyA);
         Assert.Contains(await FactsAsync(), f => f.RecordedByAgencyId == AgencyB);
-        // Their line of "My recent work" is theirs, and refuses the order before this store and after it alike (CheckOwnersAsync). It is not what is asked here.
-        await using (var db = CreateDb())
-            Assert.Equal(1, await db.Set<UserRecordChange>().IgnoreQueryFilters().Where(c => c.AgencyId == AgencyB).ExecuteDeleteAsync());
 
         await CarryOutAsync(await ConfirmedAsync(
             (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId)));

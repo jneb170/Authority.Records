@@ -30,7 +30,7 @@ internal sealed partial class CourtOrderRemoval
                 .Select(e => new { e.RecordId, e.ConnectionId, e.MessageTypeKey, e.Outcome, People = e.People.Select(p => p.Id).ToList() }).ToListAsync(cancellationToken))
             .ToLookup(e => (e.RecordId, e.ConnectionId, e.MessageTypeKey));
         foreach (var state in await db.InterfaceSendStates.IgnoreQueryFilters().AsNoTracking().Where(s => s.Messages > 0 && (records.Contains(s.RecordId) || sentOf.Contains(s.RecordId)))
-                     .Select(s => new { s.Id, s.RecordId, s.ConnectionId, s.MessageTypeKey, s.SentReference }).ToListAsync(cancellationToken))
+                     .Select(s => new { s.Id, s.RecordId, s.ConnectionId, s.MessageTypeKey, s.SentReference, s.AgencyId }).ToListAsync(cancellationToken))
         {
             if (_taken.Has(SendStates, state.Id))
                 continue;
@@ -44,7 +44,9 @@ internal sealed partial class CourtOrderRemoval
                 line = _taken.LineOf("InterfaceLedgerPeople", person);
             }
             _sendsForgotten.Add((state.RecordId, state.ConnectionId));
-            if (state.SentReference is not null)
+            // Of a message that another agency sent, this is not counted or journaled either (SetApartRowsOfOthersAsync).
+            var isOurs = state.AgencyId == order.AgencyId;
+            if (isOurs && state.SentReference is not null)
                 Edit(SendStates, state.Id, line, new() { [nameof(InterfaceSendState.SentReference)] = null });
             var set = new[]
                 {
@@ -52,6 +54,8 @@ internal sealed partial class CourtOrderRemoval
                     nameof(InterfaceSendState.UnansweredMessageId), nameof(InterfaceSendState.TryId), nameof(InterfaceSendState.TryingSinceUtc),
                 }
                 .ToDictionary(c => _tables[SendStates].Column(c), _ => (object?)null, StringComparer.Ordinal);
+            if (!isOurs)
+                set[_tables[SendStates].Column(nameof(InterfaceSendState.SentReference))] = null;
             set[_tables[SendStates].Column(nameof(InterfaceSendState.UnheardUntilDelivered))] = true;
             set[_tables[SendStates].Column(nameof(InterfaceSendState.RowVersion))] = Guid.NewGuid().ToByteArray();
             _edits.Add(new CourtOrderEdit(SendStates, state.Id, line, [], set));
