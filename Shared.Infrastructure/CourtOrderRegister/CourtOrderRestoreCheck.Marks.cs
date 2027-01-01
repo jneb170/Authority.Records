@@ -31,6 +31,9 @@ public sealed partial class CourtOrderRestoreCheck
     {
         /// <summary>When its marks were put on; of an order that had none to put on, when it was lifted: the journal has no other time of it.</summary>
         public DateTime CarriedOutAtUtc => (Lines.Count > 0 ? Lines : [Lift!]).Max(e => e.CompletedAtUtc ?? e.Entry!.WrittenAtUtc);
+
+        /// <summary>The records that were sealed by then: which copies that left are of one is written with the order (PR 10d).</summary>
+        public IReadOnlySet<Guid> WereSealed { get; init; } = new HashSet<Guid>();
     }
 
     /// <summary>
@@ -38,11 +41,12 @@ public sealed partial class CourtOrderRestoreCheck
     /// puts it on again.
     /// </summary>
     /// <param name="inDoubt">Every entry that was carried out and cannot be relied on, those included that this version does not understand.</param>
+    /// <param name="seals">What the journal says of seals and of their ends.</param>
     /// <param name="sealing">The orders that seal, by what the journal says: they are held against it by themselves (<c>SetSealsAsync</c>).</param>
     /// <returns>How many orders were put right, how many lines are not as they should be, and of these the entries whose records are to be hidden.</returns>
     private async Task<(int Set, int Unresolved, List<CourtOrderJournaled> Failed)> SetMarksAsync(
-        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, IReadOnlySet<Guid> sealing,
-        Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
+        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, IReadOnlyCollection<CourtOrderJournaled> seals,
+        IReadOnlySet<Guid> sealing, Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
     {
         var (set, unresolved, failed) = (0, 0, new List<CourtOrderJournaled>());
         var orders = new List<MarkedOrder>();
@@ -58,7 +62,10 @@ public sealed partial class CourtOrderRestoreCheck
             var lift = sound.LastOrDefault(e => e.Entry!.Disposition == CourtOrderJournalEntry.Lifted
                                                 && lines.TrueForAll(l => l.Entry!.WrittenAtUtc <= e.Entry.WrittenAtUtc));
             if (lines.Count > 0 || lift is not null)
-                orders.Add(new MarkedOrder(sound[0].Entry!, lines, lift, canRepeat(group), doubtedLifts.Contains(sound[0].Entry!.OrderId)));
+                orders.Add(new MarkedOrder(sound[0].Entry!, lines, lift, canRepeat(group), doubtedLifts.Contains(sound[0].Entry!.OrderId))
+                {
+                    WereSealed = SealedWhen(seals, sound[0].Entry!.WrittenAtUtc),
+                });
         }
         // An order of which nothing can be relied on, and which somebody says was lifted: no line of it can say so.
         var held = orders.Select(o => o.Of.OrderId).ToHashSet();
@@ -161,12 +168,12 @@ public sealed partial class CourtOrderRestoreCheck
                 var counts = there.Where(l => CourtOrderMarking.HasMark(l.RecordType))
                     .Select(l => new CourtOrderStoreCount(of.OrderId, l.Id, CourtOrderStoreRules.RestrictionMarks, 1, 1)).ToList();
                 if (order is not null)
-                    await CourtOrderRepeat.MarkAgainAsync(db, access, order, done, counts, marked.CarriedOutAtUtc, zone, cancellationToken);
+                    await CourtOrderRepeat.MarkAgainAsync(db, access, order, done, counts, marked.CarriedOutAtUtc, marked.WereSealed, zone, cancellationToken);
                 else
                 {
                     var mark = marked.Lines[0].Content!.Mark!;
                     (written, keptNumber) = await CourtOrderRepeat.WriteAgainAsync(db, access, (of.OrderId, of.JurisdictionId, of.AgencyId), (mark.Year, mark.Number),
-                        CourtOrderKinds.FindAny(mark.KindCode)!, done, counts, marked.CarriedOutAtUtc, zone, cancellationToken);
+                        CourtOrderKinds.FindAny(mark.KindCode)!, done, counts, marked.CarriedOutAtUtc, zone, cancellationToken, marked.WereSealed);
                 }
             }
             if (marked.Lift is { } lift)

@@ -2,6 +2,8 @@ using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.CourtOrderRegister;
@@ -75,6 +77,33 @@ public sealed class CourtOrderNameStaysClosedTests : CourtOrderEndingHarness
         // A new record of the person that is open to everybody says who they are.
         await NewArrestAsync(kept.NameId, "AR-26-NEW");
         Assert.Equal((true, true), await FindAsync(kept.NameId, "Harrowgate"));
+    }
+
+    /// <summary>The name is closed by a mark of its own, which is no record's seal; "restricted" would say all the same that a court had sealed the record (roadmap 1.20 PR 10d).</summary>
+    [Fact]
+    public async Task What_the_custodian_did_with_the_name_afterwards_reads_as_a_sealed_records()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        await CarryOutAsync((await ConfirmedRetainingAsync(removed, kept)).OrderId);
+        await DestroyedAsync(kept.ArrestId);
+        AsCustodian();
+        Assert.NotNull(await Send(new GetNameByIdQuery(kept.NameId)));
+        async Task<List<AuditLogEntryDto>> RowsAsync(long? number = null) => [.. (await Send(new GetJurisdictionAuditLogsQuery(
+            new AuditLogSearchRequest(RecordNumber: number, PageSize: 200, FromUtc: DateTime.UtcNow.AddDays(-1), ToUtc: DateTime.UtcNow.AddDays(1))))).Items];
+        var view = (await RowsAsync()).First(r => r.EventType == nameof(GetNameByIdQuery));
+        Assert.Equal(AuditSubjects.Name, view.RecordType);
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedSealed]).ToHashSet());
+        var shown = (await RowsAsync()).Single(r => r.Id == view.Id);
+        Assert.Equal((AuditLogQueryExecutor.SealedRecordType, AuditLogQueryExecutor.SealedMessage, (long?)null), (shown.RecordType, shown.Message, shown.RecordNumber));
+        Assert.DoesNotContain(await RowsAsync(await NumberOfAsync(kept.NameId)), r => r.Id == view.Id);
+    }
+
+    private async Task<long> NumberOfAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => (long)n.RecordNumber).SingleAsync();
     }
 
     [Fact]

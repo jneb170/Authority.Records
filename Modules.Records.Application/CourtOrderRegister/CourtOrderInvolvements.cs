@@ -171,17 +171,7 @@ public static class CourtOrderInvolvements
         var withheld = new HashSet<Guid>();
         if (arrestIds.Count == 0)
             return withheld;
-        var listed = (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
-                .Where(x => x.OwnerType == InvolvementOwnerTypes.Arrest && arrestIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
-                .Select(x => new
-                {
-                    ArrestId = x.OwnerId, x.NameId,
-                    First = x.Snapshot != null ? x.Snapshot.FirstName : null,
-                    Middle = x.Snapshot != null ? x.Snapshot.MiddleName : null,
-                    Last = x.Snapshot != null ? x.Snapshot.LastOrBusinessName : null,
-                    DateOfBirth = x.Snapshot != null ? x.Snapshot.DateOfBirth : null,
-                }).ToListAsync(cancellationToken))
-            .ToLookup(x => x.ArrestId);
+        var listed = await ListedOnAsync(db, access, InvolvementOwnerTypes.Arrest, arrestIds, cancellationToken);
         var driversAndOwners = (await CourtOrderDriversAndOwners.OnAsync(db, access, InvolvementOwnerTypes.Arrest, arrestIds, cancellationToken))
             .ToLookup(x => x.RecordId, x => x.NameId);
         var naming = listed.Select(a => a.Key).Union(driversAndOwners.Select(a => a.Key)).ToList();
@@ -196,12 +186,29 @@ public static class CourtOrderInvolvements
         {
             var screen = screens.For(incidentsOf[arrestId].Cast<Guid?>());
             if (!screen.SeesTrueName
-                && (listed[arrestId].Any(p => screen.PersonWithoutReveal(p.NameId, ScreenSubstitution.PrintedName(p.First, p.Middle, p.Last), p.DateOfBirth) is not null)
+                && (listed[arrestId].Any(p => screen.PersonWithoutReveal(p.NameId, p.Name, p.DateOfBirth) is not null)
                     || driversAndOwners[arrestId].Any(name => screen.PersonWithoutReveal(name) is not null)))
                 withheld.Add(arrestId);
         }
         return withheld;
     }
+
+    /// <summary>
+    /// The people whom each of the arrests or the citations <paramref name="recordIds"/> lists in a role of their own, as it copied them. An entry that ended is not among them.
+    /// </summary>
+    public static async Task<ILookup<Guid, (Guid NameId, string? Name, DateTime? DateOfBirth)>> ListedOnAsync(
+        IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken) =>
+        (await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == recordType && recordIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
+            .Select(x => new
+            {
+                x.OwnerId, x.NameId,
+                First = x.Snapshot != null ? x.Snapshot.FirstName : null,
+                Middle = x.Snapshot != null ? x.Snapshot.MiddleName : null,
+                Last = x.Snapshot != null ? x.Snapshot.LastOrBusinessName : null,
+                DateOfBirth = x.Snapshot != null ? x.Snapshot.DateOfBirth : null,
+            }).ToListAsync(cancellationToken))
+        .ToLookup(x => x.OwnerId, x => (x.NameId, ScreenSubstitution.PrintedName(x.First, x.Middle, x.Last), x.DateOfBirth));
 
     /// <summary>
     /// Of the field contacts <paramref name="contactIds"/>, those whose own page keeps something from the caller: someone on it, a vehicle that leads back to

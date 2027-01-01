@@ -86,6 +86,12 @@ public sealed class CourtOrderCopyLeft
     /// </summary>
     public Guid? OfIncidentId { get; private set; }
 
+    /// <summary>
+    /// Whether it tells of a record that a court had sealed when the list was stored, a filing that names a sealed arrest, or of an incident that a later order
+    /// removed while it was sealed: a custodian of records alone is shown it, and nobody else is told that one is left out (roadmap 1.20 PR 10d).
+    /// </summary>
+    public bool IsOfSealedRecord { get; private set; }
+
     /// <summary>Where it stood in the list, the latest first.</summary>
     public int Position { get; private set; }
 
@@ -93,7 +99,7 @@ public sealed class CourtOrderCopyLeft
 
     public CourtOrderCopyLeft(
         Guid orderId, int position, string kind, string? recipient, DateOnly onDate, string? format, string? reference, Guid? byUserId,
-        IEnumerable<Guid> lineIds, bool isOfIncident, Guid? ofIncidentId)
+        IEnumerable<Guid> lineIds, bool isOfIncident, Guid? ofIncidentId, bool isOfSealedRecord = false)
     {
         if (!CourtOrders.CopyKinds.Contains(kind))
             throw new ArgumentException("Not a kind of copy the register lists.", nameof(kind));
@@ -109,6 +115,7 @@ public sealed class CourtOrderCopyLeft
         LineIds = string.Join(' ', lineIds.Order().Select(id => id.ToString("D")));
         IsOfIncident = isOfIncident;
         OfIncidentId = ofIncidentId;
+        IsOfSealedRecord = isOfSealedRecord;
     }
 
     public IReadOnlyList<Guid> Lines() =>
