@@ -371,7 +371,8 @@ public sealed class ReadToDecideCoverageTests
             // Prints and exports.
             ["History/NameHistoryReader.cs"] = (2,
                 "Ids only: which records were merged into the name, of which the ones the reader may open are then read through the filters, and the record an employer or a "
-                + "contact was merged into. The reader is told of no merge and no other record (roadmap 1.29, D15)."),
+                + "contact was merged into, whose id the row itself has held since that merge moved it, so that a past value of it is not read as another one. Nothing else of those "
+                + "records is read, and no merge is told of (roadmap 1.29, D13 and D15)."),
             ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,
                 "Whether a suggestion still waits (roadmap 1G.0 PR 5b): a report started from its call, or the report it is for, stands. The queue's count of those withheld is of the ones that wait."),
             ["Interfaces/Suggestions/RejectOrUndoSuggestion.cs"] = (8,

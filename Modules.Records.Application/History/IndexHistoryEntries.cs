@@ -96,7 +96,7 @@ internal sealed class IndexHistoryEntries(
         return new IndexHistoryEntry(
             fact.SubjectId, kind,
             kind == fact.Kind ? fact.KindSaidBy : kind == IndexFactKinds.Changed && held.Field.Identity ? IndexFactSaidBy.Nobody : IndexFactSaidBy.Default,
-            value, fact.Text, fact.Label, DateOf(held, fact, seen, hidden, isStandIn), fact.EndEarliestOn, fact.EndLatestOn,
+            value, fact.Text, fact.Label, DateOf(held, fact, seen, hidden, isStandIn), isStandIn ? null : fact.EndEarliestOn, isStandIn ? null : fact.EndLatestOn,
             fact.RecordedAtUtc, fact.RecordedByUserId, fact.RecordedByAgencyId, isStandIn ? null : fact.Source, isStandIn ? null : fact.AlsoSource, fact.ShownFromUtc)
         {
             Undone = fact.UndoneAtUtc is not null,
@@ -140,7 +140,8 @@ internal sealed class IndexHistoryEntries(
 
     /// <summary>
     /// The date the fact has. The save dates an edit no earlier than the newest day its field has already, as two agencies' days can differ: where that day is a
-    /// hidden fact's, the edit goes back to its own.
+    /// hidden fact's, the edit goes back to its own. What is told as an edit, because the report or the other record that gave it is closed to the reader, is of the day it
+    /// was recorded: its date is from there.
     /// </summary>
     private IndexFactDate DateOf(IndexHeld held, IndexFact fact, IReadOnlyList<IndexFact> seen, IReadOnlyList<IndexFact> hidden, bool isStandIn)
     {
@@ -149,7 +150,8 @@ internal sealed class IndexHistoryEntries(
             return date;
         var isOfTheDay = fact.Kind is IndexFactKinds.Changed or IndexFactKinds.Filled or IndexFactKinds.Emptied or IndexFactKinds.SeenAgain
             && fact.ShownFromUtc is not null && date is { Basis: IndexFactDateBases.Recorded, EarliestOn: not null };
-        if (!isStandIn && !(isOfTheDay && hidden.Any(h => h.Id != fact.Id && h.RecordedAtUtc <= fact.RecordedAtUtc && h.LatestOn == date.LatestOn)))
+        var isToldAsAnEdit = isStandIn || fact.Kind == IndexFactKinds.Merged && !IsTold(fact);
+        if (!isToldAsAnEdit && !(isOfTheDay && hidden.Any(h => h.Id != fact.Id && h.RecordedAtUtc <= fact.RecordedAtUtc && h.LatestOn == date.LatestOn)))
             return date;
         var day = days.Of(fact.JurisdictionId, fact.RecordedByAgencyId ?? held.Made.AgencyId, fact.RecordedAtUtc);
         var newest = seen.Where(s => s.Id != fact.Id && s.RecordedAtUtc <= fact.RecordedAtUtc).Max(s => s.LatestOn);

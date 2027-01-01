@@ -241,6 +241,22 @@ public sealed class IndexHistoryTests
         Assert.DoesNotContain(One.OwnerId.ToString(), JsonSerializer.Serialize(entry), StringComparison.Ordinal);
     }
 
+    /// <summary>A merge with a record the reader may not open gave it: the date it has is that record's.</summary>
+    [Fact]
+    public void What_a_merge_with_a_closed_record_gave_is_an_edit_of_the_day_it_was_recorded()
+    {
+        var (day, merge) = (D(2022, 6, 1), Guid.NewGuid());
+        var given = Dated(Kind(Edit("B", day), IndexFactKinds.Merged, of: merge), D(2016, 1, 1));
+        var held = Held(Number, "B");
+
+        IndexHistoryEntry Entry(params Guid[] mergesTold) => IndexFieldHistory.Of(held,
+            new IndexHistoryEntries(IndexFactDays.OfNobody, new HashSet<Guid>(), mergesTold.ToHashSet(), new Dictionary<Guid, Guid>(), tellsErrors: true)
+                .Of(held, [First("A"), given], [], asShown: false))!.Entries.Single(e => e.Value == "B");
+
+        Assert.Equal((IndexFactKinds.Changed, (DateOnly?)day), (Entry().Kind, Entry().Date.EarliestOn));
+        Assert.Equal((IndexFactKinds.Merged, (DateOnly?)D(2016, 1, 1)), (Entry(merge).Kind, Entry(merge).Date.EarliestOn));
+    }
+
     /// <summary>The previous version of the software saved it while it was back, and kept no fact of it.</summary>
     [Fact]
     public void What_the_record_shows_and_nothing_explains_has_no_date()

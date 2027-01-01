@@ -32,7 +32,8 @@ internal sealed class NameHistoryReader
     }
 
     /// <summary>What a merge did to one detail row, one of <see cref="NameMergeEntryKinds"/>.</summary>
-    private sealed record RowMerge(Guid ItemId, string Kind, Merge Merge)
+    /// <param name="RowKind">What sort of row, one of <see cref="NameProfileItemKinds"/>, where the merge wrote that down.</param>
+    private sealed record RowMerge(Guid ItemId, string Kind, string? RowKind, Merge Merge)
     {
         /// <summary>The merge made the row, to keep a name or a date of birth that is no longer the first.</summary>
         public bool IsAdding => Kind is NameMergeEntryKinds.AddedAlias or NameMergeEntryKinds.AddedDateOfBirth;
@@ -83,11 +84,13 @@ internal sealed class NameHistoryReader
     private async Task<IndexHistory?> ReadAsync(Guid nameId)
     {
         var access = _db.Access;
+        if (!access.CanReadNames)
+            return null;
+        await ReadNamesAsync(nameId);
         // The name's own filters: deleted, another jurisdiction's, or only a juvenile subject whom the reader may not see (roadmap 1.3, D15).
-        if (!access.CanReadNames || !await _db.Names.AsNoTracking().AnyAsync(n => n.Id == nameId, _cancellationToken))
+        if (!_names.ContainsKey(nameId))
             return null;
 
-        await ReadNamesAsync(nameId);
         await ReadMergesAsync();
         await ReadRowsAsync(access);
         await ReadFactsAsync(access);
@@ -156,9 +159,9 @@ internal sealed class NameHistoryReader
             NameMergeEntryKinds.RemovedContact,
         ];
         var byId = _merges.ToDictionary(m => m.Id);
-        _mergesOfRow = (await merges.SelectMany(m => m.Entries.Where(e => e.ItemId != null && kinds.Contains(e.Kind)), (m, e) => new { m.Id, e.Kind, ItemId = e.ItemId!.Value })
+        _mergesOfRow = (await merges.SelectMany(m => m.Entries.Where(e => e.ItemId != null && kinds.Contains(e.Kind)), (m, e) => new { m.Id, e.Kind, e.Detail, ItemId = e.ItemId!.Value })
                 .ToListAsync(_cancellationToken))
-            .Select(e => new RowMerge(e.ItemId, e.Kind, byId[e.Id])).OrderBy(e => e.Merge.MergedAtUtc).ToLookup(e => e.ItemId);
+            .Select(e => new RowMerge(e.ItemId, e.Kind, e.Detail, byId[e.Id])).OrderBy(e => e.Merge.MergedAtUtc).ToLookup(e => e.ItemId);
     }
 
     /// <summary>
@@ -168,24 +171,24 @@ internal sealed class NameHistoryReader
     private async Task ReadRowsAsync(RecordAccess access)
     {
         var names = _names.Keys.ToList();
-        var moved = _tellsErrors ? _mergesOfRow.Where(r => r.Any(m => m.Kind == NameMergeEntryKinds.ProfileItem)).Select(r => r.Key).ToList() : [];
-        await AddAsync(n => n.Aliases);
-        await AddAsync(n => n.AdditionalDatesOfBirth);
-        await AddAsync(n => n.Identifiers);
-        await AddAsync(n => n.ScarsMarksTattoos);
-        await AddAsync(n => n.Addresses);
-        await AddAsync(n => n.Emails);
-        await AddAsync(n => n.Employers);
-        await AddAsync(n => n.OrganizationContacts);
+        await AddAsync(NameProfileItemKinds.Alias, n => n.Aliases);
+        await AddAsync(NameProfileItemKinds.AdditionalDateOfBirth, n => n.AdditionalDatesOfBirth);
+        await AddAsync(NameProfileItemKinds.Identifier, n => n.Identifiers);
+        await AddAsync(NameProfileItemKinds.ScarMarkTattoo, n => n.ScarsMarksTattoos);
+        await AddAsync(NameProfileItemKinds.Address, n => n.Addresses);
+        await AddAsync(NameProfileItemKinds.Email, n => n.Emails);
+        await AddAsync(NameProfileItemKinds.Employer, n => n.Employers);
+        await AddAsync(NameProfileItemKinds.OrganizationContact, n => n.OrganizationContacts);
 
         // What an undone merge with a closed record added says who that is.
         _rows = [.. _rows.Where(r => !_mergesOfRow[r.Id].Any(m => m.IsAdding && _closedMerges.Contains(m.Merge))).OrderBy(r => r.RecordedAtUtc).ThenBy(r => r.Id)];
 
-        async Task AddAsync<T>(Expression<Func<Name, IEnumerable<T>>> of) where T : NameProfileItem
+        async Task AddAsync<T>(string kind, Expression<Func<Name, IEnumerable<T>>> of) where T : NameProfileItem
         {
             var here = await _db.Names.AsNoTracking().Where(n => names.Contains(n.Id)).SelectMany(of).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(_cancellationToken);
             _rows.AddRange(here);
-            var elsewhere = moved.Except(here.Select(i => i.Id)).ToList();
+            var elsewhere = !_tellsErrors ? [] : _mergesOfRow.Where(r => r.Any(m => m.Kind == NameMergeEntryKinds.ProfileItem && (m.RowKind ?? kind) == kind))
+                .Select(r => r.Key).Except(here.Select(i => i.Id)).ToList();
             if (elsewhere.Count > 0)
                 _rows.AddRange(await _db.Names.AsNoTracking().SelectMany(of).Where(i => elsewhere.Contains(i.Id)).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(_cancellationToken));
         }
