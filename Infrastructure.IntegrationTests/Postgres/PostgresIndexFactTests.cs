@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.History;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
@@ -265,6 +266,38 @@ public sealed class PostgresIndexFactTests(ITestOutputHelper output) : MasterInd
     }
 
     /// <summary>The tables that <see cref="PlantFactsAsync"/> and <see cref="PlantPeopleAsync"/> fill.</summary>
+    /// <summary>What a mistaken identity asks of the store (1.20, D17): what its arrest said of a detail before, and which name record the detail is on now.</summary>
+    [PostgresFact]
+    public async Task What_an_order_asks_about_past_values_is_read_by_indexes_however_many_facts_and_people_there_are()
+    {
+        var (witness, arrest) = (await CreateNameAsync("Harbour", "Odette"), Guid.NewGuid());
+        await using (var db = CreateDb())
+        {
+            var email = await Send(new SaveNameEmailCommand(witness, null, "quill@example.test"));
+            await Send(new SaveNameEmailCommand(witness, email, "odette@example.test"));
+            await db.IndexFacts.Where(f => f.ItemId == email && f.Kind == IndexFactKinds.First).ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.AlsoSourceOwnerType, InvolvementOwnerTypes.Arrest).SetProperty(f => f.AlsoSourceOwnerId, arrest));
+        }
+        var facts = await PlantFactsAsync();
+        await PlantPeopleAsync(Math.Min(facts / 10, 100_000));
+
+        using var scope = Provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        _reads.Seen.Clear();
+        _reads.All = true;
+        var past = Assert.Single(await CourtOrderPastDetails.ReadAsync(context, [arrest], CancellationToken.None));
+        var now = Assert.Single(await CourtOrderPastDetails.RowsNowAsync(context, context.Access, [past], CancellationToken.None));
+        _reads.All = false;
+
+        Assert.Equal(("quill@example.test", witness), (past.Fact.Value, now.Value.NameId));
+        var plans = await PlansAsync(_reads.Seen);
+        Assert.Equal(3, plans.Count);
+        foreach (var (sql, plan) in plans)
+            Assert.False(Planted.Any(table => plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal)), plan + "\n" + sql);
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_SourceOwnerId", StringComparison.Ordinal));
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_AlsoSourceOwnerId", StringComparison.Ordinal));
+    }
+
     private static readonly string[] Planted =
         ["IndexFacts", "Names", "NameReadModels", "NameEmails", "NameAliases", "NameAddresses", "NameEmployers", "NameMerges", "NameMergeEntries"];
 

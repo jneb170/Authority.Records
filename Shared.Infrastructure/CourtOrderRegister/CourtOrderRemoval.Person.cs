@@ -447,16 +447,18 @@ internal sealed partial class CourtOrderRemoval
                         found.Edits.Add((name, CourtOrderTables.ToGuid(row[0]), new Dictionary<string, object?> { [column] = null }));
     }
 
+    /// <summary>Which report a detail was learned from. A past value can have a second one: a merge kept one of two rows, with what either was learned from.</summary>
+    private static readonly string[] SourceColumns = ["SourceOwnerId", "AlsoSourceOwnerId"];
+
     /// <summary>What the person's name records learned from a record.</summary>
     private async Task FindSourcedAsync(Guid record, IReadOnlySet<Guid> people, bool withContacts, OfPerson found, CancellationToken cancellationToken)
     {
-        // A past value of somebody else's record that names them (roadmap 1.29) is in no list of details to decide: it goes, whoever the detail names now.
+        // A past value of somebody else's record that names them (roadmap 1.29) is theirs, and nobody is asked about it: it goes, whoever the detail names now.
         string[] columns = withContacts ? ["NameId", "SubjectId", "RefersToNameId", "ContactNameId"] : ["NameId", "SubjectId", "RefersToNameId"];
         foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
         {
             var table = _tables[store.Table];
-            // A past value can have a second report: a merge kept one of two rows, with what either was learned from.
-            foreach (var source in new[] { "SourceOwnerId", "AlsoSourceOwnerId" }.SelectMany(table.Columns))
+            foreach (var source in SourceColumns.SelectMany(table.Columns))
             {
                 foreach (var row in await _tables.SelectAsync(table, source, [record], columns.SelectMany(table.Columns).Distinct().ToList(), cancellationToken))
                     if (row.Skip(table.KeyColumns.Count).Any(value => IsOneOf(people, value)))

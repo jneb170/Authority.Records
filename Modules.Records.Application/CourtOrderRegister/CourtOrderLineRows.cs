@@ -19,7 +19,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <summary>
 /// The details learned from the record of a line that takes a wrongly named person off it (roadmap 1.20 PR 8, D17), which stand on
 /// somebody else's name record: an alias, a date of birth, a number, an address, a vehicle. Each can be about whoever was really arrested or about the
-/// wrongly named person, so a person says which. It is a view of the order, and the audit row names nothing else (D21).
+/// wrongly named person, so a person says which. So can what a detail said before, when another record has put it right since (roadmap 1.29). It is a view of the order, and the audit row names nothing else (D21).
 /// </summary>
 /// <remarks>Read by whoever reads the order: the second person confirms what was decided here with the scope (D32).</remarks>
 [RequiresPermission(Permissions.CourtOrderRead)]
@@ -35,11 +35,11 @@ public sealed record CourtOrderLineRowsDto(string Version, int GoWithThePerson, 
 /// <param name="Kind">One of <see cref="CourtOrderLineRowKinds.All"/>.</param>
 /// <param name="NameId">The name record the detail is on; <paramref name="NameRecordNumber"/> and <paramref name="Name"/> are that record's.</param>
 /// <param name="NameRecordNumber">Null, like <paramref name="Name"/>, for a deleted name record when the caller may not see deleted names: the detail is theirs to decide all the same.</param>
-/// <param name="Text">The detail in words; a date in it is year, month and day.</param>
+/// <param name="Text">The detail in words, and what it said before that the same record gave; a date in it is year, month and day.</param>
 /// <param name="IsRemoved">The detail was taken off the name record since. It is still kept there as history, so it is decided too.</param>
 /// <param name="Digest">Says which content was read: a decision about another is refused, and one made before the detail changed no longer holds.</param>
 /// <param name="AllowedDecisions">Keep, Delete, and Move where the line names somebody who takes the person's place and the detail is not on their name record. Delete alone where a merge has put the detail on the wrongly named person's own name record since it was decided.</param>
-/// <param name="SuggestedDecision">Delete where the detail repeats the wrongly named person's name, date of birth or a number of theirs. It decides nothing.</param>
+/// <param name="SuggestedDecision">Delete where the detail repeats, or repeated before, the wrongly named person's name, date of birth or a number of theirs. It decides nothing.</param>
 /// <param name="Decision">Null while nobody has decided it, or since it changed.</param>
 public sealed record CourtOrderLineRowDto(
     Guid RowId, string Kind, Guid NameId, long? NameRecordNumber, string? Name, bool IsNameDeleted, string Text, bool IsRemoved, DateTime RecordedAtUtc, string Digest,
@@ -54,7 +54,10 @@ public static class CourtOrderLineRowKinds
     /// <summary>A person linked to a vehicle.</summary>
     public const string VehicleLink = "VehicleLink";
 
-    public static readonly IReadOnlyList<string> All = [.. NameProfileItemKinds.All, Descriptor, VehicleLink];
+    /// <summary>What a name record said before (roadmap 1.29), where the detail has another source, or none, since: nobody is shown it with the detail.</summary>
+    public const string PastValue = "PastValue";
+
+    public static readonly IReadOnlyList<string> All = [.. NameProfileItemKinds.All, Descriptor, VehicleLink, PastValue];
 
     /// <summary>The table of each kind, as <see cref="CourtOrderStoreCatalog"/> names it.</summary>
     public static string TableOf(string kind) => kind switch
@@ -69,6 +72,7 @@ public static class CourtOrderLineRowKinds
         NameProfileItemKinds.OrganizationContact => "NameOrganizationContacts",
         Descriptor => "NameDescriptorHistory",
         VehicleLink => "VehiclePersonLinks",
+        PastValue => "IndexFacts",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a kind of detail."),
     };
 }
@@ -150,7 +154,7 @@ public sealed class GetCourtOrderLineRowsHandler(IApplicationDbContext db, ITena
                 .OrderBy(x => x.OnName.Number).ThenBy(x => CourtOrderLineRowKinds.All.ToList().IndexOf(x.Row.Kind)).ThenBy(x => x.Row.RecordedAtUtc).ThenBy(x => x.Row.RowId)
                 .Select(x => new CourtOrderLineRowDto(
                     x.Row.RowId, x.Row.Kind, x.Row.NameId, x.OnName.Number, x.OnName.Name, x.OnName.IsDeleted, x.Row.Text(read.Words), x.Row.IsRemoved, x.Row.RecordedAtUtc, x.Row.Digest,
-                    CourtOrderSourcedRows.Allowed(line, x.Row, read.People), person.AreIn(x.Row.Value) ? CourtOrders.DeleteRow : null,
+                    CourtOrderSourcedRows.Allowed(line, x.Row, read.People), x.Row.Past.Select(p => p.Value).Append(x.Row.Value).Any(person.AreIn) ? CourtOrders.DeleteRow : null,
                     CourtOrderSourcedRows.DecisionOn(line, x.Row, read.People)))
                 .ToList());
     }
@@ -205,7 +209,8 @@ public sealed class DecideCourtOrderLineRowsHandler(IApplicationDbContext db, IT
                 if (!CourtOrderSourcedRows.Allowed(line, row, read.People).Contains(given.Decision))
                     throw new DomainException(CourtOrders.RowsCode, read.People.Contains(row.NameId)
                         ? "A detail named is on the wrongly named person's own name record now, so it goes with them. If it is somebody else's, put it on their name record first."
-                        : "A detail named cannot be moved: the line names nobody who takes the person's place, it is on their name record already, or it is an organization's contact.");
+                        : "A detail named cannot be moved: the line names nobody who takes the person's place, it is on their name record already, it is an organization's contact, or it is "
+                          + "what a record said before.");
             }
         }
         order.DecideRows(request.LineId, request.Rows.Select(r => new CourtOrderRowChoice(r.RowId, r.Digest, r.Decision)).ToList());
@@ -215,7 +220,7 @@ public sealed class DecideCourtOrderLineRowsHandler(IApplicationDbContext db, IT
 
 /// <summary>What was learned from one line's record, and what of it the caller may read.</summary>
 /// <param name="People">Every name record of the wrongly named person.</param>
-/// <param name="OnTheirRecords">How many details are on those: they go with the order.</param>
+/// <param name="OnTheirRecords">How many details are on those: they go with the order. What their records said before goes as well, and is not counted: no page lists it.</param>
 internal sealed record CourtOrderLineRowsRead(
     IReadOnlySet<Guid> People, int OnTheirRecords, IReadOnlyList<CourtOrderSourcedRow> ToDecide, IReadOnlyList<CourtOrderSourcedRow> Shown,
     CourtOrderRowWords Words, ScreenSubstitution Screen);
@@ -231,10 +236,10 @@ internal static class CourtOrderLineRowReading
                 new Dictionary<Guid, CourtOrderRowName>(), new Dictionary<Guid, string>(), new Dictionary<Guid, string>(), new Dictionary<Guid, string>()),
                 ScreenSubstitution.Nothing);
         var people = await CourtOrderInvolvements.PersonAsync(db, access, person, cancellationToken);
-        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, [line.RecordId], cancellationToken);
+        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, CourtOrderSourcedRows.PeopleOn([line], _ => people), cancellationToken);
         var toDecide = CourtOrderSourcedRows.ToDecide(line, rows, people).ToList();
         var (shown, words, screen) = await CourtOrderSourcedRows.ShownAsync(db, user, access, line, toDecide, cancellationToken);
-        return new CourtOrderLineRowsRead(people, rows.Count - toDecide.Count, toDecide, shown, words, screen);
+        return new CourtOrderLineRowsRead(people, rows.Except(toDecide).Count(r => r.Kind != CourtOrderLineRowKinds.PastValue), toDecide, shown, words, screen);
     }
 
     /// <summary>Whether <paramref name="order"/> has a detail to decide that the caller may not read: a scope with one is not theirs to confirm (D32).</summary>
@@ -245,7 +250,7 @@ internal static class CourtOrderLineRowReading
         if (lines.Count == 0)
             return false;
         var people = await CourtOrderInvolvements.PeopleAsync(db, access, lines.Select(l => l.PersonNameId!.Value).ToList(), cancellationToken);
-        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, CourtOrderSourcedRows.PeopleOn(lines, id => people[id]), cancellationToken);
         foreach (var line in lines)
         {
             var toDecide = CourtOrderSourcedRows.ToDecide(line, rows, people[line.PersonNameId!.Value].ToHashSet()).ToList();
