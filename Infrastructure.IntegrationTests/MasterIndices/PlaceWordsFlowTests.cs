@@ -611,6 +611,40 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         await AskedAsync();
     }
 
+    /// <summary>
+    /// A name she had, or one that was typed wrong, still names her home, and a place where she no longer lives is hers as well (roadmap 1.29, D17): whoever knew her then
+    /// knows whose it is.
+    /// </summary>
+    [Fact]
+    public async Task A_place_called_after_a_name_she_had_and_one_where_she_lived_are_hers_too()
+    {
+        await ProtectedHomeAsync(names: ["Formerlast residence", "The blue house"]);
+        var cabin = await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address, PlaceNames: ["Quellinger cabin", "Formerlasts' place"],
+            Comments: "Ask Ms. Formerlast for the key."));
+        var school = await CreateAsync(new CreateLocationCommand("Elm St", "Plano", "3", Kind: LocationKinds.Address, PlaceNames: ["Formerlast Elementary"]));
+        async Task<LocationDto> CabinAsync() => (await Send(new GetLocationByIdQuery(cabin)))!;
+        // Neither is hers by what is on file so far.
+        Assert.Equal(["Formerlast residence", "The blue house"], (await OpenAsync()).PlaceNames);
+        Assert.Equal(["Quellinger cabin", "Formerlasts' place"], (await CabinAsync()).PlaceNames);
+
+        ActWith(Holder);
+        await EditNameAsync(_victim, c => c with { LastOrBusinessName = "Formerlast", PrimaryLocationId = cabin });
+        await EditNameAsync(_victim, c => c with { LastOrBusinessName = Surname, PrimaryLocationId = _home });
+
+        ActWith(NonHolder);
+        var shown = await OpenAsync();
+        Assert.Equal(["The blue house"], shown.PlaceNames);
+        var former = await CabinAsync();
+        Assert.Equal((0, "12 Oak St", "Ask Ms. [Withheld] for the key."), (former.PlaceNames.Count, former.StreetLine, former.Comments));
+        Assert.Equal(["Formerlast Elementary"], (await Send(new GetLocationByIdQuery(school)))!.PlaceNames);
+        // Saved by whoever was not shown it, it stays.
+        await Send(Back(shown) with { PlaceNames = ["The red house"] });
+        Assert.Equal("Formerlast residence | The red house", (await RecordedAsync()).Names);
+
+        ActWith(Holder);
+        Assert.Equal(["Quellinger cabin", "Formerlasts' place"], (await CabinAsync()).PlaceNames);
+    }
+
     [Fact]
     public async Task A_caller_in_no_agency_is_shown_no_word_that_was_typed()
     {

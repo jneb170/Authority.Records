@@ -64,7 +64,11 @@ internal sealed record VictimVehicles(
         .Select(number => new ProtectedTerm(number, IsPhone: false, Replacement: null, IsVehicleNumber: true));
 
     /// <summary>What a victim's name record says they are called, and when they were born.</summary>
-    internal sealed record KnownAs(Guid Person, IReadOnlyList<(string? Last, string? First)> Names, IReadOnlySet<DateTime> Births);
+    internal sealed record KnownAs(Guid Person, IReadOnlyList<(string? Last, string? First)> Names, IReadOnlySet<DateTime> Births)
+    {
+        /// <summary>The dates of birth that show somebody else where no other is known: those a record had before, beside a name it had before.</summary>
+        public IReadOnlySet<DateTime> OthersBirths { get; init; } = new HashSet<DateTime>();
+    }
 
     /// <summary>
     /// The other name records that say the same full name as one of <paramref name="people"/>, with no date of birth that shows someone else,
@@ -83,7 +87,7 @@ internal sealed record VictimVehicles(
             .Where(k => k.NameType == NameTypes.Person && !k.IsUnidentified && lasts.Contains(k.LastNameKey) && k.FirstNameKey != null && firsts.Contains(k.FirstNameKey))
             .Select(k => new { k.NameId, k.LastNameKey, k.FirstNameKey, k.DateOfBirth }).ToListAsync(cancellationToken);
         return records.SelectMany(k => known
-                .Where(n => n.Last == k.LastNameKey && n.First == k.FirstNameKey && IsBorn(n.Births, k.DateOfBirth))
+                .Where(n => n.Last == k.LastNameKey && n.First == k.FirstNameKey && IsBorn(n, k.DateOfBirth))
                 .Select(n => (k.NameId, n.Person)))
             .Distinct().ToList();
     }
@@ -95,18 +99,19 @@ internal sealed record VictimVehicles(
         var known = Keys(people).ToLookup(n => (n.Last, n.First));
         return copies.Where(c => c.NameId is not null && !string.IsNullOrWhiteSpace(c.First))
             .SelectMany(c => MatchNormalizer.NameForms(c.Last).SelectMany(last => known[(last, MatchNormalizer.Name(c.First))])
-                .Where(n => IsBorn(n.Births, c.Born)).Select(n => (c.NameId!.Value, n.Person)))
+                .Where(n => IsBorn(n, c.Born)).Select(n => (c.NameId!.Value, n.Person)))
             .Distinct().ToList();
     }
 
     /// <summary>The names of <paramref name="people"/> as the name index matches them: those with a first name, since a surname alone names nobody.</summary>
-    private static List<(Guid Person, IReadOnlySet<DateTime> Births, string Last, string First)> Keys(IReadOnlyList<KnownAs> people) =>
+    private static List<(Guid Person, KnownAs Known, string Last, string First)> Keys(IReadOnlyList<KnownAs> people) =>
         people.SelectMany(p => p.Names.Where(n => !string.IsNullOrWhiteSpace(n.First))
-            .SelectMany(n => MatchNormalizer.NameForms(n.Last).Select(last => (p.Person, p.Births, Last: last, First: MatchNormalizer.Name(n.First)))))
+            .SelectMany(n => MatchNormalizer.NameForms(n.Last).Select(last => (p.Person, Known: p, Last: last, First: MatchNormalizer.Name(n.First)))))
             .Where(n => n.First.Length > 0).ToList();
 
     /// <summary>The date of birth does not show somebody else.</summary>
-    private static bool IsBorn(IReadOnlySet<DateTime> births, DateTime? born) => born is not { } day || births.Count == 0 || births.Contains(day.Date);
+    private static bool IsBorn((Guid Person, KnownAs Known, string Last, string First) name, DateTime? born) => born is not { } day
+        || (name.Known.Births.Count == 0 ? !name.Known.OthersBirths.Contains(day.Date) : name.Known.Births.Contains(day.Date));
 
     /// <summary>The vehicles of each victim in <paramref name="personOf"/>, which gives the person each name record stands for.</summary>
     public static async Task<IReadOnlyDictionary<Guid, VictimVehicles>> OfAsync(

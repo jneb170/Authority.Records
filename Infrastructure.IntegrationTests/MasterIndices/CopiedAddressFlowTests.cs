@@ -64,6 +64,12 @@ public sealed class CopiedAddressFlowTests : MasterIndexHarness
         _home = await PlaceAsync(new CreateLocationCommand("Harborview Ln", "Plano", "4512", Zip: "75074", Kind: LocationKinds.Address,
             PlaceNames: ["Quellinger residence", "The blue house"], Address: address));
         _victim = await PersonAsync(Surname, "Alma", _home);
+        await ReportsAsync(recorded);
+    }
+
+    /// <summary>The report that she is the victim on.</summary>
+    private async Task ReportsAsync(bool recorded = true)
+    {
         var protecting = await CreateIncidentAsync(open: true, NextIncidentNumber("26-CAP"));
         _involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, protecting, _victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
@@ -463,6 +469,27 @@ public sealed class CopiedAddressFlowTests : MasterIndexHarness
         Assert.Contains("[C.D.] mill, Allen", text);
         Assert.DoesNotContain("Marblewick", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(Surname, text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Somebody else lives now where she did, and the place is still called after the name she had then (roadmap 1.29, D17).</summary>
+    [Theory]
+    [InlineData(Arrest)]
+    [InlineData(Citation)]
+    public async Task A_home_she_left_that_is_called_after_a_name_she_had_is_left_out_of_somebody_elses_address(string type)
+    {
+        const string recorded = "Formerlast residence, 4512 Harborview Ln, Plano, TX 75074";
+        ActWith(Holder);
+        _home = await PlaceAsync(new CreateLocationCommand("Harborview Ln", "Plano", "4512", Zip: "75074", Kind: LocationKinds.Address,
+            PlaceNames: ["Formerlast residence"], Address: recorded));
+        _victim = await CreateNameAsync("Formerlast", "Alma", new DateTime(1985, 6, 1));
+        await EditNameAsync(_victim, c => c with { PrimaryLocationId = _home });
+        await EditNameAsync(_victim, c => c with { LastOrBusinessName = Surname, PrimaryLocationId = null });
+        await ReportsAsync();
+        var id = await LodgersAsync(type);
+
+        Assert.Equal(recorded, (await OpenAsync(type, id)).Copy.PrimaryAddress!.Address);
+        ActWith(NonHolder);
+        Assert.Equal(Shown, (await OpenAsync(type, id)).Copy.PrimaryAddress!.Address);
     }
 
     /// <summary>A known limit: the Texas citation form is filled as recorded, its place as its defendant's address, whoever prints it.</summary>

@@ -327,6 +327,32 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal([home.HomeId, elsewhere], await FoundByNameAsync("quellinger"));
     }
 
+    /// <summary>By a name they had before, and where they no longer live (roadmap 1.29, D17).</summary>
+    [Fact]
+    public async Task A_protected_persons_place_is_found_by_no_name_they_had_and_neither_is_a_home_they_left()
+    {
+        var home = await HomeAsync();
+        await Send(Versioned(new SaveLocationCommand(home.HomeId, LocationKinds.Address, "Harborview Ln", "Plano", "4512", PlaceNames: ["The blue house", "Formerlast residence"])));
+        var left = await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "14", Kind: LocationKinds.Address, PlaceNames: ["Quellinger cabin"]));
+        var elsewhere = await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address, PlaceNames: ["Formerlast Elementary"]));
+        ActWith(NonHolder);
+        Assert.Equal([home.HomeId, elsewhere], await FoundByNameAsync("formerlast"));
+        Assert.Equal([left], await FoundByNameAsync("quellinger"));
+
+        ActWith(Holder);
+        var victim = await NameIdAsync(Surname);
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Formerlast", PrimaryLocationId = left });
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = Surname, PrimaryLocationId = null });
+
+        ActWith(NonHolder);
+        Assert.Equal([elsewhere], await FoundByNameAsync("formerlast"));
+        Assert.Empty(await FoundByNameAsync("quellinger"));
+        Assert.Equal([left], await FoundAsync(new(AddressContains: "oak", StreetNumberFrom: 14, StreetNumberTo: 14)));
+        ActWith(Holder);
+        Assert.Equal([home.HomeId, elsewhere], await FoundByNameAsync("formerlast"));
+        Assert.Equal([left], await FoundByNameAsync("quellinger"));
+    }
+
     [Fact]
     public async Task A_name_inside_a_longer_word_or_spaced_another_way_is_still_theirs()
     {

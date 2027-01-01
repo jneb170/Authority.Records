@@ -11,7 +11,6 @@ using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
-using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Printing;
@@ -78,19 +77,6 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         return shown;
     }
 
-    private async Task EditAsync(Guid nameId, Func<UpdateNameDetailsCommand, UpdateNameDetailsCommand> change)
-    {
-        Name n;
-        await using (var db = CreateDb())
-            n = await db.Names.AsNoTracking().SingleAsync(x => x.Id == nameId);
-        await Send(new AcquireNameLockCommand(nameId));
-        await SendPastDuplicateCheckAsync(Versioned(change(new UpdateNameDetailsCommand(
-                nameId, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.SexId, n.RaceId, n.DateOfBirth, n.DriversLicenseNumber,
-                n.DriversLicenseStateId, n.HeightInches, n.WeightLbs, n.HairColorId, n.EyeColorId, n.SuffixId, n.PlaceOfBirth, n.FbiNumber, n.LocalNumber,
-                n.SocialSecurityNumber, n.IsCitizen, n.DeceasedDate, PrimaryPhone: n.PrimaryPhone, PrimaryLocationId: n.PrimaryLocationId))),
-            (cmd, ids, reason) => cmd with { ReviewedMatchNameIds = ids, NotDuplicateReason = reason });
-    }
-
     private async Task AliasAsync(Guid name, Guid? row, string last, string first) => await Send(new SaveNameAliasCommand(name, row, null, last, first, null));
 
     private async Task<Guid> AliasOfAsync(Guid name)
@@ -100,10 +86,10 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     }
 
     /// <summary>The victim's record as it reads now, "Alma Pseudovictim", after it read <paramref name="last"/>, <paramref name="first"/>.</summary>
-    private async Task<Guid> RenamedAsync(string last, string first, DateTime? born = null)
+    private async Task<Guid> RenamedAsync(string last, string first, DateTime? born = null, bool isBornKnown = true)
     {
         var victim = await CreateNameAsync(last, first, born ?? Born);
-        await EditAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma", DateOfBirth = Born });
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma", DateOfBirth = isBornKnown ? Born : null });
         return victim;
     }
 
@@ -136,7 +122,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         {
             // Its name was changed before the merge, so neither the survivor nor an alias has it.
             var second = await CreateNameAsync("Formerlast", "Berta", Born);
-            await EditAsync(second, c => c with { LastOrBusinessName = "Thirdname", FirstName = "Alma" });
+            await EditNameAsync(second, c => c with { LastOrBusinessName = "Thirdname", FirstName = "Alma" });
             await Send(new MergeNamesCommand(victim, second, [], "Same person: fingerprints match"));
         }
         else
@@ -159,8 +145,8 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     {
         var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1979, 3, 2), phone: "512-555-0147");
         var (first, second, third) = (await CreateLocationAsync("Marigold St"), await CreateLocationAsync("Juniper Ave"), await CreateLocationAsync("Larkspur Ln"));
-        await EditAsync(victim, c => c with { PrimaryLocationId = first });
-        await EditAsync(victim, c => c with { PrimaryPhone = "512-555-0199", DateOfBirth = Born, PrimaryLocationId = second });
+        await EditNameAsync(victim, c => c with { PrimaryLocationId = first });
+        await EditNameAsync(victim, c => c with { PrimaryPhone = "512-555-0199", DateOfBirth = Born, PrimaryLocationId = second });
         await Send(new AcquireNameLockCommand(victim));
         var row = await Send(Versioned(new SaveNameAddressCommand(victim, null, third, null, null, null)));
         await Send(Versioned(new RemoveNameProfileItemCommand(victim, NameProfileItemKinds.Address, row)));
@@ -210,17 +196,21 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         Assert.Equal("[A.B.] came. [A.B.] sat down. A child cried.", await ShownAsync(incident));
     }
 
-    /// <summary>In place of the suspect's name the pseudonym would say that the victim did it.</summary>
-    [Fact]
-    public async Task The_suspect_who_was_typed_on_the_victims_record_by_mistake_stays_the_suspect()
+    /// <summary>In place of the suspect's name the pseudonym would say that the victim did it, where nobody knows when the victim was born too.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_suspect_who_was_typed_on_the_victims_record_by_mistake_stays_the_suspect(bool isBornKnown)
     {
-        var victim = await RenamedAsync("Suspectson", "Dale", SuspectBorn);
+        var victim = await RenamedAsync("Suspectson", "Dale", SuspectBorn, isBornKnown);
         var (incident, suspect) = await ReportAsync(victim, "Dale Suspectson followed Alma Pseudovictim.");
+        await OwnsAsync(incident, suspect);
 
         ActWith(NonHolder);
         var people = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident))).People;
         Assert.Equal([null, "A.B."], people.Select(p => p.Pseudonym).Order());
         Assert.Equal(suspect, people.Single(p => p.Pseudonym is null).NameId);
+        Assert.Equal(suspect, Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).OwnerNameId);
         ActWith(Holder);
         Assert.Equal("Dale Suspectson followed [A.B.].", await ShownAsync(incident));
     }
@@ -248,7 +238,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     {
         var before = new DateTime(1979, 3, 2);
         var victim = await CreateNameAsync("Pseudovictim", "Alma", before);
-        await EditAsync(victim, c => c with { DateOfBirth = Born });
+        await EditNameAsync(victim, c => c with { DateOfBirth = Born });
         var (incident, _) = await ReportAsync(victim, "Nothing.");
         await OwnsAsync(incident, await CreateNameAsync("Pseudovictim", "Alma", before));
 
