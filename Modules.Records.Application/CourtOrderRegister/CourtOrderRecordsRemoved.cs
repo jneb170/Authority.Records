@@ -50,8 +50,7 @@ public static class CourtOrderRecordsRemoved
         foreach (var order in orders)
             foreach (var line in order.LinesEndedWith(gone))
             {
-                foreach (var (other, lineId, field) in (await CourtOrderNameFieldReading.KeptAsync(db, order, cancellationToken, line.Id)).TakenOver)
-                    other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+                await (await CourtOrderNameFieldReading.KeptAsync(db, order, cancellationToken, line.Id)).HandOnAsync(db, putsBack: false, cancellationToken);
                 order.GiveUpNameFields(line.Id);
             }
         // A line about a record that stays gives up what it kept of whoever is not on it any more, and only that.
@@ -76,18 +75,19 @@ public static class CourtOrderRecordsRemoved
 
     /// <summary>
     /// The line gives up what it kept of <paramref name="names"/> (B7): each value goes to another line that still seals a record of that name, and is deleted
-    /// where there is none. It is not put back on the name: the record it came from does not name that person any more. The caller saves.
+    /// where there is none. It is not put back on the name: the record it came from does not name that person any more. So does each past value that it closed (1.29,
+    /// D16). The caller saves, in the transaction this is done in.
     /// </summary>
     public static async Task GiveUpAsync(
         IApplicationDbContext db, CourtOrder order, CourtOrderScopeLine line, IReadOnlySet<Guid> names, CancellationToken cancellationToken)
     {
+        // It names the field of a past value that it closed too, so there is none where it names nothing of them.
         var kept = line.NameFields.Where(f => names.Contains(f.NameId)).ToList();
         if (kept.Count == 0)
             return;
         var values = kept.Where(f => !string.IsNullOrEmpty(f.Kept)).Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).ToList();
-        foreach (var (other, lineId, field) in
-                 (await CourtOrderNameFieldReading.KeptAsync(db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc), values, cancellationToken, line.Id)).TakenOver)
-            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        await (await CourtOrderNameFieldReading.KeptAsync(
+            db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc), [line.Id], values, cancellationToken, line.Id, names)).HandOnAsync(db, putsBack: false, cancellationToken);
         order.GiveUpNameFields(line.Id, names);
     }
 

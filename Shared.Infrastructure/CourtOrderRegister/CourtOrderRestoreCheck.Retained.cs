@@ -147,7 +147,7 @@ public sealed partial class CourtOrderRestoreCheck
             return (false, isNew || left.Length > 0);
 
         var sealer = new CourtOrderSealWriter(db, tables);
-        var cleared = new List<(Guid LineId, Guid NameId, string Field, string Value)>();
+        var cleared = new List<(Guid LineId, Guid NameId, string Field, string? Value)>();
         if (added.Count > 0 || emptied.Count > 0)
         {
             // The names on the records sealed now, and those the journal names, are held as when the order was carried out.
@@ -158,12 +158,14 @@ public sealed partial class CourtOrderRestoreCheck
             // A custodian's lock on a sealed record stands, and anybody else's ends: they could not open it any more (B15 d).
             var custodians = await scope.ServiceProvider.GetRequiredService<IRecordsCustodians>().IdsAsync(of.JurisdictionId, of.AgencyId, cancellationToken);
             var unlocked = await sealer.EndLocksAsync(there.Where(l => added.Contains(l.RecordId)).Select(l => (l.RecordType, l.RecordId)).ToList(), custodians, cancellationToken);
-            var changed = cleared.Select(c => c.NameId).Concat(described).Distinct().ToList();
+            // Where only past values were closed again, the name itself is as it was.
+            var changedNames = cleared.Where(c => c.Value is not null).Select(c => c.NameId).Distinct().ToList();
+            var changed = changedNames.Concat(described).Distinct().ToList();
             await sealer.EndNameLocksAsync(changed, cancellationToken);
             await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, CourtOrderSurvivors.None with
             {
                 Names = changed,
-                NamesThatLostADetail = cleared.Select(c => c.NameId).Distinct().ToList(),
+                NamesThatLostADetail = changedNames,
                 Incidents = unlocked.Where(r => r.RecordType == CourtOrders.IncidentRecord).Select(r => r.RecordId).ToList(),
                 Arrests = unlocked.Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId).ToList(),
                 Citations = unlocked.Where(r => r.RecordType == CourtOrders.CitationRecord).Select(r => r.RecordId).ToList(),

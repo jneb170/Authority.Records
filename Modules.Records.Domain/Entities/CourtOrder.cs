@@ -118,6 +118,8 @@ public sealed record CourtOrderNameFieldChoice(Guid NameId, string Field, string
 /// record the name is on (B7). Until the order is carried out it is the decision to clear or to keep, for the content that was read, whose digest it
 /// holds: a field changed since is undecided again. Once it is carried out only the cleared ones are left, each with what it held, so that a lift can put
 /// it back. The order is a custodian's alone by then (D21), and the line keeps it until the lift, or until another order removes its record (B11 (4)).
+/// The decision covers what the field held before as well (roadmap 1.29, D16): those values stay in the name's history, closed by the line
+/// (<see cref="Common.History.IndexFact.ClosedByOrderLineId"/>), and the line names the field for them also where it was empty and kept nothing.
 /// </summary>
 public sealed class CourtOrderLineNameField
 {
@@ -132,7 +134,7 @@ public sealed class CourtOrderLineNameField
     /// <summary>Of the content the decision was made on; empty once the order is carried out (a short value's digest can be guessed).</summary>
     public string Digest { get; private set; } = string.Empty;
 
-    /// <summary>What the field held when the seal emptied it; null before that.</summary>
+    /// <summary>What the field held when the seal emptied it; null before that, and where only past values of it were closed.</summary>
     public string? Kept { get; private set; }
 
     private CourtOrderLineNameField() { }
@@ -147,7 +149,7 @@ public sealed class CourtOrderLineNameField
         return true;
     }
 
-    internal void Cleared(string value) => (Kept, Digest) = (value, string.Empty);
+    internal void Cleared(string? value) => (Kept, Digest) = (value, string.Empty);
 }
 
 /// <summary>
@@ -467,8 +469,8 @@ public sealed class CourtOrderScopeLine
     }
 
     /// <summary>
-    /// Of what was decided about the names' own fields, only what the seal emptied is left, with what each held (B7). A field that was kept is as it was,
-    /// and its decision says nothing a lift would need.
+    /// Of what was decided about the names' own fields, only what the seal emptied or closed is left, with what each held (B7). A field that was kept is as it
+    /// was, and its decision says nothing a lift would need.
     /// </summary>
     private void KeepCleared(IReadOnlyList<CourtOrderClearedNameField> cleared)
     {
@@ -480,8 +482,11 @@ public sealed class CourtOrderScopeLine
     /// <summary>The order was lifted: the line keeps nothing of a name any more (<see cref="CourtOrder.ConfirmLift"/>).</summary>
     internal void GiveBack() => _nameFields.Clear();
 
-    /// <summary>Keeps a value of a name's field that was emptied (<see cref="CourtOrder.KeepNameField"/>), in the place of what the line kept of that field.</summary>
-    internal void Keep(Guid nameId, string field, string value)
+    /// <summary>
+    /// Keeps a value of a name's field that was emptied (<see cref="CourtOrder.KeepNameField"/>), in the place of what the line kept of that field. Null where
+    /// the field held nothing and only past values of it were closed.
+    /// </summary>
+    internal void Keep(Guid nameId, string field, string? value)
     {
         // The row that is there is written over, not replaced: its key is the line, the name and the field.
         var kept = _nameFields.Find(f => f.NameId == nameId && f.Field == field);
@@ -491,7 +496,18 @@ public sealed class CourtOrderScopeLine
         kept.Cleared(value);
     }
 
-    internal void ForgetNameField(Guid nameId, string field) => _nameFields.RemoveAll(f => f.NameId == nameId && f.Field == field);
+    /// <summary>The line closes past values of the field now (<see cref="CourtOrder.TakeOverPastValues"/>).</summary>
+    /// <returns>False when it names the field already, for those or for what it kept.</returns>
+    internal bool NotePastValues(Guid nameId, string field)
+    {
+        if (_nameFields.Exists(f => f.NameId == nameId && f.Field == field))
+            return false;
+        Keep(nameId, field, value: null);
+        return true;
+    }
+
+    /// <summary>A later value of the field is kept on another line: this one keeps none any more. It goes on naming the field, for past values that it closed.</summary>
+    internal void ForgetNameField(Guid nameId, string field) => _nameFields.Find(f => f.NameId == nameId && f.Field == field)?.Cleared(null);
 
     /// <summary>
     /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found

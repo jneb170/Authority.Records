@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
@@ -15,24 +16,28 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
 {
     private static readonly string[] Lock = [nameof(Name.LockedByUserId), nameof(Name.LockedAtUtc)];
 
-    /// <summary>Whether any of the fields holds something now.</summary>
+    /// <summary>Whether any of the fields holds something now, or has a past value to close.</summary>
     public async Task<bool> HoldsAnyAsync(IReadOnlyCollection<CourtOrderNameFieldToClear> fields, CancellationToken cancellationToken)
     {
         var table = tables["Names"];
         var all = CourtOrders.NameFields;
         return (await tables.SelectAsync(table, "Id", fields.Select(f => f.NameId).Distinct().ToList(), all.Select(table.Column).ToList(), cancellationToken))
             .Exists(row => fields.Any(f => f.NameId == CourtOrderTables.ToGuid(row[0])
-                                           && row[table.KeyColumns.Count + all.ToList().IndexOf(f.Field)] is string { Length: > 0 }));
+                                           && row[table.KeyColumns.Count + all.ToList().IndexOf(f.Field)] is string { Length: > 0 }))
+            || await CourtOrderPastValues.HasAnyAsync(db, fields.Select(f => new CourtOrderFieldToClose(f.LineId, f.NameId, f.Field, Held: null)).ToList(), cancellationToken);
     }
 
     /// <summary>
-    /// Empties each field that holds something, and gives the name another version, so that a form read before it is refused when it saves.
+    /// Empties each field that holds something, and gives the name another version, so that a form read before it is refused when it saves. And closes what the
+    /// field held before in the name's history (roadmap 1.29, D16), which no form shows: where that is all there was, the name is as it was.
     /// </summary>
-    /// <returns>What each held, for every line that said to empty it: the line keeps it for a lift.</returns>
-    public async Task<List<(Guid LineId, Guid NameId, string Field, string Value)>> ClearNameFieldsAsync(
+    /// <returns>
+    /// What each held, for every line that said to empty it: the line keeps it for a lift. Null where it held nothing and only past values were closed.
+    /// </returns>
+    public async Task<List<(Guid LineId, Guid NameId, string Field, string? Value)>> ClearNameFieldsAsync(
         IReadOnlyCollection<CourtOrderNameFieldToClear> clear, CancellationToken cancellationToken)
     {
-        var done = new List<(Guid, Guid, string, string)>();
+        var done = new List<(Guid LineId, Guid NameId, string Field, string? Value)>();
         if (clear.Count == 0)
             return done;
         var table = tables["Names"];
@@ -55,6 +60,12 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
             await tables.UpdateAsync(table, id, set, cancellationToken);
         }
+
+        var held = done.DistinctBy(d => (d.NameId, d.Field)).ToDictionary(d => (d.NameId, d.Field), d => d.Value);
+        var closed = await CourtOrderPastValues.CloseAsync(
+            db, clear.Select(c => new CourtOrderFieldToClose(c.LineId, c.NameId, c.Field, held.GetValueOrDefault((c.NameId, c.Field)))).ToList(), cancellationToken);
+        done.AddRange(clear.Where(c => closed.Contains((c.NameId, c.Field)) && !held.ContainsKey((c.NameId, c.Field)))
+            .Select(c => (c.LineId, c.NameId, c.Field, (string?)null)).Distinct());
         return done;
     }
 

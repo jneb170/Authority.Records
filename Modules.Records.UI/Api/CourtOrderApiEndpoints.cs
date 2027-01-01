@@ -201,12 +201,14 @@ public static class CourtOrderApiEndpoints
             .WithSummary("The details learned from a record a wrongly named person is taken off, which are on somebody else's name record")
             .WithDescription("Needs court-order.read, and a line the order shows you (otherwise a 404). For a ReIdentify line: "
                 + $"every alias, date of birth, number, address and other detail ({List(CourtOrderLineRowKinds.All)}) whose source is the line's "
-                + "record and that is on a name record other than the wrongly named person's, one removed since among them. Each has the content in words, its digest, what "
-                + "may be decided (allowedDecisions), a suggestion (Delete where it repeats the person's name, date of birth or a number of theirs; "
+                + "record and that is on a name record other than the wrongly named person's, one removed since among them. "
+                + "What such a detail said before, by the same record, is in its words. PastValue is what the record said of a detail that has another source, or none, since: it "
+                + "can be kept or deleted, and not moved. Each has the content in words, its digest, what "
+                + "may be decided (allowedDecisions), a suggestion (Delete where it repeats, or repeated before, the person's name, date of birth or a number of theirs; "
                 + "it decides nothing) and the decision, null while there is none or since the detail changed. goWithThePerson counts those on the person's own name records, which go with "
-                + "the order; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted "
+                + "the order, as what those records said before does, uncounted; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted "
                 + "name record (isNameDeleted) unless you may see deleted names. Those you cannot read (the name record, an address without location.read, a vehicle without "
-                + "vehicle.read) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not "
+                + "vehicle.read, what was said before where it came with another record or person you may not see) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not "
                 + "named in the trail.");
 
         orders.MapPost("/{id:guid}/scope/{lineId:guid}/rows", DecideLineRowsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -221,9 +223,11 @@ public static class CourtOrderApiEndpoints
         orders.MapGet("/{id:guid}/scope/{lineId:guid}/name-fields", LineNameFieldsAsync).Produces<CourtOrderNameFieldsDto>()
             .WithSummary("What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep")
             .WithDescription("Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line, or a Retain line that keeps its record closed, of an order not carried out yet: each of "
-                + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, with the name record's number, the field's label, its value, its "
-                + "digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since "
-                + "the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
+                + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, or held something that no report explains, with the name record's "
+                + "number, the field's label, its value (null where it is empty now), what it held before (past, the newest first), its "
+                + "digest and what was decided (clear: true to empty it when the order is carried out and close what it held before, false to keep both, null while there is no decision or since "
+                + "the field changed, now or in the past). Past values that came from the record of somebody you cannot open are counted in pastNotShown, and the decision is about them too. "
+                + "Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
                 + "the order, with rows of their own for the record and each name record shown.");
 
         orders.MapPost("/{id:guid}/scope/{lineId:guid}/name-fields", DecideLineNameFieldsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -233,7 +237,8 @@ public static class CourtOrderApiEndpoints
                 + $"each with nameId, field ({List(CourtOrders.NameFields)}) and digest as they were shown, and clear. One that is not among those you were shown, or "
                 + "that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared "
                 + "or confirmed scope is opened again. A scope with such a line is not declared, confirmed or carried out while a field is undecided (422 "
-                + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.");
+                + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line; what it "
+                + "held before is closed in the name's history, for custodians alone.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")

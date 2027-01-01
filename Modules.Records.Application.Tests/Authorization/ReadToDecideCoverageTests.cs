@@ -321,6 +321,13 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
                 "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
                 + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
+            ["CourtOrderRegister/CourtOrderPastDetails.cs"] = (3,
+                "Where a detail stands now, whose past value a line's arrest or citation gave: on which name record, from which report, and which employer or contact it "
+                + "names. By it the value is counted and decided as that record's, and kept from whoever may not open all of them. What the "
+                + "value says goes out only by HiddenAsync and CourtOrderSourcedRows.ShownAsync."),
+            ["CourtOrderRegister/CourtOrderPastValues.cs"] = (1,
+                "Whom each contact row names now, so that a past value typed of a person while their record was merged into another's goes with them. The executor deletes "
+                + "what it finds; no value of a name goes out."),
             ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (9,
                 "Every detail of a name record learned from a line's arrest or citation, whoever's it stands on: how many wait for a decision, "
                 + "and their digests. A detail's words go out only for a name record, an address and a contact the reader can open "
