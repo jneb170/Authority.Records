@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
@@ -22,6 +23,44 @@ public static class NameMergeFacts
         return fact.MergeId == merge.Id || fact.SubjectId == merge.SurvivorNameId && fact.ItemId is null && fact.RecordedAtUtc >= merge.MergedAtUtc
             && IndexFactCatalog.Find(fact.SubjectType, fact.Field) is { } field
             && field.PartsOf(fact.Value, fact.Text).Any(p => given.GetValueOrDefault(p.Key) == p.Value);
+    }
+
+    /// <summary>
+    /// The start and the end that a merge gave a contact row it kept once (<see cref="NameMergeEntryKinds.KeptContact"/>), by the property, as a fact writes them: what an edit of
+    /// the row repeats beside what was typed. Not that it took one off.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> GivenToContact(string? previous, string? merged)
+    {
+        var (was, now) = ((previous ?? string.Empty).Split('|'), (merged ?? string.Empty).Split('|'));
+        return new[] { (Property: nameof(NameOrganizationContact.FromDate), At: 0), (Property: nameof(NameOrganizationContact.ToDate), At: 2) }
+            .Where(x => now.ElementAtOrDefault(x.At) is { Length: > 0 } day && day != was.ElementAtOrDefault(x.At)).ToDictionary(x => x.Property, x => now[x.At], StringComparer.Ordinal);
+    }
+
+    /// <summary>The merges in force that gave one of these contact rows a start or an end, the newest first, whichever record the row has come to since.</summary>
+    /// <param name="rows">Each with the record it is on.</param>
+    public static async Task<IReadOnlyList<(Guid Row, Guid MergeId, IReadOnlyDictionary<string, string> Gave)>> GivenToContactsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<IndexFactSubject> rows, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var given = new List<(DateTime AtUtc, Guid Row, Guid MergeId, IReadOnlyDictionary<string, string> Gave)>();
+        var (jurisdictions, ids) = (rows.Select(r => r.JurisdictionId).Distinct().ToList(), rows.Select(r => r.ItemId).ToList());
+        var seen = rows.Select(r => r.Id).ToHashSet();
+        var into = seen.ToList();
+        for (var depth = 0; depth < 20 && into.Count > 0; depth++)
+        {
+            var found = await db.NameMerges.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking()
+                .Where(m => jurisdictions.Contains(m.JurisdictionId) && into.Contains(m.SurvivorNameId) && m.UnmergedAtUtc == null)
+                .Select(m => new
+                {
+                    m.Id, m.RetiredNameId, m.MergedAtUtc,
+                    Kept = m.Entries.Where(e => e.Kind == NameMergeEntryKinds.KeptContact && ids.Contains(e.ItemId)).Select(e => new { e.ItemId, e.PreviousValue, e.MergedValue }).ToList(),
+                }).ToListAsync(cancellationToken);
+            given.AddRange(found.SelectMany(m => m.Kept.Select(e => (m.MergedAtUtc, e.ItemId!.Value, m.Id, GivenToContact(e.PreviousValue, e.MergedValue)))));
+            into = found.Select(m => m.RetiredNameId).Where(seen.Add).ToList();
+        }
+        return [.. given.OrderByDescending(g => g.AtUtc).Select(g => (g.Row, g.MergeId, g.Gave))];
     }
 
     /// <summary>

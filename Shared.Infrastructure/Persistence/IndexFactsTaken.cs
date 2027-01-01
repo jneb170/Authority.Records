@@ -49,34 +49,49 @@ internal sealed class IndexFactsTaken
 
     /// <summary>
     /// The date and the reports of a value that a merge, or its undoing, gives a field; null where it takes something off, which happens today. Of a value of
-    /// several parts the merge may take one: then the two were true together from the later of their dates, and both reports are named.
+    /// several parts the merge may take one: then the two were true together from the later of their dates, and both reports are named. What somebody typed beside
+    /// such a part before the merge was undone stays on the record, and counts from the day it was typed.
     /// </summary>
     /// <param name="first">What the field said before, where this save writes that too.</param>
+    /// <param name="undone">The merge that this save undoes; null where it makes one.</param>
     /// <param name="madeOn">The date of a record or a detail row that has said the same since it was made (D5).</param>
     internal Told? Of(
-        (Guid Of, string Field) key, IndexFactField field, IndexFactValue before, IndexFactValue after, IndexFact? first, bool undoes,
+        (Guid Of, string Field) key, IndexFactField field, IndexFactValue before, IndexFactValue after, IndexFact? first, Guid? undone,
         Func<object, IndexFactDate> madeOn, IndexFactDays days, DateOnly today)
     {
         var from = _from[key];
         var theirs = Open(_facts[(IdOf(from), field.Key)]);
-        // An undoing goes back to a fact as it was, also to one that says that the field had been emptied.
-        if (undoes && theirs.LastOrDefault(f => (f.Value, f.Text) == (after.Value, after.Text)) is { } same)
-            return new Told(IndexFactDate.Of(same), SourcesOf(same));
+        // An undoing goes back to the newest open fact as it was, also to one that says that the field had been emptied.
+        var shown = undone is null ? null : theirs.LastOrDefault();
+        if (shown is not null && (shown.Value, shown.Text) == (after.Value, after.Text))
+            return new Told(IndexFactDate.Of(shown), SourcesOf(shown));
 
         var was = field.PartsOf(before);
         var now = field.PartsOf(after);
         var took = now.Where(p => was.GetValueOrDefault(p.Key) != p.Value).ToList();
+        var typed = undone is { } merge ? TypedBeside(merge) : null;
         if (took.Count == 0)
-            return null;
+            return typed is null ? null : new Told(IndexFactDate.Of(typed), [.. SourcesOf(typed).Concat(shown is null ? [] : SourcesOf(shown)).Distinct()]);
         var told = Newest(theirs, took) ?? Newest(Sorted(_facts[(IdOf(from), field.Key)].Where(f => f.UndoneAtUtc is null)), took)
             ?? new Told(theirs.Count == 0 ? madeOn(from) : IndexFactDate.RecordedOnOrBefore(today), (from as NameProfileItem)?.Source is { } report ? [report] : []);
 
         var kept = now.Except(took).ToList();
-        if (kept.Count == 0)
+        if (kept.Count == 0 && typed is null)
             return told;
-        var mine = first is not null ? new Told(IndexFactDate.Of(first), SourcesOf(first))
+        var mine = typed is not null ? new Told(IndexFactDate.Of(typed), SourcesOf(typed))
+            : first is not null ? new Told(IndexFactDate.Of(first), SourcesOf(first))
             : Newest(Open(_facts[key]), kept) ?? Newest(Sorted(_facts[key]), kept) ?? new Told(IndexFactDate.RecordedOnOrBefore(today), []);
         return new Told(IndexFactDate.Later(told.Date, mine.Date), [.. told.Sources.Concat(mine.Sources).Distinct()]);
+
+        // The first of the last facts that all say what stays, among those that are undone with the merge as they hold what it gave as well.
+        IndexFact? TypedBeside(Guid merge)
+        {
+            bool Stays(KeyValuePair<string, string> part) => was.GetValueOrDefault(part.Key) == now.GetValueOrDefault(part.Key);
+            var stays = now.Where(Stays).ToHashSet();
+            return _facts[key].OrderByDescending(f => f.RecordedAtUtc).ThenBy(f => f.Kind == IndexFactKinds.First)
+                .TakeWhile(f => f.UndoneAtUtc is not null && !(f.Kind == IndexFactKinds.Merged && f.MergeId == merge) && stays.SetEquals(field.PartsOf(f.Value, f.Text).Where(Stays)))
+                .LastOrDefault() ?? first;
+        }
 
         IReadOnlyList<IndexFact> Sorted(IEnumerable<IndexFact> facts) => IndexFactOrder.ByWhatTheRecordShows(facts, days);
         IReadOnlyList<IndexFact> Open(IEnumerable<IndexFact> facts) => Sorted(facts.Where(f => IndexFactOrder.IsOpen(f, _sealedReports)));

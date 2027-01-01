@@ -5,7 +5,9 @@ namespace Modules.Records.Application.History;
 /// <summary>What one record, or one detail row, holds in a field now.</summary>
 /// <param name="Value">With the words its codes and its address have today.</param>
 /// <param name="Source">The report the detail row says it came from.</param>
-internal sealed record IndexHeld(Guid RecordId, Guid? ItemId, IndexFactField Field, IndexFactValue Value, IndexFactMaking Made, SourceReport? Source);
+/// <param name="IsRemoved">The detail row was removed: what it said last is on no page.</param>
+internal sealed record IndexHeld(
+    Guid RecordId, Guid? ItemId, IndexFactField Field, IndexFactValue Value, IndexFactMaking Made, SourceReport? Source, bool IsRemoved = false);
 
 /// <summary>
 /// Turns the facts of one field into what a reader is told of it (roadmap 1.29, D15): what is hidden from them is dropped first, and the first entry, the kinds, the
@@ -20,8 +22,10 @@ internal sealed record IndexHeld(Guid RecordId, Guid? ItemId, IndexFactField Fie
 /// <param name="mergesTold">The merges of records that the reader may open, both of them: an entry of any other does not say that it came with one.</param>
 /// <param name="namesNow">The record each other name was merged into, where it was: an employer or a contact is the same one still (D13).</param>
 /// <param name="tellsErrors">The reader may be told that a value was wrong (D18).</param>
+/// <param name="namesMeant">By the fact, the employer or the contact that one means which names another record: the two were merged when it was recorded, and are not any more.</param>
 internal sealed class IndexHistoryEntries(
-    IndexFactDays days, IReadOnlySet<Guid> sealedReports, IReadOnlySet<Guid> mergesTold, IReadOnlyDictionary<Guid, Guid> namesNow, bool tellsErrors)
+    IndexFactDays days, IReadOnlySet<Guid> sealedReports, IReadOnlySet<Guid> mergesTold, IReadOnlyDictionary<Guid, Guid> namesNow, bool tellsErrors,
+    IReadOnlyDictionary<Guid, Guid>? namesMeant = null)
 {
     /// <param name="seen">The facts of it that the reader may see, those of an undone merge and those in error too.</param>
     /// <param name="hidden">The others. Only what the record still shows everybody, and a day that one of them moved, are taken from these.</param>
@@ -38,14 +42,15 @@ internal sealed class IndexHistoryEntries(
         bool IsHeld(IndexFact fact) => ValueOf(held.Field, fact) == held.Value.Value && fact.Text == held.Value.Text;
 
         var told = seen.Where(f => (asShown || f.UndoneAtUtc is null) && (tellsErrors || !InError(f))).ToList();
-        IndexFact? standIn = null;
         var isExplained = held.Value.IsBlank
             || IndexFactOrder.ByWhatTheRecordShows(seen.Where(f => !InError(f) && IndexFactOrder.IsOpenIfRight(f, sealedReports)), days).LastOrDefault() is { } shows && IsHeld(shows);
-        if (!isExplained && IndexFactOrder.ByWhatTheRecordShows(hidden.Where(f => f.UndoneAtUtc is null && IsHeld(f)), days).LastOrDefault() is { } gaveIt)
-            standIn = gaveIt;
+        var gaveIt = isExplained ? null : IndexFactOrder.ByWhatTheRecordShows(hidden.Where(f => f.UndoneAtUtc is null && IsHeld(f)), days).LastOrDefault();
+        // What a removed row said last is on no page: it stays as hidden as the fact that gave it.
+        var isHiddenToo = held.IsRemoved && gaveIt is not null;
+        var standIn = isHiddenToo ? null : gaveIt;
 
         if (told.Count == 0 && standIn is null)
-            return held.Value.IsBlank ? [] : [First(held)];
+            return held.Value.IsBlank || isHiddenToo ? [] : [First(held)];
 
         // What is not told of the seen ones moved no day either: a merge that was undone, where only what the record showed has it.
         var dates = DatesOf(held, told, [.. hidden, .. seen.Except(told)], standIn);
@@ -76,7 +81,7 @@ internal sealed class IndexHistoryEntries(
         if (onlyFirst && standIn is null)
             return [First(held)];
         // The previous version of the software saved it, while it was back, and kept no fact of it.
-        if (!isExplained && standIn is null)
+        if (!isExplained && !isHiddenToo && standIn is null)
             entries.Add(First(held) with
             {
                 Kind = said < 0 || entries[said].IsBlank ? IndexFactKinds.Filled : IndexFactKinds.Changed, KindSaidBy = IndexFactSaidBy.Nobody, Date = IndexFactDate.NotKnown,
@@ -138,31 +143,40 @@ internal sealed class IndexHistoryEntries(
     private bool IsTold(IndexFact fact) => fact.MergeId is { } merge && mergesTold.Contains(merge);
 
     /// <summary>The value with the name an employer or a contact goes by now: moving that link with a merge was no change of it, and wrote no fact.</summary>
-    private string? ValueOf(IndexFactField field, IndexFact fact) =>
-        fact is { Value: { } value, RefersToNameId: { } name } && field.IsOfItem && namesNow.TryGetValue(name, out var now)
-            ? value.Replace(name.ToString("D"), now.ToString("D"), StringComparison.Ordinal) : fact.Value;
+    private string? ValueOf(IndexFactField field, IndexFact fact)
+    {
+        if (fact is not { Value: { } value, RefersToNameId: { } name } || !field.IsOfItem)
+            return fact.Value;
+        var meant = namesMeant?.GetValueOrDefault(fact.Id, name) ?? name;
+        return value.Replace(name.ToString("D"), namesNow.GetValueOrDefault(meant, meant).ToString("D"), StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// The date of each fact that is told. The save dates an edit no earlier than the newest day its field has already, as two agencies' days can differ: where that day is that of
     /// a fact that is not told, the edit goes back to its own, and so does the next one that it had moved in turn. What is told as an edit, because the report or the other
-    /// record that gave it is closed to the reader, is of the day it was recorded: its date is from there.
+    /// record that gave it is closed to the reader, is of the day it was recorded: its date is from there. So is what an undoing that is not told of left beside what it took off:
+    /// a day before the one it was recorded on would say that something stood between.
     /// </summary>
     private Dictionary<Guid, IndexFactDate> DatesOf(IndexHeld held, IReadOnlyList<IndexFact> told, IReadOnlyList<IndexFact> notTold, IndexFact? standIn)
     {
         var dates = new Dictionary<Guid, IndexFactDate>();
         DateOnly? newest = null;
+        IndexFact? before = null;
         foreach (var fact in told.Concat(standIn is null ? [] : [standIn]).OrderBy(f => f.RecordedAtUtc).ThenByDescending(f => f.Kind == IndexFactKinds.First))
         {
             var date = IndexFactDate.Of(fact);
             var isOfTheDay = fact.Kind is IndexFactKinds.Changed or IndexFactKinds.Filled or IndexFactKinds.Emptied or IndexFactKinds.SeenAgain
                 && fact.ShownFromUtc is not null && date is { Basis: IndexFactDateBases.Recorded, EarliestOn: not null };
-            var isToldAsAnEdit = ReferenceEquals(fact, standIn) || fact.Kind == IndexFactKinds.Merged && !IsTold(fact);
+            var isToldAsAnEdit = ReferenceEquals(fact, standIn) || !IsTold(fact)
+                && (fact.Kind == IndexFactKinds.Merged || fact.Kind == IndexFactKinds.Unmerged && before is not null && (fact.Value, fact.Text) != (before.Value, before.Text));
             if (isToldAsAnEdit || isOfTheDay && notTold.Any(h => h.RecordedAtUtc <= fact.RecordedAtUtc && h.LatestOn == date.LatestOn))
             {
                 var day = days.Of(fact.JurisdictionId, fact.RecordedByAgencyId ?? held.Made.AgencyId, fact.RecordedAtUtc);
                 date = IndexFactDate.RecordedOn(newest > day ? newest.Value : day);
             }
             dates[fact.Id] = date;
+            if (fact.ShownFromUtc is not null)
+                before = fact;
             if (!(newest >= date.LatestOn))
                 newest = date.LatestOn ?? newest;
         }

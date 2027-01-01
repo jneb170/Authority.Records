@@ -71,6 +71,9 @@ internal sealed class NameHistoryReader
     /// <summary>The record each employer and each contact was merged into, where it was.</summary>
     private Dictionary<Guid, Guid> _namesNow = [];
 
+    /// <summary>By the fact: the employer or the contact it means, where it names another record that this one was merged into then (<see cref="ReadNamesMeantAsync"/>).</summary>
+    private readonly Dictionary<Guid, Guid> _namesMeant = [];
+
     private DateTime _beganAtUtc;
 
     private NameHistoryReader(IApplicationDbContext db, ICurrentUserContext user, bool tellsErrors, CancellationToken cancellationToken) =>
@@ -108,7 +111,7 @@ internal sealed class NameHistoryReader
         var sealedReports = await IndexFactOrder.SealedReportsAsync(
             _db, _facts.Select(f => f.SourceOwnerId).Concat(_facts.Select(f => f.AlsoSourceOwnerId)).Concat(_rows.Select(r => r.SourceOwnerId)), _cancellationToken);
         var entries = new IndexHistoryEntries(
-            days, sealedReports, _merges.Where(IsTold).Select(m => m.Id).ToHashSet(), _namesNow, _tellsErrors);
+            days, sealedReports, _merges.Where(IsTold).Select(m => m.Id).ToHashSet(), _namesNow, _tellsErrors, _namesMeant);
         var facts = _facts.ToLookup(f => (f.ItemId ?? f.SubjectId, f.Field));
         var shown = await ShownAsync(access, held);
 
@@ -259,6 +262,8 @@ internal sealed class NameHistoryReader
         if (rows.Count > 0)
             _facts.AddRange(await _db.IndexFacts.AsNoTracking().Where(f => f.ItemId != null && rows.Contains(f.ItemId.Value)).ToListAsync(_cancellationToken));
 
+        await ReadNamesMeantAsync();
+
         var closedReports = await AgencyScopeExtensions.ClosedSourcesAsync(
             access, _facts.Select(f => f.SourceOwnerId).Concat(_facts.Select(f => f.AlsoSourceOwnerId)), _cancellationToken);
         bool IsClosed(Guid? report) => report is { } id && closedReports.Contains(id);
@@ -271,25 +276,28 @@ internal sealed class NameHistoryReader
         // A contact whom the reader may not see is not shown at all: a row with no name would still say that someone holds the part.
         var contacts = _rows.OfType<NameOrganizationContact>().ToDictionary(c => c.Id);
         var people = contacts.Values.Select(c => c.ContactNameId)
-            .Concat(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).Select(f => f.RefersToNameId).OfType<Guid>()).Distinct().ToList();
+            .Concat(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).Select(OtherNameOf).OfType<Guid>()).Distinct().ToList();
         if (people.Count > 0)
         {
             var seen = await OrganizationPeopleRules.NamesNowAsync(_db, _names.Values.First().JurisdictionId, people, _cancellationToken);
             // Of a protected victim the page's own row and no more, as if it had never said anything else: a phone they were reached at before is a detail of theirs (D17).
             var withheld = await ScreenPseudonyms.HiddenAmongAsync(_db, _user, [.. seen.Keys], _cancellationToken);
-            bool IsOfThem(IndexFact fact) => fact.RefersToNameId is { } person && withheld.Contains(person);
+            bool IsOfThem(IndexFact fact) => OtherNameOf(fact) is { } person && withheld.Contains(person);
             _rows.RemoveAll(r => r is NameOrganizationContact c && (!seen.ContainsKey(c.ContactNameId) || c.IsRemoved && withheld.Contains(c.ContactNameId)));
             var ofThemAlone = _facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).GroupBy(f => f.ItemId).Where(g => g.All(IsOfThem)).Select(g => g.Key).ToHashSet();
             _facts.RemoveAll(f => f.ItemId is { } row && withheld.Contains(contacts.GetValueOrDefault(row)?.ContactNameId ?? Guid.Empty) && ofThemAlone.Contains(row));
-            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row) && f.RefersToNameId is { } person && (!seen.ContainsKey(person) || IsOfThem(f)))
+            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row) && OtherNameOf(f) is { } person && (!seen.ContainsKey(person) || IsOfThem(f)))
                 .Select(f => f.Id));
         }
 
+        var removed = _rows.Where(r => r.IsRemoved).Select(r => r.Id).ToHashSet();
         var (closed, undoneAt) = (_closedMerges.Select(m => m.Id).ToHashSet(), _closedMerges.Select(m => m.UndoneAtUtc).ToHashSet());
         _hidden.UnionWith(_facts.Where(f => IsClosed(f.SourceOwnerId) || IsClosed(f.AlsoSourceOwnerId)
                 || f.ClosedByOrderLineId is { } line && !ownLines.Contains(line)
                 // Typed on a row while it was on a record that is not told of, before an undoing gave the row back. Not what the row said before that.
                 || f.ItemId is not null && f.Kind != IndexFactKinds.First && !_told.Contains(f.SubjectId)
+                // What such a merge gave a contact stays on a row that was removed before the undoing, which no page shows.
+                || f.Kind != IndexFactKinds.Unmerged && f.MergeId is { } by && closed.Contains(by) && f.ItemId is { } row && removed.Contains(row)
                 // An edit beside a part that the merge gave can name another merge: the moment says which undoing marked it.
                 || f.UndoneAtUtc is not null && (f.MergeId is { } merge && closed.Contains(merge) || undoneAt.Contains(f.UndoneAtUtc)
                     // Whose it was first, where it came through another record or beside a part of another one's.
@@ -297,9 +305,44 @@ internal sealed class NameHistoryReader
             .Select(f => f.Id));
     }
 
+    /// <summary>
+    /// A merge points every employer and contact row at the record that stays, and its undoing points them back: the same one all along, so neither wrote a fact (D13). What was
+    /// typed on such a row between the two names the record it was never about.
+    /// </summary>
+    private async Task ReadNamesMeantAsync()
+    {
+        var now = _rows.ToDictionary(r => r.Id, OtherNameOf);
+        // One that still names the record which stayed was not pointed back.
+        var others = _facts.Where(f => f.ItemId is { } row && f.RefersToNameId is not null && f.RefersToNameId != now.GetValueOrDefault(row)).ToList();
+        var (rows, survivors) = (others.Select(f => f.ItemId!.Value).Distinct().ToList(), others.Select(f => f.RefersToNameId!.Value).ToHashSet());
+        string[] kinds = [NameMergeEntryKinds.EmployerReference, NameMergeEntryKinds.OrganizationContactReference];
+        var back = new List<(Guid Row, IndexMergeSpan Span)>();
+        var asked = survivors.ToList();
+        for (var hop = 0; hop < MaxMerges && asked.Count > 0; hop++)
+        {
+            var found = await _db.NameMerges.AsNoTracking().Where(m => asked.Contains(m.SurvivorNameId) && m.UnmergedAtUtc != null)
+                .SelectMany(m => m.Entries.Where(e => e.ItemId != null && rows.Contains(e.ItemId.Value) && kinds.Contains(e.Kind)),
+                    (m, e) => new { Row = e.ItemId!.Value, m.MergedAtUtc, m.UnmergedAtUtc, m.RetiredNameId, m.SurvivorNameId }).ToListAsync(_cancellationToken);
+            back.AddRange(found.Select(x => (x.Row, new IndexMergeSpan(x.MergedAtUtc, x.UnmergedAtUtc, x.RetiredNameId, x.SurvivorNameId))));
+            asked = [.. found.Select(x => x.RetiredNameId).Where(survivors.Add)];
+        }
+        foreach (var fact in others)
+        {
+            var (row, meant) = (fact.ItemId!.Value, fact.RefersToNameId!.Value);
+            // What the row said first was written down with the first change of it, whatever moment it is of.
+            var writtenAtUtc = fact.Kind != IndexFactKinds.First ? fact.RecordedAtUtc
+                : _facts.Where(f => f.ItemId == row && f.Kind != IndexFactKinds.First).Select(f => f.RecordedAtUtc).DefaultIfEmpty(fact.RecordedAtUtc).Min();
+            var through = new HashSet<Guid> { meant };
+            while (back.Find(b => b.Row == row && b.Span.To == meant && b.Span.Holds(writtenAtUtc)) is { Span: { } span } && through.Add(span.From))
+                meant = span.From;
+            if (meant != fact.RefersToNameId)
+                _namesMeant[fact.Id] = meant;
+        }
+    }
+
     private async Task ReadNamesNowAsync()
     {
-        var asked = _rows.Select(OtherNameOf).Concat(_facts.Where(f => f.ItemId is not null).Select(f => f.RefersToNameId)).OfType<Guid>().Distinct().ToDictionary(id => id, id => id);
+        var asked = _rows.Select(OtherNameOf).Concat(_facts.Where(f => f.ItemId is not null).Select(OtherNameOf)).OfType<Guid>().Distinct().ToDictionary(id => id, id => id);
         for (var hop = 0; hop < MaxMerges; hop++)
         {
             var ids = asked.Values.Distinct().ToList();
@@ -320,6 +363,9 @@ internal sealed class NameHistoryReader
         NameOrganizationContact contact => contact.ContactNameId,
         _ => null,
     };
+
+    /// <summary>The employer or the contact that a fact of such a row means.</summary>
+    private Guid? OtherNameOf(IndexFact fact) => _namesMeant.TryGetValue(fact.Id, out var meant) ? meant : fact.RefersToNameId;
 
     // ---- What it comes to ----
 
@@ -343,7 +389,8 @@ internal sealed class NameHistoryReader
                 ? _namesNow.GetValueOrDefault(id, id) : value;
             return new IndexHeld(
                 x.RecordId, x.Row?.Id, x.Field, x.Field.ValueOf(Read) with { Label = x.Field.LabelOf(Read, words) },
-                x.Row is null ? IndexFactMaking.Of((Name)x.Of, _beganAtUtc) : IndexFactMaking.Of(x.Row, _names.GetValueOrDefault(x.RecordId), _beganAtUtc), x.Row?.Source);
+                x.Row is null ? IndexFactMaking.Of((Name)x.Of, _beganAtUtc) : IndexFactMaking.Of(x.Row, _names.GetValueOrDefault(x.RecordId), _beganAtUtc), x.Row?.Source,
+                x.Row?.IsRemoved == true);
         })];
     }
 

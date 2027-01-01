@@ -8,6 +8,7 @@ using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
@@ -483,6 +484,176 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         var entries = Field(await ReadAsync(name), "email").Entries;
         Assert.Equal(["marcus@example.com", "front@example.com"], entries.Select(e => e.Value));
     }
+
+    /// <summary>The page shows a row that somebody removed no longer, so what it said last is not what everybody sees.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_row_said_when_it_was_removed_on_a_record_the_reader_is_not_told_of_is_not_shown(bool isProtected)
+    {
+        var name = await PersonAsync();
+        var email = await OldEmailAsync(name, "marcus@example.com");
+        var other = await CreateNameAsync("Karter", "Lena", new DateTime(1990, 2, 2));
+        var merge = await MergeAsync(other, name);
+        await BackdateAsync(merge, days: 3);
+        await Send(new SaveNameEmailCommand(other, email, "lena@shelter.example.com"));
+        await Send(new RemoveNameProfileItemCommand(other, NameProfileItemKinds.Email, email));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        if (isProtected)
+            await ProtectAsync(other);
+        else
+            await MarkJuvenileAsync(MasterIndexTypes.Name, other);
+
+        AsReader(Without());
+        Assert.Contains("lena@shelter.example.com", await TextAsync(name), StringComparison.Ordinal);
+
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        Assert.DoesNotContain("lena@shelter.example.com", await TextAsync(name), StringComparison.Ordinal);
+        var left = Field(await ReadAsync(name), "email");
+        Assert.Equal(["marcus@example.com"], left.Entries.Select(e => e.Value));
+        Assert.NotNull(left.RemovedOn);
+    }
+
+    /// <summary>
+    /// A merge of two businesses' or two persons' records points everybody's rows at the one that stays, and its undoing points them back: the same employer, the same contact (D13).
+    /// What was typed on such a row meanwhile names the other record.
+    /// </summary>
+    [Fact]
+    public async Task A_row_changed_while_the_one_it_names_was_merged_by_mistake_names_the_same_one_all_along()
+    {
+        var shop = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var (victim, other) = (await PersonAsync(), await PersonAsync("Karter", null));
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, victim, OrganizationContactRoles.KeyHolder, null, null, Own, null, null));
+        var (mine, theirs) = (await CreateNameAsync("Harbor Cafe", null, nameType: NameTypes.Business), await CreateNameAsync("Harbor Cafe and Bar", null, nameType: NameTypes.Business));
+        var clerk = await PersonAsync("Young", null);
+        var job = await Send(new SaveNameEmployerCommand(clerk, null, "Harbor Cafe", mine, "Cook", null, null));
+
+        var merges = new[] { await MergeAsync(other, victim), await MergeAsync(theirs, mine) };
+        await Send(new SaveNameOrganizationContactCommand(shop, row, other, OrganizationContactRoles.EmergencyContact, null, null, Own, null, null));
+        await Send(new SaveNameEmployerCommand(clerk, job, "Harbor Cafe", theirs, "Manager", null, null));
+        foreach (var merge in merges)
+            await Send(new UnmergeNameCommand(merge, "Not the same after all"));
+
+        var history = Field(await ReadAsync(clerk), "employer");
+        Assert.Equal([IndexFactKinds.First, IndexFactKinds.Changed], history.Entries.Select(e => e.Kind));
+        Assert.All(history.Entries, e => Assert.Contains(mine.ToString(), e.Value, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(theirs.ToString(), await TextAsync(clerk), StringComparison.OrdinalIgnoreCase);
+        history = Field(await ReadAsync(shop), "contact");
+        Assert.Equal([IndexFactKinds.First, IndexFactKinds.Changed], history.Entries.Select(e => e.Kind));
+        Assert.All(history.Entries, e => Assert.Contains(victim.ToString(), e.Value, StringComparison.OrdinalIgnoreCase));
+
+        // Who is not told who the contact is learns of no other person that they were once taken for.
+        await ProtectAsync(victim);
+        AsReader(NoPseudonym);
+        Assert.DoesNotContain(other.ToString(), await TextAsync(shop), StringComparison.OrdinalIgnoreCase);
+        Assert.Single(Field(await ReadAsync(shop), "contact").Entries);
+    }
+
+    /// <summary>The start that a contact row took from the other business's goes with the merge, also out of what was typed beside it meanwhile.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_typed_beside_the_dates_that_a_merge_gave_a_contact_does_not_keep_them(bool isClosed)
+    {
+        var (shop, twin) = (await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business), await CreateNameAsync("ACME Supply Co", null, nameType: NameTypes.Business));
+        var keeper = await PersonAsync();
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, keeper, OrganizationContactRoles.KeyHolder, new DateTime(2024, 1, 5), null, null, null, null));
+        await Send(new SaveNameOrganizationContactCommand(twin, null, keeper, OrganizationContactRoles.KeyHolder, new DateTime(2019, 6, 1), null, null, null, null));
+        var merge = await MergeAsync(shop, twin);
+        await Send(new SaveNameOrganizationContactCommand(shop, row, keeper, OrganizationContactRoles.KeyHolder, new DateTime(2019, 6, 1), null, Own, null, null));
+        await Send(new UnmergeNameCommand(merge, "Two businesses after all"));
+        if (isClosed)
+        {
+            await MarkJuvenileAsync(MasterIndexTypes.Name, twin);
+            AsReader(NoJuvenile);
+            Assert.DoesNotContain("2019-06-01", await TextAsync(shop), StringComparison.Ordinal);
+        }
+
+        var contact = Field(await ReadAsync(shop), "contact");
+        Assert.All(contact.Entries, e => Assert.Contains("2024-01-05", e.Value, StringComparison.Ordinal));
+        Assert.Contains(Own, contact.Entries[^1].Value, StringComparison.Ordinal);
+    }
+
+    /// <summary>Removed before the merge was undone, a contact row keeps the other business's start, which no page shows.</summary>
+    [Fact]
+    public async Task A_contact_removed_while_two_businesses_were_merged_does_not_tell_the_start_it_had_from_the_one_the_reader_may_not_see()
+    {
+        var (shop, twin) = (await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business), await CreateNameAsync("ACME Supply Co", null, nameType: NameTypes.Business));
+        var keeper = await PersonAsync();
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, keeper, OrganizationContactRoles.KeyHolder, new DateTime(2024, 1, 5), null, null, null, null));
+        await Send(new SaveNameOrganizationContactCommand(twin, null, keeper, OrganizationContactRoles.KeyHolder, new DateTime(2019, 6, 1), null, null, null, null));
+        var merge = await MergeAsync(shop, twin);
+        await Send(new RemoveNameProfileItemCommand(shop, NameProfileItemKinds.OrganizationContact, row));
+        await Send(new UnmergeNameCommand(merge, "Two businesses after all"));
+        await MarkJuvenileAsync(MasterIndexTypes.Name, twin);
+
+        AsReader(NoJuvenile);
+        Assert.DoesNotContain("2019-06-01", await TextAsync(shop), StringComparison.Ordinal);
+        Assert.Contains("2024-01-05", Assert.Single(Field(await ReadAsync(shop), "contact").Entries).Value, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A merge by mistake gave a middle name, and somebody corrected the last name meanwhile. Undoing it takes the middle name off. The correction was made the day it was made.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_corrected_beside_a_merged_part_counts_from_the_day_it_was_corrected(bool isClosed)
+    {
+        var name = await PersonAsync();
+        var other = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Quincy"));
+        var merge = await MergeAsync(name, other, NameMergeFields.MiddleName);
+        await BackdateAsync(merge, days: 10);
+        await SetAsync(name, nameof(Name.LastOrBusinessName), "Cartier");
+        await using (var db = CreateDb())
+        {
+            var (fact, then) = (await db.IndexFacts.Where(f => f.SubjectId == name && f.Field == "name").OrderByDescending(f => f.RecordedAtUtc).FirstAsync(), DateTime.UtcNow.AddDays(-5));
+            await db.IndexFacts.Where(f => f.Id == fact.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.RecordedAtUtc, then).SetProperty(f => f.ShownFromUtc, then)
+                .SetProperty(f => f.EarliestOn, DateOnly.FromDateTime(then)).SetProperty(f => f.LatestOn, DateOnly.FromDateTime(then)));
+        }
+
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var field = Field(await ReadAsync(name), "name");
+        Assert.Equal(["Carter", "Cartier"], field.Entries.Select(e => LastNameOf(e.Value)));
+        Assert.DoesNotContain("Quincy", string.Concat(field.Entries.Select(e => e.Value)), StringComparison.Ordinal);
+        Assert.Equal("Carter", LastNameOf(field.AsOf(today.AddDays(-8)).LastKnown?.Value));
+        Assert.Equal("Cartier", LastNameOf(field.AsOf(today.AddDays(-3)).LastKnown?.Value));
+        if (!isClosed)
+            return;
+
+        // Who may not be told of the merge is told of an edit, and an edit is of the day it was recorded.
+        await MarkJuvenileAsync(MasterIndexTypes.Name, other);
+        AsReader(NoJuvenile);
+        var last = Field(await ReadAsync(name), "name").Entries[^1];
+        Assert.Equal(("Cartier", IndexFactKinds.Changed), (LastNameOf(last.Value), last.Kind));
+        Assert.InRange(last.RecordedAtUtc!.Value.Date - last.Date.LatestOn!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero, TimeSpan.FromDays(1));
+    }
+
+    /// <summary>Typed back while two records were merged by mistake: what the record shows is the newest again, and not the value that it replaced.</summary>
+    [Fact]
+    public async Task What_an_undoing_shows_again_is_the_newest_value_also_where_an_older_one_was_typed_back()
+    {
+        var name = await PersonAsync();
+        var other = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == other).ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Quincy"));
+        await SetAsync(name, nameof(Name.LastOrBusinessName), "Cartier");
+        var merge = await MergeAsync(name, other, NameMergeFields.MiddleName);
+        await SetAsync(name, nameof(Name.LastOrBusinessName), "Carter");
+
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+
+        var field = Field(await ReadAsync(name), "name");
+        Assert.Equal(["Carter", "Cartier", "Carter"], field.Entries.Select(e => LastNameOf(e.Value)));
+        Assert.Equal("Carter", LastNameOf(field.AsOf(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1)).LastKnown?.Value));
+    }
+
+    private static string? LastNameOf(string? value) =>
+        IndexFactCatalog.Find(MasterIndexTypes.Name, "name")!.PartsOf(value, null).GetValueOrDefault(nameof(Name.LastOrBusinessName));
 
     /// <summary>Two merges, each of them a mistake: what the first brought went on with the second. The reader may be told of the second and not of the first.</summary>
     [Theory]

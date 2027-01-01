@@ -61,6 +61,15 @@ internal static class IndexFactCapture
         var own = changes.Where(c => c.Subject.ItemId is null).Select(c => c.Subject).ToList();
         var origins = own.Count == 0 ? null : await NameValueOrigins.ReadAsync(
             db, own.Select(s => s.JurisdictionId).Distinct().ToList(), own.Select(s => s.Id).Distinct().ToList(), merges, cancellationToken);
+        var contacts = changes.Where(c => c.Entry.Entity is NameOrganizationContact && !IsByMerge(c)).Select(c => c.Subject).ToList();
+        var ofContacts = contacts.Count == 0 ? [] : await NameMergeFacts.GivenToContactsAsync(db, contacts, cancellationToken);
+        NameValueOrigin? Said(Change change, IndexFactValue value, bool before, Guid? madeBy = null)
+        {
+            var parts = change.Field.PartsOf(value);
+            return change.Subject.ItemId is not { } row ? origins!.Of(change.Subject.Id, parts, before, madeBy)
+                // The start or the end that a merge gave a contact it kept once, with something else typed beside it.
+                : ofContacts.Where(g => g.Row == row && g.Gave.Any(p => parts.GetValueOrDefault(p.Key) == p.Value)).Select(g => new NameValueOrigin(g.MergeId, null, null)).FirstOrDefault();
+        }
         foreach (var change in changes)
         {
             var (entry, field, owner, subject) = (change.Entry, change.Field, change.Owner, change.Subject);
@@ -68,7 +77,7 @@ internal static class IndexFactCapture
             IndexFact? first = null;
             if (NeedsFirst(change))
             {
-                first = First(change, beganAtUtc, days, field.LabelOf(name => entry.Property(name).OriginalValue, words), origins);
+                first = First(change, beganAtUtc, days, field.LabelOf(name => entry.Property(name).OriginalValue, words), Said(change, change.Before, before: true));
                 // What the record said until the merge was undone was the merge's: only such a value goes back.
                 if (change.Origin.Undoes)
                     first.MarkUndone(merges.First(m => m.Id == change.Origin.MergeId).UnmergedAtUtc ?? now);
@@ -78,13 +87,13 @@ internal static class IndexFactCapture
             // Agencies in two zones share the record: a change dated before what it replaces would leave the history saying that the old value is the current one.
             var today = days.Of(subject.JurisdictionId, agencyId ?? owner?.AgencyId, now);
             var day = newest > today ? newest.Value : today;
-            var said = subject.ItemId is null ? origins!.Of(subject.Id, field.PartsOf(change.After), before: false, change.Origin.MergeId) : null;
+            var said = Said(change, change.After, before: false, change.Origin.MergeId);
             var after = change.After with
             {
                 Label = field.LabelOf(name => entry.Property(name).CurrentValue, words),
                 RefersToNameId = change.After.RefersToNameId ?? said?.FirstOnNameId,
             };
-            var told = IsByMerge(change) ? taken.Of(change.Key, field, change.Before, change.After, first, change.Origin.Undoes, MadeOn, days, today) : null;
+            var told = IsByMerge(change) ? taken.Of(change.Key, field, change.Before, change.After, first, change.Origin.Undoes ? change.Origin.MergeId : null, MadeOn, days, today) : null;
             List<SourceReport> sources = [.. new[] { change.Source }.OfType<SourceReport>().Concat(told?.Sources ?? []).Distinct()];
             var kind = KindOf(change);
             written.Add(new IndexFact(
@@ -130,10 +139,16 @@ internal static class IndexFactCapture
         foreach (var fact in facts.Where(f => NameMergeFacts.Holds(f, merge, given) && !IsStillSaid(f)))
             fact.MarkUndone(merge.UnmergedAtUtc!.Value);
 
-        // A contact that the merge kept once keeps its dates where somebody has changed the row since.
-        bool IsStillSaid(IndexFact fact) => fact.ItemId is { } row
-            && db.ChangeTracker.Entries<NameProfileItem>().FirstOrDefault(e => e.Entity.Id == row) is { } entry
-            && IndexFactCatalog.Find(fact.SubjectType, fact.Field) is { } field && field.ValueOf(p => entry.Property(p).CurrentValue).Value == fact.Value;
+        // A contact that the merge kept once keeps its dates where somebody has changed them, or looked the row over, since.
+        bool IsStillSaid(IndexFact fact)
+        {
+            if (fact.ItemId is not { } row || db.ChangeTracker.Entries<NameProfileItem>().FirstOrDefault(e => e.Entity.Id == row) is not { } entry
+                || IndexFactCatalog.Find(fact.SubjectType, fact.Field) is not { } field)
+                return false;
+            var said = field.ValueOf(p => entry.Property(p).CurrentValue);
+            var gave = merge.EntriesOf(NameMergeEntryKinds.KeptContact).Where(e => e.ItemId == row).SelectMany(e => NameMergeFacts.GivenToContact(e.PreviousValue, e.MergedValue)).ToList();
+            return gave.Count == 0 ? said.Value == fact.Value : gave.TrueForAll(p => field.PartsOf(said).GetValueOrDefault(p.Key) == p.Value);
+        }
     }
 
     /// <summary>What this save changes of the fields of the catalog.</summary>
@@ -201,10 +216,9 @@ internal static class IndexFactCapture
     /// What the record said before its first fact of the field (D5): since the record was made, by whoever made it. Where the record is older than the
     /// store it may have said something else before that, which nobody kept: then since the store began at the latest, and nobody is named for it.
     /// </summary>
-    private static IndexFact First(Change change, DateTime beganAtUtc, IndexFactDays days, string? label, NameValueOrigins? origins)
+    private static IndexFact First(Change change, DateTime beganAtUtc, IndexFactDays days, string? label, NameValueOrigin? said)
     {
         var made = Made(change.Entry.Entity, change.Owner, beganAtUtc);
-        var said = change.Subject.ItemId is null ? origins!.Of(change.Subject.Id, change.Field.PartsOf(change.Before), before: true) : null;
         return new IndexFact(
             change.Subject, change.Field.Key, change.Before with { Label = label, RefersToNameId = change.Before.RefersToNameId ?? said?.FirstOnNameId },
             made.DateIn(days), IndexFactKinds.First, IndexFactSaidBy.Default,
