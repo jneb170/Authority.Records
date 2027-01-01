@@ -52,13 +52,13 @@ public sealed class CourtOrderSharedNameTests : CourtOrderRestoreHarness
         ];
     }
 
-    private async Task<Guid> ViewedAsync(Guid nameId, Guid user, Guid agency)
+    private async Task<Guid> ViewedAsync(Guid nameId, Guid user, Guid agency, DateTime? atUtc = null)
     {
         await using var db = CreateDb();
         var row = AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Of(AuditKind.View), ActionType = "View", EventType = "GetNameByIdQuery", RequestName = "GetNameByIdQuery",
-            Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = agency, UserId = user,
+            Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = atUtc ?? DateTime.UtcNow, JurisdictionId = JurisdictionId, AgencyId = agency, UserId = user,
             Source = AuditSources.Web, CorrelationId = Guid.NewGuid(), Subjects = [AuditSubject.ById(AuditSubjects.Name, nameId)], Message = "Viewed a name.", Payload = "{}",
         }, "Officer Tester");
         db.AuditLogReadModels.Add(row);
@@ -247,6 +247,26 @@ public sealed class CourtOrderSharedNameTests : CourtOrderRestoreHarness
             var row = Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
             return System.Text.Json.Nodes.JsonNode.Parse(row.Payload)!["rows"]!.GetValue<int>();
         }
+    }
+
+    /// <summary>The audit tables restored by themselves: the check empties every agency's entries, and counts for the order those of its own agency.</summary>
+    [Fact]
+    public async Task A_restored_audit_trail_loses_another_agencys_entries_too_and_the_check_does_not_count_them()
+    {
+        var name = await PersonAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        await CarryOutAsync(orderId);
+        var before = DateTime.UtcNow.AddDays(-3);
+        var back = new[] { await ViewedAsync(name, UserA, AgencyA, before), await ViewedAsync(name, UserB, AgencyB, before) };
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        var told = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal(IntegrityActions.RestoredEntriesEmptied, told.ActionType);
+        Assert.Equal(1, System.Text.Json.Nodes.JsonNode.Parse(told.Payload)!["entries"]!.GetValue<int>());
+        await using var db = CreateDb();
+        Assert.All(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => back.Contains(a.Id)).ToListAsync(),
+            a => Assert.Equal((Guid.Empty, AuditTombstone.Message), (a.AggregateId, a.Message)));
     }
 
     /// <summary>
