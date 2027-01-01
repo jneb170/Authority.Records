@@ -397,14 +397,14 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var name in CourtOrderStoreRules.ListsOfPeople)
             SetApart(name, await _tables.SelectAsync(_tables[name], _tables[name].KeyColumns[0], _taken.Ids(name), [_tables[name].Column("AgencyId")], cancellationToken), a => a);
 
-        // The mention has no agency of its own: the line of the ledger that it is beside has.
+        // The mention has no agency of its own: the line of the ledger that it is beside has. One without its line is nobody else's, and does not stop the order.
         const string people = "InterfaceLedgerPeople";
         var beside = await _tables.SelectAsync(_tables[people], _tables[people].KeyColumns[0], _taken.Ids(people), [_tables[people].Column("EntryId")], cancellationToken);
         var entries = _tables["InterfaceLedgerEntries"];
         var agencyOf = (await _tables.SelectAsync(
                 entries, entries.KeyColumns[0], beside.Select(row => CourtOrderTables.ToGuid(row[^1])).ToHashSet(), [entries.Column("AgencyId")], cancellationToken))
             .ToDictionary(row => CourtOrderTables.ToGuid(row[0]), row => CourtOrderTables.ToGuid(row[^1]));
-        SetApart(people, beside, entry => agencyOf[entry]);
+        SetApart(people, beside, entry => agencyOf.GetValueOrDefault(entry, order.AgencyId));
 
         void SetApart(string name, List<object?[]> rows, Func<Guid, Guid> agency)
         {
