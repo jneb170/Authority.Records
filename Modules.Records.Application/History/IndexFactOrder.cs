@@ -45,19 +45,30 @@ public static class IndexFactOrder
     public static bool IsOpen(IndexFact fact, IReadOnlySet<Guid> sealedReports)
     {
         ArgumentNullException.ThrowIfNull(fact);
+        return fact.InErrorAtUtc is null && IsOpenIfRight(fact, sealedReports);
+    }
+
+    /// <summary>The same but for whether it is in error: a mark holds only while the correction that set it is there and may be read (D8).</summary>
+    public static bool IsOpenIfRight(IndexFact fact, IReadOnlySet<Guid> sealedReports)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
         ArgumentNullException.ThrowIfNull(sealedReports);
-        return fact is { InErrorAtUtc: null, UndoneAtUtc: null, ClosedByOrderLineId: null, EndEarliestOn: null, EndLatestOn: null, BesideOnly: false }
+        return fact is { UndoneAtUtc: null, ClosedByOrderLineId: null, EndEarliestOn: null, EndLatestOn: null, BesideOnly: false }
             && !IsFrom(fact.SourceOwnerId) && !IsFrom(fact.AlsoSourceOwnerId);
 
         bool IsFrom(Guid? report) => report is { } id && sealedReports.Contains(id);
     }
 
     /// <summary>Of the reports that gave these facts, the sealed ones, whoever asks: a record shows nobody what a sealed report gave it.</summary>
+    public static Task<IReadOnlySet<Guid>> SealedReportsAsync(IApplicationDbContext db, IEnumerable<IndexFact> facts, CancellationToken cancellationToken) =>
+        SealedReportsAsync(db, facts.SelectMany(f => new[] { f.SourceOwnerId, f.AlsoSourceOwnerId }), cancellationToken);
+
+    /// <summary>Which of <paramref name="reportIds"/> are sealed.</summary>
     public static async Task<IReadOnlySet<Guid>> SealedReportsAsync(
-        IApplicationDbContext db, IEnumerable<IndexFact> facts, CancellationToken cancellationToken)
+        IApplicationDbContext db, IEnumerable<Guid?> reportIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var reports = facts.SelectMany(f => new[] { f.SourceOwnerId, f.AlsoSourceOwnerId }).OfType<Guid>().Distinct().ToList();
+        var reports = reportIds.OfType<Guid>().Distinct().ToList();
         return reports.Count == 0
             ? new HashSet<Guid>()
             : await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency]).AsNoTracking()

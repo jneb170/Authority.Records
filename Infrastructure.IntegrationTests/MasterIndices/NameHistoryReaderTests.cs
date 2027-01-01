@@ -1,0 +1,443 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.History;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
+using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Names.Organizations.Contacts;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// The history of a name as one reader may see it (roadmap 1.29, D15), from records that real commands changed, sealed and merged. Where something is hidden, what they are
+/// told is compared as text with what they were told before it was ever recorded. What the facts of a field come to has its own tests (<c>IndexHistoryTests</c>).
+/// </summary>
+public sealed class NameHistoryReaderTests : MasterIndexHarness
+{
+    private static readonly DateTime Dob = new(1988, 4, 12);
+    private static readonly DateOnly Made = new(2021, 3, 4);
+    private const string Own = "512-555-0100", Theirs = "512-555-0199", OwnSsn = "234-56-7891", TheirSsn = "345-67-8912";
+
+    private static readonly IReadOnlySet<string>
+        AllButTheCustodians = Without(Permissions.RestrictedSealed), NoJuvenile = Without(Permissions.RestrictedJuvenile),
+        NoPseudonym = Without(Permissions.RecordsPseudonym), NoLocations = Without(Permissions.LocationRead);
+
+    private static IReadOnlySet<string> Without(params string[] permissions) => Permissions.Agency.Except(permissions).ToHashSet();
+
+    public NameHistoryReaderTests() => ActWith(Without());
+
+    private async Task<IndexHistory?> ReadAsync(Guid nameId, bool tellsErrors = true)
+    {
+        using var scope = Provider.CreateScope();
+        return await NameHistoryReader.ReadAsync(
+            scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), scope.ServiceProvider.GetRequiredService<ICurrentUserContext>(), nameId, tellsErrors, CancellationToken.None);
+    }
+
+    /// <summary>Everything a screen could make of it, and both answers for days before, between and after.</summary>
+    private async Task<string> TextAsync(Guid nameId, bool tellsErrors = true)
+    {
+        var history = await ReadAsync(nameId, tellsErrors);
+        Assert.NotNull(history);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        DateOnly[] days = [Made.AddDays(-1), Made, new(2022, 6, 1), today.AddDays(-2), today, today.AddDays(1)];
+        return JsonSerializer.Serialize(new
+        {
+            history.RecordId,
+            Fields = history.Fields.Select(f => new { f.Field.Key, f.ItemId, f.HasHistory, f.RemovedOn, f.Entries, Answers = days.Select(f.AsOf) }),
+            Shown = days.Select(d => history.ShownOn(d)?.Select(r => new { r.RecordId, r.Showed, r.BeganOn, Values = r.Values.Select(v => new { v.Field.Key, v.ItemId, v.Entry }) })),
+        });
+    }
+
+    private static IndexFieldHistory Field(IndexHistory? history, string key) => history!.Fields.Single(f => f.Field.Key == key);
+
+    private async Task SetAsync(Guid nameId, string property, object? value)
+    {
+        await using var db = CreateDb();
+        db.Entry(await db.Names.SingleAsync(n => n.Id == nameId)).Property(property).CurrentValue = value;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> PersonAsync(string last = "Carter", string? phone = Own, string? ssn = null, DateOnly? made = null)
+    {
+        var id = await CreateNameAsync(last, "Marcus", Dob, phone: phone, ssn: ssn);
+        await using var db = CreateDb();
+        await db.Names.Where(n => n.Id == id).ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, (made ?? Made).ToDateTime(new TimeOnly(18, 0), DateTimeKind.Utc)));
+        return id;
+    }
+
+    /// <summary>Changed to another number and back. The fact in the middle, for a test to hide, is the one nobody can tell from the record.</summary>
+    private async Task<Guid> ChangedAndBackAsync(Guid nameId)
+    {
+        await SetAsync(nameId, nameof(Name.PrimaryPhone), Theirs);
+        await SetAsync(nameId, nameof(Name.PrimaryPhone), Own);
+        await using var db = CreateDb();
+        var facts = await db.IndexFacts.Where(f => f.SubjectId == nameId).OrderBy(f => f.RecordedAtUtc).Select(f => new { f.Id, f.Kind }).ToListAsync();
+        Assert.Equal([IndexFactKinds.First, IndexFactKinds.Changed, IndexFactKinds.Changed], facts.Select(f => f.Kind));
+        return facts[1].Id;
+    }
+
+    /// <summary>As an edit that names its report will save it (PR 2b).</summary>
+    private async Task FromAsync(Guid factId, Guid incidentId)
+    {
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.IndexFacts.Where(f => f.Id == factId).ExecuteUpdateAsync(s => s
+            .SetProperty(f => f.SourceOwnerType, InvolvementOwnerTypes.Incident).SetProperty(f => f.SourceOwnerId, incidentId)));
+    }
+
+    private async Task MarkJuvenileAsync(string type, Guid id)
+    {
+        await using var db = CreateDb();
+        if (type == MasterIndexTypes.Name)
+            db.AddRange(
+                RestrictedRecord.NameStillClosed(id, JurisdictionId, AgencyA, RecordRestrictions.Juvenile, DateTime.UtcNow),
+                new JuvenileOnlyNameRecord(id, id, CourtOrders.NameRecord, JurisdictionId, AgencyA, recordDeleted: true, DateTime.UtcNow));
+        else
+            db.Add(new RestrictedRecord(id, JurisdictionId, AgencyA, type, RecordRestrictions.Juvenile, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    private void AsReader(IReadOnlySet<string> permissions) { ActAs(UserB, AgencyA); ActWith(permissions); }
+
+    private void AsClerk() { ActAs(UserA, AgencyA); ActWith(Without()); }
+
+    private async Task<Guid> MergeAsync(Guid survivor, Guid retired, params string[] fields) =>
+        (await Send(new MergeNamesCommand(survivor, retired, fields, "Same person: fingerprints match"))).MergeId;
+
+    // ---- Who may see the name ----
+
+    [Fact]
+    public async Task Whoever_may_not_open_the_name_is_told_nothing()
+    {
+        var name = await PersonAsync();
+        Assert.NotNull(await ReadAsync(name));
+        Assert.Null(await ReadAsync(Guid.NewGuid()));
+
+        AsReader(Without(Permissions.NameRead));
+        Assert.Null(await ReadAsync(name));
+
+        AsReader(NoJuvenile);
+        Assert.NotNull(await ReadAsync(name));
+        await MarkJuvenileAsync(MasterIndexTypes.Name, name);
+        Assert.Null(await ReadAsync(name));
+        AsReader(Without());
+        Assert.NotNull(await ReadAsync(name));
+    }
+
+    [Fact]
+    public async Task Every_field_answers_and_a_changed_one_with_both_values()
+    {
+        var name = await PersonAsync();
+        var email = await Send(new SaveNameEmailCommand(name, null, "marcus@example.com"));
+        await SetAsync(name, nameof(Name.PrimaryPhone), Theirs);
+
+        var history = await ReadAsync(name);
+
+        Assert.Equal(["birth-date", "email", "name", "primary-phone", "type"], history!.Fields.Select(f => f.Field.Key).Order());
+        Assert.Equal(["primary-phone"], history.Fields.Where(f => f.HasHistory).Select(f => f.Field.Key));
+        var phone = Field(history, "primary-phone");
+        Assert.Contains(Own, phone.AsOf(new DateOnly(2022, 6, 1)).LastKnown!.Value, StringComparison.Ordinal);
+        Assert.Contains(Theirs, phone.AsOf(new DateOnly(2022, 6, 1)).Next!.Value, StringComparison.Ordinal);
+        Assert.Equal((email, (Guid?)UserA), (Field(history, "email").ItemId, Field(history, "email").Entries.Single().RecordedByUserId));
+
+        // A row that was removed is history.
+        await Send(new RemoveNameProfileItemCommand(name, NameProfileItemKinds.Email, email));
+        var removed = Field(await ReadAsync(name), "email");
+        Assert.True(removed.HasHistory);
+        Assert.NotNull(removed.RemovedOn);
+    }
+
+    // ---- Hidden reports ----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_sealed_report_gave_leaves_nothing_but_to_a_custodian(bool tellsErrors)
+    {
+        var name = await PersonAsync();
+        AsReader(AllButTheCustodians);
+        var before = await TextAsync(name, tellsErrors);
+        AsClerk();
+        var incident = await CreateIncidentAsync();
+        await FromAsync(await ChangedAndBackAsync(name), incident);
+        await Send(new SaveNameEmailCommand(name, null, "marcus@example.com", InvolvementOwnerTypes.Incident, incident));
+        await SealAsync(InvolvementOwnerTypes.Incident, incident);
+
+        AsReader(AllButTheCustodians);
+        Assert.Equal(before, await TextAsync(name, tellsErrors));
+
+        // Another agency's custodian shares the index, and is none of this agency's records.
+        ActAs(Guid.NewGuid(), AgencyB);
+        ActWith(Without());
+        Assert.Equal(before, await TextAsync(name, tellsErrors));
+
+        AsReader(Without());
+        var history = await ReadAsync(name, tellsErrors);
+        Assert.Equal([false, true, false], Field(history, "primary-phone").Entries.Select(e => e.SealedSince));
+        Assert.Equal((true, (Guid?)incident), (Field(history, "email").Entries.Single().SealedSince, Field(history, "email").Entries.Single().Source?.OwnerId));
+    }
+
+    /// <summary>A juvenile's report closes no value of the record, so the one it shows has to be explained to whoever may not know of the report.</summary>
+    [Fact]
+    public async Task What_the_record_still_shows_from_a_closed_report_is_an_edit_with_no_report()
+    {
+        var name = await PersonAsync();
+        var incident = await CreateIncidentAsync();
+        await SetAsync(name, nameof(Name.PrimaryPhone), Theirs);
+        await using (var db = CreateDb())
+            await FromAsync(await db.IndexFacts.Where(f => f.SubjectId == name && f.Kind == IndexFactKinds.Changed).Select(f => f.Id).SingleAsync(), incident);
+        await MarkJuvenileAsync(InvolvementOwnerTypes.Incident, incident);
+
+        AsReader(NoJuvenile);
+        var entry = Field(await ReadAsync(name), "primary-phone").Entries[^1];
+        Assert.Contains(Theirs, entry.Value, StringComparison.Ordinal);
+        Assert.Equal((IndexFactKinds.Changed, (SourceReport?)null, IndexFactDateBases.Recorded), (entry.Kind, entry.Source, entry.Date.Basis));
+        Assert.DoesNotContain(incident.ToString(), await TextAsync(name), StringComparison.OrdinalIgnoreCase);
+
+        AsReader(Without());
+        Assert.Equal(incident, Field(await ReadAsync(name), "primary-phone").Entries[^1].Source?.OwnerId);
+    }
+
+    /// <summary>A custodian closed it with a sealed record (D16): the order's own agency's custodians alone are shown it.</summary>
+    [Fact]
+    public async Task What_an_order_closed_is_shown_to_that_agencys_custodians_alone()
+    {
+        var name = await PersonAsync();
+        AsReader(AllButTheCustodians);
+        var before = await TextAsync(name);
+        AsClerk();
+        var fact = await ChangedAndBackAsync(name);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, await CreateIncidentAsync());
+        await using (var db = CreateDb())
+        {
+            var line = await db.CourtOrders.SelectMany(o => o.ScopeLines).Select(l => l.Id).SingleAsync();
+            await db.IndexFacts.Where(f => f.Id == fact).ExecuteUpdateAsync(s => s.SetProperty(f => f.ClosedByOrderLineId, line));
+        }
+
+        AsReader(AllButTheCustodians);
+        Assert.Equal(before, await TextAsync(name));
+        ActAs(Guid.NewGuid(), AgencyB);
+        ActWith(Without());
+        Assert.Equal(before, await TextAsync(name));
+        AsReader(Without());
+        Assert.Equal([false, true, false], Field(await ReadAsync(name), "primary-phone").Entries.Select(e => e.SealedSince));
+    }
+
+    // ---- What was wrong ----
+
+    [Fact]
+    public async Task That_a_value_was_wrong_is_told_only_to_who_may_know_it_and_with_it_what_the_record_showed()
+    {
+        var name = await PersonAsync();
+        var wrong = await ChangedAndBackAsync(name);
+        await using (var db = CreateDb())
+        {
+            // As saying so will save it (PR 7).
+            await db.IndexFacts.Where(f => f.Id == wrong).ExecuteUpdateAsync(s => s.SetProperty(f => f.InErrorAtUtc, DateTime.UtcNow));
+            await db.IndexFacts.Where(f => f.SubjectId == name && f.Kind == IndexFactKinds.Changed && f.Id != wrong)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.CorrectsFactId, wrong).SetProperty(f => f.Kind, IndexFactKinds.Corrected));
+        }
+
+        var told = await ReadAsync(name);
+        Assert.Equal([false, true, false], Field(told, "primary-phone").Entries.Select(e => e.InError));
+        Assert.NotNull(told!.ShownOn(Made));
+
+        var untold = await ReadAsync(name, tellsErrors: false);
+        Assert.Null(untold!.ShownOn(Made));
+        Assert.DoesNotContain(Theirs, await TextAsync(name, tellsErrors: false), StringComparison.Ordinal);
+        Assert.DoesNotContain(IndexFactKinds.Corrected, Field(untold, "primary-phone").Entries.Select(e => e.Kind));
+    }
+
+    // ---- Merges ----
+
+    [Fact]
+    public async Task A_survivors_history_has_the_merged_records_and_each_says_what_it_showed()
+    {
+        var survivor = await PersonAsync();
+        var retired = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        var merge = await MergeAsync(survivor, retired, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(merge, days: 3);
+
+        var phone = Field(await ReadAsync(survivor), "primary-phone");
+        Assert.Contains(phone.Entries, e => e.Kind == IndexFactKinds.Merged && e.RecordId == survivor);
+        Assert.Contains(phone.Entries, e => e.Kind == IndexFactKinds.First && e.RecordId == retired);
+        Assert.Contains(Theirs, phone.AsOf(new DateOnly(2018, 1, 1)).LastKnown!.Value, StringComparison.Ordinal);
+
+        var (then, now) = (new DateOnly(2022, 6, 1), DateOnly.FromDateTime(DateTime.UtcNow));
+        Assert.Equal([Own, Theirs], (await PhonesAsync(survivor, then)).Order());
+        Assert.Equal([Theirs], await PhonesAsync(survivor, now));
+        Assert.Equal(
+            [(survivor, IndexRecordShowed.Values), (retired, IndexRecordShowed.Merged)],
+            (await ReadAsync(survivor))!.ShownOn(now)!.Select(r => (r.RecordId, r.Showed)));
+    }
+
+    /// <summary>In the answer of every day, as if they had never been merged. In what the record showed, the number that was not hers, and that it was undone.</summary>
+    [Fact]
+    public async Task An_undone_merge_is_only_in_what_the_record_showed()
+    {
+        var survivor = await PersonAsync();
+        var retired = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        var (before, theirsBefore) = (await TextAsync(survivor, tellsErrors: false), await TextAsync(retired));
+
+        var merge = await MergeAsync(survivor, retired, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(merge, days: 3);
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+
+        Assert.Equal(before, await TextAsync(survivor, tellsErrors: false));
+        var now = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal([Theirs], await PhonesAsync(survivor, now.AddDays(-2)));
+        Assert.Equal([Own], await PhonesAsync(survivor, now.AddDays(1)));
+        var shown = Assert.Single((await ReadAsync(survivor))!.ShownOn(now.AddDays(-2))!);
+        Assert.True(shown.Values.Single(v => v.Field.Key == "primary-phone").Entry.Undone);
+        // The alias the merge made of the other's name was on it too, and is no alias of hers.
+        Assert.True(shown.Values.Single(v => v.Field.Key == "alias").Entry.Undone);
+
+        Assert.Equal(IndexRecordShowed.Merged, Assert.Single((await ReadAsync(retired))!.ShownOn(now.AddDays(-2))!).Showed);
+        Assert.Equal(theirsBefore, (await TextAsync(retired)).Replace($"\"Showed\":{(int)IndexRecordShowed.Merged},\"BeganOn\":null,\"Values\":[]", ShownOf(theirsBefore), StringComparison.Ordinal));
+
+        static string ShownOf(string text) => text[text.LastIndexOf("\"Showed\"", StringComparison.Ordinal)..^4];
+    }
+
+    /// <summary>The other record is a juvenile's only: that the two were ever one is for who may know of that record.</summary>
+    [Fact]
+    public async Task A_merge_with_a_record_the_reader_may_not_open_is_not_told_and_undone_never_was()
+    {
+        var survivor = await PersonAsync();
+        var retired = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        AsReader(NoJuvenile);
+        var before = await TextAsync(survivor);
+        AsClerk();
+        var merge = await MergeAsync(survivor, retired, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(merge, days: 3);
+        await MarkJuvenileAsync(MasterIndexTypes.Name, retired);
+        // While they are one, both are closed or neither is. The reader asks of each all the same.
+        AsReader(NoJuvenile);
+        Assert.Null(await ReadAsync(survivor));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.JuvenileOnlyNameRecords.Where(j => j.NameId == survivor).ExecuteDeleteAsync());
+
+        // The number is on the record for everybody: an edit like any other.
+        AsReader(NoJuvenile);
+        var phone = Field(await ReadAsync(survivor), "primary-phone");
+        Assert.DoesNotContain(IndexFactKinds.Merged, phone.Entries.Select(e => e.Kind));
+        var text = await TextAsync(survivor);
+        Assert.DoesNotContain(retired.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(merge.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Theirs, text, StringComparison.Ordinal);
+
+        AsClerk();
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+
+        AsReader(NoJuvenile);
+        Assert.Equal(before, await TextAsync(survivor));
+        AsClerk();
+        Assert.NotEqual(before, await TextAsync(survivor));
+    }
+
+    // ---- Protected victims, contacts, and what is shown masked ----
+
+    [Fact]
+    public async Task Whoever_is_shown_a_pseudonym_gets_no_history_of_what_tells_who_it_is_and_is_not_told_so()
+    {
+        var name = await PersonAsync();
+        var incident = await CreateIncidentAsync();
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, name, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        AsReader(NoPseudonym);
+        var before = await TextAsync(name);
+        AsClerk();
+        await ChangedAndBackAsync(name);
+        Assert.Equal(["primary-phone"], (await ReadAsync(name))!.Fields.Where(f => f.HasHistory).Select(f => f.Field.Key));
+
+        AsReader(NoPseudonym);
+        Assert.Equal(before, await TextAsync(name));
+    }
+
+    [Fact]
+    public async Task A_contact_the_reader_may_not_see_is_no_row_and_no_earlier_value()
+    {
+        var shop = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var (keeper, minor) = (await PersonAsync(), await PersonAsync("Young", null));
+        AsReader(NoJuvenile);
+        var before = await TextAsync(shop);
+        AsClerk();
+        await Send(new SaveNameOrganizationContactCommand(shop, null, minor, OrganizationContactRoles.KeyHolder, null, null, Theirs, null, null));
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, keeper, OrganizationContactRoles.EmergencyContact, null, null, null, null, null));
+        var with = await Send(new SaveNameOrganizationContactCommand(shop, null, minor, OrganizationContactRoles.SecurityOrAlarm, null, null, null, null, null));
+        await Send(new SaveNameOrganizationContactCommand(shop, with, keeper, OrganizationContactRoles.SecurityOrAlarm, null, null, null, null, null));
+        await MarkJuvenileAsync(MasterIndexTypes.Name, minor);
+
+        AsReader(NoJuvenile);
+        var contacts = (await ReadAsync(shop))!.Fields.Where(f => f.Field.Key == "contact").ToList();
+        Assert.Equal(new[] { row, with }.Order(), contacts.Select(c => c.ItemId!.Value).Order());
+        Assert.All(contacts, c => Assert.False(c.HasHistory));
+        Assert.DoesNotContain(minor.ToString(), await TextAsync(shop), StringComparison.OrdinalIgnoreCase);
+
+        AsClerk();
+        Assert.Contains(minor.ToString(), await TextAsync(shop), StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(before, await TextAsync(shop));
+    }
+
+    [Fact]
+    public async Task A_Social_Security_number_is_masked_and_an_address_has_words_only_for_who_may_read_locations()
+    {
+        var name = await PersonAsync(ssn: OwnSsn);
+        await SetAsync(name, nameof(Name.SocialSecurityNumber), TheirSsn);
+        var place = await CreateLocationAsync("Juniper Rd");
+        var address = await Send(new SaveNameAddressCommand(name, null, place, null, null, null));
+        await Send(new SaveNameAddressCommand(name, address, await CreateLocationAsync("Cypress Ave"), null, null, null));
+
+        var history = await ReadAsync(name);
+        Assert.Equal(["***-**-7891", "***-**-8912"], Field(history, "ssn").Entries.Select(e => e.Value));
+        var text = await TextAsync(name);
+        Assert.DoesNotContain("234-56", text, StringComparison.Ordinal);
+        Assert.Contains("Juniper", Field(history, "address").Entries[0].Label, StringComparison.Ordinal);
+        Assert.Contains("Cypress", Field(history, "address").Entries[1].Label, StringComparison.Ordinal);
+
+        AsReader(NoLocations);
+        text = await TextAsync(name);
+        Assert.DoesNotContain("Juniper", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cypress", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A row goes with a merge, and what was typed there keeps whose it is.</summary>
+    [Fact]
+    public async Task A_detail_row_is_told_on_the_record_it_was_on()
+    {
+        var survivor = await PersonAsync();
+        var retired = await PersonAsync("Karter", null, made: new DateOnly(2016, 5, 9));
+        var alias = await Send(new SaveNameAliasCommand(retired, null, null, "Cartier", "Marc", null));
+        await using (var db = CreateDb())
+            await db.Names.SelectMany(n => n.Aliases).Where(a => a.Id == alias).ExecuteUpdateAsync(s => s.SetProperty(a => a.RecordedAtUtc, DateTime.UtcNow.AddDays(-30)));
+        await BackdateAsync(await MergeAsync(survivor, retired), days: 3);
+
+        var history = (await ReadAsync(survivor))!;
+        var now = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal(retired, Assert.Single(history.ShownOn(now.AddDays(-10))!, r => r.Values.Any(v => v.ItemId == alias)).RecordId);
+        Assert.Equal(survivor, Assert.Single(history.ShownOn(now)!, r => r.Values.Any(v => v.ItemId == alias)).RecordId);
+    }
+
+    private async Task<List<string>> PhonesAsync(Guid nameId, DateOnly day) =>
+        [.. (await ReadAsync(nameId))!.ShownOn(day)!.SelectMany(r => r.Values).Where(v => v.Field.Key == "primary-phone")
+            .Select(v => v.Entry.Value!.Contains(Own, StringComparison.Ordinal) ? Own : Theirs)];
+
+    /// <summary>As if they had been merged that many days ago, with every fact and row that the merge wrote.</summary>
+    private async Task BackdateAsync(Guid mergeId, int days)
+    {
+        await using var db = CreateDb();
+        var (merged, then) = (await db.NameMerges.Where(m => m.Id == mergeId).Select(m => m.MergedAtUtc).SingleAsync(), DateTime.UtcNow.AddDays(-days));
+        await db.NameMerges.Where(m => m.Id == mergeId).ExecuteUpdateAsync(s => s.SetProperty(m => m.MergedAtUtc, then));
+        await db.IndexFacts.Where(f => f.MergeId == mergeId).ExecuteUpdateAsync(s => s.SetProperty(f => f.RecordedAtUtc, then).SetProperty(f => f.ShownFromUtc, then));
+        await db.Names.SelectMany(n => n.Aliases).Where(a => a.RecordedAtUtc >= merged).ExecuteUpdateAsync(s => s.SetProperty(a => a.RecordedAtUtc, then));
+    }
+}

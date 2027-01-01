@@ -42,6 +42,9 @@ public sealed record IndexFactDate
     /// <summary>Typed on <paramref name="day"/> or some day before it.</summary>
     public static IndexFactDate RecordedOnOrBefore(DateOnly day) => new(null, day, IndexFactDateBases.Recorded);
 
+    /// <summary>Nothing is known of when it was.</summary>
+    public static readonly IndexFactDate NotKnown = new(null, null, IndexFactDateBases.Recorded);
+
     /// <summary>The date <paramref name="fact"/> has: what a merge takes keeps it (D13).</summary>
     public static IndexFactDate Of(IndexFact fact)
     {

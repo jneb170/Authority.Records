@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -61,6 +63,16 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
     /// <summary>The table that keeps its past values instead of this store, while one does. The save writes no fact of it.</summary>
     public string? KeptIn { get; init; }
 
+    /// <summary>What the record or the detail row holds in one of its properties, for one that is at hand and not in a save.</summary>
+    public static object? Read(object entity, string property)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return Properties.GetOrAdd((entity.GetType(), property), key => key.Entity.GetProperty(key.Property)
+            ?? throw new InvalidOperationException($"{key.Entity.Name} has no {key.Property}.")).GetValue(entity);
+    }
+
+    private static readonly ConcurrentDictionary<(Type Entity, string Property), PropertyInfo> Properties = new();
+
     /// <summary>A field of a detail row, so that its facts name the row.</summary>
     public bool IsOfItem => typeof(NameProfileItem).IsAssignableFrom(Entity);
 
@@ -116,6 +128,23 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
         return said.Count == 0 ? null
             : Parts.Count == 1 ? said[0].Words
             : IndexFactCatalog.Json(said.Select(p => (p.Key, p.Words!)));
+    }
+
+    /// <summary>The words of the location in a label written by <see cref="LabelOf"/>; null where it has none.</summary>
+    public string? PlaceLabelIn(string? label) =>
+        string.IsNullOrEmpty(label) || Parts.FirstOrDefault(p => p.Kind == IndexFactPartKind.Place) is not { } place ? null
+        : Parts.Count == 1 ? label : JsonNode.Parse(label)?[place.Key]?.GetValue<string>();
+
+    /// <summary>The label with other words for the location in it, or with none.</summary>
+    public string? WithPlaceLabel(string? label, string? words)
+    {
+        if (PlaceLabelIn(label) is not { } said || said == words)
+            return label;
+        if (Parts.Count == 1)
+            return words;
+        var held = JsonNode.Parse(label!)!.AsObject();
+        var left = Parts.Select(p => (p.Key, Words: p.Kind == IndexFactPartKind.Place ? words : held[p.Key]?.GetValue<string>())).Where(p => p.Words is not null).ToList();
+        return left.Count == 0 ? null : IndexFactCatalog.Json(left.Select(p => (p.Key, p.Words!)));
     }
 
     /// <summary>The location a value written by <see cref="ValueOf"/> names, whose address is in the label beside it; null for a field of something else.</summary>

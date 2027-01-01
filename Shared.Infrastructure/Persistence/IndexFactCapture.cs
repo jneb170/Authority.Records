@@ -95,11 +95,8 @@ internal static class IndexFactCapture
         }
         db.AddRange(written);
 
-        IndexFactDate MadeOn(object of)
-        {
-            var made = Made(of, of as Name ?? changes.Find(c => ReferenceEquals(c.Entry.Entity, of))?.Owner, beganAtUtc);
-            return DateOf(made, days);
-        }
+        IndexFactDate MadeOn(object of) =>
+            Made(of, of as Name ?? changes.Find(c => ReferenceEquals(c.Entry.Entity, of))?.Owner, beganAtUtc).DateIn(days);
     }
 
     private static bool IsByMerge(Change change) => change.Origin is { Code: IndexFactOrigins.Merge, IsSameLink: false };
@@ -210,32 +207,14 @@ internal static class IndexFactCapture
         var said = change.Subject.ItemId is null ? origins!.Of(change.Subject.Id, change.Field.PartsOf(change.Before), before: true) : null;
         return new IndexFact(
             change.Subject, change.Field.Key, change.Before with { Label = label, RefersToNameId = change.Before.RefersToNameId ?? said?.FirstOnNameId },
-            DateOf(made, days), IndexFactKinds.First, IndexFactSaidBy.Default,
-            new IndexFactRecording(made.AtUtc, made.ByUserId, made.Older ? null : made.ByAgencyId, ShownFromUtc: made.AtUtc),
+            made.DateIn(days), IndexFactKinds.First, IndexFactSaidBy.Default,
+            new IndexFactRecording(made.AtUtc, made.ByUserId, made.ByAgencyId, ShownFromUtc: made.AtUtc),
             (change.SourceBefore is null ? IndexFactOrigin.Edit : IndexFactOrigin.Report)
                 .Repeating(change.Origin.Undoes ? change.Origin.MergeId : said?.MergeId, said?.ProposalId), change.SourceBefore);
     }
 
-    /// <param name="AgencyId">Whose day it was: the agency that typed it, where the row keeps that, else the record's own, which for an email or an alias nothing better tells.</param>
-    private sealed record Making(DateTime AtUtc, Guid? ByUserId, Guid? ByAgencyId, Guid? AgencyId, Guid JurisdictionId, bool Older);
-
-    /// <summary>When a record or a detail row was made, and by whom; where it is older than the store, when that began, and nobody.</summary>
-    private static Making Made(object of, Name? owner, DateTime beganAtUtc)
-    {
-        var item = of as NameProfileItem;
-        var (madeAtUtc, madeBy) = item is null ? (owner!.CreatedAt, owner.CreatedBy) : (item.RecordedAtUtc, item.RecordedByUserId);
-        var agencyId = (item as NameOrganizationContact)?.RecordedByAgencyId ?? (item is null ? owner!.AgencyId : (Guid?)null);
-        var older = madeAtUtc < beganAtUtc;
-        return new Making(
-            older ? beganAtUtc : madeAtUtc, older || madeBy == Guid.Empty ? null : madeBy, agencyId, agencyId ?? owner?.AgencyId,
-            item?.JurisdictionId ?? owner!.JurisdictionId, older);
-    }
-
-    private static IndexFactDate DateOf(Making made, IndexFactDays days)
-    {
-        var day = days.Of(made.JurisdictionId, made.AgencyId, made.AtUtc);
-        return made.Older ? IndexFactDate.RecordedOnOrBefore(day) : IndexFactDate.RecordedOn(day);
-    }
+    private static IndexFactMaking Made(object of, Name? owner, DateTime beganAtUtc) =>
+        of is NameProfileItem item ? IndexFactMaking.Of(item, owner, beganAtUtc) : IndexFactMaking.Of(owner!, beganAtUtc);
 
     /// <summary>Which fields of the changed records and detail rows have a fact already, and the newest day one has.</summary>
     private static async Task<Dictionary<(Guid Of, string Field), DateOnly?>> HeldAsync(
