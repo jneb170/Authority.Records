@@ -366,6 +366,7 @@ public sealed class CourtOrderRetainedRemovalTests : CourtOrderEndingHarness
             id => new RecordCourtOrderLetterCommand(id, version, CourtOrders.ReturnOfRecordsLetter, Today, CourtOrders.CertifiedMail),
             id => new VerifyCourtOrderCommand(id, version),
             id => new AnswerCourtOrderCheckCommand(id, version, line, true),
+            id => new AnswerCourtOrderEvidenceCommand(id, null, true),
             id => new RedactCourtOrderTextCommand(id, scope, item, digest, null, [new CourtOrderTextSpan(0, 3)]),
             id => new ConfirmCourtOrderTextCommand(id, scope, item, digest, null),
             id => new DeleteCourtOrderTextRequestCommand(id, scope, item, digest, null),
