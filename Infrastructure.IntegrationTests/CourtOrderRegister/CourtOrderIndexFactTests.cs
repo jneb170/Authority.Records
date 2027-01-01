@@ -1,8 +1,10 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -107,6 +109,61 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
 
         Assert.Equal(now, Assert.Single(await FactsAsync()).RefersToNameId);
         Assert.Empty(await TracesAsync([WasPhone]));
+    }
+
+    /// <summary>An order takes every update the agency proposed for the person, as none says which report it is from: what the history has from one goes along.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("12")] // typed beside the number that was proposed
+    public async Task A_past_value_taken_from_a_proposal_goes_with_it_and_does_not_stop_the_order(string? extension)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await using (var db = CreateDb())
+        {
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, r.NameId, AgencyA, UserA, [nameof(Name.PrimaryPhone)],
+                new NameProposedValues { PrimaryPhone = WasPhone }, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            var name = await db.Names.SingleAsync(n => n.Id == r.NameId);
+            db.Entry(name).Property(n => n.PrimaryPhone).CurrentValue = WasPhone;
+            db.Entry(name).Property(n => n.PrimaryPhoneExtension).CurrentValue = extension;
+            await NameProposalOrigins.SayAsync(db, name, CancellationToken.None);
+            (await db.NameProposedUpdates.SingleAsync()).MarkApplied(UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+            db.Entry(name).Property(n => n.PrimaryPhone).CurrentValue = "806-555-0177";
+            await db.SaveChangesAsync();
+        }
+        await DeliverOutboxAsync();
+        Assert.Equal([IndexFactOrigins.Proposal, IndexFactOrigins.Edit], (await FactsAsync()).Select(f => f.Origin));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Contains("806-555-0177", Assert.Single(await FactsAsync()).Value, StringComparison.Ordinal);
+        Assert.Empty(await TracesAsync([WasPhone]));
+    }
+
+    /// <summary>Under whoever was arrested it is a row of its own, and what it said on the other record is not theirs to have.</summary>
+    [Fact]
+    public async Task A_detail_that_goes_to_whoever_was_arrested_leaves_what_it_said_before_nowhere()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (real, third) = (await RealAsync(), await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+        var alias = await AliasAsync(third, r.ArrestId, "Wexcombe", "Marlowe");
+        await Send(new SaveNameAliasCommand(third, alias, null, "Quillby", "Marlowe", null));
+        await DeliverOutboxAsync();
+        Assert.Equal(2, (await FactsAsync()).Count(f => f.ItemId == alias));
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId, real);
+        await DecideAsync(orderId, lineId, [.. (await RowsAsync(orderId, lineId)).Rows.Select(d => (d.RowId, CourtOrders.MoveRow))]);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using (var db = CreateDb())
+            Assert.Equal("Quillby", Assert.Single((await db.Names.Include(n => n.Aliases).SingleAsync(n => n.Id == real)).Aliases).LastOrBusinessName);
+        Assert.Empty(await FactsAsync());
+        Assert.Empty(await TracesAsync(["Wexcombe"]));
     }
 
     /// <summary>The words kept with a past address are the location's own, which can name who is protected there: they are read as the location's page shows them.</summary>

@@ -356,13 +356,15 @@ internal sealed partial class CourtOrderRemoval(
         var entered = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
             .Where(p => names.Contains(p.NameId) && p.ProposedByAgencyId == order.AgencyId)
             .Select(p => new { p.Id, p.NameId, Pending = p.Status == NameProposedUpdateStatuses.Pending }).ToListAsync(cancellationToken);
+        var going = new List<(string, Guid, Guid)>();
         foreach (var p in entered.Where(p => !_taken.Has("NameProposedUpdates", p.Id)))
             if (lineOf.TryGetValue(p.NameId, out var line))
-                _taken.Add("NameProposedUpdates", p.Id, line);
+                going.Add(("NameProposedUpdates", p.Id, line));
             else if (p.Pending && order.Again)
                 TextsToRead++; // nobody is asked first now, so somebody is told after
             else if (p.Pending)
                 Refuse(people[p.NameId], "Somebody on the record has a proposed update waiting, which may be from it. Apply it or turn it down first.");
+        await _walk.FollowAsync(_taken, going, null, Follows, cancellationToken); // with what the record's history says came from one (roadmap 1.29)
     }
 
     /// <summary>A record this one takes with it (an incident's case, a name merged into another) that somebody decided should stay.</summary>

@@ -49,13 +49,11 @@ public sealed class IndexFactOriginsSaid
     public void OfItem(Guid itemId, IndexFactOrigin origin) => _items[itemId] = origin;
 
     /// <summary>
-    /// The origin of a value whose <paramref name="changed"/> properties this save changes: what was said of all of them alike, and otherwise an edit.
+    /// The origin of a value whose <paramref name="changed"/> properties this save changes: what was said of any of them, and otherwise an edit. A number taken
+    /// from a proposal stays the proposal's with an extension typed beside it: an order that removes the proposal has to find it. Of two, the first property's.
     /// </summary>
-    public IndexFactOrigin ForProperties(IEnumerable<string> changed)
-    {
-        var said = changed.Select(p => _properties.GetValueOrDefault(p) ?? IndexFactOrigin.Edit).Distinct().ToList();
-        return said.Count == 1 ? said[0] : IndexFactOrigin.Edit;
-    }
+    public IndexFactOrigin ForProperties(IEnumerable<string> changed) =>
+        changed.Select(p => _properties.GetValueOrDefault(p)).FirstOrDefault(said => said is not null) ?? IndexFactOrigin.Edit;
 
     /// <summary>What was said of a detail row; null where nothing was.</summary>
     public IndexFactOrigin? ForItem(Guid itemId) => _items.GetValueOrDefault(itemId);

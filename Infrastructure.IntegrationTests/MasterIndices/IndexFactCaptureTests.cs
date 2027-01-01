@@ -16,6 +16,7 @@ using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Audit.Values;
@@ -293,6 +294,27 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         Assert.Equal([retired, other], (await FactsAsync()).Select(f => f.RefersToNameId));
     }
 
+    /// <summary>What a record said of a change is dropped with the save that wrote it, though only the detail row was changed.</summary>
+    [Fact]
+    public async Task What_was_said_of_a_detail_row_is_not_said_of_it_again_at_the_next_save_of_one_context()
+    {
+        var survivor = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var retired = await CreateNameAsync("ACME Supply Co", null, nameType: NameTypes.Business);
+        var employee = await CreateNameAsync("Carter", "Marcus", Dob);
+        var job = await Send(new SaveNameEmployerCommand(employee, null, "Acme", retired, "Driver", null, null));
+        await using var db = CreateDb();
+        var owner = await db.Names.Include(n => n.Employers).SingleAsync(n => n.Id == employee);
+        owner.MoveEmployerLink(job, retired, survivor, mergeId: null, UserA);
+        await db.SaveChangesAsync();
+        Assert.Empty(await FactsAsync());
+
+        // A link that somebody changes is a change, where one that a merge moved is none.
+        owner.UpdateEmployer(job, "Acme", retired, "Driver", null, null, source: null, new UserModificationContext(UserA));
+        await db.SaveChangesAsync();
+
+        Assert.Equal([survivor, retired], (await FactsAsync()).Select(f => f.RefersToNameId));
+    }
+
     [Fact]
     public async Task An_edit_that_takes_a_proposed_value_says_which_proposal_it_was()
     {
@@ -306,8 +328,8 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
             name = await db.Names.Select(n => n.Id).SingleAsync();
         var proposal = Assert.Single(await Send(new GetNameProposedUpdatesQuery(name)));
 
-        // The form copies what was proposed into the edit; the birthplace is the editor's own.
-        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0199", SocialSecurityNumber = "123-45-6789", PlaceOfBirth = "Lubbock" });
+        // The form copies what was proposed into the edit; the extension and the birthplace are the editor's own.
+        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0199", PrimaryPhoneExtension = "7", SocialSecurityNumber = "123-45-6789", PlaceOfBirth = "Lubbock" });
 
         var facts = (await FactsAsync()).Where(f => f.Kind != IndexFactKinds.First).ToDictionary(f => f.Field);
         Assert.Equal((IndexFactOrigins.Proposal, (Guid?)proposal.Id), (facts["primary-phone"].Origin, facts["primary-phone"].ProposalId));

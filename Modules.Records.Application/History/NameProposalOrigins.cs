@@ -14,7 +14,7 @@ namespace Modules.Records.Application.History;
 /// </summary>
 public static class NameProposalOrigins
 {
-    /// <summary>The properties of a proposal and the name's own of the same name. <c>NameProposalOriginsTests</c> fails when one has no counterpart.</summary>
+    /// <summary>The properties of a proposal and the name's own of the same name. <c>IndexFactCatalogTests</c> fails when one has no counterpart.</summary>
     private static readonly FrozenDictionary<PropertyInfo, PropertyInfo> Proposed = typeof(NameProposedValues).GetProperties()
         .Where(p => p.CanWrite)
         .ToFrozenDictionary(p => p, p => typeof(Name).GetProperty(p.Name)
