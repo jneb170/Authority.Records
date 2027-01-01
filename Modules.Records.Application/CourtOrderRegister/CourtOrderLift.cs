@@ -175,8 +175,7 @@ public sealed class ConfirmCourtOrderLiftHandler(
         var kept = await CourtOrderNameFieldReading.KeptAsync(db, order, cancellationToken);
 
         var done = await marking.LiftSealAsync(new CourtOrderUnsealWork(names, kept.PutBack), cancellationToken);
-        foreach (var (other, lineId, field) in kept.TakenOver)
-            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        await kept.HandOnAsync(db, putsBack: true, cancellationToken);
         order.ConfirmLift(tenant.GetUserId(), requiresAnotherUser, done.JournalEntryId, DateTime.UtcNow);
         // B12: an order that lets somebody see these records has nothing sealed left to show, and closes with the lift.
         await CourtOrderInspections.CloseWhereSealLiftedAsync(db, order, tenant.GetUserId(), DateTime.UtcNow, cancellationToken);

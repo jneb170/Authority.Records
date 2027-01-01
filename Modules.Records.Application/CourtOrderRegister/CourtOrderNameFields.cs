@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -9,9 +10,11 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.CourtOrderRegister;
@@ -19,8 +22,9 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <summary>
 /// What the names on a record that is to be sealed hold in their own fields (roadmap 1.20 PR 7b-1b; 3.3 B7): the FBI number, the agency's local number, the
 /// fingerprint classification and the method of operation. A name record stays in everybody's use when one of its reports is sealed, and each of these can
-/// say by itself that the person was booked, so a custodian of records clears or keeps each before the scope is confirmed. It is a view of the order, and
-/// the audit row names nothing else (D21); the record and each name record shown get rows of their own.
+/// say by itself that the person was booked, so a custodian of records clears or keeps each before the scope is confirmed: with what it held before that no report
+/// explains, also where it is empty now (roadmap 1.29, D16). It is a view of the order, and the audit row names nothing else (D21); the record and each name record
+/// shown get rows of their own.
 /// </summary>
 /// <remarks>A custodian's alone, like carrying the order out: nobody else is told which names a record that will be sealed is about.</remarks>
 [RequiresPermission(Permissions.RestrictedSealed)]
@@ -34,18 +38,40 @@ public sealed record CourtOrderNameFieldsDto(string Version, int Hidden, int Hid
 
 /// <param name="Field">One of <see cref="CourtOrders.NameFields"/>.</param>
 /// <param name="Label">The field as the name's page calls it.</param>
-/// <param name="Value">What it holds now.</param>
-/// <param name="Digest">Says which content was read: a decision about another is refused, and one made before the field changed no longer holds.</param>
-/// <param name="Clear">True when it is emptied as the order is carried out, false when it is kept; null while nobody has decided it, or since it changed.</param>
-public sealed record CourtOrderNameFieldDto(Guid NameId, long NameRecordNumber, string Field, string Label, string Value, string Digest, bool? Clear);
+/// <param name="Value">What it holds now; null where it is empty, and only what it held before is left to decide.</param>
+/// <param name="Digest">Says which content was read, now and past: a decision about another is refused, and one made before the field changed no longer holds.</param>
+/// <param name="Clear">
+/// True when it is emptied as the order is carried out, and what it held before closed with it; false when both are kept; null while nobody has decided it, or since it changed.
+/// </param>
+/// <param name="Past">What else it held before, the newest first. What came from a report is not here: it is closed with that report.</param>
+/// <param name="PastNotShown">
+/// How many more it held that came from the record of somebody the caller may not open, by a merge since undone. The decision is about those too.
+/// </param>
+public sealed record CourtOrderNameFieldDto(
+    Guid NameId, long NameRecordNumber, string Field, string Label, string? Value, string Digest, bool? Clear, IReadOnlyList<CourtOrderPastValueDto> Past, int PastNotShown);
+
+/// <param name="EarliestOn">The first day it can have begun to be true, as the agency counts days; null where that is not known.</param>
+/// <param name="LatestOn">The last day it can have begun; null where nothing is known.</param>
+/// <param name="DateBasis">How sure that is: one of <see cref="IndexFactDateBases"/>.</param>
+/// <param name="DateAsWritten">The date as an old system wrote it, where the value came with an import.</param>
+/// <param name="RecordedAtUtc">When it was last recorded.</param>
+public sealed record CourtOrderPastValueDto(
+    string Value, DateOnly? EarliestOn, DateOnly? LatestOn, string DateBasis, string? DateAsWritten, DateTime RecordedAtUtc)
+{
+    internal static CourtOrderPastValueDto Of(IndexFact fact)
+    {
+        var date = IndexFactDate.Of(fact);
+        return new(CourtOrderPastValues.Of(fact), date.EarliestOn, date.LatestOn, date.Basis, date.AsWritten, fact.RecordedAtUtc);
+    }
+}
 
 /// <param name="Clear">True to empty the field when the order is carried out, false to keep it. Not given it is refused: silence is no decision to keep.</param>
 public sealed record CourtOrderNameFieldInput(Guid NameId, string Field, string Digest, bool? Clear);
 
 /// <summary>
 /// Decides, for a line that seals, what the names on its record keep in their own fields (B7). Nothing changes before the order is carried out; then each
-/// cleared field is emptied, and what it held is kept on the line, a custodian's alone, for a lift. The decisions are part of the scope: like a change to a
-/// line, they open a scope that was declared or confirmed.
+/// cleared field is emptied, and what it held is kept on the line, a custodian's alone, for a lift; what it held before is closed in the name's history the same way
+/// (1.29, D16). The decisions are part of the scope: like a change to a line, they open a scope that was declared or confirmed.
 /// </summary>
 /// <remarks>What was decided, and of which name, is left out of the audit trail like the record itself (D21, D25).</remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
@@ -105,12 +131,37 @@ public sealed class GetCourtOrderNameFieldsHandler(IApplicationDbContext db, ITe
         var shown = read.ToDecide.Where(f => read.Numbers.ContainsKey(f.NameId)).ToList();
         if (shown.Count > 0)
             await RecordShownAsync(line, shown.Select(f => f.NameId).Distinct().ToList(), cancellationToken);
+        var notTold = await NotToldAsync(shown, cancellationToken);
         return new CourtOrderNameFieldsDto(
             order.ContentVersion.ToString(), hidden.Count, hidden.Count(f => CourtOrderNameFieldReading.DecisionOn(line, f) is null),
             shown.OrderBy(f => read.Numbers[f.NameId]).ThenBy(f => CourtOrders.NameFields.ToList().IndexOf(f.Field))
-                .Select(f => new CourtOrderNameFieldDto(
-                    f.NameId, read.Numbers[f.NameId], f.Field, CourtOrders.NameFieldLabel(f.Field), f.Value, f.Digest, CourtOrderNameFieldReading.DecisionOn(line, f)))
+                .Select(f =>
+                {
+                    var told = f.Past.Select(facts => facts.Where(x => !notTold.Contains(x.Id)).MaxBy(x => x.RecordedAtUtc)).OfType<IndexFact>().OrderByDescending(x => x.RecordedAtUtc).ToList();
+                    return new CourtOrderNameFieldDto(
+                        f.NameId, read.Numbers[f.NameId], f.Field, CourtOrders.NameFieldLabel(f.Field), f.Value, f.Digest, CourtOrderNameFieldReading.DecisionOn(line, f),
+                        told.Select(CourtOrderPastValueDto.Of).ToList(), f.Past.Count - told.Count);
+                })
                 .ToList());
+    }
+
+    /// <summary>
+    /// The past values that an update proposed for another name record gave, where the caller may not open that one: the two were merged then, and what was taken on this
+    /// one's page can be the other's (1.29, D15; <c>NameHistoryReader</c> leaves the same out).
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> NotToldAsync(IReadOnlyList<CourtOrderNameFieldRead> fields, CancellationToken cancellationToken)
+    {
+        var facts = fields.SelectMany(f => f.Past).SelectMany(x => x).Where(x => x.ProposalId is not null).ToList();
+        if (facts.Count == 0)
+            return new HashSet<Guid>();
+        var ids = facts.Select(x => x.ProposalId!.Value).Distinct().ToList();
+        Dictionary<Guid, Guid> proposedFor;
+        using (SystemAccess.Begin())
+            proposedFor = await db.NameProposedUpdates.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameId, cancellationToken);
+        var names = proposedFor.Values.Distinct().ToList();
+        var open = await db.Names.AsNoTracking().Where(n => names.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken);
+        var notTold = (await ScreenPseudonyms.HiddenAmongAsync(db, currentUser, open, cancellationToken)).Concat(names.Except(open)).ToHashSet();
+        return facts.Where(x => proposedFor.TryGetValue(x.ProposalId!.Value, out var of) && of != x.SubjectId && notTold.Contains(of)).Select(x => x.Id).ToHashSet();
     }
 
     /// <summary>
@@ -168,21 +219,38 @@ public sealed class DecideCourtOrderNameFieldsHandler(
 }
 
 /// <summary>One field of a name on a record that is to be sealed, as it is now.</summary>
+/// <param name="Value">What it holds; null where it is empty and held something before.</param>
+/// <param name="Past">What else it held before, each value with the facts that say it (<see cref="CourtOrderPastValues.ReadAsync"/>).</param>
 /// <param name="IsNobodysHere">The name was taken off the record and stands only on records that are closed in another agency, so nobody of the order's own can
 /// open it: a decision made before that holds, and none is waited for, or the order could never be confirmed.</param>
-internal sealed record CourtOrderNameFieldRead(Guid NameId, string Field, string Value, string Digest, bool IsNobodysHere);
+internal sealed record CourtOrderNameFieldRead(Guid NameId, string Field, string? Value, IReadOnlyList<IReadOnlyList<IndexFact>> Past, string Digest, bool IsNobodysHere);
 
-/// <param name="ToDecide">Every such field that holds something, on whichever name record, whoever may open it.</param>
+/// <param name="ToDecide">Every such field that holds something, or held something that no report explains, on whichever name record, whoever may open it.</param>
 /// <param name="Numbers">The name records the caller may open, with the number of each.</param>
 internal sealed record CourtOrderNameFieldsRead(IReadOnlyList<CourtOrderNameFieldRead> ToDecide, IReadOnlyDictionary<Guid, long> Numbers);
 
 /// <summary>What a lift does with what the order's lines kept of the names on its records (<see cref="CourtOrderNameFieldReading.KeptAsync"/>).</summary>
 /// <param name="PutBack">Goes back on its name.</param>
 /// <param name="TakenOver">Goes to a line of another order, loaded to be saved with the lift, whose record still names the person under a seal.</param>
+/// <param name="Past">The past values that the lines closed, each with the line that takes it over, or none.</param>
 internal sealed record CourtOrderKeptFields(
-    IReadOnlyList<CourtOrderKeptNameField> PutBack, IReadOnlyList<(CourtOrder Order, Guid LineId, CourtOrderKeptNameField Field)> TakenOver)
+    IReadOnlyList<CourtOrderKeptNameField> PutBack, IReadOnlyList<(CourtOrder Order, Guid LineId, CourtOrderKeptNameField Field)> TakenOver,
+    IReadOnlyList<(Guid FactId, (CourtOrder Order, Guid LineId, Guid NameId, string Field)? Taker)> Past)
 {
-    public static readonly CourtOrderKeptFields None = new([], []);
+    public static readonly CourtOrderKeptFields None = new([], [], []);
+
+    /// <summary>
+    /// Gives each value to the line that takes it over. The caller puts back the rest of what the lines kept (<see cref="PutBack"/>), or gives it up; what they closed of the
+    /// past is opened or deleted here, by <paramref name="putsBack"/>. The caller saves, in the transaction this is done in.
+    /// </summary>
+    public async Task HandOnAsync(IApplicationDbContext db, bool putsBack, CancellationToken cancellationToken)
+    {
+        foreach (var (other, lineId, field) in TakenOver)
+            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        foreach (var (other, lineId, nameId, field) in Past.Select(p => p.Taker).OfType<(CourtOrder, Guid, Guid, string)>().Distinct())
+            other.TakeOverPastValues(lineId, nameId, field);
+        await CourtOrderPastValues.PassOnAsync(db, Past.Select(p => (p.FactId, p.Taker?.LineId)).ToList(), putsBack, cancellationToken);
+    }
 }
 
 internal static class CourtOrderNameFieldReading
@@ -195,8 +263,13 @@ internal static class CourtOrderNameFieldReading
         "A name is on more than one record that is to be sealed, and a field of it is kept on one line and cleared on another. "
         + "A custodian decides it the same way on each line, and the scope is declared and confirmed again.";
 
-    /// <summary>Which content of a field a decision is about, and on which name record: one that was edited since has another.</summary>
-    public static string DigestOf(Guid nameId, string field, string value) => CourtOrderTexts.Digest($"{nameId:N}\n{field}\n{value}");
+    /// <summary>
+    /// Which content of a field a decision is about, and on which name record: one that was edited since has another. Where it held something else before, that is part of it
+    /// (1.29, D16), so a value added since asks again; a decision made on the current value alone holds only where there is nothing else.
+    /// </summary>
+    public static string DigestOf(Guid nameId, string field, string? value, params IReadOnlyCollection<string> past) => CourtOrderTexts.Digest(past.Count == 0
+        ? $"{nameId:N}\n{field}\n{value}"
+        : $"{nameId:N}\n{field} and before\n{JsonSerializer.Serialize(past.Order(StringComparer.Ordinal).Prepend(value))}");
 
     /// <summary>What the line says of the field as it is now; null while nobody has decided it, or since it changed.</summary>
     public static bool? DecisionOn(CourtOrderScopeLine line, CourtOrderNameFieldRead field) =>
@@ -238,8 +311,8 @@ internal static class CourtOrderNameFieldReading
     }
 
     /// <summary>
-    /// What carrying the order out empties: each field decided so, as it is now. Asked with the names held against other writers, so it stays the answer
-    /// until the seal is saved. Refused like <see cref="RequireDecidedAsync"/> when one changed in the meantime.
+    /// What carrying the order out empties, now and past: each field decided so, as it is now. Asked with the names held against other writers, so it stays the
+    /// answer until the seal is saved. Refused like <see cref="RequireDecidedAsync"/> when one changed in the meantime.
     /// </summary>
     /// <returns>The names of <see cref="NamesAsync"/>, and the fields to empty.</returns>
     public static async Task<(IReadOnlyCollection<Guid> Names, IReadOnlyList<CourtOrderNameFieldToClear> Clear)> ToClearAsync(
@@ -251,6 +324,17 @@ internal static class CourtOrderNameFieldReading
         return (await NamesAsync(db, order, cancellationToken),
             lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Where(f => DecisionOn(l, f) == true)
                 .Select(f => new CourtOrderNameFieldToClear(l.Id, f.NameId, f.Field))).ToList());
+    }
+
+    /// <summary>Of what <see cref="ToClearAsync"/> answered, what is left once the order took others of its records, and people out of these.</summary>
+    public static async Task<IReadOnlyList<CourtOrderNameFieldToClear>> StillOnAsync(
+        IApplicationDbContext db, CourtOrder order, IReadOnlyList<CourtOrderNameFieldToClear> clear, CancellationToken cancellationToken)
+    {
+        if (clear.Count == 0)
+            return clear;
+        var recordOf = order.ScopeLines.ToDictionary(l => l.Id, l => l.RecordId);
+        var on = await NamesOnAsync(db, clear.Select(c => recordOf[c.LineId]).Distinct().ToList(), cancellationToken);
+        return clear.Where(c => on[recordOf[c.LineId]].Contains(c.NameId)).ToList();
     }
 
     /// <summary>
@@ -270,29 +354,36 @@ internal static class CourtOrderNameFieldReading
     }
 
     /// <summary>
-    /// What becomes of each value the lines of <paramref name="order"/> kept when the order is lifted (B7, B11). It goes back on its name where the field
+    /// What becomes of each value the lines of <paramref name="order"/> kept, and of each past one they closed, when the order is lifted (B7, B11). It goes back on its name where the field
     /// holds nothing now. Not where a record that another order in force still seals, in any agency of the jurisdiction, names that person: a number that
     /// can tell of a booking is then that order's to keep, on a line of its own, until it is lifted in turn. Of two values of one field the later stands,
     /// whichever order is lifted first: a value the name got since, before one that was kept; and of two that were kept, the one of the order carried out
-    /// later, which emptied a field that had been filled in again. Asked in system mode with the names held: one answer for everybody.
+    /// later, which emptied a field that had been filled in again. A past value gives way to none: it is open again, or that order's. Asked in system mode with the
+    /// names held: one answer for everybody.
     /// </summary>
     /// <param name="onlyLine">
     /// The one line whose seal comes off: a record retained and closed whose line ends (D16, PR 7b-3). The order's other lines go on holding theirs, and
     /// take over as another order's would. Null when the order is lifted whole.
     /// </param>
-    public static Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken, Guid? onlyLine = null) =>
-        KeptAsync(db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc),
-            order.ScopeLines.Where(l => onlyLine is null || l.Id == onlyLine).SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept))
-                .Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).Distinct().ToList(), cancellationToken, onlyLine);
+    public static Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken, Guid? onlyLine = null)
+    {
+        var lines = order.ScopeLines.Where(l => onlyLine is null || l.Id == onlyLine).ToList();
+        return KeptAsync(db, (order.Id, order.JurisdictionId, order.CarriedOutAtUtc), lines.Select(l => l.Id).ToList(),
+            lines.SelectMany(l => l.NameFields).Where(f => !string.IsNullOrEmpty(f.Kept)).Select(f => new CourtOrderKeptNameField(f.NameId, f.Field, f.Kept!)).Distinct().ToList(),
+            cancellationToken, onlyLine);
+    }
 
     /// <summary>As above, of values an order had kept, whether or not the register has the order.</summary>
+    /// <param name="lines">The lines that kept them, and closed the past ones.</param>
+    /// <param name="onlyNames">Only what was closed of these name records; null for all. Of <paramref name="kept"/> the caller says so itself.</param>
     public static async Task<CourtOrderKeptFields> KeptAsync(
-        IApplicationDbContext db, (Guid Id, Guid JurisdictionId, DateTime? CarriedOutAtUtc) order, List<CourtOrderKeptNameField> kept, CancellationToken cancellationToken,
-        Guid? onlyLine = null)
+        IApplicationDbContext db, (Guid Id, Guid JurisdictionId, DateTime? CarriedOutAtUtc) order, IReadOnlyCollection<Guid> lines, List<CourtOrderKeptNameField> kept,
+        CancellationToken cancellationToken, Guid? onlyLine = null, IReadOnlySet<Guid>? onlyNames = null)
     {
-        if (kept.Count == 0)
+        var closed = await CourtOrderPastValues.ClosedByAsync(db, lines, onlyNames, cancellationToken);
+        if (kept.Count + closed.Count == 0)
             return CourtOrderKeptFields.None;
-        var ids = kept.Select(k => k.NameId).Distinct().ToList();
+        var ids = kept.Select(k => k.NameId).Concat(closed.SelectMany(c => c.Names)).Distinct().ToList();
         var now = await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(n => ids.Contains(n.Id))
             .Select(n => new { n.Id, n.FbiNumber, n.LocalNumber, n.FingerprintClassification, n.ModusOperandi }).ToDictionaryAsync(n => n.Id, cancellationToken);
         string? Holds(CourtOrderKeptNameField k) => !now.TryGetValue(k.NameId, out var name) ? null : k.Field switch
@@ -305,7 +396,7 @@ internal static class CourtOrderNameFieldReading
         // A name record that is gone for good has nothing to take it; one that holds a value again keeps that one.
         kept.RemoveAll(k => !now.ContainsKey(k.NameId) || !string.IsNullOrEmpty(Holds(k)));
 
-        if (kept.Count == 0)
+        if (kept.Count + closed.Count == 0)
             return CourtOrderKeptFields.None;
 
         // The other lines that hold a seal (B11 (1): those of the orders that seal and are in force, and the records retained and closed whose line has not
@@ -327,26 +418,33 @@ internal static class CourtOrderNameFieldReading
 
         var putBack = new List<CourtOrderKeptNameField>();
         var takenOver = new List<(CourtOrder Order, Guid LineId, CourtOrderKeptNameField Field)>();
+        bool Keeps(CourtOrderScopeLine l, Guid nameId, string field) =>
+            l.Id != onlyLine && l.NameFields.Any(f => f.NameId == nameId && f.Field == field && !string.IsNullOrEmpty(f.Kept));
+        // To the order carried out last, in the place of an older value where one is kept there: so whichever is lifted next, the latest value is the one left.
+        // Only a line that holds a seal takes a value: the lines of an order to destroy that removed their record keep nothing.
+        (CourtOrder Order, Guid LineId)? TakerOf(Guid nameId, string field)
+        {
+            bool SealsRecordOfName(CourtOrder o, CourtOrderScopeLine l) =>
+                l.Id != onlyLine && o.HoldsSeal(l) && on.GetValueOrDefault(l.RecordId)?.Contains(nameId) == true;
+            bool Takes(CourtOrder o, CourtOrderScopeLine l) => SealsRecordOfName(o, l) || (Keeps(l, nameId, field) && o.HoldsSeal(l));
+            return orders.Exists(o => o.ScopeLines.Any(l => SealsRecordOfName(o, l))) && orders.Find(o => o.ScopeLines.Any(l => Takes(o, l))) is { } taker
+                ? (taker, taker.ScopeLines.Where(l => Takes(taker, l)).OrderByDescending(l => Keeps(l, nameId, field)).ThenBy(l => l.AddedAtUtc).ThenBy(l => l.Id).First().Id)
+                : null;
+        }
         foreach (var field in kept)
         {
-            bool Keeps(CourtOrderScopeLine l) =>
-                l.Id != onlyLine && l.NameFields.Any(f => f.NameId == field.NameId && f.Field == field.Field && !string.IsNullOrEmpty(f.Kept));
-            bool SealsRecordOfName(CourtOrder o, CourtOrderScopeLine l) =>
-                l.Id != onlyLine && o.HoldsSeal(l) && on.GetValueOrDefault(l.RecordId)?.Contains(field.NameId) == true;
-            if (orders.Any(o => o.CarriedOutAtUtc > order.CarriedOutAtUtc && o.ScopeLines.Any(Keeps)))
+            if (orders.Any(o => o.CarriedOutAtUtc > order.CarriedOutAtUtc && o.ScopeLines.Any(l => Keeps(l, field.NameId, field.Field))))
                 continue;
-            // To the order carried out last, in the place of an older value where one is kept there: so whichever is lifted next, the latest value is the one left.
-            // Only a line that holds a seal takes a value: the lines of an order to destroy that removed their record keep nothing.
-            var taker = orders.Exists(o => o.ScopeLines.Any(l => SealsRecordOfName(o, l)))
-                ? orders.Find(o => o.ScopeLines.Any(l => SealsRecordOfName(o, l) || (Keeps(l) && o.HoldsSeal(l))))
-                : null;
-            if (taker is null)
-                putBack.Add(field);
+            if (TakerOf(field.NameId, field.Field) is { } taker)
+                takenOver.Add((taker.Order, taker.LineId, field));
             else
-                takenOver.Add((taker, taker.ScopeLines.Where(l => SealsRecordOfName(taker, l) || (Keeps(l) && taker.HoldsSeal(l)))
-                    .OrderByDescending(Keeps).ThenBy(l => l.AddedAtUtc).ThenBy(l => l.Id).First().Id, field));
+                putBack.Add(field);
         }
-        return new CourtOrderKeptFields(putBack, takenOver);
+        // Each past value stays closed while anybody it is of is still named under a seal.
+        var past = closed.Select(value => (value.FactId, value.Names
+            .Select(name => TakerOf(name, value.Field) is { } taker ? (taker.Order, taker.LineId, name, value.Field) : ((CourtOrder, Guid, Guid, string)?)null)
+            .FirstOrDefault(taker => taker is not null))).ToList();
+        return new CourtOrderKeptFields(putBack, takenOver, past);
     }
 
     /// <summary>
@@ -358,17 +456,19 @@ internal static class CourtOrderNameFieldReading
     /// <summary>And past the agency, for what a lift may put back on a name that every agency of the jurisdiction reads (<see cref="KeptAsync"/>).</summary>
     private static readonly string[] PastAgencies = [.. PastDeletedAndMarks, QueryFilterNames.Agency];
 
-    /// <summary>For each line, the fields that hold something on the names on its record. In system mode: the answer is for everybody.</summary>
+    /// <summary>For each line, the fields that hold something, or held it, on the names on its record. In system mode: the answer is for everybody.</summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>> ReadAsync(
         IApplicationDbContext db, CourtOrder order, IReadOnlyCollection<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
     {
         var on = await NamesOnAsync(db, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
         var ids = on.Values.SelectMany(n => n).Distinct().ToList();
+        var past = await CourtOrderPastValues.ReadAsync(db, ids, cancellationToken);
+        var held = past.Select(p => p.Key.NameId).Distinct().ToList();
         // Deleted name records too: one still holds its number, and can be restored.
         var names = ids.Count == 0
             ? []
             : await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(n => ids.Contains(n.Id) && n.JurisdictionId == order.JurisdictionId)
-                .Where(n => n.FbiNumber != null || n.LocalNumber != null || n.FingerprintClassification != null || n.ModusOperandi != null)
+                .Where(n => n.FbiNumber != null || n.LocalNumber != null || n.FingerprintClassification != null || n.ModusOperandi != null || held.Contains(n.Id))
                 .Select(n => new { n.Id, n.FbiNumber, n.LocalNumber, n.FingerprintClassification, n.ModusOperandi })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
         // A name has rows here only while every record it is on is closed (JuvenileOnlyNameRecord), and a reader opens it by one of their own agency. One on a
@@ -385,8 +485,12 @@ internal static class CourtOrderNameFieldReading
                 {
                     (CourtOrders.NameFbiNumber, n.FbiNumber), (CourtOrders.NameLocalNumber, n.LocalNumber),
                     (CourtOrders.NameFingerprintClassification, n.FingerprintClassification), (CourtOrders.NameModusOperandi, n.ModusOperandi),
-                }.Where(f => !string.IsNullOrEmpty(f.Value))
-                    .Select(f => new CourtOrderNameFieldRead(n.Id, f.Field, f.Value!, DigestOf(n.Id, f.Field, f.Value!), nobodys.Contains(n.Id))))
+                }.Select(f => (f.Field, Value: string.IsNullOrEmpty(f.Value) ? null : f.Value,
+                        Past: past[(n.Id, f.Field)].GroupBy(CourtOrderPastValues.Of, StringComparer.Ordinal).Where(g => g.Key != f.Value).ToList()))
+                    .Where(f => f.Value is not null || f.Past.Count > 0)
+                    .Select(f => new CourtOrderNameFieldRead(
+                        n.Id, f.Field, f.Value, f.Past.Select(g => (IReadOnlyList<IndexFact>)g.ToList()).ToList(), DigestOf(n.Id, f.Field, f.Value, f.Past.Select(g => g.Key).ToList()),
+                        nobodys.Contains(n.Id))))
                 .ToList();
         return read;
     }

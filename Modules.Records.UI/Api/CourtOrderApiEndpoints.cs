@@ -221,9 +221,11 @@ public static class CourtOrderApiEndpoints
         orders.MapGet("/{id:guid}/scope/{lineId:guid}/name-fields", LineNameFieldsAsync).Produces<CourtOrderNameFieldsDto>()
             .WithSummary("What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep")
             .WithDescription("Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line, or a Retain line that keeps its record closed, of an order not carried out yet: each of "
-                + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, with the name record's number, the field's label, its value, its "
-                + "digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since "
-                + "the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
+                + $"{List(CourtOrders.NameFields)} that holds something on a name on the line's record, or held something that no report explains, with the name record's "
+                + "number, the field's label, its value (null where it is empty now), what it held before (past, the newest first), its "
+                + "digest and what was decided (clear: true to empty it when the order is carried out and close what it held before, false to keep both, null while there is no decision or since "
+                + "the field changed, now or in the past). Past values that came from the record of somebody you cannot open are counted in pastNotShown, and the decision is about them too. "
+                + "Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of "
                 + "the order, with rows of their own for the record and each name record shown.");
 
         orders.MapPost("/{id:guid}/scope/{lineId:guid}/name-fields", DecideLineNameFieldsAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -233,7 +235,8 @@ public static class CourtOrderApiEndpoints
                 + $"each with nameId, field ({List(CourtOrders.NameFields)}) and digest as they were shown, and clear. One that is not among those you were shown, or "
                 + "that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared "
                 + "or confirmed scope is opened again. A scope with such a line is not declared, confirmed or carried out while a field is undecided (422 "
-                + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.");
+                + "court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line; what it "
+                + "held before is closed in the name's history, for custodians alone.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")

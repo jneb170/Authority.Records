@@ -157,15 +157,24 @@ public sealed class CarryOutCourtOrderHandler(
         // Whom the agency's other orders on those records are about is asked while the person is still on them (PR 10c).
         var peopleOut = await CourtOrderPeopleOut.ReadAsync(
             db, access, order, personNames, plan.Filings.Select(f => f.FilingId).Concat(plan.FilingsMoved).ToList(), cancellationToken);
+        // What was decided of the names on the records that are kept closed (B7) is asked before anything goes: a past value can go with what is deleted, and the
+        // decision was about that one too (1.29, D16).
+        IReadOnlyList<CourtOrderNameFieldToClear> toClear = [];
+        if (removal.Closed is { } keeping)
+        {
+            await keeping.HoldNamesAsync(await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken), cancellationToken);
+            (_, toClear) = await CourtOrderNameFieldReading.ToClearAsync(db, order, cancellationToken);
+        }
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, plan.Survivors, cancellationToken);
         var carriedOut = done.Lines;
         if (removal.Closed is { } closed)
         {
-            // After the others are gone: what a name shows, and what it keeps, is asked of what is left. The mark is saved through the context with the
-            // order, so that what stands beside each record is worked out again in that save (the stamper), while the removal wrote directly.
-            await closed.HoldNamesAsync(await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken), cancellationToken);
-            var (names, clear) = await CourtOrderNameFieldReading.ToClearAsync(db, order, cancellationToken);
+            // After the others are gone: what a name shows is asked of what is left, and a name that is on none of these records any more keeps what it has. The
+            // mark is saved through the context with the order, so that what stands beside each record is worked out again in that save (the stamper), while the
+            // removal wrote directly.
+            var names = await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken);
+            var clear = await CourtOrderNameFieldReading.StillOnAsync(db, order, toClear, cancellationToken);
             var sealing = await closed.SealAsync(new CourtOrderSealWork(names, clear, [.. keepLocksOf, tenant.GetUserId()]), cancellationToken);
             await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, sealing.Touched, cancellationToken);
             db.CourtOrderStoreCounts.AddRange(sealing.Counts);

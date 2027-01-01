@@ -262,6 +262,24 @@ public sealed partial class CourtOrder
         AddDomainEvent(Changed(CourtOrderChangedDomainEvent.TookOver));
     }
 
+    /// <summary>
+    /// Takes over the past values of a name's field that another order, or another line of this one, had closed (roadmap 1.29, D16): a record this order seals still
+    /// names that person, so they stay closed, and this order's lift decides about them in turn. The values are in the name's history, each naming the line;
+    /// the line names the field, as for a value it keeps (<see cref="KeepNameField"/>).
+    /// </summary>
+    /// <param name="lineId">A line of this order that holds a seal now (<see cref="HoldsSeal"/>).</param>
+    public void TakeOverPastValues(Guid lineId, Guid nameId, string field)
+    {
+        if (!CourtOrders.NameFields.Contains(field))
+            throw new InvalidOperationException("Only what a custodian decides of a name is closed with a sealed record.");
+        var line = _scopeLines.Find(l => l.Id == lineId && HoldsSeal(l))
+                   ?? throw new InvalidOperationException("The order has no such line that seals, or it is not in force.");
+        if (!line.NotePastValues(nameId, field))
+            return;
+        MarkContentChanged();
+        AddDomainEvent(Changed(CourtOrderChangedDomainEvent.TookOver));
+    }
+
     /// <summary>The order's effect is a mark on its records, which stay whole: it can be lifted. An order that seals is one since PR 7b-2.</summary>
     private bool MarksRecords => Effect is CourtOrders.Restrict or CourtOrders.Seal;
 
