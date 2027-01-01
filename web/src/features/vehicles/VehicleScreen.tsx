@@ -62,7 +62,7 @@ import {
   matchRequest,
   toDetailsRequest,
   valuesOf,
-  vehicleFormSchema,
+  savedVehicleFormSchema,
   vehicleLabels,
   vehicleServerFields,
   vinReasonIssue,
@@ -138,7 +138,7 @@ function VehicleEditor({
 
   const defaults = useMemo(() => valuesOf(vehicle), [vehicle]);
   const form = useForm<VehicleFormValues>({
-    resolver: zodResolver(vehicleFormSchema),
+    resolver: zodResolver(savedVehicleFormSchema(defaults.modelYear)),
     // Focus goes to the error summary, which links to each field, not straight to the first field.
     shouldFocusError: false,
     defaultValues: defaults,

@@ -208,7 +208,7 @@ public sealed class PropertyInvolvementTests
             PrimaryColorCode = "WHI",
             SecondaryColorCode = "BLK",
             OwnerAppliedNumber = "TX-44"
-        });
+        }, DateTime.UtcNow.Date);
         var item = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
         {
             PropertyDescriptionCode = "37", SerialNumberState = PropertySerialStates.Unknown, Description = "Pickup", VehicleId = vehicle.Id
@@ -242,7 +242,7 @@ public sealed class PropertyInvolvementTests
         var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails
         {
             VinState = VehicleVinStates.Unknown, MakeCode = "FORD", Model = "F-150", OwnerAppliedNumber = "TX-44"
-        });
+        }, DateTime.UtcNow.Date);
         var item = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
         {
             PropertyDescriptionCode = "37", SerialNumberState = PropertySerialStates.None, Color = "Primer grey", VehicleId = vehicle.Id
@@ -259,7 +259,7 @@ public sealed class PropertyInvolvementTests
         vehicle.UpdateDetails(new VehicleDetails
         {
             VinState = VehicleVinStates.Unknown, MakeCode = "FORD", Model = "F-150", OwnerAppliedNumber = "TX-44", PrimaryColorCode = "RED"
-        }, new TestContext(User));
+        }, new TestContext(User), DateTime.UtcNow.Date);
         Assert.Equal("RED", ReportPropertySnapshot.Of(item, User, vehicle).Color);
 
         // A VIN state of None (no vehicle record holds one today) is copied as None, not Unknown.
@@ -267,7 +267,7 @@ public sealed class PropertyInvolvementTests
         Assert.Equal(PropertySerialStates.None, ReportPropertySnapshot.Of(item, User, vehicle).SerialNumberState);
 
         // Not the vehicle the item names: nothing of it is taken.
-        var other = new Vehicle(Jurisdiction, Agency, new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", OwnerAppliedNumber = "X1" });
+        var other = new Vehicle(Jurisdiction, Agency, new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", OwnerAppliedNumber = "X1" }, DateTime.UtcNow.Date);
         var unrelated = ReportPropertySnapshot.Of(item, User, other);
         Assert.False(unrelated.TakenFromVehicle);
         Assert.Null(unrelated.Make);

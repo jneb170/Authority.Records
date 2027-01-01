@@ -116,7 +116,7 @@ public sealed class SearchAllTests : MasterIndexHarness
             MakeCode = make,
             Model = model,
             OwnerAppliedNumber = ownerApplied,
-        }, vinOverrideReason: "Search test");
+        }, DateTime.UtcNow.Date, vinOverrideReason: "Search test");
         var context = new UserModificationContext(Acting.UserId);
         if (pastPlate is not null)
         {

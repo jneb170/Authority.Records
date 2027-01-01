@@ -242,7 +242,7 @@ public sealed class AgencyModulesTests : IDisposable
         // The vehicle index cannot be switched off (a shared index), so only the role takes the group away (roadmap 1.14, D6).
         await using (var db = CreateDb())
         {
-            db.Vehicles.Add(new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { ModelYear = 2015, MakeCode = "FORD", Model = "Modelmod" }));
+            db.Vehicles.Add(new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { ModelYear = 2015, MakeCode = "FORD", Model = "Modelmod" }, DateTime.UtcNow.Date));
             await db.SaveChangesAsync();
         }
         async Task<SearchAllResult> SearchAsOfficerAsync()

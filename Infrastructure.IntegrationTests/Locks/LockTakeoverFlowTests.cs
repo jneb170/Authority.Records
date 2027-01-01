@@ -591,7 +591,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails
                 {
                     VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord"
-                });
+                }, DateTime.UtcNow.Date);
                 db.Vehicles.Add(vehicle);
                 id = vehicle.Id;
                 break;

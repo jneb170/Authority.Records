@@ -58,6 +58,10 @@ public sealed class VehiclePlate : Entity
     /// <summary>On the vehicle now: not removed and not ended.</summary>
     public bool IsCurrent => !IsRemoved && ToDate is null;
 
+    /// <summary>The day the plate counts from: its from date, or the day its agency recorded it.</summary>
+    public DateTime CountsFrom(Func<Guid, TimeZoneInfo> zoneOf) =>
+        FromDate ?? AgencyTimeZone.ToAgencyTime(RecordedAtUtc, zoneOf(RecordedByAgencyId)).Date;
+
     public SourceReport? Source =>
         SourceOwnerType is not null && SourceOwnerId is { } id ? new SourceReport(SourceOwnerType, id) : null;
 

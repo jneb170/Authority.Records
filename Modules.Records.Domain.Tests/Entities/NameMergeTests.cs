@@ -133,7 +133,7 @@ public sealed class NameMergeTests
         var duplicateEmail = retired.AddEmail("JOHN@example.com", null, Context);
         var newEmail = retired.AddEmail("js@example.com", null, Context);
         var tattoo = retired.AddScarMarkTattoo(null, null, "Rose on left forearm", null, Context);
-        var removed = retired.AddAlias(null, "Smitty", null, null, null, Context);
+        var removed = retired.AddAlias(null, "Smitty", null, null, null, TestCalendar.Utc, Context);
         retired.RemoveProfileItem(NameProfileItemKinds.Alias, removed.Id, Context);
 
         var merge = Merge(survivor, retired);
@@ -155,7 +155,7 @@ public sealed class NameMergeTests
     public void Merge_RemovesAnOtherDateOfBirth_ThatBecomesThePrimaryOne()
     {
         var survivor = Person("Smith", "John", new DateTime(1980, 1, 2));
-        var other = survivor.AddAdditionalDateOfBirth(new DateTime(1980, 2, 1), null, Context);
+        var other = survivor.AddAdditionalDateOfBirth(new DateTime(1980, 2, 1), null, TestCalendar.Utc, Context);
         var retired = Person("Smith", "John", new DateTime(1980, 2, 1));
 
         var merge = Merge(survivor, retired, NameMergeFields.DateOfBirth);
@@ -349,7 +349,7 @@ public sealed class NameMergeTests
     public void Unmerge_PutsBackAnOtherDateOfBirthTheMergeRemoved()
     {
         var survivor = Person("Smith", "John", new DateTime(1980, 1, 2));
-        var other = survivor.AddAdditionalDateOfBirth(new DateTime(1980, 2, 1), null, Context);
+        var other = survivor.AddAdditionalDateOfBirth(new DateTime(1980, 2, 1), null, TestCalendar.Utc, Context);
         var retired = Person("Smith", "John", new DateTime(1980, 2, 1));
         var merge = Merge(survivor, retired, NameMergeFields.DateOfBirth);
 
@@ -494,7 +494,7 @@ public sealed class NameMergeTests
         var oldBusiness = Guid.NewGuid();
         var newBusiness = Guid.NewGuid();
         var employee = Person("Smith", "John");
-        var row = employee.AddEmployer("Acme", oldBusiness, "Clerk", null, null, null, Context);
+        var row = employee.AddEmployer("Acme", oldBusiness, "Clerk", null, null, null, TestCalendar.Utc, Context);
 
         employee.MoveEmployerLink(row.Id, oldBusiness, newBusiness, Guid.NewGuid(), UserId);
 

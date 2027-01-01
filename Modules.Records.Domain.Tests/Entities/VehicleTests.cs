@@ -40,7 +40,7 @@ public sealed class VehicleTests
     [Fact]
     public void Create_NormalisesCodesAndVin_AndIsIdentifiedByTheVin()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(" 1hgcm8-2633a004352 "));
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(" 1hgcm8-2633a004352 "), Today);
 
         Assert.Equal(ValidVin, vehicle.Vin);
         Assert.Equal("HOND", vehicle.MakeCode);
@@ -57,20 +57,20 @@ public sealed class VehicleTests
     {
         var details = Accord("1HGCM82643A004352");
 
-        var refused = Assert.Throws<VinWarningsException>(() => new Vehicle(Jurisdiction, Agency, details));
+        var refused = Assert.Throws<VinWarningsException>(() => new Vehicle(Jurisdiction, Agency, details, Today));
         Assert.Equal([VinWarningCodes.CheckDigit], refused.Warnings);
         Assert.DoesNotContain("1HGCM82643A004352", refused.Message, StringComparison.Ordinal);
 
-        var vehicle = new Vehicle(Jurisdiction, Agency, details, vinOverrideReason: "Read from the title");
+        var vehicle = new Vehicle(Jurisdiction, Agency, details, Today, vinOverrideReason: "Read from the title");
         Assert.Equal([VinWarningCodes.CheckDigit], vehicle.GetVinWarnings());
     }
 
     [Fact]
     public void Update_KeepingAnOverriddenVin_NeedsNoNewReason()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord("F10GCN12345"), "Pre-1981 truck");
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord("F10GCN12345"), Today, "Pre-1981 truck");
 
-        var changed = vehicle.UpdateDetails(Accord("F10GCN12345") with { Model = "F-100" }, Context());
+        var changed = vehicle.UpdateDetails(Accord("F10GCN12345") with { Model = "F-100" }, Context(), Today);
 
         Assert.Equal(["Model"], changed);
         Assert.Equal([VinWarningCodes.Length], vehicle.GetVinWarnings());
@@ -79,24 +79,24 @@ public sealed class VehicleTests
     [Fact]
     public void Update_ToAnotherUnusualVin_NeedsAReason()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
 
-        Assert.Throws<VinWarningsException>(() => vehicle.UpdateDetails(Accord("F10GCN12345"), Context()));
+        Assert.Throws<VinWarningsException>(() => vehicle.UpdateDetails(Accord("F10GCN12345"), Context(), Today));
     }
 
     [Fact]
     public void VinOnlyWhenKnown_AndNotTooLong()
     {
-        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { VinState = VehicleVinStates.Unknown }));
-        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord(new string('A', 21)), "reason"));
-        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord("A123"), "reason"));
+        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { VinState = VehicleVinStates.Unknown }, Today));
+        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord(new string('A', 21)), Today, "reason"));
+        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord("A123"), Today, "reason"));
     }
 
     [Fact]
     public void VehicleType_IsOneOfTheFixedTypes()
     {
-        Assert.Equal(VehicleTypes.Truck, new Vehicle(Jurisdiction, Agency, Accord() with { VehicleTypeCode = " truck " }).VehicleTypeCode);
-        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { VehicleTypeCode = "Hovercraft" }));
+        Assert.Equal(VehicleTypes.Truck, new Vehicle(Jurisdiction, Agency, Accord() with { VehicleTypeCode = " truck " }, Today).VehicleTypeCode);
+        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { VehicleTypeCode = "Hovercraft" }, Today));
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class VehicleTests
     {
         var citationId = Guid.NewGuid();
 
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), createdFrom: new SourceReport("Citation", citationId));
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today, createdFrom: new SourceReport("Citation", citationId));
 
         Assert.Equal("Citation", vehicle.CreatedFromOwnerType);
         Assert.Equal(citationId, vehicle.CreatedFromOwnerId);
@@ -114,16 +114,16 @@ public sealed class VehicleTests
     public void SecondColourNeedsAFirst_AndModelYearIsInRange()
     {
         Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency,
-            Accord() with { PrimaryColorCode = null, SecondaryColorCode = "BLK" }));
-        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { ModelYear = 1899 }));
+            Accord() with { PrimaryColorCode = null, SecondaryColorCode = "BLK" }, Today));
+        Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency, Accord() with { ModelYear = 1899 }, Today));
         Assert.Throws<DomainException>(() => new Vehicle(Jurisdiction, Agency,
-            Accord() with { ModelYear = DateTime.UtcNow.Year + 2 }));
+            Accord() with { ModelYear = DateTime.UtcNow.Year + 2 }, Today));
     }
 
     [Fact]
     public void WithoutVinOrPlate_IsNotIdentified_UntilAPlateIsRecorded_AndAgainWhenItIsRemoved()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(vin: null));
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(vin: null), Today);
         Assert.False(vehicle.IsIdentified);
 
         var plate = vehicle.RecordPlate(Plate(), Context(), Agency, Today);
@@ -134,13 +134,13 @@ public sealed class VehicleTests
         vehicle.RemovePlate(plate.Id, Context());
         Assert.False(vehicle.IsIdentified);
         Assert.True(plate.IsRemoved);
-        Assert.Empty(vehicle.GetCurrentPlates());
+        Assert.Empty(vehicle.GetCurrentPlates(_ => TimeZoneInfo.Utc));
     }
 
     [Fact]
     public void ARemovedPlate_IsVisibleToItsRecordingAgencyOnly()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
         var other = Guid.NewGuid();
         var plate = vehicle.RecordPlate(Plate(), Context(), Agency, Today);
         Assert.True(plate.IsVisibleTo(Agency));
@@ -154,7 +154,7 @@ public sealed class VehicleTests
     [Fact]
     public void Plate_NeedsAStateOrUnknown()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
 
         Assert.Throws<DomainException>(() => vehicle.RecordPlate(Plate() with { StateCode = null, StateUnknown = false }, Context(), Agency, Today));
         Assert.Throws<DomainException>(() => vehicle.RecordPlate(Plate() with { StateUnknown = true }, Context(), Agency, Today));
@@ -166,7 +166,7 @@ public sealed class VehicleTests
     [Fact]
     public void Plate_RefusesTooLong_FutureDates_AndTheSameCurrentPlateTwice()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
 
         Assert.Throws<DomainException>(() => vehicle.RecordPlate(Plate("ABCDEFGHIJK"), Context(), Agency, Today));
         Assert.Throws<DomainException>(() => vehicle.RecordPlate(Plate(from: Today.AddDays(1)), Context(), Agency, Today));
@@ -178,14 +178,14 @@ public sealed class VehicleTests
     [Fact]
     public void EndedPlate_IsNoLongerCurrent_AndCannotEndBeforeItStarted()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
         var plate = vehicle.RecordPlate(Plate(from: new DateTime(2025, 1, 1)), Context(), Agency, Today);
 
         Assert.Throws<DomainException>(() => vehicle.EndPlate(plate.Id, new DateTime(2024, 12, 31), Context(), Today));
 
         vehicle.EndPlate(plate.Id, new DateTime(2026, 6, 1), Context(), Today);
         Assert.False(plate.IsCurrent);
-        Assert.Empty(vehicle.GetCurrentPlates());
+        Assert.Empty(vehicle.GetCurrentPlates(_ => TimeZoneInfo.Utc));
         Assert.True(vehicle.IsIdentified); // an ended plate still identifies the vehicle
 
         // Its end date is history: a second end is refused, not written over the first.
@@ -197,17 +197,17 @@ public sealed class VehicleTests
     [Fact]
     public void APlateWithNoFromDate_CountsFromTheDayItWasRecorded()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
         vehicle.RecordPlate(Plate("OLD123", from: new DateTime(2020, 1, 1)), Context(), Agency, Today);
         var recent = vehicle.RecordPlate(Plate("NEW456"), Context(), Agency, Today);
 
-        Assert.Equal(recent.Id, vehicle.GetCurrentPlates()[0].Id);
+        Assert.Equal(recent.Id, vehicle.GetCurrentPlates(_ => TimeZoneInfo.Utc)[0].Id);
     }
 
     [Fact]
     public void PlateKeepsItsSource()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
         var citationId = Guid.NewGuid();
 
         var plate = vehicle.RecordPlate(Plate() with { Source = new SourceReport("Citation", citationId) }, Context(), Agency, Today);
@@ -218,19 +218,19 @@ public sealed class VehicleTests
     [Fact]
     public void UpdateWithNoChange_RaisesNothing()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord(), Today);
         vehicle.ClearDomainEvents();
 
-        Assert.Empty(vehicle.UpdateDetails(Accord(), Context()));
+        Assert.Empty(vehicle.UpdateDetails(Accord(), Context(), Today));
         Assert.Empty(vehicle.DomainEvents);
     }
 
     [Fact]
     public void Events_HoldNoVinPlateOrNumber()
     {
-        var vehicle = new Vehicle(Jurisdiction, Agency, Accord() with { OwnerAppliedNumber = "TXDL12345678" });
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord() with { OwnerAppliedNumber = "TXDL12345678" }, Today);
         var plate = vehicle.RecordPlate(Plate("ZZZ999"), Context(), Agency, Today);
-        vehicle.UpdateDetails(Accord("1M8GDM9AXKP042788"), Context());
+        vehicle.UpdateDetails(Accord("1M8GDM9AXKP042788"), Context(), Today);
         vehicle.EndPlate(plate.Id, Today, Context(), Today);
         vehicle.RemovePlate(plate.Id, Context());
 

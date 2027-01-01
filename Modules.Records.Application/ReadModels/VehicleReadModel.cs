@@ -43,15 +43,15 @@ public sealed class VehicleReadModel
 
     private VehicleReadModel() { } // EF Core materialization
 
-    public static VehicleReadModel From(Vehicle vehicle)
+    public static VehicleReadModel From(Vehicle vehicle, Func<Guid, TimeZoneInfo> zoneOf)
     {
         var readModel = new VehicleReadModel { Id = vehicle.Id };
-        readModel.Refresh(vehicle);
+        readModel.Refresh(vehicle, zoneOf);
         return readModel;
     }
 
     /// <summary>Copies the aggregate as it is now. Idempotent. The vehicle's plates must be loaded.</summary>
-    public void Refresh(Vehicle vehicle)
+    public void Refresh(Vehicle vehicle, Func<Guid, TimeZoneInfo> zoneOf)
     {
         RecordNumber = vehicle.RecordNumber;
         JurisdictionId = vehicle.JurisdictionId;
@@ -70,7 +70,7 @@ public sealed class VehicleReadModel
         SecondaryColorCode = vehicle.SecondaryColorCode;
         VehicleTypeCode = vehicle.VehicleTypeCode;
         OwnerAppliedNumber = vehicle.OwnerAppliedNumber;
-        var plate = vehicle.GetCurrentPlates().FirstOrDefault();
+        var plate = vehicle.GetCurrentPlates(zoneOf).FirstOrDefault();
         CurrentPlateNumber = plate?.Number;
         CurrentPlateStateCode = plate?.StateCode;
         IsLocked = vehicle.LockedByUserId is not null;

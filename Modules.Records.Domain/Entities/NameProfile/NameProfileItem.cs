@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Common.Primitives;
@@ -97,13 +98,22 @@ public abstract class NameProfileItem : Entity
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 
+    /// <summary>
+    /// Neither date is after the acting agency's today. A date the row already holds is left alone: names are shared between
+    /// agencies in different time zones, and what one of them saved as its today can be tomorrow in another's.
+    /// </summary>
+    internal static void EnsureNotFuture(
+        AgencyCalendar calendar, DateTime? fromDate, DateTime? toDate, DateTime? storedFromDate = null, DateTime? storedToDate = null)
+    {
+        var today = calendar.Today;
+        if (fromDate?.Date > today && fromDate?.Date != storedFromDate?.Date)
+            throw new DomainException("name.profile.date.future", "A start date cannot be in the future.");
+        if (toDate?.Date > today && toDate?.Date != storedToDate?.Date)
+            throw new DomainException("name.profile.date.future", "An end date cannot be in the future.");
+    }
+
     internal static void EnsureDateRange(DateTime? fromDate, DateTime? toDate)
     {
-        var today = DateTime.UtcNow.Date;
-        if (fromDate?.Date > today)
-            throw new DomainException("name.profile.date.future", "A start date cannot be in the future.");
-        if (toDate?.Date > today)
-            throw new DomainException("name.profile.date.future", "An end date cannot be in the future.");
         if (fromDate.HasValue && toDate.HasValue && toDate.Value.Date < fromDate.Value.Date)
             throw new DomainException("name.profile.date.range", "The end date cannot be before the start date.");
     }

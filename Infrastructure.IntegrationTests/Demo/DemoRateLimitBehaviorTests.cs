@@ -701,7 +701,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         var ids = new List<Guid>();
         for (var i = 0; i < count; i++)
         {
-            var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+            var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
             db.Vehicles.Add(vehicle);
             ids.Add(vehicle.Id);
         }

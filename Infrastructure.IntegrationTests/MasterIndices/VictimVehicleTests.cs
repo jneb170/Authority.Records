@@ -349,7 +349,7 @@ public sealed class VictimVehicleTests : FieldContactHarness
                     var copy = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails
                     {
                         VinState = VehicleVinStates.Known, Vin = Vin, ModelYear = 2003, MakeCode = "HOND", Model = "Accord",
-                    });
+                    }, DateTime.UtcNow.Date);
                     db.Vehicles.Add(copy);
                     await db.SaveChangesAsync();
                     onReport = copy.Id;

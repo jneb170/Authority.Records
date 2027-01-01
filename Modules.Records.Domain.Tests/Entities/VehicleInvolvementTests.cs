@@ -28,7 +28,7 @@ public sealed class VehicleInvolvementTests
             StyleCode = "4D",
             PrimaryColorCode = "SIL",
             Features = "Dent in the rear bumper"
-        });
+        }, Today);
         vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
             Context(), Agency, Today);
         return vehicle;
@@ -96,7 +96,7 @@ public sealed class VehicleInvolvementTests
         vehicle.UpdateDetails(new VehicleDetails
         {
             VinState = VehicleVinStates.Known, Vin = Vin, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "BLU"
-        }, Context());
+        }, Context(), Today);
 
         Assert.Equal("ABC1234", involvement.Snapshot!.PlateNumber);
         Assert.Equal("SIL", involvement.Snapshot.PrimaryColorCode);

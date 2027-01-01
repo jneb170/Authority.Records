@@ -11,12 +11,15 @@ public sealed class SaveNameEmployerHandler : IRequestHandler<SaveNameEmployerCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _clock;
 
     public SaveNameEmployerHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
@@ -36,13 +39,13 @@ public sealed class SaveNameEmployerHandler : IRequestHandler<SaveNameEmployerCo
         if (request.ItemId is { } itemId)
         {
             name.UpdateEmployer(itemId, request.EmployerName, request.EmployerNameId, request.Occupation,
-                request.FromDate, request.ToDate, source, _modificationContext);
+                request.FromDate, request.ToDate, source, _clock.Calendar, _modificationContext);
             id = itemId;
         }
         else
         {
             id = name.AddEmployer(request.EmployerName, request.EmployerNameId, request.Occupation,
-                request.FromDate, request.ToDate, source, _modificationContext).Id;
+                request.FromDate, request.ToDate, source, _clock.Calendar, _modificationContext).Id;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

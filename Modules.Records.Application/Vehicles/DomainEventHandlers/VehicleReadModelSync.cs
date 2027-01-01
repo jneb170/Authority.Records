@@ -33,14 +33,18 @@ internal static class VehicleReadModelSync
                 if (readModel is not null)
                     db.VehicleReadModels.Remove(readModel);
             }
-            else if (readModel is null)
-            {
-                readModel = VehicleReadModel.From(vehicle);
-                db.VehicleReadModels.Add(readModel);
-            }
             else
             {
-                readModel.Refresh(vehicle);
+                var zoneOf = await VehicleRules.RecordingZonesAsync(db, [vehicle], ct);
+                if (readModel is null)
+                {
+                    readModel = VehicleReadModel.From(vehicle, zoneOf);
+                    db.VehicleReadModels.Add(readModel);
+                }
+                else
+                {
+                    readModel.Refresh(vehicle, zoneOf);
+                }
             }
             // With the filters off, one that is not there is in no jurisdiction: nothing to look at again.
             return (vehicle is null ? null : new RecordRevision(vehicle.Version, vehicle.ContentVersion), readModel);

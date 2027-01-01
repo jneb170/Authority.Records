@@ -54,10 +54,10 @@ public sealed record CreateVehicleResult(
 
 public sealed class CreateVehicleCommandValidator : AbstractValidator<CreateVehicleCommand>
 {
-    public CreateVehicleCommandValidator()
+    public CreateVehicleCommandValidator(IAgencyWallClock agencyClock)
     {
-        RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
-        RuleFor(x => x.Plate!).SetValidator(new VehiclePlateInputValidator()).When(x => x.Plate is not null);
+        RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator(agencyClock, isNew: true));
+        RuleFor(x => x.Plate!).SetValidator(new VehiclePlateInputValidator(agencyClock)).When(x => x.Plate is not null);
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
         RuleFor(x => x.NotDuplicateReason).MaximumLength(VehicleDuplicateOverrideAudit.ReasonMaxLength);
@@ -74,10 +74,13 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly IAgencyWallClock _clock;
 
     public CreateVehicleHandler(
-        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory)
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -88,7 +91,8 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
     {
         // The aggregate normalised the entry, so the probe is exactly what would be stored. It is not added to the
         // context until the duplicate check passes (D10).
-        var (vehicle, settings, scored) = await VehicleCreateGate.ProbeAsync(_db, _tenantProvider, _modificationContext, request, cancellationToken);
+        var (vehicle, settings, scored) = await VehicleCreateGate.ProbeAsync(
+            _db, _tenantProvider, _modificationContext, _clock, request, cancellationToken);
         var overridden = await VehicleDuplicateCheck.CheckAsync(
             _db, _tenantProvider, _directory, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
 
@@ -117,8 +121,8 @@ internal static class VehicleCreateGate
     /// <see cref="VinWarningsException"/> for a VIN that raises warnings with no reason to keep it (D2).
     /// </summary>
     public static async Task<VehicleCreateProbe> ProbeAsync(
-        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, CreateVehicleCommand request,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, IAgencyWallClock clock,
+        CreateVehicleCommand request, CancellationToken cancellationToken)
     {
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         var agencyId = tenantProvider.GetAgencyId();
@@ -134,7 +138,7 @@ internal static class VehicleCreateGate
         var createdFrom = VehicleCommandSupport.Source(request.CreatedFromOwnerType, request.CreatedFromOwnerId);
         await VehicleRules.EnsureSourceAsync(db, createdFrom, cancellationToken);
 
-        var vehicle = new Vehicle(jurisdictionId, agencyId, details, request.VinOverrideReason, createdFrom);
+        var vehicle = new Vehicle(jurisdictionId, agencyId, details, clock.Calendar.Today, request.VinOverrideReason, createdFrom);
         if (plate is not null)
             vehicle.RecordPlate(plate, modificationContext, agencyId, await VehicleRules.AgencyTodayAsync(db, agencyId, cancellationToken));
 
@@ -188,11 +192,11 @@ public sealed record UpdateVehicleDetailsResult(
 
 public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<UpdateVehicleDetailsCommand>
 {
-    public UpdateVehicleDetailsCommandValidator()
+    public UpdateVehicleDetailsCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.VehicleId).NotEmpty();
         RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
-        RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
+        RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator(agencyClock, isNew: false));
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
         RuleFor(x => x.NotDuplicateReason).MaximumLength(VehicleDuplicateOverrideAudit.ReasonMaxLength);
@@ -208,10 +212,13 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly IAgencyWallClock _clock;
 
     public UpdateVehicleDetailsHandler(
-        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory)
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -230,15 +237,15 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         var details = request.Details.ToDetails();
         await VehicleRules.EnsureCodesAsync(_db, _tenantProvider, details, vehicle, cancellationToken);
 
-        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.Plates.Any(p => p.IsCurrent));
         var wasIdentified = vehicle.IsIdentified;
         var vinBefore = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
         var agencyId = _tenantProvider.GetAgencyId();
         var numbersBefore = VehicleReasonRules.NumbersOf(vehicle, agencyId).ToList();
         var (makeBefore, yearBefore) = (vehicle.MakeCode, vehicle.ModelYear);
-        var newWarnings = vehicle.NewVinWarnings(details);
+        var newWarnings = vehicle.NewVinWarnings(details, _clock.Calendar.Today);
 
-        var changed = vehicle.UpdateDetails(details, _modificationContext, request.VinOverrideReason);
+        var changed = vehicle.UpdateDetails(details, _modificationContext, _clock.Calendar.Today, request.VinOverrideReason);
         if (changed.Count == 0)
         {
             // Nothing saved, but the result still lists what the vehicle matches, as every save's result does.
@@ -312,10 +319,10 @@ public sealed record RecordVehiclePlateResult(Guid PlateId, IReadOnlyList<Vehicl
 
 public sealed class RecordVehiclePlateCommandValidator : AbstractValidator<RecordVehiclePlateCommand>
 {
-    public RecordVehiclePlateCommandValidator()
+    public RecordVehiclePlateCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.VehicleId).NotEmpty();
-        RuleFor(x => x.Plate).NotNull().SetValidator(new VehiclePlateInputValidator());
+        RuleFor(x => x.Plate).NotNull().SetValidator(new VehiclePlateInputValidator(agencyClock));
     }
 }
 
@@ -397,7 +404,7 @@ public sealed class VehiclePlateHandlers :
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         VehicleCommandSupport.EnsurePlateVisible(vehicle, request.PlateId, _tenantProvider.GetAgencyId());
-        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.Plates.Any(p => p.IsCurrent));
         var agencyId = _tenantProvider.GetAgencyId();
         vehicle.EndPlate(request.PlateId, request.ToDate, _modificationContext,
             await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
@@ -412,7 +419,7 @@ public sealed class VehiclePlateHandlers :
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         VehicleCommandSupport.EnsurePlateVisible(vehicle, request.PlateId, _tenantProvider.GetAgencyId());
-        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.Plates.Any(p => p.IsCurrent));
         var wasIdentified = vehicle.IsIdentified;
         vehicle.RemovePlate(request.PlateId, _modificationContext);
 

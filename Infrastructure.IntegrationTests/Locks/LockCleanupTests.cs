@@ -398,15 +398,15 @@ public sealed class LockCleanupTests : IDisposable
             var shared = new Vehicle(_jurisdictionId, agency, new VehicleDetails
             {
                 VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352"
-            });
-            var hidden = new Vehicle(_jurisdictionId, agency, new VehicleDetails { PrimaryColorCode = "RED" });
+            }, DateTime.UtcNow.Date);
+            var hidden = new Vehicle(_jurisdictionId, agency, new VehicleDetails { PrimaryColorCode = "RED" }, DateTime.UtcNow.Date);
             db.Vehicles.AddRange(shared, hidden);
             await db.SaveChangesAsync();
             sharedId = shared.Id;
             hiddenId = hidden.Id;
 
             // The read model as a lock event would have left it.
-            db.VehicleReadModels.AddRange(VehicleReadModel.From(shared), VehicleReadModel.From(hidden));
+            db.VehicleReadModels.AddRange(VehicleReadModel.From(shared, _ => TimeZoneInfo.Utc), VehicleReadModel.From(hidden, _ => TimeZoneInfo.Utc));
             await db.SaveChangesAsync();
             await db.VehicleReadModels.IgnoreQueryFilters()
                 .Where(r => r.Id == sharedId || r.Id == hiddenId)

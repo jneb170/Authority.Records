@@ -31,7 +31,7 @@ public sealed class PostgresRecentRecordsTests : IDisposable
         {
             using var app = _database.CreateAppContext();
             app.Database.Migrate();
-            var car = new Vehicle(_database.TenantId, _database.AgencyId, new VehicleDetails { ModelYear = 2019, Model = "F-150", VehicleTypeCode = VehicleTypes.Automobile });
+            var car = new Vehicle(_database.TenantId, _database.AgencyId, new VehicleDetails { ModelYear = 2019, Model = "F-150", VehicleTypeCode = VehicleTypes.Automobile }, DateTime.UtcNow.Date);
             app.Vehicles.Add(car);
             app.SaveChanges();
             _car = car.Id;

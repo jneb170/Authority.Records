@@ -202,7 +202,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Name NewName(string last, string first) => new(Database.TenantId, Database.AgencyId, NameTypes.Person, last, first, null, null, null,
             new DateTime(1990, 5, 20), null, null, null, null, null, null, null, null, null, null, null, true, null);
         var (known, victim) = (NewName("O'SAMPLE", "JORDAN"), NewName("PSEUDOVICTIM", "ALMA"));
-        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND" });
+        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
         await using (var app = Database.CreateAppContext())
         {
             app.AddRange(known, victim, car);
@@ -372,7 +372,7 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Name NewName(string last, string first, int year = 1990) => new(Database.TenantId, Database.AgencyId, NameTypes.Person, last, first, null, null, null,
             new DateTime(year, 5, 20), null, null, null, null, null, null, null, null, null, null, null, true, null);
         var (victim, duplicate, namesake) = (NewName("PSEUDOVICTIM", "ALMA"), NewName("Pseudovictim", "Alma"), NewName("Pseudovictim", "Alma", 1961));
-        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND", VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352" });
+        var car = new Vehicle(Database.TenantId, Database.AgencyId, new VehicleDetails { MakeCode = "HOND", VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352" }, DateTime.UtcNow.Date);
         await using (var app = Database.CreateAppContext())
         {
             app.AddRange(victim, duplicate, namesake, car);

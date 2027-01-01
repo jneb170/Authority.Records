@@ -1,15 +1,16 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Profile;
 
 namespace Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 
 public sealed class RecordNameDescriptorsCommandValidator : NameProfileCommandValidator<RecordNameDescriptorsCommand>
 {
-    public RecordNameDescriptorsCommandValidator()
+    public RecordNameDescriptorsCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.EffectiveDate)
             .NotEmpty().WithMessage("The date of the description is required.")
-            .Must(d => NotFuture(d)).WithMessage("A description cannot take effect in the future.");
+            .Must(d => NotFuture(d, agencyClock)).WithMessage("A description cannot take effect in the future.");
 
         RuleFor(x => x.HeightInches)
             .InclusiveBetween(1, 120).WithMessage("Height must be between 1 and 120 inches.")
