@@ -161,7 +161,7 @@ public sealed class GetCourtOrderNameFieldsHandler(IApplicationDbContext db, ITe
         var names = proposedFor.Values.Distinct().ToList();
         var open = await db.Names.AsNoTracking().Where(n => names.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken);
         var notTold = (await ScreenPseudonyms.HiddenAmongAsync(db, currentUser, open, cancellationToken)).Concat(names.Except(open)).ToHashSet();
-        return facts.Where(x => proposedFor.TryGetValue(x.ProposalId!.Value, out var of) && of != x.SubjectId && notTold.Contains(of)).Select(x => x.Id).ToHashSet();
+        return facts.Where(x => !proposedFor.TryGetValue(x.ProposalId!.Value, out var of) || (of != x.SubjectId && notTold.Contains(of))).Select(x => x.Id).ToHashSet();
     }
 
     /// <summary>
@@ -267,9 +267,10 @@ internal static class CourtOrderNameFieldReading
     /// Which content of a field a decision is about, and on which name record: one that was edited since has another. Where it held something else before, that is part of it
     /// (1.29, D16), so a value added since asks again; a decision made on the current value alone holds only where there is nothing else.
     /// </summary>
-    public static string DigestOf(Guid nameId, string field, string? value, params IReadOnlyCollection<string> past) => CourtOrderTexts.Digest(past.Count == 0
+    /// <param name="past">For each value it held before, the first fact that says it. Never the value: one that is only counted could be guessed from the digest, by trying each number.</param>
+    public static string DigestOf(Guid nameId, string field, string? value, params IReadOnlyCollection<Guid> past) => CourtOrderTexts.Digest(past.Count == 0
         ? $"{nameId:N}\n{field}\n{value}"
-        : $"{nameId:N}\n{field} and before\n{JsonSerializer.Serialize(past.Order(StringComparer.Ordinal).Prepend(value))}");
+        : $"{nameId:N}\n{field} and before\n{JsonSerializer.Serialize(past.Order().Select(id => id.ToString("N")).Prepend(value))}");
 
     /// <summary>What the line says of the field as it is now; null while nobody has decided it, or since it changed.</summary>
     public static bool? DecisionOn(CourtOrderScopeLine line, CourtOrderNameFieldRead field) =>
@@ -489,7 +490,8 @@ internal static class CourtOrderNameFieldReading
                         Past: past[(n.Id, f.Field)].GroupBy(CourtOrderPastValues.Of, StringComparer.Ordinal).Where(g => g.Key != f.Value).ToList()))
                     .Where(f => f.Value is not null || f.Past.Count > 0)
                     .Select(f => new CourtOrderNameFieldRead(
-                        n.Id, f.Field, f.Value, f.Past.Select(g => (IReadOnlyList<IndexFact>)g.ToList()).ToList(), DigestOf(n.Id, f.Field, f.Value, f.Past.Select(g => g.Key).ToList()),
+                        n.Id, f.Field, f.Value, f.Past.Select(g => (IReadOnlyList<IndexFact>)g.ToList()).ToList(),
+                        DigestOf(n.Id, f.Field, f.Value, f.Past.Select(g => g.OrderBy(x => x.RecordedAtUtc).ThenBy(x => x.Id).First().Id).ToList()),
                         nobodys.Contains(n.Id))))
                 .ToList();
         return read;

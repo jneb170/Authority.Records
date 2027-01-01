@@ -77,17 +77,17 @@ internal static class CourtOrderSourcedRows
         if (people.Count == 0)
             return rows;
         var records = people.Keys.ToList();
-        var past = await CourtOrderPastDetails.ReadAsync(db, records, cancellationToken);
+        var past = await CourtOrderPastDetails.ReadAsync(db, access, records, cancellationToken);
         var pastOf = past.Where(p => p.Fact.ItemId is not null).ToLookup(p => p.Fact.ItemId!.Value);
 
         void Add(string kind, object said, Guid id, Guid nameId, Guid? sourceId, DateTime recordedAtUtc, DateTime? removedAtUtc, CourtOrderSourcedValue value,
             Func<CourtOrderRowWords, string> text, params object?[] content)
         {
-            // Only what the detail does not say still, each once.
-            var before = pastOf[id].Where(p => IsFrom(p.Fact, sourceId!.Value) && !AlsoOf(p.Fact).Any(people[sourceId.Value].Contains) && !IsSaidBy(said, p))
+            // Only what the detail does not say still, each once. Which they are is in the digest and never what they say: a reader can hold the digest of a value that is masked.
+            var before = pastOf[id].Where(p => p.IsFrom(sourceId!.Value) && !IsTheirs(p, sourceId.Value) && !IsSaidBy(said, p))
                 .DistinctBy(p => (p.Fact.Field, p.Fact.Value, p.Fact.Text)).ToList();
             rows.Add(new CourtOrderSourcedRow(kind, id, nameId, sourceId!.Value, recordedAtUtc, removedAtUtc is not null,
-                Digest([kind, id, nameId, .. content, .. before.SelectMany(p => new object?[] { p.Fact.Field, p.Fact.Value ?? p.Fact.Text })]), value,
+                Digest([kind, id, nameId, .. content, .. before.Select(p => (object)p.Fact.Id)]), value,
                 before.Count == 0 ? text : w => $"{text(w)} (before: {string.Join("; ", before.Select(p => p.Text(w)))})") { Past = before });
         }
 
@@ -178,29 +178,19 @@ internal static class CourtOrderSourcedRows
 
         // What a record gave that no detail on its list still holds: each by itself, on the name record its detail is on now.
         var sourceOf = rows.ToLookup(r => r.RowId, r => r.SourceId);
-        var alone = past.SelectMany(p => records.Where(record => IsFrom(p.Fact, record) && (p.Fact.ItemId is not { } row || !sourceOf[row].Contains(record) || IsTheirs(p.Fact, record)))
-            .Select(record => (Past: p, Record: record))).ToList();
-        var now = await CourtOrderPastDetails.RowsNowAsync(db, access, alone.Select(a => a.Past).ToList(), cancellationToken);
-        foreach (var (p, record) in alone)
-        {
-            var (fact, kind) = (p.Fact, CourtOrderLineRowKinds.PastValue);
-            var on = fact.ItemId is { } row && now.TryGetValue(row, out var found) ? found : (NameId: fact.SubjectId, IsRemoved: false);
-            rows.Add(new CourtOrderSourcedRow(kind, fact.Id, on.NameId, record, fact.RecordedAtUtc, on.IsRemoved,
-                Digest([kind, fact.Id, on.NameId, fact.Value ?? fact.Text]), p.Value, w => $"{p.Field.Label}, before: {p.Text(w)}") { Past = [p], AlsoOf = AlsoOf(fact) });
-        }
+        foreach (var p in past)
+            foreach (var record in records.Where(record => p.IsFrom(record) && (p.Row is null || !sourceOf[p.Row.Id].Contains(record) || IsTheirs(p, record))))
+                rows.Add(new CourtOrderSourcedRow(CourtOrderLineRowKinds.PastValue, p.Fact.Id, p.NameId, record, p.Fact.RecordedAtUtc, p.Row?.RemovedAtUtc is not null,
+                    Digest([CourtOrderLineRowKinds.PastValue, p.Fact.Id, p.NameId]), p.Value, w => $"{p.Field.Label}, before: {p.Text(w)}") { Past = [p], AlsoOf = p.AlsoOf });
         return rows;
 
-        bool IsTheirs(IndexFact fact, Guid record) => AlsoOf(fact).Any(people[record].Contains);
+        bool IsTheirs(CourtOrderPastDetail p, Guid record) => p.AlsoOf.Any(people[record].Contains);
     }
 
     /// <summary>By the record of each of <paramref name="lines"/>, the name records of the wrongly named person on it.</summary>
     /// <param name="people">Every name record of the person that a line names by one of them.</param>
     public static IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> PeopleOn(IEnumerable<CourtOrderScopeLine> lines, Func<Guid, IEnumerable<Guid>> people) =>
         lines.GroupBy(l => l.RecordId).ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.SelectMany(l => people(l.PersonNameId!.Value)).ToHashSet());
-
-    private static bool IsFrom(IndexFact fact, Guid record) => fact.SourceOwnerId == record || fact.AlsoSourceOwnerId == record;
-
-    private static IReadOnlyList<Guid> AlsoOf(IndexFact fact) => fact.RefersToNameId is { } other ? [fact.SubjectId, other] : [fact.SubjectId];
 
     /// <summary>Whether the detail still says it.</summary>
     /// <param name="said">What was read of the detail, each column by the name of its property.</param>

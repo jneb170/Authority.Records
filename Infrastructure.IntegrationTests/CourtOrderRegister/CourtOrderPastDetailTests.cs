@@ -233,10 +233,7 @@ public sealed class CourtOrderPastDetailTests : CourtOrderPersonForgottenHarness
         else if (leadsTo == "a merge with a record that is closed")
         {
             var child = await CreateNameAsync("Fennimore", "Odo", new DateTime(2012, 6, 6));
-            await MergeAsync(survivor: witness, retired: child);
-            Guid merge;
-            await using (var db = CreateDb())
-                merge = await db.NameMerges.Select(m => m.Id).SingleAsync();
+            var merge = await MergedAsync(survivor: witness, retired: child);
             await PlantAsync(witness, "work-phone", "{\"number\":\"806-555-0177\"}", r.ArrestId, origin: IndexFactOrigin.Merge(merge));
             await Send(new UnmergeNameCommand(merge, "Different people after all"));
             await using (var db = CreateDb())
@@ -271,6 +268,86 @@ public sealed class CourtOrderPastDetailTests : CourtOrderPersonForgottenHarness
         Assert.Equal([$"Email, before: {WasEmail}"], read.Rows.Select(d => d.Text));
     }
 
+    /// <summary>The page of the name leaves out a detail whose report is closed, with all it said before: that there is one would tell of the report.</summary>
+    [Fact]
+    public async Task One_whose_detail_a_closed_report_has_put_right_since_is_counted_and_not_shown()
+    {
+        var (r, witness, later) = await BesideAsync();
+        await EmailAsync(witness, r.ArrestId, later);
+        var (order, line) = await OrderAsync(r.ArrestId, r.NameId);
+        await SealAsync(RestrictableRecordTypes.Incident, later);
+        Assert.Single((await RowsAsync(order, line)).Rows);
+
+        ActWith(Clerk.Except([Permissions.RestrictedSealed]).ToHashSet());
+        var read = await RowsAsync(order, line);
+
+        Assert.Equal((0, 1, 1), (read.Rows.Count, read.Hidden, read.HiddenUndecided));
+    }
+
+    /// <summary>Another agency's seal closes it to everybody of this one. Nobody here could decide it, so the order does not wait, and what the arrest said stays.</summary>
+    [Theory]
+    [InlineData("the report that put it right")]
+    [InlineData("a second report that gave it")]
+    [InlineData("a name record it came from")]
+    public async Task One_that_another_agencys_seal_closes_is_not_waited_for_and_stays(string closed)
+    {
+        var (r, witness, later) = await BesideAsync();
+        var said = WasEmail;
+        if (closed == "the report that put it right")
+        {
+            await EmailAsync(witness, r.ArrestId, later);
+            await SealElsewhereAsync(new RestrictedRecord(later, JurisdictionId, AgencyB, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+        }
+        else if (closed == "a second report that gave it")
+        {
+            await PlantAsync(witness, "work-phone", said = "{\"number\":\"806-555-0177\"}", r.ArrestId, also: later);
+            await SealElsewhereAsync(new RestrictedRecord(later, JurisdictionId, AgencyB, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+        }
+        else
+        {
+            var other = await CreateNameAsync("Fennimore", "Odo", new DateTime(1982, 6, 6));
+            var merge = await MergedAsync(survivor: witness, retired: other);
+            await PlantAsync(witness, "work-phone", said = "{\"number\":\"806-555-0177\"}", r.ArrestId, origin: IndexFactOrigin.Merge(merge));
+            await Send(new UnmergeNameCommand(merge, "Different people after all"));
+            await SealElsewhereAsync(
+                RestrictedRecord.NameStillClosed(other, JurisdictionId, AgencyB, RecordRestrictions.Sealed, DateTime.UtcNow),
+                new JuvenileOnlyNameRecord(other, other, CourtOrders.NameRecord, JurisdictionId, AgencyB, recordDeleted: false, DateTime.UtcNow));
+        }
+        await DeliverOutboxAsync();
+        var (order, line) = await OrderAsync(r.ArrestId, r.NameId);
+
+        var read = await RowsAsync(order, line);
+        Assert.Equal((0, 0, 0), (read.Rows.Count, read.Hidden, read.HiddenUndecided));
+        Assert.Equal(0, await UndecidedAsync(order));
+        await ConfirmAsync(order);
+        await CarryOutAsync(order);
+        Assert.Contains(await FactsAsync(), f => f.Value == said && f.SourceOwnerId == r.ArrestId);
+    }
+
+    /// <summary>While two records were merged the contact's row named the one that stayed. The history tells it of the contact it is about, and so does this.</summary>
+    [Fact]
+    public async Task What_was_typed_of_a_contact_while_they_were_merged_by_mistake_is_told_of_them()
+    {
+        var (r, witness, later) = await BesideAsync();
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        var contact = await CreateNameAsync("Fennimore", "Odo", new DateTime(1982, 6, 6));
+        var row = await Send(new SaveNameOrganizationContactCommand(bakery, null, contact, OrganizationContactRoles.KeyHolder, null, null, null));
+        var merge = await MergedAsync(survivor: witness, retired: contact);
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, row, witness, OrganizationContactRoles.KeyHolder, null, null, "806-555-0177", InvolvementOwnerTypes.Arrest, r.ArrestId));
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, row, witness, OrganizationContactRoles.KeyHolder, null, null, "806-555-0188", InvolvementOwnerTypes.Incident, later));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+        var (order, line) = await OrderAsync(r.ArrestId, r.NameId);
+
+        var past = Assert.Single((await RowsAsync(order, line)).Rows);
+
+        Assert.Contains("806-555-0177", past.Text, StringComparison.Ordinal);
+        Assert.Contains("Fennimore", past.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Harbour", past.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>No report is the source of a record's own field yet (2b). A value that says one is asked about all the same, and a Social Security number is masked.</summary>
     [Fact]
     public async Task A_past_value_of_the_record_itself_is_told_by_its_field_and_a_social_security_number_is_masked()
@@ -286,6 +363,20 @@ public sealed class CourtOrderPastDetailTests : CourtOrderPersonForgottenHarness
         Assert.Equal(["Name, before: Quillfeather, Marlowe", "Social Security number, before: ***-**-6789"], rows.Select(d => d.Text).Order(StringComparer.Ordinal));
         Assert.Equal(CourtOrders.DeleteRow, rows.Single(d => d.Text.StartsWith("Name", StringComparison.Ordinal)).SuggestedDecision);
         Assert.Equal(2, await UndecidedAsync(order));
+    }
+
+    private async Task<Guid> MergedAsync(Guid survivor, Guid retired)
+    {
+        await MergeAsync(survivor, retired);
+        await using var db = CreateDb();
+        return await db.NameMerges.Select(m => m.Id).SingleAsync();
+    }
+
+    private async Task SealElsewhereAsync(params object[] marks)
+    {
+        await using var db = CreateDb();
+        db.AddRange(marks);
+        await db.SaveChangesAsync();
     }
 
     private async Task PlantAsync(Guid nameId, string field, string? value, Guid arrest, Guid? also = null, IndexFactOrigin? origin = null)
