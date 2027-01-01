@@ -38,6 +38,8 @@ public sealed class LookupSweepTests : LookupHarness
         await SetUpAsync();
         var carried = await RunAsync();
         var between = await LeftAsync(handedOver: false);
+        // The desk has to be waiting for the switch to take it before the clock moves past that.
+        await UntilAsync(() => Time.IsWaitedForAt(carried.NextClock!.Value), "the desk waits for the switch to take it");
         Time.Advance(TimeSpan.FromSeconds(9));
 
         await SweepAsync(hostBeganAtUtc: began);
@@ -47,8 +49,11 @@ public sealed class LookupSweepTests : LookupHarness
 
         // Longer than any request lives: its second save failed, so nothing was sent.
         Time.Advance(TimeSpan.FromMinutes(3));
+        // By then the desk has a save of its own to make, beside the test and on the one connection the tests' database is: it is made first.
+        await UntilAsync(() => carried.Facts().Outcome == LookupOutcome.NotKnownTaken && !carried.Unkept, "the desk saved that the switch did not say it took it");
         await SweepAsync(hostBeganAtUtc: began);
         Assert.Equal(LookupOutcome.NotLogged, (await RowAsync(between)).Outcome);
+        Assert.Equal(LookupOutcome.NotKnownTaken, (await RowAsync(carried.Id)).Outcome);
     }
 
     [Fact]
