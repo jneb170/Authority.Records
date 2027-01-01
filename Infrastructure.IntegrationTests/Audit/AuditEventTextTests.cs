@@ -12,8 +12,16 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Commands.RestoreAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -191,6 +199,115 @@ public sealed class AuditEventTextTests : AuditLogOfRecordsHarness, IAsyncLifeti
         {
             AssertLeftOut(added, "Quillfeather", "the alley", "ScenePhotograph", "TakenAtUtc", "idt-");
             Assert.Equal("Attachment INC-A1 added (Image).", added.Message);
+        }
+    }
+
+    /// <summary>Of every kind of record that takes files, by the permission that opens it: the log shows a file's words where the record's own list of files does.</summary>
+    [Fact]
+    public async Task A_files_words_are_shown_to_who_is_shown_them_on_the_record_whatever_it_is_on()
+    {
+        AsEditor();
+        var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("MARLOW", "OTTO"), new DateTime(2026, 12, 1, 9, 0, 0), NextIncidentNumber("AR-"), null);
+        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 12, 2), NextIncidentNumber("CT-"));
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            db.Citations.Add(citation);
+            await db.SaveChangesAsync();
+        }
+        (string Type, Guid Id, string OpenedBy)[] records =
+        [
+            (AttachmentOwnerTypes.Incident, await CreateIncidentAsync(), Permissions.IncidentRead),
+            (AttachmentOwnerTypes.Arrest, arrest.Id, Permissions.ArrestRead),
+            (AttachmentOwnerTypes.Citation, citation.Id, Permissions.CitationRead),
+            (AttachmentOwnerTypes.Case, await Send(new OpenCaseCommand(await CreateIncidentAsync())), Permissions.CaseRead),
+            (AttachmentOwnerTypes.Name, await CreateNameAsync("DOE", "JOHN"), Permissions.NameRead),
+            (AttachmentOwnerTypes.Location, await CreateLocationAsync(), Permissions.LocationRead),
+            (AttachmentOwnerTypes.Property, (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+            {
+                PropertyDescriptionCode = "07", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None,
+            }))).Id, Permissions.PropertyRead),
+            (AttachmentOwnerTypes.Vehicle, (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+            {
+                VinState = VehicleVinStates.Unknown, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL",
+                VehicleTypeCode = VehicleTypes.Automobile,
+            }))).Id, Permissions.VehicleRead),
+        ];
+        Assert.Equal(AttachmentOwnerTypes.All.Order(), records.Select(r => r.Type).Order());
+        foreach (var (type, id, _) in records)
+        {
+            await Send(new AddAttachmentCommand(type, id, await _uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", $"Quillfeather{type}"));
+            var removed = await Send(new AddAttachmentCommand(type, id, await _uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Yard"));
+            await Send(new RemoveAttachmentCommand(removed.Id, $"It shows Larkspur{type}"));
+        }
+
+        foreach (var (type, id, openedBy) in records)
+        {
+            AsReaderWithout(openedBy);
+            Assert.Equal("", await ShownAsync(type, id));
+            AsReaderWithout(Permissions.RecordsDelete);
+            Assert.Equal($"Quillfeather{type}", await ShownAsync(type, id));
+            AsCustodian();
+            Assert.Equal($"Quillfeather{type} Larkspur{type}", await ShownAsync(type, id));
+        }
+
+        // What is shown of one record's two files by the log, once the record's own list of them is found to show the same.
+        async Task<string> ShownAsync(string type, Guid id)
+        {
+            string[] words = [$"Quillfeather{type}", $"Larkspur{type}"];
+            var rows = await RowsAsync(new(RecordType: AuditSubjects.Attachment));
+            var inTheLog = string.Join(' ', words.Where(w => rows.Any(r => r.Message.Contains(w) || r.Payload.Contains(w))));
+            var onTheRecord = "";
+            try
+            {
+                onTheRecord = string.Join(' ', (await Send(new GetAttachmentsByOwnerQuery(type, id, IncludeRemoved: true))).Items.Select(f => $"{f.Title} {f.RemovedReason}"));
+            }
+            catch (InvalidOperationException)
+            {
+                // The record is not found.
+            }
+            Assert.Equal(string.Join(' ', words.Where(onTheRecord.Contains)), inTheLog);
+            return inTheLog;
+        }
+    }
+
+    /// <summary>
+    /// A case goes with its report: who may not see a deleted report does not find the case either, so neither the words of its files nor the old and new values
+    /// of what is in it are theirs to read.
+    /// </summary>
+    [Fact]
+    public async Task What_is_on_a_case_goes_with_its_deleted_report()
+    {
+        AsEditor();
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var incidentId = await CreateIncidentAsync();
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", TestAgencyTime.Now.AddHours(-1), "Spoke to Marigold"));
+        var file = (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId, await _uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Quillfeather yard"))).Id;
+        await Send(new RemoveAttachmentCommand(file, "It shows the Larkspur house"));
+
+        AsReaderWithout(Permissions.IncidentDelete);
+        await AssertAllIsShownAsync();
+
+        // No screen deletes an opened report; one deleted before that rule is in the table as this.
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(set => set.SetProperty(i => i.IsDeleted, true));
+        AssertLeftOut(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather");
+        AssertLeftOut(await EntryAsync(AuditSubjects.Attachment, "Removed"), "Larkspur");
+        Assert.Equal(0, await FoundAsync(AuditSubjects.Attachment, "Larkspur"));
+        var note = await EntryAsync(AuditSubjects.Case, "ActivityLogged");
+        Assert.DoesNotContain("Marigold", note.Payload);
+        Assert.Contains(AuditLogValues.WithheldProperty, note.Payload);
+
+        AsCustodian();
+        await AssertAllIsShownAsync();
+
+        async Task AssertAllIsShownAsync()
+        {
+            AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather yard");
+            AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Removed"), "Larkspur");
+            Assert.Equal(1, await FoundAsync(AuditSubjects.Attachment, "Larkspur"));
+            Assert.Contains("Marigold", (await EntryAsync(AuditSubjects.Case, "ActivityLogged")).Payload);
         }
     }
 

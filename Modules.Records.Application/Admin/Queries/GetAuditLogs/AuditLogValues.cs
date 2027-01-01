@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Audit.Values;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Locations.PremiseNotes;
@@ -187,7 +188,7 @@ internal static class AuditLogValues
 
     /// <summary>
     /// Those of <paramref name="records"/> the reader can open, by each type's own rule (<see cref="AgencyScopeExtensions"/>), a deleted one where they may see
-    /// that type's deleted records. A type with no rule here cannot be opened.
+    /// that type's deleted records, and a case on a deleted report where they may see those (<see cref="CaseVisibility"/>). A type with no rule here cannot be opened.
     /// </summary>
     internal static async Task<HashSet<string>> OpenableAsync(
         IApplicationDbContext db, IEnumerable<string> records, RecordAccess access, Func<string, bool> holds, CancellationToken cancellationToken)
@@ -216,6 +217,10 @@ internal static class AuditLogValues
                 .Select(l => ($"{nameof(PropertyInvolvement)}:{l.Id}", $"{l.OwnerType}:{l.OwnerId}")));
         foreach (var owner in through.Select(t => t.Owner.Split(':')))
             (asked.TryGetValue(owner[0], out var ids) ? ids : asked[owner[0]] = []).Add(Guid.Parse(owner[1]));
+
+        // A case is never deleted itself, and its list row does not say that its report is.
+        if (asked.TryGetValue(nameof(Case), out var cases))
+            cases.ExceptWith(await CaseVisibility.HiddenAsDeletedAsync(db, access, cases, cancellationToken));
 
         foreach (var (type, ids) in asked)
         {

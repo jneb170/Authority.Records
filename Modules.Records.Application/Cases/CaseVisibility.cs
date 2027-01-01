@@ -25,6 +25,16 @@ internal static class CaseVisibility
            && await db.Incidents.ReadToDecide(db.Access)
                .AnyAsync(i => i.Id == incidentId && i.IsDeleted, cancellationToken);
 
+    /// <summary>Those of <paramref name="caseIds"/> that are hidden as <see cref="IsHiddenAsDeletedAsync"/> says, for a read of many cases at once.</summary>
+    public static async Task<HashSet<Guid>> HiddenAsDeletedAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> caseIds, CancellationToken cancellationToken)
+        => access.CanSeeDeletedIncidents || caseIds.Count == 0
+            ? []
+            // Read to decide, which reads the deleted incidents too: it lifts their filters for the whole query.
+            : await db.Cases.ReadToDecide(access)
+                .Where(c => caseIds.Contains(c.Id) && db.Incidents.Any(i => i.Id == c.IncidentId && i.IsDeleted))
+                .Select(c => c.Id).ToHashSetAsync(cancellationToken);
+
     /// <summary>
     /// Refuses <paramref name="what"/> (a sentence's subject, such as "Filing this case") to a reader of the case who may not
     /// see its incident, naming why, where the work prints the incident's facts or changes the incident: a reader covered
