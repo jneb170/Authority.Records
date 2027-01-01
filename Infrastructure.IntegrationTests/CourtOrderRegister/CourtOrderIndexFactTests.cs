@@ -6,6 +6,8 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -140,6 +142,96 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
 
         Assert.Contains("806-555-0177", Assert.Single(await FactsAsync()).Value, StringComparison.Ordinal);
         Assert.Empty(await TracesAsync([WasPhone]));
+    }
+
+    /// <summary>The same where the extension was typed another day: the later value repeats the number, and no proposal was waiting any more.</summary>
+    [Fact]
+    public async Task A_past_value_that_repeats_a_proposed_part_goes_with_the_proposal()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await using (var db = CreateDb())
+        {
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, r.NameId, AgencyA, UserA, [nameof(Name.PrimaryPhone)],
+                new NameProposedValues { PrimaryPhone = WasPhone }, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await SetPhoneAsync(r.NameId, WasPhone);
+        await using (var db = CreateDb())
+        {
+            (await db.NameProposedUpdates.SingleAsync()).MarkApplied(UserA, DateTime.UtcNow);
+            db.Entry(await db.Names.SingleAsync(n => n.Id == r.NameId)).Property(n => n.PrimaryPhoneExtension).CurrentValue = "12";
+            await db.SaveChangesAsync();
+        }
+        await SetPhoneAsync(r.NameId, "806-555-0177");
+        await DeliverOutboxAsync();
+        Assert.Equal(2, (await FactsAsync()).Count(f => f.ProposalId is not null));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Contains("806-555-0177", Assert.Single(await FactsAsync()).Value, StringComparison.Ordinal);
+        Assert.Empty(await TracesAsync([WasPhone]));
+    }
+
+    /// <summary>
+    /// Two records were taken for one person, and were not: the number came through a second record, an extension was typed beside it, and both merges were
+    /// undone. Then the person it belongs to is expunged.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_person_who_was_merged_by_mistake_is_not_left_in_what_the_other_records_said(bool throughAnother)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await SetPhoneAsync(r.NameId, WasPhone);
+        var other = await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3));
+        await SetPhoneAsync(other, "806-555-0177");
+        var merges = new List<Guid> { await MergeAsync(other, r.NameId) };
+        var last = other;
+        if (throughAnother)
+            merges.Add(await MergeAsync(last = await CreateNameAsync("Harbor", "Odette", new DateTime(1971, 2, 3)), other));
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.Id == last)).Property(n => n.PrimaryPhoneExtension).CurrentValue = "12";
+            await db.SaveChangesAsync();
+        }
+        foreach (var merge in merges.AsEnumerable().Reverse())
+            await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId));
+        // The second merge stays, being of two other people: the number is among the texts of it that a clerk reads and marks.
+        await ReadTextsAsync(orderId, WasPhone);
+        await CarryOutAsync(orderId);
+
+        Assert.DoesNotContain(await FactsAsync(), f => f.Value?.Contains(WasPhone, StringComparison.Ordinal) == true);
+        await using var check = CreateDb();
+        Assert.Equal("806-555-0177", (await check.Names.SingleAsync(n => n.Id == other)).PrimaryPhone);
+
+        async Task<Guid> MergeAsync(Guid survivor, Guid retired) =>
+            (await Send(new MergeNamesCommand(survivor, retired, [NameMergeFields.PrimaryPhone], "Same person: fingerprints match"))).MergeId;
+    }
+
+    /// <summary>A merge of two businesses kept one of two contacts, which has the start that the other's report gave.</summary>
+    [Fact]
+    public async Task A_person_taken_out_of_a_report_is_not_left_in_a_contact_that_a_merge_gave_the_start_it_told()
+    {
+        var r = await QuietArrestAsync("AR-26-CO1");
+        var (bakery, twin) = (await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business), await CreateNameAsync("Larkspur Bakery Inc", null, nameType: NameTypes.Business));
+        await Send(new SaveNameOrganizationContactCommand(bakery, null, r.NameId, OrganizationContactRoles.KeyHolder,
+            new DateTime(2024, 1, 5), null, null, InvolvementOwnerTypes.Incident, await CreateIncidentAsync()));
+        await Send(new SaveNameOrganizationContactCommand(twin, null, r.NameId, OrganizationContactRoles.KeyHolder,
+            new DateTime(2019, 6, 1), null, null, InvolvementOwnerTypes.Incident, r.IncidentId));
+        await Send(new MergeNamesCommand(bakery, twin, [], "Same business"));
+        await DeliverOutboxAsync();
+        Assert.Contains(await FactsAsync(), f => f.AlsoSourceOwnerId == r.IncidentId);
+
+        var orderId = await TakingOutAsync(r.IncidentId, r.NameId, r.ArrestId);
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.DoesNotContain(await FactsAsync(), f => f.AlsoSourceOwnerId == r.IncidentId || f.SourceOwnerId == r.IncidentId);
     }
 
     /// <summary>Under whoever was arrested it is a row of its own, and what it said on the other record is not theirs to have.</summary>

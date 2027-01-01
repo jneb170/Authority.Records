@@ -1077,13 +1077,18 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// <summary>
     /// Undoes <paramref name="merge"/> of <paramref name="retired"/> into this name. Load every
     /// kind of detail row on both names, and this name's descriptor history, before calling.
-    /// Fields go back to their values from before the merge unless someone has changed them since;
+    /// Fields go back to what this name said before the merge unless someone has changed them since;
     /// detail rows that came from the retired record go back to it; aliases and dates of birth the
     /// merge added are removed. Detail and links added to this name after the merge stay here. The
     /// caller moves back the reports, photos and employer rows the merge recorded.
     /// </summary>
+    /// <param name="shownAgain">
+    /// What a field says again, by its key, where this name's history says something else than the merge noted down (roadmap 1.29, D13): the value from
+    /// before may have been sealed or removed since. Every other field takes what the merge noted down.
+    /// </param>
     public NameUnmergeResult Unmerge(
-        Name retired, NameMerge merge, string reason, AgencyCalendar calendar, IModificationContext context, TimeSpan lockTimeout)
+        Name retired, NameMerge merge, string reason, AgencyCalendar calendar, IModificationContext context, TimeSpan lockTimeout,
+        IReadOnlyDictionary<string, string?>? shownAgain = null)
     {
         ArgumentNullException.ThrowIfNull(retired);
         ArgumentNullException.ThrowIfNull(merge);
@@ -1110,7 +1115,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
             if (entry.FieldKey is not { } key)
                 continue;
             if (string.Equals(MergeValue(key), entry.MergedValue, StringComparison.Ordinal))
-                restore[key] = entry.PreviousValue;
+                restore[key] = shownAgain is not null && shownAgain.TryGetValue(key, out var shown) ? shown : entry.PreviousValue;
             else
                 fieldsKept++; // changed since the merge: the newer value stays
         }
@@ -1378,7 +1383,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
                 if (mine.KeepOnceWith(item))
                 {
                     merge.RecordRowValues(NameMergeEntryKinds.KeptContact, mine.Id, before, ContactDates(mine));
-                    HistoryOrigins.OfItem(mine.Id, IndexFactOrigin.Merge(merge.Id));
+                    HistoryOrigins.OfItem(mine.Id, IndexFactOrigin.Merge(merge.Id, takenFromItemId: item.Id));
                     AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, mine.Kind, mine.Id, context.UserId));
                 }
                 continue;

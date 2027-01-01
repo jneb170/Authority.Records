@@ -79,6 +79,31 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
             Parts.Count == 1 ? held[0].Value : IndexFactCatalog.Json(held.Select(p => (p.Part.Key, p.Value!))), RefersToNameId: refersTo);
     }
 
+    /// <inheritdoc cref="PartsOf(string?, string?)" />
+    public IReadOnlyDictionary<string, string> PartsOf(IndexFactValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return PartsOf(value.Value, value.Text);
+    }
+
+    /// <summary>The parts of a value written by <see cref="ValueOf"/>, by the property each was read from; one that was blank is not there.</summary>
+    public IReadOnlyDictionary<string, string> PartsOf(string? value, string? text)
+    {
+        var parts = new Dictionary<string, string>(StringComparer.Ordinal);
+        if ((value ?? text) is not { } said)
+            return parts;
+        if (Parts.Count == 1)
+        {
+            parts[Parts[0].Property] = said;
+            return parts;
+        }
+        var held = JsonNode.Parse(said)?.AsObject();
+        foreach (var part in Parts)
+            if (held?[part.Key]?.GetValue<string>() is { } words)
+                parts[part.Property] = words;
+        return parts;
+    }
+
     /// <summary>How the picklist items and the location among the parts read, in the form of the value; null where there is none or none is known.</summary>
     /// <param name="words">The words of a picklist item or a location by its id.</param>
     public string? LabelOf(Func<string, object?> read, IReadOnlyDictionary<Guid, string> words)
