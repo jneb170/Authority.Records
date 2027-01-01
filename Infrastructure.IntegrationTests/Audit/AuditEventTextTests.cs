@@ -1,0 +1,281 @@
+using System.Reflection;
+using System.Text.Json;
+using Infrastructure.IntegrationTests.Restrictions;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
+using Modules.Records.Application.Attachments.Commands.RestoreAttachment;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.Locations.PremiseNotes;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Attachments;
+using Shared.Infrastructure.Audit;
+
+namespace Infrastructure.IntegrationTests.Audit;
+
+/// <summary>
+/// The words of an entry's own message and event that the record's own screen keeps from a reader are kept from them in the log too: on the page, in the
+/// details and by a search (the 1.4 specification, "What an entry's own text keeps back").
+/// </summary>
+public sealed class AuditEventTextTests : AuditLogOfRecordsHarness, IAsyncLifetime
+{
+    private const string Phone = "214-555-0143";
+
+    private readonly TestUploads _uploads = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+        var codes = new AuditValueTests.Codes();
+        services.Replace(ServiceDescriptor.Singleton<IAuditIdentifierTokenizer>(codes));
+        services.AddSingleton<IAuditIdentifierTokenLookup>(codes);
+        services.AddSingleton<AuditIdentifierLookupLimiter>();
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _uploads.DisposeAsync();
+
+    private void AsEditor()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+    }
+
+    /// <summary>The change entry of <paramref name="action"/> as the reader of the moment is shown it, which is listed whoever reads.</summary>
+    private async Task<AuditLogEntryDto> EntryAsync(string recordType, string action) => Assert.Single(await RowsAsync(new(RecordType: recordType)),
+        r => r.ActionType == action && r.Category == AuditCategories.Change);
+
+    /// <summary>How many change entries of <paramref name="recordType"/> the reader of the moment finds by a word of the text.</summary>
+    private async Task<int> FoundAsync(string recordType, string text) =>
+        (await RowsAsync(new(RecordType: recordType, SearchText: text))).Count(r => r.Category == AuditCategories.Change);
+
+    /// <summary>As <see cref="FoundAsync"/>, by the telephone number, as the code of one in a typed text is made: of its digits.</summary>
+    private async Task<int> FoundByPhoneAsync(string recordType) =>
+        (await RowsAsync(new(RecordType: recordType, IdentifierKind: nameof(AuditIdentifier.Phone), Identifier: "2145550143"))).Count(r => r.Category == AuditCategories.Change);
+
+    private static void AssertLeftOut(AuditLogEntryDto entry, params string[] words)
+    {
+        foreach (var word in words)
+        {
+            Assert.DoesNotContain(word, entry.Message);
+            Assert.DoesNotContain(word, entry.Payload);
+        }
+        Assert.Equal(AuditLogEventTexts.WithheldMessage, JsonDocument.Parse(entry.Payload).RootElement.GetProperty(AuditLogEventTexts.WithheldProperty).GetString());
+        // Who did it and when stay.
+        Assert.Equal(UserA, entry.UserId);
+        Assert.False(entry.RecordRestricted);
+    }
+
+    private static void AssertWhole(AuditLogEntryDto entry, params string[] words)
+    {
+        foreach (var word in words)
+            Assert.Contains(word, entry.Payload);
+        Assert.DoesNotContain(AuditLogEventTexts.WithheldProperty, entry.Payload);
+        Assert.DoesNotContain(AuditLogEventTexts.WithheldMessage, entry.Message);
+    }
+
+    [Fact]
+    public async Task Why_a_contact_is_on_hold_and_until_when_is_for_who_answers_for_how_long_contacts_are_kept()
+    {
+        AsEditor();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync(), UserA, TestFieldContacts.Unidentified(30, 40));
+        await using (var db = CreateDb())
+        {
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+        var until = DateOnly.FromDateTime(ContactsJudgedAtUtc).AddDays(60);
+        var hold = (await Send(new PlaceFieldContactHoldCommand(contact.Id, $"Quillfeather appeal, call {Phone}", until))).HoldId;
+        await Send(new ReleaseFieldContactHoldCommand(contact.Id, hold, $"Dropped, says Larkspur at {Phone}"));
+
+        AsReaderWithout(Permissions.FieldContactManage);
+        var placed = await EntryAsync(AuditSubjects.FieldContact, "HoldPlaced");
+        AssertLeftOut(placed, "Quillfeather", $"{until:yyyy-MM-dd}", "idt-");
+        Assert.Equal($"Field contact put on hold. {AuditLogEventTexts.WithheldMessage}", placed.Message);
+        Assert.Equal(contact.RecordNumber, placed.RecordNumber);
+        AssertLeftOut(await EntryAsync(AuditSubjects.FieldContact, "HoldReleased"), "Larkspur", "idt-");
+        Assert.Equal(0, await FoundAsync(AuditSubjects.FieldContact, $"{until:yyyy-MM-dd}"));
+        Assert.Equal(1, await FoundAsync(AuditSubjects.FieldContact, "PUT ON hold"));
+        Assert.Equal(0, await FoundByPhoneAsync(AuditSubjects.FieldContact));
+
+        AsCustodian();
+        placed = await EntryAsync(AuditSubjects.FieldContact, "HoldPlaced");
+        AssertWhole(placed, "Quillfeather", $"{until:yyyy-MM-dd}");
+        Assert.Contains($"{until:yyyy-MM-dd}", placed.Message);
+        AssertWhole(await EntryAsync(AuditSubjects.FieldContact, "HoldReleased"), "Larkspur");
+        Assert.Equal(1, await FoundAsync(AuditSubjects.FieldContact, $"{until:yyyy-MM-dd}"));
+        Assert.Equal(2, await FoundByPhoneAsync(AuditSubjects.FieldContact));
+    }
+
+    [Fact]
+    public async Task What_was_typed_about_a_removed_file_is_for_who_may_see_removed_files()
+    {
+        AsEditor();
+        var incidentId = await CreateIncidentAsync();
+        var file = (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId, await _uploads.BufferAsync(TestUploads.Jpeg()),
+            "ScenePhotograph", "Quillfeather yard", $"Taken from the alley, call {Phone}"))).Id;
+
+        // On the record it is its readers'.
+        AsReaderWithout(Permissions.RecordsDelete);
+        AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather yard", "the alley");
+        Assert.Equal(1, await FoundByPhoneAsync(AuditSubjects.Attachment));
+
+        AsEditor();
+        await Send(new RemoveAttachmentCommand(file, $"It shows the Larkspur house, call {Phone}"));
+
+        AsReaderWithout(Permissions.RecordsDelete);
+        var added = await EntryAsync(AuditSubjects.Attachment, "Added");
+        AssertLeftOut(added, "Quillfeather", "the alley", "idt-");
+        Assert.Equal("Attachment INC-A1 added (Image).", added.Message);
+        var removed = await EntryAsync(AuditSubjects.Attachment, "Removed");
+        AssertLeftOut(removed, "Larkspur", "idt-");
+        Assert.Equal($"Attachment INC-A1 removed as added in error. {AuditLogEventTexts.WithheldMessage}", removed.Message);
+        Assert.Equal(0, await FoundAsync(AuditSubjects.Attachment, "larkspur"));
+        Assert.Equal(1, await FoundAsync(AuditSubjects.Attachment, "Added in error"));
+        Assert.Equal(0, await FoundByPhoneAsync(AuditSubjects.Attachment));
+
+        // Who sees removed files sees them on the records they may open, and no others.
+        AsReaderWithout(Permissions.IncidentRead);
+        AssertLeftOut(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather", "the alley", "idt-");
+        AssertLeftOut(await EntryAsync(AuditSubjects.Attachment, "Removed"), "Larkspur", "idt-");
+
+        AsCustodian();
+        AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather yard", "the alley");
+        removed = await EntryAsync(AuditSubjects.Attachment, "Removed");
+        AssertWhole(removed, "Larkspur");
+        Assert.Contains("Larkspur", removed.Message);
+        Assert.Equal(1, await FoundAsync(AuditSubjects.Attachment, "larkspur"));
+        Assert.Equal(2, await FoundByPhoneAsync(AuditSubjects.Attachment));
+    }
+
+    /// <summary>A file put back is its record's readers' again; why it was taken off, which the record never showed them, stays kept, as an old value too.</summary>
+    [Fact]
+    public async Task Why_a_file_was_removed_stays_kept_once_it_is_put_back()
+    {
+        AsEditor();
+        var incidentId = await CreateIncidentAsync();
+        var file = (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId, await _uploads.BufferAsync(TestUploads.Jpeg()),
+            "ScenePhotograph", "Quillfeather yard"))).Id;
+        await Send(new RemoveAttachmentCommand(file, "It shows the Larkspur house"));
+        await Send(new RestoreAttachmentCommand(file));
+
+        AsReaderWithout(Permissions.RecordsDelete);
+        AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Added"), "Quillfeather yard");
+        AssertLeftOut(await EntryAsync(AuditSubjects.Attachment, "Removed"), "Larkspur");
+        Assert.DoesNotContain("Larkspur", (await EntryAsync(AuditSubjects.Attachment, "Restored")).Payload);
+        Assert.Equal(0, await FoundAsync(AuditSubjects.Attachment, "Larkspur"));
+
+        AsCustodian();
+        AssertWhole(await EntryAsync(AuditSubjects.Attachment, "Removed"), "Larkspur");
+        Assert.Contains("Larkspur", (await EntryAsync(AuditSubjects.Attachment, "Restored")).Payload);
+    }
+
+    [Fact]
+    public async Task A_deleted_narratives_title_is_for_who_may_see_deleted_narratives()
+    {
+        AsEditor();
+        var incidentId = await CreateIncidentAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Quillfeather statement", "The gate was open."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.Narratives.Select(n => n.Id).SingleAsync();
+
+        AsReaderWithout(Permissions.RecordsDelete);
+        AssertWhole(await EntryAsync(AuditSubjects.Narrative, "Created"), "Quillfeather");
+
+        AsEditor();
+        await Send(new SoftDeleteNarrativeCommand(narrativeId));
+
+        AsReaderWithout(Permissions.RecordsDelete);
+        AssertLeftOut(await EntryAsync(AuditSubjects.Narrative, "Created"), "Quillfeather");
+        AsReaderWithout(Permissions.IncidentRead);
+        AssertLeftOut(await EntryAsync(AuditSubjects.Narrative, "Created"), "Quillfeather");
+        AsCustodian();
+        AssertWhole(await EntryAsync(AuditSubjects.Narrative, "Created"), "Quillfeather");
+    }
+
+    [Fact]
+    public async Task What_a_removed_hazard_note_said_is_for_who_may_change_the_location()
+    {
+        AsEditor();
+        var locationId = await CreateLocationAsync("1410 Quorum Dr");
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.PremiseHazard, "Dog", "Dog", 1, isSystemDefault: true));
+            await db.SaveChangesAsync();
+        }
+        var noteId = await Send(new WritePremiseNoteCommand(locationId, "Dog", "Quillfeather behind the gate", "Officer"));
+
+        AsReaderWithout(Permissions.LocationWrite);
+        AssertWhole(await EntryAsync(AuditSubjects.PremiseNote, "Written"), "Quillfeather");
+
+        AsEditor();
+        var note = Assert.Single((await Send(new GetPremiseNotesQuery(locationId)))!.Notes, n => n.Id == noteId);
+        await Send(new RemovePremiseNoteCommand(locationId, noteId, "Larkspur took the dog", note.Version));
+
+        AsReaderWithout(Permissions.LocationWrite);
+        AssertLeftOut(await EntryAsync(AuditSubjects.PremiseNote, "Written"), "Quillfeather");
+        AssertLeftOut(await EntryAsync(AuditSubjects.PremiseNote, "Removed"), "Larkspur");
+        Assert.Equal(0, await FoundAsync(AuditSubjects.PremiseNote, "Larkspur"));
+        AsCustodian();
+        AssertWhole(await EntryAsync(AuditSubjects.PremiseNote, "Written"), "Quillfeather");
+        AssertWhole(await EntryAsync(AuditSubjects.PremiseNote, "Removed"), "Larkspur");
+    }
+
+    /// <summary>The events about a hold on a contact, a file, a narrative or a hazard note, told by the id they name it with.</summary>
+    public static TheoryData<Type> EventsAboutThem() => new(typeof(DomainEvent).Assembly.GetTypes()
+        .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && t is { IsAbstract: false, IsGenericTypeDefinition: false }
+                    && new[] { "HoldId", "AttachmentId", "NarrativeId", "NoteId" }.Any(id => t.GetProperty(id)?.PropertyType == typeof(Guid))
+                    && AuditLogEntryFactory.TypedTextProperties(t).Count > 0)
+        .OrderBy(t => t.Name));
+
+    /// <summary>No words typed into such an event are in its entry once the reader is not shown them: a new event, or a new text on one, needs a rule.</summary>
+    [Theory]
+    [MemberData(nameof(EventsAboutThem))]
+    public async Task Nothing_typed_is_left_in_an_entry_whose_words_are_kept_back(Type eventType)
+    {
+        var typed = AuditLogEntryFactory.TypedTextProperties(eventType);
+        var made = eventType.GetConstructors().Single(c => c.GetParameters() is [{ } first, ..] && first.ParameterType != eventType);
+        var domainEvent = (IDomainEvent)made.Invoke([.. made.GetParameters().Select(ValueOf)]);
+        var row = AuditLogEntryFactory.CreateFromDomainEvent(domainEvent, JurisdictionId, AgencyA);
+        Assert.Contains("Quillfeather", row.Payload);
+
+        // To the super-user, who opens no record.
+        await using var db = CreateDb();
+        var (message, payload) = Assert.Single(await AuditLogEventTexts.ShownAsync(db, [row], r => r.Payload, access: null, user: null, CancellationToken.None)).Value;
+        Assert.DoesNotContain("Quillfeather", message + payload);
+        Assert.DoesNotContain("2026-11-05", message + payload);
+
+        object? ValueOf(ParameterInfo parameter)
+        {
+            var type = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
+            return type == typeof(string) ? typed.Contains(parameter.Name!) ? "Quillfeather" : "Incident"
+                : type == typeof(Guid) ? Guid.NewGuid()
+                : type == typeof(DateOnly) && eventType.Name.Contains("Hold", StringComparison.Ordinal) ? new DateOnly(2026, 11, 5)
+                : type.IsValueType ? Activator.CreateInstance(type) : null;
+        }
+    }
+
+    /// <summary>An entry emptied for a court order says so, and no more is said of it.</summary>
+    [Fact]
+    public async Task An_emptied_entry_is_shown_as_it_is()
+    {
+        var emptied = Logged(AuditKind.Change, "Removed", "AttachmentRemoved");
+        await using var db = CreateDb();
+        Assert.Empty(await AuditLogEventTexts.ShownAsync(db, [emptied], _ => "{}", access: null, user: null, CancellationToken.None));
+    }
+}
