@@ -31,6 +31,12 @@ public sealed class VehicleStatusEntry : AggregateRoot, IMultiTenant, IAgencyOwn
     public string? SourceOwnerType { get; private set; }
     public Guid? SourceOwnerId { get; private set; }
 
+    /// <summary>
+    /// The report it was learned from was under a court's seal when an order removed it, or took the way to it out of the entry (roadmap 1.20 PR 10d). No report
+    /// is left to ask, and what the entry says stays a custodian of records' alone. Written by the removal, never by a user.
+    /// </summary>
+    public bool IsFromSealedReport { get; private set; }
+
     /// <summary>Free text: never in an event, an exception or the audit criteria.</summary>
     public string? Remarks { get; private set; }
 

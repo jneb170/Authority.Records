@@ -303,12 +303,15 @@ public sealed class GetCourtOrderClosesWithHandler(
 
     /// <summary>
     /// The vehicles whose latest status in the agency came from one of the reports: what everybody else reads of them changes with the seal. Asked of every
-    /// entry that stands, whoever may open the vehicle; one the caller may not open is counted.
+    /// entry that everybody reads, whoever may open the vehicle; one the caller may not open is counted. An entry that another seal keeps to the custodian is no
+    /// latest status to anybody else: what they read is the one before it (PR 10d).
     /// </summary>
     private async Task<ILookup<Guid, (Guid Id, CourtOrderClosingVehicleDto? Seen)>> VehiclesAsync(IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken)
     {
         var access = db.Access;
-        var standing = db.VehicleStatusEntries.AsNoTracking().Where(e => e.AgencyId == access.AgencyId && e.RemovedAtUtc == null);
+        var sealedRecords = SealedRecords.Ids(db);
+        var standing = db.VehicleStatusEntries.AsNoTracking().Where(e => e.AgencyId == access.AgencyId && e.RemovedAtUtc == null && !e.IsFromSealedReport
+            && (e.SourceOwnerId == null || incidentIds.Contains(e.SourceOwnerId.Value) || !sealedRecords.Contains(e.SourceOwnerId.Value)));
         var touched = standing.Where(e => e.SourceOwnerId != null && incidentIds.Contains(e.SourceOwnerId.Value)).Select(e => e.VehicleId);
         var latest = (await standing.Where(e => touched.Contains(e.VehicleId))
                 .Select(e => new { e.VehicleId, e.StatusId, e.EffectiveDate, e.RecordedAtUtc, e.SourceOwnerId }).ToListAsync(cancellationToken))

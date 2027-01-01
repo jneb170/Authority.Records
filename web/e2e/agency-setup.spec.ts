@@ -180,7 +180,8 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await page.getByRole('option', { name: '12-hour (2:05 PM)' }).click();
   await expect(page.getByText(/Now in this zone: .*(AM|PM) (CST|CDT)/)).toBeVisible();
   await page.getByRole('textbox', { name: /Incident number format/ }).fill('INC-yyyy-xxxx');
-  const year = new Date().getUTCFullYear();
+  // The year in the chosen zone, not in UTC: they differ for some hours around new year.
+  const year = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date());
   await expect(page.getByText(`The first number this year: INC-${year}-0001`)).toBeVisible();
 
   await page.getByRole('button', { name: 'Next' }).click();

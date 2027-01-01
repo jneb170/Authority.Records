@@ -454,6 +454,24 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void Who_is_no_custodian_of_records_is_shown_when_the_log_was_checked_and_no_number_of_an_entry()
+    {
+        var found = new AuditBreakView(Guid.NewGuid(), "AlteredRow", null, null, AuditStatuses.Checked.AddHours(-3), null, null, null, null, RecordAltered: false);
+        var log = AuditStatuses.Status().Logs[0] with { SealedThrough = null, VerifiedThrough = null, PurgedThrough = null, Healthy = false, OpenBreaks = [found] };
+        _status = AuditStatuses.Status() with { Healthy = false, Logs = [log], ShowsEntryNumbers = false };
+
+        var viewer = Render();
+
+        viewer.WaitForAssertion(() => Assert.Contains("Altered row, found ", viewer.Find(".audit-integrity-details").TextContent));
+        Assert.DoesNotContain(viewer.FindAll(".audit-integrity-details th"), h => h.TextContent.Contains("Removed"));
+        var cells = viewer.FindAll(".audit-integrity-details tbody td").Select(c => c.TextContent.Trim()).ToList();
+        Assert.Equal(4, cells.Count);
+        Assert.All(cells[1..3], c => Assert.Matches("^[0-9/: APM]+ [A-Z]+$", c));
+        Assert.DoesNotContain("entr", viewer.Find(".audit-integrity-details table").TextContent);
+        Assert.DoesNotContain("none", cells);
+    }
+
+    [Fact]
     public void A_manager_sees_a_logs_breaks_and_who_acknowledged_one_and_why()
     {
         _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];

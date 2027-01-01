@@ -5,7 +5,8 @@
    audit.read alone, the owner's ruling of 8 December). "Verify now" is the agency's (VerifyAuditIntegrityCommand, at most
    once a minute); "Acknowledge" with a reason is for audit.manage (Super: super.audit-manage) where the alert is the
    reader's to close; the agency's audit settings are shown and changed here for audit.manage (the owner's ruling of 6
-   December). Every read is an audit-read row (D18): the status is read once the page is interactive, never while
+   December). The numbers of the entries, which say how many there are, come only to a custodian of records and to Super
+   (roadmap 1.20 PR 10d); for anybody else the panel says when, and has no "Removed through". Every read is an audit-read row (D18): the status is read once the page is interactive, never while
    prerendering, and shared with the layout's banner through AuditStatusState. *@
 @using Modules.Records.Application.Admin
 @using Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert
@@ -145,7 +146,10 @@
                                 <th scope="col">State</th>
                                 <th scope="col">Sealed through</th>
                                 <th scope="col">Verified through</th>
-                                <th scope="col">Removed through</th>
+                                @if (_status.ShowsEntryNumbers)
+                                {
+                                    <th scope="col">Removed through</th>
+                                }
                                 <th scope="col">Breaks</th>
                             </tr>
                         </thead>
@@ -157,7 +161,10 @@
                                     <td>@(log.Healthy ? "Healthy" : "Needs attention")</td>
                                     <td>@Entry(log.SealedThrough, log.SealedUtc)</td>
                                     <td>@Entry(log.VerifiedThrough, log.VerifiedUtc)</td>
-                                    <td>@(log.PurgedThrough?.ToString() ?? "none")</td>
+                                    @if (_status.ShowsEntryNumbers)
+                                    {
+                                        <td>@(log.PurgedThrough?.ToString() ?? "none")</td>
+                                    }
                                     <td>
                                         @if (log.OpenBreaks.Count == 0 && log.AcknowledgedBreaks.Count == 0)
                                         {
@@ -516,14 +523,14 @@
     private string Entry(long? sequence, DateTime? at) =>
         sequence is { } number
             ? at is { } when ? $"{number} ({Clock.Format(when, Clock.DateTimePattern, withZone: true)})" : number.ToString()
-            : "none";
+            : _status?.ShowsEntryNumbers == false && at is { } last ? Clock.Format(last, Clock.DateTimePattern, withZone: true) : "none";
 
     private string Describe(AuditBreakView found)
     {
-        var where = found.ThroughSequence is { } through && through != found.Sequence
-            ? $"entries {found.Sequence} to {through}"
-            : $"entry {found.Sequence}";
-        var text = $"{Words(found.Kind)} at {where}, found {Clock.Format(found.DetectedUtc, Clock.DateTimePattern, withZone: true)}";
+        var where = found.Sequence is not { } first ? string.Empty
+            : found.ThroughSequence is { } through && through != first ? $" at entries {first} to {through}"
+            : $" at entry {first}";
+        var text = $"{Words(found.Kind)}{where}, found {Clock.Format(found.DetectedUtc, Clock.DateTimePattern, withZone: true)}";
         if (!string.IsNullOrWhiteSpace(found.Detail))
             text += $" ({found.Detail})";
         if (found.RecordAltered)
