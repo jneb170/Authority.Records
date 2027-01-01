@@ -17,7 +17,7 @@ public sealed class VehicleDetailsValidator : AbstractValidator<VehicleDetailsIn
     /// Whether the vehicle is being created. A save of one already on file may hand back the model year another agency,
     /// further east, saved in its new year, so there the aggregate, which holds the stored year, sets the latest year.
     /// </param>
-    public VehicleDetailsValidator(IAgencyWallClock agencyClock, bool isNew)
+    public VehicleDetailsValidator(IAgencyWallClock agencyClock, bool isNew = true)
     {
         RuleFor(x => x.VinState)
             .Must(VehicleVinStates.IsSupported)
