@@ -15,6 +15,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
   ErrorSummary,
@@ -217,10 +218,12 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     setLeavingState(on);
   };
   const andNew = useRef(false);
+  const unpicked = useUnpickedText<boolean>();
 
   const onValid = async (values: NewCitationValues) => {
     // Not before the incident it came from is read: Enter in a field or the Save key would create it unlinked.
     if (inFlight.current || uncertain || noId !== undefined || leaving || incidentPending || scanPending) return;
+    if (unpicked.hold([{ id: `${formId}-charge-search`, label: 'Add a charge' }], andNew.current)) return;
     inFlight.current = true;
     let created = false;
     setBusy(true);
@@ -724,6 +727,11 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         </div>
       </Form>
 
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Create without it"
+        onProceed={(andNext) => void submit(undefined, andNext)}
+      />
       <ConfirmDialog
         isOpen={confirmCancel}
         title="Discard this citation?"

@@ -55,7 +55,8 @@ import {
   unlessDeleted,
   type Citation,
 } from './api';
-import { CitationCharges } from './CitationCharges';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
+import { chargeSearchId, CitationCharges } from './CitationCharges';
 import { CitationIncidents, incidentLinkCodes } from './CitationIncidents';
 import {
   hasCitationLinkChanges,
@@ -307,11 +308,13 @@ export function useCitationEditing(
   const savingNow = useRef(false);
   // Whether the last save sent was saved: Issue saves first and goes on only then.
   const lastSaveOk = useRef(false);
+  const unpicked = useUnpickedText<{ values: CitationFormValues; keepLock: boolean }>();
   /** `keepLock`: the save before an Issue, which needs the lock it is under (the server issues only under it). */
   const save = async (values: CitationFormValues, keepLock = false) => {
     lastSaveOk.current = false;
     // Only under the lock: a question left open while the lock lapsed must not send the save without it.
     if (savingNow.current || conflict || lock.mode !== 'editing') return;
+    if (unpicked.hold([{ id: chargeSearchId, label: 'Add a charge' }], { values, keepLock })) return;
     savingNow.current = true;
     setSaving(true);
     setSaveError(undefined);
@@ -924,6 +927,11 @@ export function useCitationEditing(
 
   const dialogs = (
     <>
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={({ values, keepLock }) => void save(values, keepLock)}
+      />
       <ConfirmDialog
         isOpen={pendingDefendant !== undefined || pendingCopy || pendingRemove}
         title="Discard your changes to the defendant's details?"

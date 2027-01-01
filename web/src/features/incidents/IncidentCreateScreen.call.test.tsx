@@ -121,6 +121,18 @@ it('warns before creating without what was typed in the location box', async () 
   await waitFor(() => expect(created).toHaveBeenCalled());
 });
 
+it('warns before creating without what was typed in the charge box', async () => {
+  mount();
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole('combobox', { name: 'Add an offense' }), 'x');
+  await user.tab();
+  await user.click(screen.getByRole('button', { name: /Create report/ }));
+  expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toHaveTextContent(
+    '“Add an offense”',
+  );
+  expect(created).not.toHaveBeenCalled();
+});
+
 it('does not warn once the call’s place is used instead of what was typed', async () => {
   mount(call.id);
   const user = userEvent.setup();

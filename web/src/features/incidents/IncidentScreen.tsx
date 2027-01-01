@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FormPart } from '../../components/FormPart';
 import { useFormParts } from '../../components/useFormParts';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { useOpenAllChoice } from '../../components/openAllChoice';
 import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
@@ -376,9 +377,11 @@ function IncidentEditor({
     setSaveError(undefined);
   };
 
+  const unpicked = useUnpickedText<{ values: IncidentFormValues; keepLock: boolean }>();
   const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
     // Enter in a field, the hotkey and the button all come here: one save at a time.
     if (sendingRef.current) return false;
+    if (unpicked.hold([{ id: fieldId(formId, 'charge'), label: 'Add an offense' }], { values, keepLock })) return false;
     sendingRef.current = true;
     setSending(true);
     setSaveError(undefined);
@@ -1320,6 +1323,11 @@ function IncidentEditor({
           setAskAmendment(false);
         }}
         onConfirm={amend}
+      />
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={({ values, keepLock }) => void save(values, keepLock)}
       />
       <CorrectNumberDialog
         isOpen={correctingNumber}
