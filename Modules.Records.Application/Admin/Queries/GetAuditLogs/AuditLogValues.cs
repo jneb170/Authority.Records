@@ -55,19 +55,18 @@ internal static class AuditLogValues
         if (held.Count == 0)
             return [];
 
-        var holds = Holding(access, user);
-        var aboutRecords = access is not null && !aNameIsProtected && holds(Permissions.RecordsRead) ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
-        var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, holds, cancellationToken);
-        var kept = await KeptRowsAsync(db, held.SelectMany(h => h.Values), access, aNameIsProtected, holds, cancellationToken);
+        var aboutRecords = access is not null && !aNameIsProtected && Holds(Permissions.RecordsRead) ? held.SelectMany(h => h.Values).Where(v => v.IsOfARecord).ToList() : [];
+        var openable = aboutRecords.Count == 0 ? [] : await OpenableAsync(db, aboutRecords.SelectMany(v => v.Records), access!, Holds, cancellationToken);
+        var kept = await KeptRowsAsync(db, held.SelectMany(h => h.Values), access, user, aNameIsProtected, Holds, cancellationToken);
 
         var shown = new Dictionary<Guid, string>(held.Count);
         foreach (var (row, properties, values) in held)
         {
             var allowed = values.Where(v => v.Rule is { Class: not AuditValueClass.Left } rule
-                                            && (rule.Permission is null || holds(rule.Permission))
+                                            && (rule.Permission is null || Holds(rule.Permission))
                                             && !kept.Contains(v.Row)
                                             && (!v.IsOfARecord || (openable.Count > 0 && v.Records.All(openable.Contains)))).ToList();
-            var read = allowed.ConvertAll(v => v.Shown(holds));
+            var read = allowed.ConvertAll(v => v.Shown(Holds));
             if (read.Count > 0)
                 properties[AuditLogReadModel.ValuesProperty] = new JsonArray([.. read.Select(v => (JsonNode?)v.Json)]);
             if (allowed.Count < values.Count || read.Exists(v => !v.Whole))
@@ -75,39 +74,17 @@ internal static class AuditLogValues
             shown[row.Id] = properties.ToJsonString();
         }
         return shown;
+
+        bool Holds(string permission) => HoldsAgencyWide(permission, access, user);
     }
 
     /// <summary>
-    /// Whether the reader holds a permission for the whole agency, as what they read may be any record's: the juvenile category by the reader's reach (a
-    /// unit's holder is decided record by record on the record's page), any other permission by its scope.
+    /// Whether the reader holds a permission for the whole agency, as what they read may be any record's: the juvenile category by the reader's reach (a unit's
+    /// holder is decided record by record on the record's page), any other permission by its scope.
     /// </summary>
-    internal static Func<string, bool> Holding(RecordAccess? access, ICurrentUserContext? user) =>
-        permission => user?.HasPermission(permission) == true
-                      && (permission == Permissions.RestrictedJuvenile
-                          ? access?.QualifiesForJuvenile == true
-                          : access?.ScopeFor(permission) is null or PermissionScope.Agency);
-
-    /// <summary>
-    /// Of the rows in <paramref name="ids"/>, those their record's pages show to whoever may open the record: a file or a narrative that was not taken off it
-    /// (1.8, D8; D30), and a hazard note that stands (1.12). Who is shown the others is <see cref="MaySeeTakenOff"/>.
-    /// </summary>
-    internal static IQueryable<Guid> StillOnItsRecord(IApplicationDbContext db, string entity, HashSet<Guid> ids) => entity switch
-    {
-        nameof(Attachment) => db.Attachments.Where(a => ids.Contains(a.Id) && a.RemovedAtUtc == null).Select(a => a.Id),
-        nameof(Narrative) => db.Narratives.Where(n => ids.Contains(n.Id) && !n.IsDeleted).Select(n => n.Id),
-        // By the UTC day, which is the agency's or a day ahead of it: a note may be taken as past a little early, never late.
-        nameof(PremiseNote) => StandingPremiseNotes.Among(db, ids, DateOnly.FromDateTime(DateTime.UtcNow)),
-        _ => throw new ArgumentOutOfRangeException(nameof(entity), entity, "Nobody said when such a row is off its record."),
-    };
-
-    /// <summary>Whether the reader is shown a row that is no longer on its record (<see cref="StillOnItsRecord"/>), where they may open the record.</summary>
-    internal static bool MaySeeTakenOff(string entity, RecordAccess? access, Func<string, bool> holds) => entity switch
-    {
-        nameof(Attachment) => access?.CanSeeDeletedAttachments == true,
-        nameof(Narrative) => access?.CanSeeDeletedNarratives == true,
-        nameof(PremiseNote) => holds(Permissions.LocationWrite),
-        _ => false,
-    };
+    internal static bool HoldsAgencyWide(string permission, RecordAccess? access, ICurrentUserContext? user) =>
+        user?.HasPermission(permission) == true
+        && (permission == Permissions.RestrictedJuvenile ? access?.QualifiesForJuvenile == true : access?.ScopeFor(permission) is null or PermissionScope.Agency);
 
     /// <summary>
     /// Those of the rows in <paramref name="values"/> that the record's own pages do not show this reader, as <c>Entity:id</c>: a removed file (1.8, D8), a
@@ -116,17 +93,21 @@ internal static class AuditLogValues
     /// longer there is kept from everybody.
     /// </summary>
     private static async Task<HashSet<string>> KeptRowsAsync(
-        IApplicationDbContext db, IEnumerable<Listed> values, RecordAccess? access, bool aNameIsProtected,
+        IApplicationDbContext db, IEnumerable<Listed> values, RecordAccess? access, ICurrentUserContext? user, bool aNameIsProtected,
         Func<string, bool> holds, CancellationToken cancellationToken)
     {
         var rows = values.Select(v => v.Row.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[1], out _))
             .GroupBy(p => p[0], p => Guid.Parse(p[1])).ToDictionary(g => g.Key, g => g.ToHashSet());
         var kept = new HashSet<string>(StringComparer.Ordinal);
 
-        // A deleted narrative is asked about with its record (OpenableAsync).
-        foreach (var entity in new[] { nameof(Attachment), nameof(PremiseNote) })
-            if (!MaySeeTakenOff(entity, access, holds))
-                await KeepAllButAsync(entity, ids => StillOnItsRecord(db, entity, ids));
+        if (access?.CanSeeDeletedAttachments != true)
+            await KeepAllButAsync(nameof(Attachment), ids => db.Attachments.Where(a => ids.Contains(a.Id) && a.RemovedAtUtc == null).Select(a => a.Id));
+        if (!holds(Permissions.LocationWrite))
+        {
+            // By the UTC day, which is the agency's or a day ahead of it: a note may be taken as past a little early, never late.
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            await KeepAllButAsync(nameof(PremiseNote), ids => StandingPremiseNotes.Among(db, ids, today));
+        }
         var admin = holds(Permissions.AdminConfig);
         var reader = access?.UserId;
         const string agency = ReportSharings.Agency;

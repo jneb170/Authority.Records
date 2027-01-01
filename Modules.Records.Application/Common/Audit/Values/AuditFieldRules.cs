@@ -135,7 +135,7 @@ public static partial class AuditFieldRules
         [(nameof(ArrestAffidavit), nameof(ArrestAffidavit.ChargeLineIds))] = [Permissions.ChargeRead],
         [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.FromNameId))] = [Permissions.NameRead],
         [(nameof(WarrantSubjectRelink), nameof(WarrantSubjectRelink.ToNameId))] = [Permissions.NameRead],
-        // Why a file was taken off a record, once it was put back (1.8, D8); while it is off, none of it is shown (AuditLogValues.MaySeeTakenOff).
+        // Why a file was taken off a record, once it was put back (1.8, D8); while it is off, none of its values are shown (AuditLogValues.KeptRowsAsync).
         [(nameof(Attachment), nameof(Attachment.RemovedReason))] = [Permissions.RecordsDelete],
         // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests (1.3).
         [(nameof(ArrestCustody), nameof(ArrestCustody.ParentName))] = [Permissions.RestrictedJuvenile],

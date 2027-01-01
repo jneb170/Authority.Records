@@ -14,10 +14,10 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// record's own screen keeps from somebody, the log keeps from them too, as it does for the old and new values beside it (<see cref="AuditLogValues"/>).
 /// </summary>
 /// <remarks>
-/// Two kinds of text are kept back. Why a field contact is kept past its time, and until when, is for who answers for that (1.17, D19), always. What was typed
-/// about a file, a narrative or a hazard note is the record's readers' while it is on the record, and once it is taken off it, for who is shown such things
-/// there and may open the record; so is why it was taken off, whether or not it was put back. Who did what, to which record and when is told in every case. The
-/// super-user opens no record and is shown none of it. Nothing is changed in the entry, which keeps its words and its seal.
+/// Why a field contact is kept past its time, and until when, is for who answers for that (1.17, D19), always. What was said of a file is the record's readers'
+/// while it is on the record, and once it is taken off, for who is shown removed files there and may open the record (1.8, D8); so is why it was taken off,
+/// whether or not it was put back. Who did what, to which record and when is told in every case. The super-user opens no record and is shown none of it.
+/// Nothing is changed in the entry, which keeps its words and its seal.
 /// </remarks>
 internal static class AuditLogEventTexts
 {
@@ -33,8 +33,21 @@ internal static class AuditLogEventTexts
     /// <param name="Id">The event's property that says which.</param>
     /// <param name="Words">The event's properties that hold them.</param>
     /// <param name="MessageAfter">What stands before them in the entry's message; null where the message does not say them.</param>
-    /// <param name="OfItsRemoval">They say why it was taken off its record, which the record shows only to who is shown such things.</param>
+    /// <param name="OfItsRemoval">They say why it was taken off its record, which the record shows only to who is shown removed files.</param>
     internal sealed record Kept(string Entity, string Id, string[] Words, string? MessageAfter = null, bool OfItsRemoval = false);
+
+    /// <summary>An entry's text as a reader is shown it.</summary>
+    /// <param name="Said">What its message says of the change.</param>
+    /// <param name="Payload">Its payload.</param>
+    /// <param name="IsCut">Some of the message was left out, which the page says after the rest.</param>
+    internal readonly record struct Text(string Said, string Payload, bool IsCut = false)
+    {
+        /// <summary>
+        /// The message for the page. A search of the text is asked of <see cref="Said"/> alone: a word of the notice would find the entries whose hidden words
+        /// have it too, and no others.
+        /// </summary>
+        public string Message => IsCut ? $"{Said.TrimEnd('.')}. {WithheldMessage}" : Said;
+    }
 
     /// <summary>The events with such words, by the name an entry has for each.</summary>
     internal static readonly FrozenDictionary<string, Kept> Rules = new Dictionary<string, Kept>
@@ -45,22 +58,15 @@ internal static class AuditLogEventTexts
             [nameof(FieldContactHoldReleasedDomainEvent.ReleaseReason)]),
 
         [Of<AttachmentAddedDomainEvent>()] = new(nameof(Attachment), nameof(AttachmentAddedDomainEvent.AttachmentId),
-            [nameof(AttachmentAddedDomainEvent.AttachmentTitle), nameof(AttachmentAddedDomainEvent.AttachmentDescription)]),
+            [nameof(AttachmentAddedDomainEvent.AttachmentTitle), nameof(AttachmentAddedDomainEvent.AttachmentDescription),
+                nameof(AttachmentAddedDomainEvent.TypeCode), nameof(AttachmentAddedDomainEvent.TakenAtUtc)]),
         [Of<AttachmentDetailsChangedDomainEvent>()] = new(nameof(Attachment), nameof(AttachmentDetailsChangedDomainEvent.AttachmentId),
-            [nameof(AttachmentDetailsChangedDomainEvent.AttachmentTitle), nameof(AttachmentDetailsChangedDomainEvent.AttachmentDescription)]),
+            [nameof(AttachmentDetailsChangedDomainEvent.AttachmentTitle), nameof(AttachmentDetailsChangedDomainEvent.AttachmentDescription),
+                nameof(AttachmentDetailsChangedDomainEvent.TypeCode), nameof(AttachmentDetailsChangedDomainEvent.TakenAtUtc)]),
         [Of<AttachmentClearanceWithdrawnDomainEvent>()] = new(nameof(Attachment), nameof(AttachmentClearanceWithdrawnDomainEvent.AttachmentId),
             [nameof(AttachmentClearanceWithdrawnDomainEvent.WithdrawnReason)], Why),
         [Of<AttachmentRemovedDomainEvent>()] = new(nameof(Attachment), nameof(AttachmentRemovedDomainEvent.AttachmentId),
             [nameof(AttachmentRemovedDomainEvent.RemovedReason)], Why, OfItsRemoval: true),
-
-        [Of<NarrativeCreatedDomainEvent>()] = new(nameof(Narrative), nameof(NarrativeCreatedDomainEvent.NarrativeId), [nameof(NarrativeCreatedDomainEvent.Title)]),
-        [Of<NarrativeContentUpdatedDomainEvent>()] = new(nameof(Narrative), nameof(NarrativeContentUpdatedDomainEvent.NarrativeId),
-            [nameof(NarrativeContentUpdatedDomainEvent.Title)]),
-
-        [Of<PremiseNoteWrittenDomainEvent>()] = new(nameof(PremiseNote), nameof(PremiseNoteWrittenDomainEvent.NoteId), [nameof(PremiseNoteWrittenDomainEvent.Remarks)]),
-        [Of<PremiseNoteChangedDomainEvent>()] = new(nameof(PremiseNote), nameof(PremiseNoteChangedDomainEvent.NoteId), [nameof(PremiseNoteChangedDomainEvent.Remarks)]),
-        [Of<PremiseNoteRemovedDomainEvent>()] = new(nameof(PremiseNote), nameof(PremiseNoteRemovedDomainEvent.NoteId),
-            [nameof(PremiseNoteRemovedDomainEvent.RemovedReason)], Why, OfItsRemoval: true),
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>The entries that can have words left out of their event, by the event's name.</summary>
@@ -69,9 +75,9 @@ internal static class AuditLogEventTexts
     /// <summary>Those that can have them left out of their message too.</summary>
     public static readonly string[] EventTypesSayingThemInTheMessage = [.. Rules.Where(r => r.Value.MessageAfter is not null).Select(r => r.Key)];
 
-    /// <summary>The message and the payload of each of <paramref name="rows"/> that has words left out for this reader, without them.</summary>
+    /// <summary>The text of each of <paramref name="rows"/> that has words left out for this reader, without them, by row id.</summary>
     /// <param name="payloadOf">The entry's payload as the reader is shown its old and new values (<see cref="AuditLogValues.ShownAsync"/>).</param>
-    public static async Task<Dictionary<Guid, (string Message, string Payload)>> ShownAsync(
+    public static async Task<Dictionary<Guid, Text>> ShownAsync(
         IApplicationDbContext db, IEnumerable<AuditLogReadModel> rows, Func<AuditLogReadModel, string> payloadOf, RecordAccess? access,
         ICurrentUserContext? user, CancellationToken cancellationToken)
     {
@@ -83,62 +89,50 @@ internal static class AuditLogEventTexts
                 asked.Add((row, rule, read, read?[rule.Id] is JsonValue value && value.TryGetValue<Guid>(out var id) ? id : Guid.Empty));
             }
 
-        var texts = new Dictionary<Guid, (string, string)>();
+        var texts = new Dictionary<Guid, Text>();
         foreach (var kind in asked.GroupBy(a => a.Rule.Entity))
         {
-            var (still, takenOff) = await ShownOfAsync(db, kind.Key, kind.Select(a => a.Id).ToHashSet(), access, user, cancellationToken);
+            var (onRecord, evenRemoved) = await ShownOfAsync(db, kind.Key, kind.Select(a => a.Id).ToHashSet(), access, user, cancellationToken);
             foreach (var (row, rule, read, id) in kind)
             {
-                if (takenOff.Contains(id) || (!rule.OfItsRemoval && still.Contains(id)))
+                if (evenRemoved.Contains(id) || (!rule.OfItsRemoval && onRecord.Contains(id)))
                     continue;
-                var message = rule.MessageAfter is { } after && row.Message.IndexOf(after, StringComparison.Ordinal) is >= 0 and var at
-                    ? $"{row.Message[..at].TrimEnd('.')}. {WithheldMessage}"
-                    : row.Message;
+                var at = rule.MessageAfter is { } after ? row.Message.IndexOf(after, StringComparison.Ordinal) : -1;
                 // An entry emptied for a court order has none of the words left, and says so itself.
-                var hasThem = read is null || rule.Words.Count(read.Remove) > 0;
-                if (read is not null && hasThem)
+                var hadThem = read is null || rule.Words.Count(read.Remove) > 0;
+                if (read is not null && hadThem)
                     read[WithheldProperty] = WithheldMessage;
-                if (hasThem || !ReferenceEquals(message, row.Message))
-                    texts[row.Id] = (message, read?.ToJsonString() ?? string.Empty);
+                if (hadThem || at >= 0)
+                    texts[row.Id] = new(at >= 0 ? row.Message[..at] : row.Message, read?.ToJsonString() ?? string.Empty, IsCut: at >= 0);
             }
         }
         return texts;
     }
 
     /// <summary>
-    /// Of the rows in <paramref name="ids"/>, of one kind, those the reader is shown because they are on their record still, and those they are shown taken off
-    /// it, or would be: who is shown such rows and may open the record it was on.
+    /// Of the rows in <paramref name="ids"/>, of one kind, those that are on their record for its readers to see, and those the reader is shown there whether or
+    /// not they were taken off it.
     /// </summary>
-    private static async Task<(HashSet<Guid> Still, HashSet<Guid> TakenOff)> ShownOfAsync(
+    private static async Task<(HashSet<Guid> OnRecord, HashSet<Guid> EvenRemoved)> ShownOfAsync(
         IApplicationDbContext db, string entity, HashSet<Guid> ids, RecordAccess? access, ICurrentUserContext? user, CancellationToken cancellationToken)
     {
+        // The super-user's log, which opens no record.
+        if (access is null)
+            return ([], []);
         // Every contact of the agency is in the list of those kept and past their time, for who answers for it (FieldContactPresenter.Retention).
         if (entity == nameof(FieldContactHold))
-            return ([], access?.ManagesFieldContactRetention == true ? ids : []);
+            return ([], access.ManagesFieldContactRetention ? ids : []);
 
-        var still = (await AuditLogValues.StillOnItsRecord(db, entity, ids).ToListAsync(cancellationToken)).ToHashSet();
-        var holds = AuditLogValues.Holding(access, user);
-        if (access is null || !holds(Permissions.RecordsRead) || !AuditLogValues.MaySeeTakenOff(entity, access, holds))
-            return (still, []);
+        var files = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.OwnerType, a.OwnerId, IsRemoved = a.IsDeleted || a.RemovedAtUtc != null }).ToListAsync(cancellationToken);
+        var onRecord = files.Where(f => !f.IsRemoved).Select(f => f.Id).ToHashSet();
+        if (!access.CanSeeDeletedAttachments || !Holds(Permissions.RecordsRead))
+            return (onRecord, []);
+        var open = await AuditLogValues.OpenableAsync(db, files.Select(f => $"{f.OwnerType}:{f.OwnerId}"), access, Holds, cancellationToken);
+        return (onRecord, files.Where(f => open.Contains($"{f.OwnerType}:{f.OwnerId}")).Select(f => f.Id).ToHashSet());
 
-        var records = (await RecordsOf(db, entity, ids).ToListAsync(cancellationToken)).ToDictionary(r => r.Id, r => $"{r.OwnerType}:{r.OwnerId}");
-        var open = await AuditLogValues.OpenableAsync(db, records.Values, access, holds, cancellationToken);
-        return (still, records.Where(r => open.Contains(r.Value)).Select(r => r.Key).ToHashSet());
+        bool Holds(string permission) => AuditLogValues.HoldsAgencyWide(permission, access, user);
     }
-
-    /// <summary>The record each row is on, or was: of a narrative itself, which is opened through the records it is on.</summary>
-    private static IQueryable<OnRecord> RecordsOf(IApplicationDbContext db, string entity, HashSet<Guid> ids) => entity switch
-    {
-        nameof(Attachment) => db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(a => ids.Contains(a.Id))
-            .Select(a => new OnRecord(a.Id, a.OwnerType, a.OwnerId)),
-        nameof(Narrative) => db.Narratives.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(n => ids.Contains(n.Id))
-            .Select(n => new OnRecord(n.Id, nameof(Narrative), n.Id)),
-        nameof(PremiseNote) => db.PremiseNotes.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(n => ids.Contains(n.Id))
-            .Select(n => new OnRecord(n.Id, nameof(Location), n.LocationId)),
-        _ => throw new ArgumentOutOfRangeException(nameof(entity), entity, "Nobody said which record such a row is on."),
-    };
-
-    private sealed record OnRecord(Guid Id, string OwnerType, Guid OwnerId);
 
     private static string Of<TEvent>() where TEvent : IDomainEvent => AuditEventTypeFormatter.FromType(typeof(TEvent));
 

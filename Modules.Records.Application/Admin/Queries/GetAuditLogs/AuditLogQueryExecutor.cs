@@ -106,7 +106,7 @@ internal static class AuditLogQueryExecutor
                 var notHowMany = toldHowMany ? null : AuditLogStateReports.InPlaceOfTheText(x);
                 var notWhy = !toldHowMany && AuditLogStateReports.SaysWhyRefused(x);
                 var underNone = filedUnderAFind || underAReport || notWhichPlaces;
-                var (message, payload) = texts.GetValueOrDefault(x.Id, (x.Message, x.Payload));
+                var text = texts.GetValueOrDefault(x.Id, new(x.Message, x.Payload));
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
@@ -123,8 +123,8 @@ internal static class AuditLogQueryExecutor
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
                     withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
                         : pseudonym ? AuditLogPseudonyms.WithheldMessage : foundWithheld ? x.Category == AuditCategories.Search ? FoundWithheldMessage : ShowedWithheldMessage
-                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notWhichPlaces ? AuditLogLocationReviews.WithheldMessage : notHowMany ?? message,
-                    shownAs[x.Id].TextWithheld || notHowMany is not null || notWhy || HoldsDigests(x) ? string.Empty : payload,
+                        : whoMayOpen ? AuditLogRestrictionRows.WithheldMessage : notWhichPlaces ? AuditLogLocationReviews.WithheldMessage : notHowMany ?? text.Message,
+                    shownAs[x.Id].TextWithheld || notHowMany is not null || notWhy || HoldsDigests(x) ? string.Empty : text.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted || foundWithheld || whoMayOpen,
                     pseudonym,
@@ -550,12 +550,13 @@ internal static class AuditLogQueryExecutor
         // message (a reason typed into a change, scrubbed) or their payload (a search's criteria, an account's details).
         if (identifierTokens is not null)
         {
-            query = await MatchingTextAsync(db, query, HoldsAny(identifierTokens), access, reader, pseudonyms, cancellationToken);
             const string values = AuditLogValues.Marker;
             var saying = AuditLogEventTexts.EventTypes;
-            query = await WithoutThoseFoundByWhatIsLeftOutAsync(db, query, x => x.Payload.Contains(values) || saying.Contains(x.EventType),
-                (_, message, payload) => identifierTokens.Any(t => message.Contains(t, StringComparison.Ordinal) || payload.Contains(t, StringComparison.Ordinal)),
+            query = await WithoutThoseFoundByWhatIsLeftOutAsync(
+                db, query, Both(HoldsAny(identifierTokens), x => x.Payload.Contains(values) || saying.Contains(x.EventType)),
+                text => identifierTokens.Any(t => text.Said.Contains(t, StringComparison.Ordinal) || text.Payload.Contains(t, StringComparison.Ordinal)),
                 access, currentUser, pseudonyms, cancellationToken);
+            query = await MatchingTextAsync(db, query, HoldsAny(identifierTokens), access, reader, pseudonyms, cancellationToken);
         }
 
         // Nor does a search of the text find how many places such a row says it listed, or the number of the first.
@@ -567,12 +568,12 @@ internal static class AuditLogQueryExecutor
         {
             // Both sides lower-cased in the query, by the database's own rule (CLAUDE.md).
             var searchText = request.SearchText.Trim();
-            query = await MatchingTextAsync(db, query, x => x.Message.ToLower().Contains(searchText.ToLower()), access, reader,
-                pseudonyms, cancellationToken);
+            Expression<Func<AuditLogReadModel, bool>> saysIt = x => x.Message.ToLower().Contains(searchText.ToLower());
             var saying = AuditLogEventTexts.EventTypesSayingThemInTheMessage;
-            query = await WithoutThoseFoundByWhatIsLeftOutAsync(db, query, x => saying.Contains(x.EventType),
-                (row, message, _) => message == row.Message || message.Contains(searchText, StringComparison.OrdinalIgnoreCase),
+            query = await WithoutThoseFoundByWhatIsLeftOutAsync(db, query, Both(saysIt, x => saying.Contains(x.EventType)),
+                text => !text.IsCut || text.Said.Contains(searchText, StringComparison.OrdinalIgnoreCase),
                 access, currentUser, pseudonyms, cancellationToken);
+            query = await MatchingTextAsync(db, query, saysIt, access, reader, pseudonyms, cancellationToken);
         }
 
         return query;
@@ -646,39 +647,40 @@ internal static class AuditLogQueryExecutor
     }
 
     /// <summary>
-    /// The message and the payload of each of <paramref name="rows"/> as the reader is shown them, by row id: without the old and new values
-    /// (<see cref="AuditLogValues"/>) and the words (<see cref="AuditLogEventTexts"/>) that the record's own screen keeps from them.
+    /// The text of each of <paramref name="rows"/> as the reader is shown it, by row id: without the old and new values (<see cref="AuditLogValues"/>) and the
+    /// words (<see cref="AuditLogEventTexts"/>) that the record's own screen keeps from them.
     /// </summary>
     /// <param name="rows">Rows whose own text the reader is shown: one that names a sealed or a restricted record in its values has none (<see cref="ShownAsync"/>).</param>
-    private static async Task<Dictionary<Guid, (string Message, string Payload)>> TextsAsync(
+    private static async Task<Dictionary<Guid, AuditLogEventTexts.Text>> TextsAsync(
         IApplicationDbContext db, IEnumerable<AuditLogReadModel> rows, RecordAccess? linkAccess, ICurrentUserContext? currentUser,
         AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
     {
         var read = rows.ToList();
         var payloads = await AuditLogValues.ShownAsync(db, read, linkAccess, currentUser, aNameIsProtected: pseudonyms.WithholdsNameRows, cancellationToken);
         var leftOut = await AuditLogEventTexts.ShownAsync(db, read, PayloadOf, linkAccess, currentUser, cancellationToken);
-        return read.ToDictionary(x => x.Id, x => leftOut.TryGetValue(x.Id, out var text) ? text : (x.Message, PayloadOf(x)));
+        return read.ToDictionary(x => x.Id, x => leftOut.TryGetValue(x.Id, out var text) ? text : new(x.Message, PayloadOf(x)));
 
         string PayloadOf(AuditLogReadModel row) => payloads.GetValueOrDefault(row.Id, row.Payload);
     }
 
     /// <summary>
-    /// The rows of <paramref name="query"/>, which a search of their text found, without those it found only by words or an old or new value the reader is not
-    /// shown: being found would say what they are. All of them are asked about, however old: few rows hold one number, and few say why something was taken off.
+    /// <paramref name="query"/> without the rows that a search of their text would find only by words, or by an old or new value, that the reader is not shown:
+    /// being found would say what they are. Asked before the search itself (<see cref="MatchingTextAsync"/>), so that they use up none of the newest it looks
+    /// at. All of them are asked about, however old: few rows hold one number, and few say why something was taken off a record.
     /// </summary>
-    /// <param name="mayLeaveOut">The rows that can have something left out (<see cref="TextsAsync"/>).</param>
-    /// <param name="isFoundBy">Whether the search finds a row by its message and payload as they are shown.</param>
+    /// <param name="found">The rows the search finds that can have something left out (<see cref="TextsAsync"/>).</param>
+    /// <param name="isFoundBy">Whether it finds one of them by its text as the reader is shown it.</param>
     private static async Task<IQueryable<AuditLogReadModel>> WithoutThoseFoundByWhatIsLeftOutAsync(
-        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, Expression<Func<AuditLogReadModel, bool>> mayLeaveOut,
-        Func<AuditLogReadModel, string, string, bool> isFoundBy, RecordAccess? linkAccess, ICurrentUserContext? currentUser,
+        IApplicationDbContext db, IQueryable<AuditLogReadModel> query, Expression<Func<AuditLogReadModel, bool>> found,
+        Func<AuditLogEventTexts.Text, bool> isFoundBy, RecordAccess? linkAccess, ICurrentUserContext? currentUser,
         AuditLogPseudonyms pseudonyms, CancellationToken cancellationToken)
     {
         var leftOut = new List<Guid>();
-        foreach (var ids in (await query.Where(mayLeaveOut).Select(x => x.Id).ToListAsync(cancellationToken)).Chunk(ListingCheckSize))
+        foreach (var ids in (await query.Where(found).Select(x => x.Id).ToListAsync(cancellationToken)).Chunk(ListingCheckSize))
         {
             var read = await db.AuditLogReadModels.AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync(cancellationToken);
             var texts = await TextsAsync(db, read, linkAccess, currentUser, pseudonyms, cancellationToken);
-            leftOut.AddRange(read.Where(x => !isFoundBy(x, texts[x.Id].Message, texts[x.Id].Payload)).Select(x => x.Id));
+            leftOut.AddRange(ids.Where(id => texts.TryGetValue(id, out var text) && !isFoundBy(text)));
         }
         return leftOut.Count == 0 ? query : query.Where(x => !leftOut.Contains(x.Id));
     }
