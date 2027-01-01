@@ -610,7 +610,9 @@ public sealed class AuditAlertTests : IAsyncLifetime
 
         var view = AuditStatusViews.For(ScopeA, await WithIntegrityAsync(i => i.ReadAsync(ScopeA, CancellationToken.None)));
         var own = Assert.Single(view.Logs);
-        Assert.Equal((ChainA, true, 2L, 2L), (own.ChainId, own.Healthy, own.SealedThrough, own.VerifiedThrough));
+        Assert.Equal((ChainA, true), (own.ChainId, own.Healthy));
+        // Not how many entries it has, which is a custodian's of records to know (roadmap 1.20 PR 10d).
+        Assert.Equal((false, null, null), (view.ShowsEntryNumbers, own.SealedThrough, own.VerifiedThrough));
         Assert.Empty(view.Alerts);
         Assert.False(view.Healthy);
         Assert.Contains(view.SharedLogs, s => s.Name == "The jurisdiction's change log" && !s.Healthy);
@@ -621,6 +623,7 @@ public sealed class AuditAlertTests : IAsyncLifetime
         Assert.DoesNotContain(RecordsChain, json);
 
         var super = AuditStatusViews.For(AuditIntegrityScope.Everything, await WithIntegrityAsync(i => i.ReadAsync(AuditIntegrityScope.Everything, CancellationToken.None)));
+        Assert.Contains(super.Logs, l => l.ChainId == ChainA && l is { SealedThrough: 2L, VerifiedThrough: 2L });
         Assert.Contains(super.Logs, l => l.ChainId == ChainB && !l.Healthy && l.OpenBreaks.Single().Sequence == 2);
         Assert.Contains(super.Alerts, x => x.ChainId == RecordsChain && x.Acknowledgeable);
         Assert.Contains(super.Alerts, x => x.ChainId == ChainB && !x.Acknowledgeable);

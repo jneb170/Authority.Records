@@ -23,6 +23,15 @@ internal static class CourtOrderGather
     };
 
     /// <summary>
+    /// An agency's own rows beside an entry of an index that the agencies share, whose words can have been learned from a report (roadmap 1.20 PR 10d): each with
+    /// the entry it is of. What is taken out of the words changes the row and nothing of the entry, which other agencies read and keep a trail of.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, (string Column, string Table)> LearnedBesideIndex = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    {
+        ["PremiseNotes"] = ("LocationId", "Locations"), ["VehicleStatusEntries"] = ("VehicleId", "Vehicles"),
+    };
+
+    /// <summary>
     /// The log each agency keeps of what it printed: a row of it is its agency's own record of a name record that the agencies share. After a
     /// restore, one that another agency wrote before the check hid the record stays, and that agency's administrator is told (the owner,
     /// 28 December 2026; 1.20 PR 4d-2). The print's row first: the rows that say what a print of several covered follow it.
@@ -51,7 +60,7 @@ internal static class CourtOrderGather
         while (next.Count > 0)
         {
             var found = new List<(string Table, Guid Id)>();
-            foreach (var group in next.Where(r => !OpenedWhole.Contains(r.Table)).GroupBy(r => r.Table).ToList())
+            foreach (var group in next.Where(r => !OpenedWhole.Contains(r.Table) && !LearnedBesideIndex.ContainsKey(r.Table)).GroupBy(r => r.Table).ToList())
             {
                 var ids = group.Select(r => r.Id).ToList();
                 // A narrative belongs to the reports that link to it.

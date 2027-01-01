@@ -116,6 +116,9 @@ internal sealed partial class PlaceWords
     /// <summary>A description or comment with the names in it replaced.</summary>
     public string? Text(Guid id, string? text) => Recorded(id, TextShown(id, text));
 
+    /// <summary>Whether <see cref="Text"/> shows all of it. Records nothing on the audit row.</summary>
+    public bool ShowsWhole(Guid id, string? text) => string.Equals(text, TextShown(id, text), StringComparison.Ordinal);
+
     /// <summary>
     /// The description as the line that says where the place is leads with it. That line stands beside people, on the page of whoever lives there first
     /// of all, where a mark would say that this is who is protected: a description with something replaced is left out, as a name of the place is.

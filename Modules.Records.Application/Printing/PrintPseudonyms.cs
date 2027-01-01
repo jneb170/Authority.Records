@@ -86,7 +86,7 @@ internal sealed class PrintPseudonyms
     /// </summary>
     /// <param name="Kept">Everyone else's full names on the record: a word the victim shares with them stays inside them.</param>
     /// <param name="Pseudonym">The pseudonym in force, as recorded.</param>
-    /// <param name="PseudonymIds">The pseudonym records it stands for (one per incident), for the audit trail.</param>
+    /// <param name="PseudonymIds">Every pseudonym record it stands for, on each of its incidents: for the audit trail, and to tell whether any stays.</param>
     /// <param name="Vehicles">The vehicles that lead back to them; their numbers are among <paramref name="Terms"/>.</param>
     internal sealed record Victim(
         Guid Person, string NameCell, bool ShowsPseudonym, IReadOnlyList<ProtectedTerm> Terms,
@@ -346,15 +346,22 @@ internal sealed class PrintPseudonyms
             // Each victim here: the pseudonym's own name, and the involvement's name today (re-pointed or merged since),
             // both stand for them. First what identifies them (their names as recorded anywhere, and their dates of birth),
             // then, knowing who they are, what is replaced.
-            var found = new List<(Guid Person, string Pseudonym, Guid PseudonymId, List<(string? Last, string? First, string? Middle)> Names, HashSet<DateTime> Births, HashSet<string> FullNames,
+            var found = new List<(Guid Person, string Pseudonym, List<Guid> PseudonymIds, List<(string? Last, string? First, string? Middle)> Names, HashSet<DateTime> Births, HashSet<string> FullNames,
                 List<Spelling> AlsoWritten)>();
             foreach (var pseudonym in incident)
             {
                 var people = new HashSet<Guid> { Person(pseudonym.NameId) };
                 if (involvements.FirstOrDefault(x => x.Id == pseudonym.InvolvementId) is { } current)
                     people.Add(Person(current.NameId));
-                foreach (var person in people.Where(p => found.All(f => f.Person != p)))
+                foreach (var person in people)
                 {
+                    // Somebody listed twice on a report can have a pseudonym on each entry: the first is printed, and all stand for them.
+                    if (found.FindIndex(f => f.Person == person) is var at and >= 0)
+                    {
+                        found[at].PseudonymIds.Add(pseudonym.Id);
+                        continue;
+                    }
+
                     var spelled = new List<(string? Last, string? First, string? Middle)>();
                     var births = new List<DateTime?>();
                     if (names.GetValueOrDefault(person) is { } name)
@@ -370,7 +377,7 @@ internal sealed class PrintPseudonyms
                         spelled.Add((copy.Last, copy.First, copy.Middle));
                         births.Add(copy.Born);
                     }
-                    found.Add((person, pseudonym.Pseudonym, pseudonym.Id, spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), [], []));
+                    found.Add((person, pseudonym.Pseudonym, [pseudonym.Id], spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), [], []));
                 }
             }
 
@@ -483,7 +490,7 @@ internal sealed class PrintPseudonyms
                     Share(facts.LastOrBusinessName, facts.FirstName, facts.MiddleName, facts.DateOfBirth);
 
             var victims = new Dictionary<Guid, Victim>();
-            foreach (var (person, pseudonym, pseudonymId, spelled, births, fullNames, alsoWritten) in found)
+            foreach (var (person, pseudonym, pseudonymIds, spelled, births, fullNames, alsoWritten) in found)
             {
                 var replacement = shows ? pseudonym : NameWithheld;
                 var terms = new List<ProtectedTerm>();
@@ -532,10 +539,8 @@ internal sealed class PrintPseudonyms
                         IsPhone: false, Replacement: null, IsDate: true));
                 var vehicles = vehiclesOf.GetValueOrDefault(person, VictimVehicles.None);
                 terms.AddRange(vehicles.Terms);
-                // Two pseudonyms in force for one person on one incident cannot happen (one per involvement, and the
-                // person's involvements are merged); the first stands.
                 victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, terms,
-                    locations, streets, phones, fullNames, births, kept, pseudonym, [pseudonymId], vehicles));
+                    locations, streets, phones, fullNames, births, kept, pseudonym, pseudonymIds, vehicles));
             }
             byIncident[incident.Key] = victims;
         }

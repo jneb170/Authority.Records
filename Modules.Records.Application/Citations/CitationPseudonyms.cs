@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Citations;
 /// keep the true name (his ruling of 6 December), so nothing of its own is asked about, unlike an arrest's (<c>ArrestPseudonyms</c>). But a
 /// field contact linked to it, or a warrant that came from it, is shown under the pseudonyms of the incidents the citation is on, and in full once it is off them,
 /// so one from whom either keeps something may not take the citation off. Both requests that take a citation off an incident ask here, the
-/// citation's page and the unlink; a court order that removes the incident itself does not (roadmap 1.20).
+/// citation's page and the unlink; a court order that removes the incident itself asks whom the contact would name to everybody (roadmap 1.20, <c>CourtOrderVictimNames</c>).
 /// </summary>
 internal static class CitationPseudonyms
 {

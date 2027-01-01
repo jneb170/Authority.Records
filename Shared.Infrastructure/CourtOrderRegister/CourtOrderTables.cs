@@ -71,6 +71,12 @@ internal sealed class CourtOrderTable
             set[Column(type)] = null;
         return set;
     }
+
+    /// <summary>The columns that keep a row whose pointer named a sealed record a custodian's of records (<see cref="CourtOrderStore.SealedColumn"/>); none for most.</summary>
+    public Dictionary<string, object?> StayingClosed() =>
+        CourtOrderStoreCatalog.Find(Name)?.SealedColumn is { } column
+            ? new Dictionary<string, object?>(StringComparer.Ordinal) { [Column(column)] = true }
+            : [];
 }
 
 /// <summary>Every table of the model by name, and the SQL the walk runs on them, on the context's own connection and transaction.</summary>
