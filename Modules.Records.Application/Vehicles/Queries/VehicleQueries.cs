@@ -283,11 +283,12 @@ internal static class VehicleDtoMapper
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, CancellationToken cancellationToken)
     {
         var agencyId = tenantProvider.GetAgencyId();
+        var zoneOf = await VehicleRules.RecordingZonesAsync(db, [vehicle], cancellationToken);
         var links = vehicle.PersonLinks
             .Where(l => !l.IsRemoved || l.RecordedByAgencyId == agencyId)
             .OrderByDescending(l => l.IsCurrent)
             .ThenBy(l => VehiclePersonRoles.All.ToList().IndexOf(l.Role))
-            .ThenByDescending(l => l.FromDate ?? l.RecordedAtUtc.Date)
+            .ThenByDescending(l => l.FromDate ?? AgencyTimeZone.ToAgencyTime(l.RecordedAtUtc, zoneOf(l.RecordedByAgencyId)).Date)
             .ThenByDescending(l => l.RecordedAtUtc)
             .ToList();
         if (links.Count == 0)

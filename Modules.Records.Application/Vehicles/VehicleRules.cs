@@ -73,15 +73,17 @@ internal static class VehicleRules
     }
 
     /// <summary>
-    /// The time zone of each agency that recorded an undated plate on these vehicles (their plates loaded), for
-    /// <see cref="Vehicle.GetCurrentPlates"/>. An agency with none orders nothing by its zone, so it is not read.
+    /// The time zone of each agency that recorded an undated plate or person link on these vehicles (as far as they
+    /// are loaded), for <see cref="Vehicle.GetCurrentPlates"/> and the links' order. An agency with none orders nothing by its zone, so it is not read.
     /// </summary>
     public static async Task<Func<Guid, TimeZoneInfo>> RecordingZonesAsync(
         IApplicationDbContext db, IEnumerable<Vehicle> vehicles, CancellationToken cancellationToken)
     {
         var zones = new Dictionary<Guid, TimeZoneInfo>();
-        foreach (var agencyId in vehicles.SelectMany(v => v.Plates).Where(p => p.FromDate is null)
-                     .Select(p => p.RecordedByAgencyId).Distinct().ToList())
+        var undated = vehicles.SelectMany(v =>
+            v.Plates.Where(p => p.FromDate is null).Select(p => p.RecordedByAgencyId)
+                .Concat(v.PersonLinks.Where(l => l.FromDate is null).Select(l => l.RecordedByAgencyId)));
+        foreach (var agencyId in undated.Distinct().ToList())
         {
             var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
             zones[agencyId] = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));

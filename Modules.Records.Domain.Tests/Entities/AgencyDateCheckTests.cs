@@ -123,6 +123,23 @@ public sealed class AgencyDateCheckTests
         public bool IsSystem => false;
     }
 
+    /// <summary>Each undated plate counts from its own recording agency's day, not one zone's for all.</summary>
+    [Fact]
+    public void EachUndatedPlate_TakesItsOwnRecordingAgencysZone()
+    {
+        var west = Guid.NewGuid();
+        var vehicle = Car(2020, March2);
+        var here = vehicle.RecordPlate(Plate("HERE1", null), Context(), Agency, March2);
+        var there = vehicle.RecordPlate(Plate("THERE2", null), Context(), west, March2);
+        // 07:00 UTC on 2 March is 2 March in Central time and still 1 March in Los Angeles.
+        RecordedAt(here, AfterMidnight.UtcNow.AddMinutes(-1));
+        RecordedAt(there, AfterMidnight.UtcNow);
+        var pacific = TimeZoneInfo.FindSystemTimeZoneById("America/Los_Angeles");
+
+        Assert.Equal(new[] { here.Id, there.Id },
+            vehicle.GetCurrentPlates(agency => agency == west ? pacific : Central).Select(p => p.Id));
+    }
+
     private static VehicleDetails Details(int year) => new() { ModelYear = year, MakeCode = "HOND" };
 
     private static Vehicle Car(int year, DateTime today) => new(Jurisdiction, Agency, Details(year), today);
