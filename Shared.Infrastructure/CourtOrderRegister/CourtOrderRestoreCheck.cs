@@ -965,18 +965,22 @@ public sealed partial class CourtOrderRestoreCheck(
 
                 var emptied = await tombstones.ReplaceAsync(db, request, cancellationToken);
                 await CountTrailAsync(db, of.OrderId, emptied, cancellationToken);
-                // Told as records removed again are: nothing was removed here, and an entry of the journal that no order wrote would end up here.
-                db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredEntriesEmptied, of.OrderId, of.JurisdictionId, of.AgencyId,
-                    "The audit trail said again, or still, what a court order had removed, and those entries were emptied."
-                    + (allKnown ? string.Empty : " Nothing says any more whom the order took out of a record that stays: entries that name both can be left."),
-                    new { entries = emptied.Sum(e => e.Entries), listed = emptied.Sum(e => e.Subjects), peopleKnown = allKnown }));
+                // Told as records removed again are: nothing was removed here, and an entry of the journal that no order wrote would end up here. Where every
+                // entry was another agency's, the agency of the order is told nothing: that some were emptied and none counted would say whose they were.
+                var isTold = emptied.Count > 0;
+                if (isTold)
+                    db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredEntriesEmptied, of.OrderId, of.JurisdictionId, of.AgencyId,
+                        "The audit trail said again, or still, what a court order had removed, and those entries were emptied."
+                        + (allKnown ? string.Empty : " Nothing says any more whom the order took out of a record that stays: entries that name both can be left."),
+                        new { entries = emptied.Sum(e => e.Entries), listed = emptied.Sum(e => e.Subjects), peopleKnown = allKnown }));
                 await db.SaveChangesAsync(cancellationToken);
                 await CourtOrderAfterCommit.GoneNowAsync(db, of.OrderId, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 logger.LogWarning(
-                    "The audit trail still said, or said again, what court order {OrderId} removed. {Count} entries were emptied.",
+                    "The audit trail still said, or said again, what court order {OrderId} removed. {Count} entries that the order counts were emptied.",
                     of.OrderId, emptied.Sum(e => e.Entries));
-                await AlertAsync(of.JurisdictionId, "The audit trail said again what a court order had removed, and was emptied of it. The audit entry says how much.", cancellationToken);
+                if (isTold)
+                    await AlertAsync(of.JurisdictionId, "The audit trail said again what a court order had removed, and was emptied of it. The audit entry says how much.", cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

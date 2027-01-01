@@ -199,6 +199,16 @@ public sealed class CourtOrderStoreCatalogTests
             ],
             columns.Where(c => CourtOrderStoreRules.SaysWhoseRowItIs(c.Table, c.Column) && !CourtOrderStoreRules.ListsOfPeople.Contains(c.Table))
                 .Select(c => $"{c.Table}.{c.Column}").Order(StringComparer.Ordinal));
+
+        // No column of these says whose a row is. Most are the record's own, which every agency reads, or go with a row above. Two can be of another agency's work, and no count
+        // says that they went: whom a message named (CourtOrderRemoval.SetApartRowsOfOthersAsync), and what another order held (CourtOrderStoreRules.SaysThereIsAnotherOrder).
+        Assert.Equal(
+            [
+                "CaseFilingDisclosedItems", "CourtOrderLineNameFields", "InterfaceLedgerPeople", "MugshotLinkReadModels", "MugshotLinks", "NameAdditionalDatesOfBirth",
+                "NameAddresses", "NameAliases", "NameDescriptorHistory", "NameDuplicateCandidates", "NameEmails", "NameEmployers", "NameIdentifiers", "NameMatchKeyReadModels",
+                "NameMergeEntries", "NameMerges", "NameScarsMarksTattoos",
+            ],
+            with.Except(columns.Select(c => c.Table)).Order(StringComparer.Ordinal));
     }
 
     [Fact]

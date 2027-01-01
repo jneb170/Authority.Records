@@ -2,11 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Pins;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.RecentRecords;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -161,34 +163,142 @@ public sealed class CourtOrderSharedNameTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
-    /// A detail says which report it was learned from. Another agency's report that does not have the person on it stays as it is, and its text is not this order's to
-    /// read: nobody here can open it, so the order would wait for good, and say how many texts there are.
+    /// Another agency sent a message about an arrest of its own that the person was on by mistake: its ledger still says whom the message named. That goes with the name,
+    /// with what the other system calls the arrest, and neither the certificate nor the journal says that there was any such message.
     /// </summary>
     [Fact]
-    public async Task A_detail_learned_from_another_agencys_report_goes_and_the_report_is_left_to_that_agency()
+    public async Task The_order_says_nothing_of_a_message_of_another_agency_that_named_the_person()
+    {
+        var (shared, alone) = (await PersonAsync(), await PersonAsync("Harrowgate"));
+        ActAs(UserB, AgencyB);
+        var arrest = (await ArrestAsync("AR-26-THEIRS", "Bystander", "Ollie", new DateTime(1971, 2, 3))).ArrestId;
+        var connection = InterfaceConnection.Create(JurisdictionId, AgencyB, "loopback", "Jail booking", UserB, DateTime.UtcNow);
+        await using (var db = CreateDb())
+        {
+            db.InterfaceConnections.Add(connection);
+            db.InterfaceLedgerEntries.Add(InterfaceLedgerEntry.HandedOver(
+                connection, new InterfaceLedgerDestination("Example County Sheriff", "TX0570000", InterfaceDestinationKind.Jail), "arrest-for-booking", 1, Guid.NewGuid(),
+                RestrictableRecordTypes.Arrest, arrest, 3, "TX-1", [], ["last-name"], [shared], DateTime.UtcNow));
+            db.InterfaceSendStates.Add(HandedOver(connection, arrest, "TX-9"));
+            await db.SaveChangesAsync();
+        }
+        ActAs(UserA, AgencyA);
+        var (ofShared, ofAlone) = (await ConfirmedAsync((CourtOrders.NameRecord, shared)), await ConfirmedAsync((CourtOrders.NameRecord, alone)));
+
+        await CarryOutAsync(ofShared);
+        await CarryOutAsync(ofAlone);
+
+        Assert.Empty(await TracesAsync([shared, "TX-9"], MayNameIt));
+        Assert.Equal((await CountsAsync(ofAlone)).Keys.Order(), (await CountsAsync(ofShared)).Keys.Order());
+        Assert.DoesNotContain("Interface", await JournalAsync(ofShared), StringComparison.Ordinal);
+        // The line stays: it is of the other agency's arrest.
+        await using var after = CreateDb();
+        Assert.Empty((await after.InterfaceLedgerEntries.IgnoreQueryFilters().AsNoTracking().Include(e => e.People).SingleAsync()).People);
+    }
+
+    /// <summary>What an order that seals a record was to do with the fields of a name on it goes with the name, and nothing says that there is such an order.</summary>
+    [Fact]
+    public async Task The_order_says_nothing_of_another_order_that_held_a_field_of_the_name()
     {
         var name = await PersonAsync();
         ActAs(UserB, AgencyB);
-        var report = await CreateIncidentAsync();
-        await Send(new SaveNameAliasCommand(name, null, null, "Fennimore", "Marlowe", null, InvolvementOwnerTypes.Incident, report));
+        var theirs = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(theirs, null, CourtOrders.IncidentRecord, await CreateIncidentAsync(), CourtOrders.Seal, Instruction: "Adviser: as the order says."));
+        var line = Assert.Single((await GetAsync(theirs)).ScopeLines).Id;
+        await PlantAsync("CourtOrderLineNameFields", ("LineId", line), ("NameId", name), ("Field", CourtOrders.NameFields[0]), ("Digest", "read"));
         ActAs(UserA, AgencyA);
-        var before = await ReportAsync();
-        Assert.False(string.IsNullOrWhiteSpace(before.Description));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync([name], MayNameIt));
+        Assert.DoesNotContain("CourtOrderLineNameFields", (await CountsAsync(orderId)).Keys);
+    }
+
+    /// <summary>
+    /// A detail says which report it was learned from. Another agency's report that does not have the person on it stays as it is, and its text is not this order's to
+    /// read: nobody here can open it, so the order would wait for good, and say how many texts there are.
+    /// </summary>
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Incident)]
+    [InlineData(InvolvementOwnerTypes.Arrest)]
+    [InlineData(InvolvementOwnerTypes.Citation)]
+    public async Task A_detail_learned_from_another_agencys_report_goes_and_the_report_is_left_to_that_agency(string type)
+    {
+        var name = await PersonAsync();
+        ActAs(UserB, AgencyB);
+        var r = await ArrestAsync("AR-26-THEIRS", "Bystander", "Ollie", new DateTime(1971, 2, 3));
+        var report = type switch
+        {
+            InvolvementOwnerTypes.Incident => r.IncidentId,
+            InvolvementOwnerTypes.Arrest => r.ArrestId,
+            _ => await CitationAsync(r.NameId, "CT-26-THEIRS", r.IncidentNumber),
+        };
+        await Send(new CreateNarrativeCommand(type, report, "Report", "Fennimore ran from the car."));
+        await Send(new SaveNameAliasCommand(name, null, null, "Fennimore", "Marlowe", null, type, report));
+        ActAs(UserA, AgencyA);
+        var before = await SaidAsync();
         var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
 
         var texts = await TextsAsync(orderId);
         Assert.Equal((0, 0), (texts.HiddenUnread, texts.Texts.Count));
         await CarryOutAsync(orderId);
 
-        Assert.Empty(await TracesAsync([name, "Fennimore"], MayNameIt));
-        var after = await ReportAsync();
-        Assert.Equal((before.Description, before.ContentVersion), (after.Description, after.ContentVersion));
+        Assert.Empty(await TracesAsync([name], MayNameIt));
+        await using (var db = CreateDb())
+            Assert.Empty(await db.Set<NameAlias>().IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(before, await SaidAsync());
 
-        async Task<Incident> ReportAsync()
+        // What the three reports say, and which version of each it is.
+        async Task<string> SaidAsync()
         {
             await using var db = CreateDb();
-            return await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == report);
+            var incident = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == r.IncidentId);
+            var arrest = await db.Arrests.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.Id == r.ArrestId);
+            var citation = await db.Citations.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(c => c.Id == report);
+            var narrative = await db.Narratives.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+            return string.Join('|', incident.Description, incident.ContentVersion, arrest.ContentVersion, citation?.Description, citation?.ContentVersion, narrative.Content);
         }
+    }
+
+    /// <summary>
+    /// The digest of the request that started the other agency's report goes (4.13 entry by type, E22): the detail was learned there, so the person can have been in it,
+    /// and a guess at them could be held against it. Nothing else of that report is touched, and no count says that it was.
+    /// </summary>
+    [Fact]
+    public async Task The_start_digest_of_another_agencys_report_that_a_detail_was_learned_from_is_emptied()
+    {
+        var name = await PersonAsync();
+        ActAs(UserB, AgencyB);
+        var report = await CreateIncidentAsync();
+        var key = await SavedByOneRequestAsync(report);
+        await Send(new SaveNameAliasCommand(name, null, null, "Fennimore", "Marlowe", null, InvolvementOwnerTypes.Incident, report));
+        ActAs(UserA, AgencyA);
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal((key, null), await StartOfAsync(report));
+        Assert.DoesNotContain("Incidents", (await CountsAsync(orderId)).Keys);
+        Assert.DoesNotContain(report.ToString(), await JournalAsync(orderId), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A past value of a shared name can come from a report of each agency. An order on this one's report reads this one's texts, and does not say that the other is there.</summary>
+    [Fact]
+    public async Task A_past_value_that_a_report_of_each_agency_gave_brings_no_text_of_the_other_one()
+    {
+        var name = await PersonAsync();
+        ActAs(UserB, AgencyB);
+        var theirs = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        var r = await ArrestAsync("AR-26-OURS", "Bystander", "Ollie", new DateTime(1971, 2, 3));
+        await PlantAsync("IndexFacts", ("SubjectId", name), ("SourceOwnerType", InvolvementOwnerTypes.Arrest), ("SourceOwnerId", r.ArrestId),
+            ("AlsoSourceOwnerType", InvolvementOwnerTypes.Incident), ("AlsoSourceOwnerId", theirs));
+
+        var texts = await TextsAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Equal(0, texts.HiddenUnread);
+        Assert.Equal(new CourtOrderTextRecordDto("Incidents", r.IncidentId), Assert.Single(Assert.Single(texts.Texts).Records));
     }
 
     /// <summary>What closed the name to people was a record of the other agency's that is gone by now: the marks are of the name, and are no record of theirs.</summary>
@@ -267,6 +377,24 @@ public sealed class CourtOrderSharedNameTests : CourtOrderRestoreHarness
         await using var db = CreateDb();
         Assert.All(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => back.Contains(a.Id)).ToListAsync(),
             a => Assert.Equal((Guid.Empty, AuditTombstone.Message), (a.AggregateId, a.Message)));
+    }
+
+    /// <summary>Where all that came back of the trail was another agency's, it is emptied, and nobody at the agency of the order is told that there was any.</summary>
+    [Fact]
+    public async Task A_restored_audit_trail_with_another_agencys_entries_alone_is_emptied_and_the_check_tells_nobody()
+    {
+        var name = await PersonAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        await CarryOutAsync(orderId);
+        var back = await ViewedAsync(name, UserB, AgencyB, DateTime.UtcNow.AddDays(-3));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await RowsOfTheCheckAsync());
+        Assert.Empty(await AlertsAsync());
+        await using var db = CreateDb();
+        var entry = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.Id == back);
+        Assert.Equal((Guid.Empty, AuditTombstone.Message), (entry.AggregateId, entry.Message));
     }
 
     /// <summary>

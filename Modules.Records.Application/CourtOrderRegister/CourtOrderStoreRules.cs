@@ -56,6 +56,12 @@ public static class CourtOrderStoreRules
     public static bool SaysForWhomANameIsClosed(string table) => table is RestrictionMarks or "JuvenileOnlyNameRecords";
 
     /// <summary>
+    /// What an order that seals a record decided of the fields of a name on it, and keeps of them (B7). It goes with the name record, whichever order's line holds it, and no
+    /// order counts it: only a custodian finds that other order (D21), and it can be another agency's.
+    /// </summary>
+    public static bool SaysThereIsAnotherOrder(string table) => table == "CourtOrderLineNameFields";
+
+    /// <summary>
     /// The lists that people have of the records they changed, pinned or opened. A row says in which agency somebody worked with the record: nothing that agency keeps
     /// on it, so it goes with a record the agencies share whoever's order removes it, and that order is not told of another agency's.
     /// </summary>

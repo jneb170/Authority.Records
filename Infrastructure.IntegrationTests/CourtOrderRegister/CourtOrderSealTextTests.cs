@@ -87,6 +87,26 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         Assert.Equal(0, (await GetAsync(orderId)).TextsLeftAsTheyAre);
     }
 
+    /// <summary>
+    /// A past value of a shared name can come from a report of each agency. The other one's is not beside this seal: no custodian here can open it, so the order would wait
+    /// for good, and its page would say that there is a text.
+    /// </summary>
+    [Fact]
+    public async Task A_report_of_another_agency_that_gave_the_same_past_value_is_not_beside_the_seal()
+    {
+        var r = await ArrestAsync();
+        ActAs(UserB, AgencyB);
+        var theirs = await CreateIncidentAsync();
+        AsCustodian();
+        await PlantAsync("IndexFacts", ("SubjectId", r.NameId), ("SourceOwnerType", InvolvementOwnerTypes.Arrest), ("SourceOwnerId", r.ArrestId),
+            ("AlsoSourceOwnerType", InvolvementOwnerTypes.Incident), ("AlsoSourceOwnerId", theirs));
+
+        var texts = await TextsAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Equal(0, texts.HiddenUnread);
+        Assert.Equal(new CourtOrderTextRecordDto("Incidents", r.IncidentId), Assert.Single(Assert.Single(texts.Texts).Records));
+    }
+
     /// <summary>What was typed on a request to dispose of the sealed record's own evidence is closed with it (1.20, before PR 7b): nobody reads it for the order.</summary>
     [Fact]
     public async Task What_was_typed_of_the_sealed_records_own_evidence_is_not_listed()
