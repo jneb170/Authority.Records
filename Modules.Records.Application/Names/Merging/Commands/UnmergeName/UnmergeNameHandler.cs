@@ -22,14 +22,17 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IAgencyWallClock _agencyClock;
 
     public UnmergeNameHandler(
-        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser,
+        IAgencyWallClock agencyClock)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _currentUser = currentUser;
+        _agencyClock = agencyClock;
     }
 
     public async Task<UnmergeNameResult> Handle(UnmergeNameCommand request, CancellationToken cancellationToken)
@@ -49,7 +52,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         var locks = new MergeLocks(_db, _tenantProvider.GetAgencyId());
         var nameLockTimeout = await locks.TimeoutForAsync(_tenantProvider.GetAgencyId(), cancellationToken);
-        var result = survivor.Unmerge(retired, merge, request.Reason, _modificationContext, nameLockTimeout);
+        var result = survivor.Unmerge(
+            retired, merge, request.Reason, _agencyClock.Calendar, _modificationContext, nameLockTimeout);
 
         var survivorId = survivor.Id;
         var retiredId = retired.Id;

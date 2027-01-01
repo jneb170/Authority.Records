@@ -31,7 +31,7 @@ public sealed class NameProfileTests
         name.UpdateDetails(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
             name.SexId, name.RaceId, name.DateOfBirth, name.DriversLicenseNumber, name.DriversLicenseStateId,
             height, name.WeightLbs, hair, name.EyeColorId, name.SuffixId, name.PlaceOfBirth, name.FbiNumber,
-            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, context ?? Context,
+            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, TestCalendar.Utc, context ?? Context,
             ethnicityId: name.EthnicityId, skinToneId: skin, isUnidentified: name.IsUnidentified,
             fingerprintClassification: name.FingerprintClassification, modusOperandi: name.ModusOperandi);
 
@@ -72,7 +72,7 @@ public sealed class NameProfileTests
         name.ClearDomainEvents();
 
         name.UpdateDetails(name.NameType, name.LastOrBusinessName, name.FirstName, null, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, false, null, Context,
+            null, null, null, null, null, null, null, null, null, false, null, TestCalendar.Utc, Context,
             modusOperandi: "Poses as a utility worker");
 
         var updated = Assert.Single(name.DomainEvents.OfType<NameDetailsUpdatedDomainEvent>());
@@ -156,7 +156,7 @@ public sealed class NameProfileTests
         var name = Person(height: 70, hair: hair);
         var source = new SourceReport(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
 
-        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, 210, null, null, null), source, Context);
+        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, 210, null, null, null), source, TestCalendar.Utc, Context);
 
         Assert.NotNull(entry);
         Assert.Equal(70, entry!.HeightInches);
@@ -176,7 +176,7 @@ public sealed class NameProfileTests
         var name = Person();
         UpdateDescriptors(name, 72, null);
 
-        var old = name.RecordDescriptors(DateTime.UtcNow.Date.AddYears(-3), new NameDescriptors(68, null, null, null, null), null, Context);
+        var old = name.RecordDescriptors(DateTime.UtcNow.Date.AddYears(-3), new NameDescriptors(68, null, null, null, null), null, TestCalendar.Utc, Context);
 
         Assert.NotNull(old);
         Assert.Equal(72, name.HeightInches);
@@ -192,7 +192,7 @@ public sealed class NameProfileTests
         UpdateDescriptors(name, 72, null);
         name.ClearDomainEvents();
 
-        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(72, null, null, null, null), null, Context);
+        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(72, null, null, null, null), null, TestCalendar.Utc, Context);
 
         Assert.Null(entry);
         Assert.Empty(name.DomainEvents);
@@ -203,11 +203,11 @@ public sealed class NameProfileTests
     {
         var name = Person();
         Assert.Equal("name.descriptors.empty", Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date, NameDescriptors.None, null, Context)).Code);
+            name.RecordDescriptors(DateTime.UtcNow.Date, NameDescriptors.None, null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.descriptors.future", Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date.AddDays(2), new NameDescriptors(70, null, null, null, null), null, Context)).Code);
+            name.RecordDescriptors(DateTime.UtcNow.Date.AddDays(2), new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.profile.person-only", Assert.Throws<DomainException>(() =>
-            Business().RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, Context)).Code);
+            Business().RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context)).Code);
     }
 
     // ── Repeating detail ────────────────────────────────────────────────────
@@ -359,7 +359,7 @@ public sealed class NameProfileTests
 
         Assert.Throws<DomainException>(() => name.AddAlias(null, "Smyth", null, null, null, Context));
         Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, Context));
+            name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context));
     }
 
     [Fact]
@@ -377,7 +377,7 @@ public sealed class NameProfileTests
 
     private static void ChangeType(Name name, string nameType, int? height = null, IReadOnlySet<Guid>? organizationIdentifierTypeIds = null) =>
         name.UpdateDetails(nameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
-            null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, Context,
+            null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, TestCalendar.Utc, Context,
             organizationIdentifierTypeIds: organizationIdentifierTypeIds);
 
     /// <summary>What a record that a court sealed said of the person (3.3 D18) stays in the history, and the name shows nothing of it.</summary>
@@ -388,13 +388,13 @@ public sealed class NameProfileTests
         var arrest = new SourceReport(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
         name.SetSealedSources(new HashSet<Guid> { arrest.OwnerId });
 
-        var given = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(71, 185, null, null, null), arrest, Context);
+        var given = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(71, 185, null, null, null), arrest, TestCalendar.Utc, Context);
 
         Assert.NotNull(given);
         Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
         Assert.False(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>().Last().BecameCurrent);
 
-        name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, null, null, null, Guid.NewGuid()), source: null, Context);
+        name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, null, null, null, Guid.NewGuid()), source: null, TestCalendar.Utc, Context);
         Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
 
         var kept = name.DescriptorHistory.Count;
@@ -472,7 +472,7 @@ public sealed class NameProfileTests
 
         var ex = Assert.Throws<DomainException>(() =>
             name.UpdateDetails(name.NameType, name.LastOrBusinessName, name.FirstName, null, null, null,
-                new DateTime(1991, 1, 1), null, null, null, null, null, null, null, null, null, null, null, false, null, Context));
+                new DateTime(1991, 1, 1), null, null, null, null, null, null, null, null, null, null, null, false, null, TestCalendar.Utc, Context));
         Assert.Equal("name.dob.additional", ex.Code);
     }
 
@@ -624,7 +624,7 @@ public sealed class NameProfileTests
         name.UpdateDetails(name.NameType, newName, name.FirstName, name.MiddleName,
             name.SexId, name.RaceId, name.DateOfBirth, name.DriversLicenseNumber, name.DriversLicenseStateId,
             name.HeightInches, name.WeightLbs, name.HairColorId, name.EyeColorId, name.SuffixId, name.PlaceOfBirth, name.FbiNumber,
-            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, Context,
+            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, TestCalendar.Utc, Context,
             keepPriorNameUntil: keepUntil, priorNameTypeId: priorNameTypeId);
 
     private sealed record Ctx(Guid UserId) : IModificationContext

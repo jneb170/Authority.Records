@@ -357,7 +357,7 @@ public sealed class ProjectionUpdateHandlerTests
             null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
         var context = new UserModificationContext(modifiedBy);
         name.UpdateDetails(NameTypes.Person, "Updated", "Morgan", null, null, null, null, null, null, null, null,
-            null, null, null, null, null, null, null, false, null, context);
+            null, null, null, null, null, null, null, false, null, new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), context);
         name.SetLocations(primaryLocationId, secondaryLocationId, context);
         Stamp(name, modifiedBy, now);
         db.Names.Add(name);

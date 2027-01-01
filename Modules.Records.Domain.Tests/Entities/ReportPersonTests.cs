@@ -230,7 +230,7 @@ public sealed class ReportPersonTests
         var involvement = Involve(unknown);
         involvement.UpdatePersonDetails(null, 20, 30, null, UserId);
         unknown.UpdateDetails(NameTypes.Person, "Smith", "John", "Q", SexId, null, new DateTime(1995, 1, 1), null, null,
-            70, 180, HairId, null, null, "Austin", "FBI123", "L1", "123-45-6789", true, null, new Ctx(UserId));
+            70, 180, HairId, null, null, "Austin", "FBI123", "L1", "123-45-6789", true, null, TestCalendar.Utc, new Ctx(UserId));
 
         involvement.RefreshSnapshot(unknown, null, UserId);
 
@@ -283,7 +283,7 @@ public sealed class ReportPersonTests
         Assert.Throws<DomainException>(() => involvement.RefreshSnapshot(Person(), null, UserId));
 
         var survivor = Person();
-        survivor.Merge(name, [], "Same person", "SAME_SID", null, new Ctx(UserId), TimeSpan.FromMinutes(15));
+        survivor.Merge(name, [], "Same person", "SAME_SID", null, TestCalendar.Utc, new Ctx(UserId), TimeSpan.FromMinutes(15));
         var ex = Assert.Throws<DomainException>(() => involvement.RefreshSnapshot(name, null, UserId));
         Assert.Equal("name.merged", ex.Code);
     }
