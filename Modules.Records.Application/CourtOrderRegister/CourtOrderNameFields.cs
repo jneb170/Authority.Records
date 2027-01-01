@@ -462,7 +462,7 @@ internal static class CourtOrderNameFieldReading
     /// For each of <paramref name="names"/> that was merged with others, every record of that person: the one that stands and those retired into it, each of
     /// which can still be opened and holds the number it had.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> MergedWithAsync(IApplicationDbContext db, HashSet<Guid> names, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyDictionary<Guid, HashSet<Guid>>> MergedWithAsync(IApplicationDbContext db, HashSet<Guid> names, CancellationToken cancellationToken)
     {
         var known = names.ToHashSet();
         var frontier = names.ToList();

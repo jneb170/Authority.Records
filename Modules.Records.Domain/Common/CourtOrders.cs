@@ -101,6 +101,9 @@ public static class CourtOrders
     /// </summary>
     public static readonly IReadOnlyList<string> RecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord, NameRecord, FieldContactRecord];
 
+    /// <summary>Of those, the ones with a number of their own, by which the register is searched for the orders on a record. A case has none: its report has.</summary>
+    public static readonly IReadOnlyList<string> NumberedRecordTypes = [.. RecordTypes.Where(t => t != CaseRecord)];
+
     /// <summary>The record types the candidate search proposes for a scope line (D8).</summary>
     public static readonly IReadOnlyList<string> CandidateRecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord];
 
@@ -263,6 +266,9 @@ public static class CourtOrders
 
     /// <summary>What is asked about the person on a line's record cannot be answered as it stands.</summary>
     public const string PersonCode = "court-order.person";
+
+    /// <summary>The details of an order that a restored backup had lost cannot be entered: not on this order, or not as they were typed. Which of the two the trail does not say.</summary>
+    public const string DetailsCode = "court-order.details";
 
     /// <summary>The system is carrying the order out again after a restored backup.</summary>
     public const string WaitsForRestore = "Restore";
