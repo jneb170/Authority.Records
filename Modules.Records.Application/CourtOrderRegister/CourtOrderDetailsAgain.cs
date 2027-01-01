@@ -18,7 +18,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <param name="Version">The order as the caller was shown it: what is entered here cannot be corrected, as no detail of an order that is carried out can.</param>
 /// <param name="SubjectName">
 /// Somebody whom the caller is shown on one of the order's records now (<see cref="CourtOrderPeopleOut.LinesWithAsync"/>). A later order can have taken the person out of them
-/// with nothing here to say so, and then the register may not name them again. The refusal gives no reason.
+/// with nothing here to say that it was them, and then the register may not name them again. The refusal gives no reason.
 /// </param>
 /// <remarks>
 /// Only for whoever may open every record of the order (<see cref="CourtOrderDetailsAgain.MayEnterAsync"/>). To anybody else it is not there: with one line kept from them

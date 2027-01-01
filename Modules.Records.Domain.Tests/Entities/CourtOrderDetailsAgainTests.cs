@@ -97,6 +97,21 @@ public class CourtOrderDetailsAgainTests
     [Fact]
     public void Only_its_own_lines_count() => Assert.Equal(CourtOrders.DetailsCode, Code(() => Enter(Written(), new HashSet<Guid> { Guid.NewGuid() })));
 
+    /// <summary>Nobody's name can be entered on an order whose person is on none of its records any more. While one of them is left there is somebody to name.</summary>
+    [Fact]
+    public void An_order_whose_person_is_on_none_of_its_records_takes_none()
+    {
+        var order = Written();
+        var lines = order.ScopeLines.Select(l => l.Id).ToList();
+
+        order.PersonAsJournaled(new CourtOrderPersonSaid(Guid.NewGuid(), [lines[0]], [], null), false, Now);
+        Assert.True(order.LacksDetails);
+
+        order.PersonAsJournaled(new CourtOrderPersonSaid(Guid.NewGuid(), lines, [], null), false, Now);
+        Assert.Equal((true, false, false), (order.HasNobodyLeft, order.IsPersonForgotten, order.LacksDetails));
+        Assert.Equal(CourtOrders.DetailsCode, Code(() => Enter(order)));
+    }
+
     [Fact]
     public void An_order_that_was_lifted_or_that_has_its_details_takes_none()
     {

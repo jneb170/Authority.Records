@@ -71,10 +71,11 @@ public static class CourtOrderPeopleOut
                     isTheirs = gone.Contains(person);
                 else if (line.IsPersonOut)
                     isTheirs = false;
-                // The register no longer knows the person of such an order, or never did of one that was written again from the journal. Only what was typed on the line can
-                // still speak of them.
+                // The register no longer knows the person of such an order, and only what was typed on the line can still speak of them. Of one that was written again from the
+                // journal it does not know them yet: whoever is taken out can be the one its paper names, so somebody has to say before that name is typed in
+                // (EnterCourtOrderDetailsCommand).
                 else if (other.SubjectName.Length == 0)
-                    isTheirs = line.HasTypedRetention ? null : false;
+                    isTheirs = line.HasTypedRetention || other.LacksDetails ? null : false;
                 else
                 {
                     subject ??= await CourtOrderCandidateSearch.PersonAsync(db, access, other.JurisdictionId, other, cancellationToken, evenSealed: true);
@@ -117,6 +118,8 @@ public static class CourtOrderPeopleOut
                 .Where(o => o.AgencyId == order.AgencyId && o.Id != order.Id && o.CarriedOutAtUtc != null && o.ScopeLines.Any(l => records.Contains(l.RecordId)))
                 .ToListAsync(cancellationToken))
             .SelectMany(o => o.ScopeLines).Where(l => CourtOrders.TakesPersonOut(l.Disposition)).Select(l => l.RecordId).ToHashSet();
+        // So it is where a later order left this one's line in doubt (ReadAsync), which the journal keeps: after another restore the register need not have that order any more.
+        bool WasTakenOutOf(CourtOrderScopeLine line) => line.IsPersonInDoubt || others.Contains(RecordOf(line));
 
         var named = lines.Select(l => l.PersonNameId).OfType<Guid>().ToHashSet();
         var person = await CourtOrderNameFieldReading.PeopleAsync(db, shown.SelectMany(r => r).Select(p => p.NameId).Concat(named).ToHashSet(), cancellationToken);
@@ -132,7 +135,7 @@ public static class CourtOrderPeopleOut
         bool IsOn(CourtOrderScopeLine line) => line.PersonNameId is { } name
             ? about.Contains(name)
             : shown[RecordOf(line)].Any(p => (named.Count > 0 ? about.Contains(p.NameId) : IsTyped(p.NameId))
-                                             && (!others.Contains(RecordOf(line)) || (p.AsOffender && dateOfBirth is not null)));
+                                             && (!WasTakenOutOf(line) || (p.AsOffender && dateOfBirth is not null)));
         return lines.Where(IsOn).Select(l => l.Id).ToHashSet();
     }
 

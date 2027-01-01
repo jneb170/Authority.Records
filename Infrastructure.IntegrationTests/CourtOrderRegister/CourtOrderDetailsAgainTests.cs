@@ -50,6 +50,13 @@ public sealed class CourtOrderDetailsAgainTests : CourtOrderPersonForgottenHarne
 
     private async Task<CourtOrderListItemDto?> QueuedAsync(Guid orderId) => (await Send(new GetCourtOrdersQuery())).Items.SingleOrDefault(o => o.Id == orderId);
 
+    /// <summary>What the queue says that the order waits for: its details, and a person to check.</summary>
+    private async Task<(bool Details, bool Person)> AskedAsync(Guid orderId)
+    {
+        var row = await QueuedAsync(orderId) ?? throw new InvalidOperationException("The order is not in the queue.");
+        return (row.DetailsToEnter, row.PersonToCheck);
+    }
+
     private async Task MarkAsync(Guid arrestId) => await Send(
         new RestrictRecordCommand(CourtOrders.ArrestRecord, arrestId, nameof(RecordRestrictions.Sensitive), "An informant."));
 
@@ -224,8 +231,8 @@ public sealed class CourtOrderDetailsAgainTests : CourtOrderPersonForgottenHarne
     }
 
     /// <summary>
-    /// A later order took the person out of the report while this one named nobody, so nothing on it says so. Their name is not typed back, and the answer is that of any name:
-    /// not where the agency left them on the report as a witness either, nor one that could be theirs for want of a date of birth.
+    /// A later order took the person out of the report while this one named nobody, so nothing on it can say that it was them. Their name is not typed back, and the answer is that
+    /// of any name: not where the agency left them on the report as a witness either, nor one that could be theirs for want of a date of birth. The queue asks about the report.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -239,7 +246,8 @@ public sealed class CourtOrderDetailsAgainTests : CourtOrderPersonForgottenHarne
         else
             await TakenOutAsync(r);
         var order = await OrderInDbAsync(orderId);
-        Assert.Equal((true, (string?)null), (order.LacksDetails, Assert.Single(order.ScopeLines).PersonGone));
+        Assert.Equal((true, true), (order.LacksDetails, Assert.Single(order.ScopeLines).IsPersonInDoubt));
+        Assert.Equal((true, true), await AskedAsync(orderId));
 
         await RefusedAsync(NotEntered, orderId, born: Born);
         await RefusedAsync(NotEntered, orderId);
@@ -248,6 +256,95 @@ public sealed class CourtOrderDetailsAgainTests : CourtOrderPersonForgottenHarne
         // Somebody else who is still on the report as an offender, and of whom a date of birth tells that they are not the one.
         await EnterAsync(orderId, Other, OtherBorn);
         Assert.Equal(Other, (await GetAsync(orderId)).SubjectName);
+        Assert.Equal((false, true), await AskedAsync(orderId));
+        await AnswerAsync(orderId, stillOnRecord: true);
+        Assert.Equal((false, false), await AskedAsync(orderId));
+    }
+
+    /// <summary>
+    /// The same after another restore, of a backup from before both orders. The later one is not in the register then: it cannot be entered on the report again either, on which
+    /// the person is a witness alone. The journal has that this order's line was in doubt.
+    /// </summary>
+    [Fact]
+    public async Task Another_restore_that_loses_the_later_order_as_well_does_not_let_the_name_back()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await WrittenAgainAsync(CourtOrders.Seal, r, (CourtOrders.IncidentRecord, r.IncidentId));
+        var later = await OrderedAsync(r, r.Suspect);
+        await CarryOutAsync(later);
+
+        await RestoreAsync();
+        Assert.False((await CheckAsync()).NeedsAttention);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.CourtOrders.AnyAsync(o => o.Id == later));
+        Assert.Equal((true, true), await AskedAsync(orderId));
+        await RefusedAsync(NotEntered, orderId, born: Born);
+        await RefusedAsync(NotEntered, orderId, "Linus Harrowgate", Born);
+        await EnterAsync(orderId, Other, OtherBorn);
+    }
+
+    /// <summary>A removal that the check could not do again yet leaves the person on the report. Entered then, they are asked about once it is done.</summary>
+    [Fact]
+    public async Task Details_entered_while_a_later_removal_waits_to_be_done_again_are_asked_about_after_it()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await WrittenAgainAsync(CourtOrders.Seal, r, (CourtOrders.IncidentRecord, r.IncidentId));
+        var later = await OrderedAsync(r, r.Suspect);
+        BackUp();
+        await CarryOutAsync(later);
+        await RestoreAsync();
+        await TakeEvidenceAsync(r.ArrestId);
+        Assert.True((await CheckAsync()).NeedsAttention);
+        await EnterAsync(orderId, born: Born);
+
+        await ClearTheWayAsync();
+        Assert.False((await CheckAsync()).NeedsAttention);
+
+        Assert.Equal((false, true), await AskedAsync(orderId));
+        await AnswerAsync(orderId, stillOnRecord: false);
+        await EndAsync(orderId);
+        await AssertForgottenAsync(orderId, r.IncidentId);
+    }
+
+    /// <summary>Once somebody has said that the person is on none of the records, there is nobody whose name could be entered: nothing asks for one, and the register forgets them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nobody_is_asked_for_details_once_the_person_is_on_none_of_the_records(bool verified)
+    {
+        var r = await SharedReportAsync();
+        var orderId = await WrittenAgainAsync(CourtOrders.Seal, r, (CourtOrders.IncidentRecord, r.IncidentId));
+        if (verified)
+            await EndAsync(orderId);
+        await TakenOutAsync(r);
+
+        await AnswerAsync(orderId, stillOnRecord: false);
+
+        Assert.NotEqual(true, (await QueuedAsync(orderId))?.DetailsToEnter);
+        Assert.False((await GetAsync(orderId)).DetailsToEnter);
+        await RefusedAsync(NotThisOrder, orderId, born: Born);
+        if (!verified)
+            await EndAsync(orderId);
+        await AssertForgottenAsync(orderId, r.IncidentId);
+    }
+
+    /// <summary>A later order had told this one while it named its person, and it was not verified yet: the journal has that they are on none of its records.</summary>
+    [Fact]
+    public async Task An_order_written_again_whose_person_was_out_of_every_record_already_asks_for_nothing()
+    {
+        var r = await SharedReportAsync();
+        BackUp();
+        var orderId = await SealingForAsync(SubjectName, Born, (CourtOrders.IncidentRecord, r.IncidentId));
+        await CarryOutAsync(orderId);
+        await CarryOutAsync(await OrderedAsync(r, r.Suspect));
+        await RestoreAsync();
+        Assert.False((await CheckAsync()).NeedsAttention);
+
+        Assert.Equal((false, false), await AskedAsync(orderId));
+        await RefusedAsync(NotThisOrder, orderId, born: Born);
+        await EndAsync(orderId);
+        await AssertForgottenAsync(orderId, r.IncidentId);
     }
 
     /// <summary>

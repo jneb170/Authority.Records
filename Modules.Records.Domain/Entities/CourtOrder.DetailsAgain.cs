@@ -11,10 +11,11 @@ public sealed partial class CourtOrder
 {
     /// <summary>
     /// The register never had whom the order is about, nor the court, and the order is in force. Not one whose person it forgot (<see cref="IsPersonForgotten"/>,
-    /// <see cref="IsReduced"/>): that looks the same, and typing the name back is what the court forbade. Nor one that was lifted: nothing is done with it any more.
+    /// <see cref="IsReduced"/>): that looks the same, and typing the name back is what the court forbade. Nor one whose person is on none of its records any more
+    /// (<see cref="HasNobodyLeft"/>), which forgets them once it is verified. Nor one that was lifted: nothing is done with it any more.
     /// </summary>
     public bool LacksDetails =>
-        CarriedOutAtUtc is not null && MarksRecords && SubjectName.Length == 0 && Court is null && !IsPersonForgotten && !IsReduced && !IsLifted;
+        CarriedOutAtUtc is not null && MarksRecords && SubjectName.Length == 0 && Court is null && !IsPersonForgotten && !IsReduced && !HasNobodyLeft && !IsLifted;
 
     /// <summary>Refuses every other order. In the audit trail it reads as a name that was not taken does.</summary>
     public void EnsureLacksDetails()
@@ -25,9 +26,9 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
-    /// Enters what the paper says and how it arrived. A later order can have taken the person out of a record meanwhile with nothing on this one to say so, since it named
-    /// nobody then: the caller asks first who is on its records now (<paramref name="personOn"/>). Where that is nobody of this name the details are refused, last of all: what is
-    /// wrong with a date is said whoever is named. A refusal leaves the order half entered, so the caller saves nothing.
+    /// Enters what the paper says and how it arrived. A later order can have taken the person out of a record meanwhile with nothing on this one to say that it was them, since it
+    /// named nobody then: the caller asks first who is on its records now (<paramref name="personOn"/>). Where that is nobody of this name the details are refused, last of all:
+    /// what is wrong with a date is said whoever is named. A refusal leaves the order half entered, so the caller saves nothing.
     /// </summary>
     /// <param name="personOn">The lines on whose record the person is now. Of any other, somebody has to say whether they are, as where a later order left it in doubt.</param>
     /// <param name="today">Today on the agency's calendar.</param>
