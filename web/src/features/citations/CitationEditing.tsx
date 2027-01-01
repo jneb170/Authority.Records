@@ -55,7 +55,8 @@ import {
   unlessDeleted,
   type Citation,
 } from './api';
-import { CitationCharges } from './CitationCharges';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
+import { chargeSearchId, CitationCharges } from './CitationCharges';
 import { CitationIncidents, incidentLinkCodes } from './CitationIncidents';
 import {
   hasCitationLinkChanges,
@@ -146,6 +147,8 @@ export interface CitationEditing {
   lock: RecordLockState;
   /** Changes on screen not saved yet: typed, or a defendant, copy or link staged. */
   dirty: boolean;
+  /** A charge typed and not chosen: Issue saves first for it too, which asks about it. */
+  typedCharge: () => boolean;
   /**
    * Changes that leaving would lose and the leave prompt guards: `dirty` while editing, and after an edit that ended
    * unsaved (the lock lapsed or lost, a version conflict), while the values typed still show.
@@ -307,11 +310,13 @@ export function useCitationEditing(
   const savingNow = useRef(false);
   // Whether the last save sent was saved: Issue saves first and goes on only then.
   const lastSaveOk = useRef(false);
+  const unpicked = useUnpickedText<{ values: CitationFormValues; keepLock: boolean }>();
   /** `keepLock`: the save before an Issue, which needs the lock it is under (the server issues only under it). */
   const save = async (values: CitationFormValues, keepLock = false) => {
     lastSaveOk.current = false;
     // Only under the lock: a question left open while the lock lapsed must not send the save without it.
     if (savingNow.current || conflict || lock.mode !== 'editing') return;
+    if (unpicked.hold([{ id: chargeSearchId, label: 'Add a charge' }], { values, keepLock })) return;
     savingNow.current = true;
     setSaving(true);
     setSaveError(undefined);
@@ -924,6 +929,11 @@ export function useCitationEditing(
 
   const dialogs = (
     <>
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={({ values, keepLock }) => void save(values, keepLock)}
+      />
       <ConfirmDialog
         isOpen={pendingDefendant !== undefined || pendingCopy || pendingRemove}
         title="Discard your changes to the defendant's details?"
@@ -1047,6 +1057,10 @@ export function useCitationEditing(
     dirty,
     unsaved,
     saving: saving || formState.isSubmitting,
+    typedCharge: () => {
+      const box = document.getElementById(chargeSearchId);
+      return box instanceof HTMLInputElement && box.value.trim() !== '';
+    },
     saveForIssue,
     discard,
   };

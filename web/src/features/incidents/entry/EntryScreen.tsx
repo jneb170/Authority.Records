@@ -198,7 +198,7 @@ import {
   withoutSectionErrors,
 } from './violence';
 import { WhoPart, personEntryId, searchLabel, typingHoldId } from './WhoPart';
-import { useUnpickedText } from '../unpickedText';
+import { UnpickedTextDialog, useUnpickedText } from '../../../components/unpickedText';
 import own from './entry.module.css';
 
 const formId = 'entry';
@@ -541,7 +541,7 @@ function EntryForm({
   const inFlight = useRef(false);
   // A place taken from the call beside the page empties the location box.
   const [placesFromCall, setPlacesFromCall] = useState(0);
-  const unpicked = useUnpickedText<{ then: 'draft' | 'finish'; answered: Answered }>('Save without it');
+  const unpicked = useUnpickedText<{ then: 'draft' | 'finish'; answered: Answered }>();
   const [problem, setProblem] = useState<{ error: unknown; part?: EntryPart | undefined }>();
   const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<string, string[]>>(new Map());
   // An entry that was changed or taken off is not the one that was refused.
@@ -1178,6 +1178,7 @@ function EntryForm({
         const boxes = [
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
           { id: searchId, label: searchLabel(people.length, takesBusinesses) },
+          { id: fieldId(formId, 'charge'), label: 'Add an offense' },
           ...(isVehicle
             ? [
                 { id: vehicleSearchId, label: 'The vehicle' },
@@ -2180,7 +2181,11 @@ function EntryForm({
         }
       />
 
-      {unpicked.dialog(({ then, answered }) => void save(then, answered))}
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={({ then, answered }) => void save(then, answered)}
+      />
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

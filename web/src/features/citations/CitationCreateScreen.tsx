@@ -15,6 +15,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
   ErrorSummary,
@@ -133,6 +134,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const scanButton = `${formId}-scan-licence`;
   const [incidents, setIncidents] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
+  // The next citation's charge box starts empty, and asks anew about what is typed in it.
+  const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
   const setDefendantTo = (n: { id: string; label: string } | undefined) => {
     setDefendant(n);
@@ -217,10 +220,12 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     setLeavingState(on);
   };
   const andNew = useRef(false);
+  const unpicked = useUnpickedText<boolean>();
 
   const onValid = async (values: NewCitationValues) => {
     // Not before the incident it came from is read: Enter in a field or the Save key would create it unlinked.
     if (inFlight.current || uncertain || noId !== undefined || leaving || incidentPending || scanPending) return;
+    if (unpicked.hold([{ id: `${formId}-charge-search`, label: 'Add a charge' }], andNew.current)) return;
     inFlight.current = true;
     let created = false;
     setBusy(true);
@@ -255,6 +260,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         setScanning(false);
         setAddressNotAdded(false);
         setCharges([]);
+        setChargesFor((n) => n + 1);
         // The incident the screen was opened from stays, as on the arrest create: several citations from one stop are
         // the usual case. Any other incident chosen for this one goes.
         const kept = incidents.filter((i) => i.id === incidentId);
@@ -692,6 +698,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               </ul>
             )}
             <ChargePicker
+              key={chargesFor}
               id={`${formId}-charge-search`}
               label="Add a charge"
               effectiveOn={issuedOn}
@@ -724,6 +731,11 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         </div>
       </Form>
 
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Create without it"
+        onProceed={(andNext) => void submit(undefined, andNext)}
+      />
       <ConfirmDialog
         isOpen={confirmCancel}
         title="Discard this citation?"
