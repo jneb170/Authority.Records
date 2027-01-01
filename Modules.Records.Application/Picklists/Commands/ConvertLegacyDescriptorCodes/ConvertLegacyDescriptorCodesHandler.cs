@@ -134,7 +134,7 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
             if (HistoryField(code.PicklistType) is { } field)
             {
                 var (from, to) = (oldId.ToString("D"), replacement.ToString("D"));
-                await _dbContext.IndexFacts.IgnoreQueryFilters()
+                await _dbContext.IndexFacts
                     .Where(f => f.JurisdictionId == jurisdictionId && f.SubjectType == MasterIndexTypes.Name && f.Field == field && f.Value == from)
                     .ExecuteUpdateAsync(s => s.SetProperty(f => f.Value, to), cancellationToken);
             }

@@ -13,6 +13,9 @@ namespace Modules.Records.Application.History;
 /// </summary>
 public static class IndexFactWords
 {
+    /// <summary>A removed item or location still has its words, and background work saves names of every jurisdiction: each query says which.</summary>
+    private static readonly string[] Past = [QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency];
+
     /// <summary>The words of a location that is at hand, not saved yet or changed by the same save.</summary>
     public static string? Of(Location location) => LocationAddressText.Format(location, PlaceWords.AsRecorded);
 
@@ -24,12 +27,12 @@ public static class IndexFactWords
         var words = new Dictionary<Guid, string>();
         if (items.Count > 0)
             // Another agency's item too: a name is shared, and each agency has its own list.
-            foreach (var item in await db.PicklistItems.IgnoreQueryFilters().AsNoTracking()
+            foreach (var item in await db.PicklistItems.IgnoreQueryFilters(Past).AsNoTracking()
                          .Where(p => jurisdictionIds.Contains(p.JurisdictionId) && items.Contains(p.Id))
                          .Select(p => new { p.Id, p.Label }).ToListAsync(cancellationToken))
                 words[item.Id] = item.Label;
         if (locations.Count > 0)
-            foreach (var location in await db.Locations.IgnoreQueryFilters().AsNoTracking()
+            foreach (var location in await db.Locations.IgnoreQueryFilters(Past).AsNoTracking()
                          .Where(l => jurisdictionIds.Contains(l.JurisdictionId) && locations.Contains(l.Id)).ToListAsync(cancellationToken))
                 if (Of(location) is { } text)
                     words[location.Id] = text;
