@@ -1,12 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.History;
+using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -255,6 +258,36 @@ public sealed class IndexFactMergeTests : MasterIndexHarness
         var facts = await FactsAsync();
         Assert.Equal([(IndexFactKinds.First, (Guid?)merge, true), (IndexFactKinds.Unmerged, merge, false)], facts.Select(f => (f.Kind, f.MergeId, f.UndoneAtUtc is not null)));
         Assert.Equal(((DateOnly?)null, Phone(Own)), (facts[1].EarliestOn, facts[1].Value)); // it said so on the first day of the store or before
+    }
+
+    /// <summary>The database refuses the save that undoes the merge, and takes it the second time.</summary>
+    [Fact]
+    public async Task An_undoing_that_fails_and_is_tried_again_marks_and_writes_once()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob, phone: Own);
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob, phone: Theirs);
+        var mergeId = await MergeAsync(survivor, retired, NameMergeFields.PrimaryPhone);
+        var taken = await CreateLocationAsync();
+        await using (var db = CreateDb())
+        {
+            var names = await db.Names.WithAllDetail().Where(n => n.Id == survivor || n.Id == retired).ToDictionaryAsync(n => n.Id);
+            var merge = await db.NameMerges.Include(m => m.Entries).SingleAsync(m => m.Id == mergeId);
+            names[survivor].Unmerge(names[retired], merge, "Different people after all", new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc),
+                new UserModificationContext(UserA), TimeSpan.FromMinutes(15));
+            var twin = new LocationFactory().Create(JurisdictionId, "Elm St", "Plano", streetNumber: "100");
+            db.Entry(twin).Property(l => l.Id).CurrentValue = taken;
+            db.Add(twin);
+            await Assert.ThrowsAnyAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.Equal(2, (await FactsAsync()).Count(f => f.UndoneAtUtc is null));
+
+            db.Entry(twin).State = EntityState.Detached;
+            foreach (var left in db.ChangeTracker.Entries<UserRecordChange>().ToList())
+                left.State = EntityState.Detached;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([(IndexFactKinds.First, false), (IndexFactKinds.Merged, true), (IndexFactKinds.Unmerged, false)],
+            (await FactsAsync()).Select(f => (f.Kind, f.UndoneAtUtc is not null)));
     }
 
     [Fact]

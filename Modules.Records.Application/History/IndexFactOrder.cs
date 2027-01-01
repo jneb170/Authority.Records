@@ -60,7 +60,7 @@ public static class IndexFactOrder
         var reports = facts.SelectMany(f => new[] { f.SourceOwnerId, f.AlsoSourceOwnerId }).OfType<Guid>().Distinct().ToList();
         return reports.Count == 0
             ? new HashSet<Guid>()
-            : await db.RestrictedRecords.IgnoreQueryFilters().AsNoTracking()
+            : await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency]).AsNoTracking()
                 .Where(r => reports.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0)
                 .Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
     }

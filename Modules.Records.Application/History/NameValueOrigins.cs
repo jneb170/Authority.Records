@@ -79,7 +79,7 @@ public sealed class NameValueOrigins
         for (var depth = 0; depth < 20 && frontier.Count > 0; depth++)
         {
             var into = frontier;
-            var found = await db.NameMerges.IgnoreQueryFilters().AsNoTracking()
+            var found = await db.NameMerges.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking()
                 .Where(m => jurisdictions.Contains(m.JurisdictionId) && into.Contains(m.SurvivorNameId) && m.UnmergedAtUtc == null && !known.Contains(m.Id))
                 .Select(m => new
                 {
@@ -93,7 +93,7 @@ public sealed class NameValueOrigins
 
         // Those of a record that was merged in wait on the survivor's page and are taken there. Whatever became of one: an order takes them all (1.20).
         var all = seen.ToList();
-        origins._proposed.AddRange((await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
+        origins._proposed.AddRange((await db.NameProposedUpdates.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking()
                 .Where(p => jurisdictions.Contains(p.JurisdictionId) && all.Contains(p.NameId)).OrderBy(p => p.ProposedAtUtc).ThenBy(p => p.Id)
                 .Select(p => new { p.Id, p.NameId, p.Values }).ToListAsync(cancellationToken))
             .Select(p => (p.Id, p.NameId, p.Values)));
