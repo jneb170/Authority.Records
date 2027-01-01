@@ -549,6 +549,34 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         Assert.Single(Field(await ReadAsync(shop), "contact").Entries);
     }
 
+    /// <summary>
+    /// Merged by mistake into a person the reader is not told of, and typed on meanwhile: the phone that was typed for the contact then can be that person's, though the row
+    /// names its own contact again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_typed_for_a_contact_while_merged_into_a_person_the_reader_is_not_told_of_is_not_shown(bool isProtected)
+    {
+        var shop = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var (contact, other) = (await PersonAsync(), await PersonAsync("Karter", null));
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, contact, OrganizationContactRoles.KeyHolder, null, null, Own, null, null));
+        var merge = await MergeAsync(other, contact);
+        await Send(new SaveNameOrganizationContactCommand(shop, row, other, OrganizationContactRoles.KeyHolder, null, null, Theirs, null, null));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await Send(new SaveNameOrganizationContactCommand(shop, row, contact, OrganizationContactRoles.KeyHolder, null, null, Own, null, null));
+        if (isProtected)
+            await ProtectAsync(other);
+        else
+            await MarkJuvenileAsync(MasterIndexTypes.Name, other);
+
+        AsReader(Without());
+        Assert.Contains(Theirs, await TextAsync(shop), StringComparison.Ordinal);
+
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        Assert.DoesNotContain(Theirs, await TextAsync(shop), StringComparison.Ordinal);
+    }
+
     /// <summary>The start that a contact row took from the other business's goes with the merge, also out of what was typed beside it meanwhile.</summary>
     [Theory]
     [InlineData(false)]

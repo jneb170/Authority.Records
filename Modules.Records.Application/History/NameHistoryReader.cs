@@ -74,6 +74,9 @@ internal sealed class NameHistoryReader
     /// <summary>By the fact: the employer or the contact it means, where it names another record that this one was merged into then (<see cref="ReadNamesMeantAsync"/>).</summary>
     private readonly Dictionary<Guid, Guid> _namesMeant = [];
 
+    /// <summary>For such a fact, the records that its row named then instead: the ones that the one it means had been merged into.</summary>
+    private readonly Dictionary<Guid, HashSet<Guid>> _namedThen = [];
+
     private DateTime _beganAtUtc;
 
     private NameHistoryReader(IApplicationDbContext db, ICurrentUserContext user, bool tellsErrors, CancellationToken cancellationToken) =>
@@ -275,8 +278,9 @@ internal sealed class NameHistoryReader
 
         // A contact whom the reader may not see is not shown at all: a row with no name would still say that someone holds the part.
         var contacts = _rows.OfType<NameOrganizationContact>().ToDictionary(c => c.Id);
-        var people = contacts.Values.Select(c => c.ContactNameId)
-            .Concat(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).Select(OtherNameOf).OfType<Guid>()).Distinct().ToList();
+        var ofContacts = _facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).ToList();
+        var people = contacts.Values.Select(c => c.ContactNameId).Concat(ofContacts.Select(OtherNameOf).OfType<Guid>())
+            .Concat(ofContacts.SelectMany(f => _namedThen.GetValueOrDefault(f.Id) ?? [])).Distinct().ToList();
         if (people.Count > 0)
         {
             var seen = await OrganizationPeopleRules.NamesNowAsync(_db, _names.Values.First().JurisdictionId, people, _cancellationToken);
@@ -286,7 +290,11 @@ internal sealed class NameHistoryReader
             _rows.RemoveAll(r => r is NameOrganizationContact c && (!seen.ContainsKey(c.ContactNameId) || c.IsRemoved && withheld.Contains(c.ContactNameId)));
             var ofThemAlone = _facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).GroupBy(f => f.ItemId).Where(g => g.All(IsOfThem)).Select(g => g.Key).ToHashSet();
             _facts.RemoveAll(f => f.ItemId is { } row && withheld.Contains(contacts.GetValueOrDefault(row)?.ContactNameId ?? Guid.Empty) && ofThemAlone.Contains(row));
-            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row) && OtherNameOf(f) is { } person && (!seen.ContainsKey(person) || IsOfThem(f)))
+            bool IsNotTold(Guid person) => !seen.ContainsKey(person) || withheld.Contains(person);
+            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)
+                    && (OtherNameOf(f) is { } person && IsNotTold(person)
+                        // What was typed on the row while it named a record that is not told of, by a merge since undone: a phone typed then can be that one's.
+                        || f.Kind != IndexFactKinds.First && (_namedThen.GetValueOrDefault(f.Id)?.Any(IsNotTold) ?? false)))
                 .Select(f => f.Id));
         }
 
@@ -342,8 +350,11 @@ internal sealed class NameHistoryReader
             var through = new HashSet<Guid> { meant };
             while (back.Find(b => b.Row == row && b.Span.To == meant && b.Span.Holds(writtenAtUtc)) is { Span: { } span } && through.Add(span.From))
                 meant = span.From;
-            if (meant != fact.RefersToNameId)
-                _namesMeant[fact.Id] = meant;
+            if (meant == fact.RefersToNameId)
+                continue;
+            _namesMeant[fact.Id] = meant;
+            through.Remove(meant);
+            _namedThen[fact.Id] = through;
         }
     }
 
