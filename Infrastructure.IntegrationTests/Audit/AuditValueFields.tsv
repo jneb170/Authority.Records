@@ -2654,6 +2654,7 @@ VehicleStatusEntry	CreatedAt	Left
 VehicleStatusEntry	CreatedBy	Left
 VehicleStatusEntry	EffectiveDate	Kept
 VehicleStatusEntry	IsDeleted	Kept
+VehicleStatusEntry	IsFromSealedReport	Kept
 VehicleStatusEntry	JurisdictionId	Left
 VehicleStatusEntry	ModifiedAt	Left
 VehicleStatusEntry	ModifiedBy	Left
