@@ -31,8 +31,9 @@ runs:
         echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
         echo "image-version=$ImageVersion" >> "$GITHUB_OUTPUT"
 
-    # Saved when the job ends, if no cache has this exact key. A new image version restores the last one
-    # and saves what it had to add.
+    # Saved when the job succeeds, if no cache has this exact key. A new image version restores the last one
+    # and saves it again with what apt added; older versions of a package stay until the Playwright version changes.
+    # apt may not check the hash of a restored package, so keep this to test jobs, not the ones that deploy.
     - uses: actions/cache@v6
       if: runner.environment == 'github-hosted'
       with:
