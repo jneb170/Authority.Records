@@ -254,7 +254,7 @@ public sealed class ReadToDecideCoverageTests
                 + "(roadmap 1.11, D16)."),
 
             // Cases.
-            ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
+            ["Cases/CaseVisibility.cs"] = (3, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused, and the audit log leaves out the words of an entry about it."),
             ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,
                 "The names and births the incident's arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
                 + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),
