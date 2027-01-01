@@ -80,7 +80,8 @@ public sealed class CourtOrderPastDetailTests : CourtOrderPersonForgottenHarness
 
         // The detail is the other report's, and stays either way.
         await using var db = CreateDb();
-        Assert.Equal((email, IsEmail), await db.Names.Where(n => n.Id == witness).SelectMany(n => n.Emails).Select(e => ValueTuple.Create(e.Id, e.Address)).SingleAsync());
+        var now = await db.Names.Where(n => n.Id == witness).SelectMany(n => n.Emails).Select(e => new { e.Id, e.Address }).SingleAsync();
+        Assert.Equal((email, IsEmail), (now.Id, now.Address));
         string[] left = decision == CourtOrders.KeepRow ? [WasEmail, IsEmail] : [IsEmail];
         Assert.Equal(left, (await FactsAsync()).Select(f => f.Value));
         if (decision == CourtOrders.DeleteRow)
