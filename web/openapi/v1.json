@@ -11277,6 +11277,9 @@
               "integer"
             ]
           },
+          "detailsToEnter": {
+            "type": "boolean"
+          },
           "dueBasis": {
             "type": [
               "null",
@@ -11629,6 +11632,7 @@
           "ofRetainedLine",
           "namesLeft",
           "evidenceAnswer",
+          "detailsToEnter",
           "version"
         ],
         "type": "object"
@@ -12175,6 +12179,9 @@
               "integer"
             ]
           },
+          "detailsToEnter": {
+            "type": "boolean"
+          },
           "dueBasis": {
             "type": [
               "null",
@@ -12223,6 +12230,9 @@
           "onHold": {
             "type": "boolean"
           },
+          "personToCheck": {
+            "type": "boolean"
+          },
           "receivedOn": {
             "format": "date",
             "type": [
@@ -12262,6 +12272,8 @@
           "scopeLineCount",
           "needsCustodian",
           "liftToRepeat",
+          "personToCheck",
+          "detailsToEnter",
           "version"
         ],
         "type": "object"

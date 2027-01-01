@@ -661,41 +661,64 @@ internal static class CourtOrderRules
     /// (<see cref="ReadableIdsAsync"/>), each with its number (null for a case, which has none). One query per type.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, long?>> RecordNumbersAsync(
-        IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyList<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0 || ReadableRecords(db, access, recordType) is not { } readable
+            ? new Dictionary<Guid, long?>()
+            : await readable.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Number, cancellationToken);
+
+    /// <summary>
+    /// The record of <paramref name="recordType"/> with this number, if the caller could put it on an order (<see cref="ReadableIdsAsync"/>). Nobody is told why there is
+    /// none: the number is nobody's, the record is closed to them, or it is gone. A name record comes with those that stand for the same person since a merge, each of which
+    /// they can open.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> ReadableIdsOfNumberAsync(
+        IApplicationDbContext db, RecordAccess access, string recordType, long number, CancellationToken cancellationToken)
     {
-        if (ids.Count == 0)
-            return new Dictionary<Guid, long?>();
+        if (ReadableRecords(db, access, recordType) is not { } readable)
+            return [];
+        var ids = await readable.Where(x => x.Number == number).Select(x => x.Id).ToListAsync(cancellationToken);
+        if (recordType != CourtOrders.NameRecord || ids.Count == 0)
+            return ids;
+        var merged = await CourtOrderNameFieldReading.MergedWithAsync(db, ids.ToHashSet(), cancellationToken);
+        return [.. await ReadableIdsAsync(db, access, recordType, merged.Values.SelectMany(n => n).Concat(ids).Distinct().ToList(), cancellationToken)];
+    }
+
+    /// <summary>A record an order can name, with its number; null for a case, which has none.</summary>
+    private sealed class NumberedRecord
+    {
+        public Guid Id { get; init; }
+        public long? Number { get; init; }
+    }
+
+    /// <summary>The records of <paramref name="recordType"/> that the caller could put on an order; null where they read none of the type.</summary>
+    private static IQueryable<NumberedRecord>? ReadableRecords(IApplicationDbContext db, RecordAccess access, string recordType)
+    {
         string[] softDelete = [QueryFilterNames.SoftDelete];
-        var found = recordType switch
+        return recordType switch
         {
-            CourtOrders.ArrestRecord => await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
-            CourtOrders.CitationRecord => await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
-            CourtOrders.IncidentRecord => await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
+            CourtOrders.ArrestRecord => db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
+            CourtOrders.CitationRecord => db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
+            CourtOrders.IncidentRecord => db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
             CourtOrders.CaseRecord when access.CanReadCases && access.AgencyId != Guid.Empty =>
-                await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)
-                    .Where(x => ids.Contains(x.Id) && x.AgencyId == access.AgencyId).Select(x => new { x.Id, Number = (long?)null }).ToListAsync(cancellationToken),
-            CourtOrders.NameRecord when access.CanReadNames =>
-                await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
-                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
+                db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete).Where(x => x.AgencyId == access.AgencyId)
+                    .Select(x => new NumberedRecord { Id = x.Id, Number = null }),
+            CourtOrders.NameRecord when access.CanReadNames => db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
             // The person's other records (PR 3b), each to the readers of its own module: the module on, its read held, the
             // agency's, a sealed warrant only with the sealed-warrant read (roadmap 1.16, D21), and a field contact by its
             // restrictions and read scope as well (roadmap 1.17). Deleted or not, as D8
             // has it for every record an order reaches.
-            CourtOrders.WarrantRecord =>
-                await db.Warrants.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
-                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
-            CourtOrders.ProtectionOrderRecord =>
-                await db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
-                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
-            CourtOrders.FieldContactRecord =>
-                await db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access)
-                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
-            _ => [],
+            CourtOrders.WarrantRecord => db.Warrants.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
+            CourtOrders.ProtectionOrderRecord => db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
+            CourtOrders.FieldContactRecord => db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access)
+                .Select(x => new NumberedRecord { Id = x.Id, Number = x.RecordNumber }),
+            _ => null,
         };
-        return found.ToDictionary(x => x.Id, x => x.Number);
     }
 
     /// <summary>

@@ -326,6 +326,8 @@ public sealed class CourtOrderRetainedRemovalTests : CourtOrderEndingHarness
             id => new GetCourtOrderTextReviewQuery(id),
             id => new UpdateCourtOrderCommand(id, null, Court, LaterCause, "Example", null, null, "Linus Harrowgate", null),
             id => new RecordCourtOrderReceiptCommand(id, null, Today, CourtOrders.FromCourt, CourtOrders.SecureEmail),
+            id => new EnterCourtOrderDetailsCommand(
+                id, version, Court, LaterCause, "Example", null, null, "Linus Harrowgate", null, Today, CourtOrders.FromCourt, CourtOrders.SecureEmail),
             id => new SetCourtOrderDueDateCommand(id, null, Today.AddDays(20), "The court set it."),
             id => new AddCourtOrderMatterCommand(id, null, new CourtOrderMatterInput("Theft", Today.AddDays(-400), null, null, null, null)),
             id => new RemoveCourtOrderMatterCommand(id, null, matter),

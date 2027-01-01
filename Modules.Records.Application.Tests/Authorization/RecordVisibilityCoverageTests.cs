@@ -308,7 +308,9 @@ public sealed class RecordVisibilityCoverageTests
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
         // Whether a case that an order leaves with the agency has a filing against whoever it takes out of the case's report, and, for the check after a restore, whether one
         // of the case has a filing against them still (1.20 PR 10c). Read in system mode, reduced to the case's and the defendant's ids, and shown to nobody.
-        ["CourtOrderRegister/CourtOrderPeopleOut.cs"] = 2,
+        // And whom the filings on a report are against, for the details of an order typed in again (1.20 PR 10e-2): of a report that the caller can open, where they read cases
+        // and can open the arrest (WhereArrestOpenTo), reduced to the defendant's id and compared with the name they typed.
+        ["CourtOrderRegister/CourtOrderPeopleOut.cs"] = 3,
         // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
         // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
         ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,

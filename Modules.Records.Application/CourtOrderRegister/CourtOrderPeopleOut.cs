@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
@@ -59,9 +61,8 @@ public static class CourtOrderPeopleOut
         foreach (var other in others)
         {
             IReadOnlySet<Guid>? subject = null;
-            var typed = CourtOrderCandidateSearch.Readings(other.SubjectName).Where(r => r.First is not null)
-                .Select(r => (MatchNormalizer.Name(r.Last), MatchNormalizer.Name(r.First))).ToHashSet();
-            bool IsNamedSo(Guid name) => known.TryGetValue(name, out var person) && typed.Overlaps(person.Names);
+            var typed = TypedNames(other.SubjectName);
+            bool IsNamedSo(Guid name) => known.TryGetValue(name, out var person) && person.IsNamed(typed);
             foreach (var line in other.ScopeLines.Where(l => !l.IsEndedAsRemoved && taken.ContainsKey((l.RecordType, l.RecordId))))
             {
                 var gone = taken[(line.RecordType, line.RecordId)];
@@ -89,6 +90,103 @@ public static class CourtOrderPeopleOut
         }
         return found;
     }
+
+    /// <summary>
+    /// The lines of <paramref name="order"/> on whose record somebody of this name is now, as it is typed for an order that names nobody yet
+    /// (<see cref="EnterCourtOrderDetailsCommand"/>): on the record itself, on an arrest or a citation of a report, or on a case's report. The same first and last name, an alias
+    /// counts, and the same date of birth where one is typed: nobody who is only alike, since the register would then name a person whom a later order took out of these records.
+    /// Where a line says whom it is about, by the name record the journal has, that is who was typed, or none of them is found.
+    /// </summary>
+    /// <remarks>
+    /// Only what the caller is shown is read (<see cref="ShownOnAsync"/>). The answer comes back as the entry that is taken or refused, and as the question that a line left
+    /// out raises: a person who is on a record by an arrest that is closed to them is for both as one who is not on it.
+    /// </remarks>
+    public static async Task<IReadOnlySet<Guid>> LinesWithAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, string subjectName, DateOnly? dateOfBirth, CancellationToken cancellationToken)
+    {
+        var typed = TypedNames(subjectName);
+        var lines = order.ScopeLines.Where(l => !l.IsEndedAsRemoved && !l.IsPersonOut).ToList();
+        var reportOf = await CourtOrderInvolvements.IncidentsOfAsync(
+            db, access, lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList(), cancellationToken);
+        Guid RecordOf(CourtOrderScopeLine line) => reportOf.GetValueOrDefault(line.RecordId, line.RecordId);
+        var records = lines.Select(RecordOf).Distinct().ToList();
+        var shown = await ShownOnAsync(db, access, records, cancellationToken);
+        // Once another order took somebody out of a record, whoever is still on it in no offender's role can be the one it took out, whom the agency left there as a victim or a
+        // witness; and without a date of birth nothing tells a son from the father it took out.
+        var others = (await db.CourtOrders.AsNoTracking()
+                .Where(o => o.AgencyId == order.AgencyId && o.Id != order.Id && o.CarriedOutAtUtc != null && o.ScopeLines.Any(l => records.Contains(l.RecordId)))
+                .ToListAsync(cancellationToken))
+            .SelectMany(o => o.ScopeLines).Where(l => CourtOrders.TakesPersonOut(l.Disposition)).Select(l => l.RecordId).ToHashSet();
+
+        var named = lines.Select(l => l.PersonNameId).OfType<Guid>().ToHashSet();
+        var person = await CourtOrderNameFieldReading.PeopleAsync(db, shown.SelectMany(r => r).Select(p => p.NameId).Concat(named).ToHashSet(), cancellationToken);
+        var known = await KnownAsAsync(db, access, [.. await CourtOrderRules.ReadableIdsAsync(
+            db, access, CourtOrders.NameRecord, person.Values.SelectMany(n => n).Distinct().ToList(), cancellationToken)], cancellationToken);
+        var closed = (await ClosedNameDetails.IdsAsync(db, order.JurisdictionId, known.Keys, cancellationToken)).ToHashSet();
+        bool IsTyped(Guid name) => person[name].Any(n => known.TryGetValue(n, out var p) && p.IsNamed(typed, closed) && (dateOfBirth is null || p.Birth == dateOfBirth));
+
+        // The journal's word, which a later order's own steps correct (PersonOut), is better than any look at the record.
+        var about = named.Where(IsTyped).SelectMany(n => person[n]).ToHashSet();
+        if (named.Count > 0 && about.Count == 0)
+            return new HashSet<Guid>();
+        bool IsOn(CourtOrderScopeLine line) => line.PersonNameId is { } name
+            ? about.Contains(name)
+            : shown[RecordOf(line)].Any(p => (named.Count > 0 ? about.Contains(p.NameId) : IsTyped(p.NameId))
+                                             && (!others.Contains(RecordOf(line)) || (p.AsOffender && dateOfBirth is not null)));
+        return lines.Where(IsOn).Select(l => l.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Who is on each of these records now, as far as the caller is shown it: in a role, in the crime data, as the one arrested or cited, on an arrest or a citation of a report
+    /// that they can open, as the one whom a vehicle or an item names where they read those, or as whom a filing is against where they read cases. And whether that is as an
+    /// offender. The caller can open the records themselves, and is kept from no victim's name.
+    /// </summary>
+    private static async Task<ILookup<Guid, (Guid NameId, bool AsOffender)>> ShownOnAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> records, CancellationToken cancellationToken)
+    {
+        var on = new List<(Guid Record, Guid NameId, bool AsOffender)>();
+        var linked = await CourtOrderSealing.LinkedAsync(db, access, records, cancellationToken);
+        var opened = await CourtOrderRules.ReadableAmongAsync(db, access, linked.Select(l => (l.RecordType, l.RecordId)), cancellationToken);
+        var at = linked.Where(l => opened.Contains((l.RecordType, l.RecordId))).Select(l => (Record: l.IncidentId, On: l.RecordId))
+            .Concat(records.Select(r => (Record: r, On: r))).ToLookup(x => x.On, x => x.Record);
+        var ids = at.Select(x => x.Key).ToList();
+        void Add(Guid where, Guid? name, bool asOffender)
+        {
+            if (name is { } id)
+                on.AddRange(at[where].Select(record => (record, id, asOffender)));
+        }
+
+        var entries = await db.NameInvolvements.AsNoTracking().Where(x => ids.Contains(x.OwnerId) && x.UnlinkedAtUtc == null)
+            .Select(x => new { x.OwnerId, x.NameId, x.RoleId }).ToListAsync(cancellationToken);
+        var offenders = await CourtOrderInvolvements.OffenderRolesAsync(db, entries.Select(x => x.RoleId).Distinct().ToList(), cancellationToken);
+        foreach (var x in entries)
+            Add(x.OwnerId, x.NameId, offenders.Contains(x.RoleId));
+        foreach (var a in await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access).Where(a => ids.Contains(a.Id)).Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
+            Add(a.Id, a.NameId, asOffender: true);
+        foreach (var c in await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
+            Add(c.Id, c.DefendantNameId, asOffender: true);
+        foreach (var o in await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access).Where(i => records.Contains(i.Id))
+                     .SelectMany(i => i.Offenders, (i, o) => new { i.Id, o.NameId }).ToListAsync(cancellationToken))
+            Add(o.Id, o.NameId, asOffender: true);
+        foreach (var v in await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access).Where(i => records.Contains(i.Id))
+                     .SelectMany(i => i.Victims, (i, v) => new { i.Id, v.NameId }).ToListAsync(cancellationToken))
+            Add(v.Id, v.NameId, asOffender: false);
+        foreach (var p in await db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access).Where(c => records.Contains(c.Id))
+                     .SelectMany(c => c.Persons, (c, p) => new { c.Id, p.NameId }).ToListAsync(cancellationToken))
+            Add(p.Id, p.NameId, asOffender: false);
+        foreach (var type in new[] { InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation })
+            foreach (var x in (await CourtOrderDriversAndOwners.OnAsync(db, access, type, ids, cancellationToken)).Where(x => access.MayBeTold(x.ByVehicle)))
+                Add(x.RecordId, x.NameId, asOffender: false);
+        if (access.CanReadCases)
+            foreach (var f in await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access).Where(f => records.Contains(f.IncidentId) && f.DiscardedAtUtc == null)
+                         .Select(f => new { f.IncidentId, f.DefendantNameId }).ToListAsync(cancellationToken))
+                Add(f.IncidentId, f.DefendantNameId, asOffender: true);
+        return on.Distinct().ToLookup(x => x.Record, x => (x.NameId, x.AsOffender));
+    }
+
+    /// <summary>The first and last names that a full name can be read as, as they are compared.</summary>
+    private static HashSet<(string Last, string First)> TypedNames(string fullName) =>
+        CourtOrderCandidateSearch.Readings(fullName).Where(r => r.First is not null).Select(r => (MatchNormalizer.Name(r.Last), MatchNormalizer.Name(r.First))).ToHashSet();
 
     /// <summary>
     /// Whoever is on a report by an arrest or a citation alone is on it no more once the order removes that, or puts somebody else in their place on it: nothing is left on the
@@ -196,18 +294,29 @@ public static class CourtOrderPeopleOut
         return reportOf;
     }
 
-    /// <summary>Of each name record, the first and last names it has, aliases too, as they are compared, and the date of birth.</summary>
-    private static async Task<Dictionary<Guid, (HashSet<(string Last, string First)> Names, DateOnly? Birth)>> KnownAsAsync(
-        IApplicationDbContext db, RecordAccess access, List<Guid> names, CancellationToken cancellationToken) =>
-        (await db.Names.AsNoTracking().ReadToDecide(access).Where(n => names.Contains(n.Id))
+    /// <summary>What a name record says of its person that a typed name is held against: its first and last names, aliases too, as they are compared, and the date of birth.</summary>
+    /// <param name="Names">Each with the alias it is (<see cref="Guid.Empty"/> for the record's own name).</param>
+    private sealed record KnownAs(IReadOnlyList<(Guid AliasId, (string Last, string First) Name)> Names, DateOnly? Birth)
+    {
+        /// <param name="left">Aliases that are left out.</param>
+        public bool IsNamed(HashSet<(string Last, string First)> typed, IReadOnlySet<Guid>? left = null) =>
+            Names.Any(n => typed.Contains(n.Name) && left?.Contains(n.AliasId) != true);
+    }
+
+    private static async Task<Dictionary<Guid, KnownAs>> KnownAsAsync(
+        IApplicationDbContext db, RecordAccess access, List<Guid> names, CancellationToken cancellationToken)
+    {
+        var read = await db.Names.AsNoTracking().ReadToDecide(access).Where(n => names.Contains(n.Id))
             .Select(n => new
             {
                 n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth,
-                Aliases = n.Aliases.Where(a => a.RemovedAtUtc == null).Select(a => new { a.LastOrBusinessName, a.FirstName }).ToList(),
-            }).ToListAsync(cancellationToken))
-        .ToDictionary(n => n.Id, n => (
-            n.Aliases.Append(new { n.LastOrBusinessName, n.FirstName }).Select(a => (MatchNormalizer.Name(a.LastOrBusinessName), MatchNormalizer.Name(a.FirstName))).ToHashSet(),
-            n.DateOfBirth is { } born ? DateOnly.FromDateTime(born) : (DateOnly?)null));
+                Aliases = n.Aliases.Where(a => a.RemovedAtUtc == null).Select(a => new { a.Id, a.LastOrBusinessName, a.FirstName }).ToList(),
+            }).ToListAsync(cancellationToken);
+        return read.ToDictionary(n => n.Id, n => new KnownAs(
+            n.Aliases.Append(new { Id = Guid.Empty, n.LastOrBusinessName, n.FirstName })
+                .Select(a => (a.Id, (MatchNormalizer.Name(a.LastOrBusinessName), MatchNormalizer.Name(a.FirstName)))).ToList(),
+            n.DateOfBirth is { } born ? DateOnly.FromDateTime(born) : null));
+    }
 
     /// <summary>
     /// Whether the caller may be told that a later order may have taken the person out of a record (PR 10c). That it asks at all says that somebody was taken out of
