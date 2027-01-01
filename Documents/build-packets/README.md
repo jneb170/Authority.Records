@@ -385,7 +385,7 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | every part built | Kept for 1.20 PR 11, which reads what each part hands on to it, and deleted with that packet |
-| [1.20-pr10d](1.20-pr10d.md) | the last requests before PR 11 | M | Opus `xhigh` | 10d (built); 10e | nothing that is not built; merged and deployed before PR 11 |
+| [1.20-pr10d](1.20-pr10d.md) | the last requests before PR 11 | M | Opus `xhigh` | 10d and 10e-1 (built); 10e-2 | nothing that is not built; merged and deployed before PR 11 |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | XL | Opus `xhigh` (11a), `high` | 11a, 11c, 11b-1, 11b-2 | 1.20 PR 4 to 10e, 7b-4 and 7c-2 **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 

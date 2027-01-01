@@ -901,7 +901,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         await TellAsync(r.IncidentId, "Arrest of the heron man", "Marlowe Quillfeather, the heron man, hid in the shed. Orson Vexley ran.");
         await DeliverOutboxAsync();
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
-        var waits = await RefusedAsync(orderId);
+        var waits = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal(CourtOrderTexts.UnreviewedCode, waits.Code);
 
         await ReadTextsAsync(orderId, "Marlowe Quillfeather, the heron man,", "the heron man");
@@ -922,7 +922,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             key = await db.Attachments.Where(a => a.Id == theirs).Select(a => a.StorageKey).SingleAsync();
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId);
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         var files = (await TextsAsync(orderId)).Texts.Where(t => t.IsFile).ToList();
         Assert.Equal(2, files.Count);
         // A file is not a text: nothing in it is marked, and nobody passes over it as one that says nothing.
@@ -1023,7 +1023,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
             await db.NameInvolvements.Where(x => x.Id == r.VictimEntry).ExecuteUpdateAsync(s => s.SetProperty(x => x.NameId, r.PersonId));
         };
 
-        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
 
         Executor.BeforeCommit = null;
         await CarryOutAsync(orderId);

@@ -240,9 +240,10 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
                 "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
                 + "withheld from a reader who does not see a report that decides it (D24)."),
-            ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (8,
+            ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (9,
                 "Who the case officer of an item is (roadmap 1.11, D15), by the case, the officer of record or the author of the report it was taken "
-                + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report."),
+                + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report. "
+                + "And what was answered of evidence on each court order that holds an item (D28): whether its hold lets the item go as another order directs. Its hold reads as before, whatever was answered."),
             ["Evidence/Prints/EvidencePrintRequests.cs"] = (1,
                 "The date of birth of whom an item went back to (roadmap 1.11, D17): whether they are a victim with a pseudonym on the item's "
                 + "report, so that the receipt prints the pseudonym. The receipt prints no date of birth."),
@@ -254,7 +255,7 @@ public sealed class ReadToDecideCoverageTests
                 + "(roadmap 1.11, D16)."),
 
             // Cases.
-            ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
+            ["Cases/CaseVisibility.cs"] = (3, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused, and the audit log leaves out the words of an entry about it."),
             ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,
                 "The names and births the incident's arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
                 + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),

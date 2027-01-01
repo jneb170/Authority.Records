@@ -86,7 +86,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
     /// <summary>The refusal says how many texts wait at which line, and nothing any of them says.</summary>
     private async Task WaitsForAsync(Guid orderId, string lines)
     {
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal(CourtOrderTexts.UnreviewedCode, refused.Code);
         Assert.EndsWith($"Texts to read: {lines}", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Quillfeather", refused.Message, StringComparison.OrdinalIgnoreCase);
@@ -387,7 +387,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
                 await db.Narratives.Where(n => n.Title == "Scene").ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, "Quillfeather cut the lock."));
         };
 
-        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         await using var after = CreateDb();
         Assert.True(await after.Arrests.AnyAsync(a => a.Id == r.ArrestId));
 
@@ -656,7 +656,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         }
         foreach (var text in texts.Where(t => t.CanRedact))
             await RedactAsync(orderId, text, "Quillfeather");
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using var db = CreateDb();
         Assert.Equal("In the lining of [redacted]'s coat.", await db.EvidenceItems.Select(i => i.Notes).SingleAsync());
@@ -1025,7 +1025,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var narrative = await before.Narratives.AsNoTracking().SingleAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "Quillfeather");
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
             Send(new UpdateAttachmentDetailsCommand(file, open.TypeCode, open.Title, open.Description, null, open.Version)));
@@ -1049,7 +1049,7 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "Quillfeather", "QUILLFEATHER");
 
-        var refused = await RefusedAsync(orderId);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         Assert.Equal(CourtOrderTexts.InvalidCode, refused.Code);
         Assert.DoesNotContain("Quillfeather", refused.Message, StringComparison.OrdinalIgnoreCase);

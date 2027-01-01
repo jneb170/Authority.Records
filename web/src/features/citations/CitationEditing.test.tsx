@@ -1553,6 +1553,34 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     await within(screen.getByRole('region', { name: 'Incidents' })).findByText('To be linked on save');
   }
 
+  it('asks before a save that would leave out text typed in the charge box, each edit anew', async () => {
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'x');
+    await save();
+    expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The box of the next edit is a new one: the same words are asked about again.
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Add a charge' }), 'x');
+    await save();
+    expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toBeInTheDocument();
+    expect(saved).toHaveLength(1);
+  });
+
+  it('asks about typed charge text before Issue, with nothing else unsaved', async () => {
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Issue…' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The lock is kept for the Issue, pressed again.
+    expect(screen.getByRole('combobox', { name: 'Add a charge' })).toBeInTheDocument();
+  });
+
   it('adds a charge and links an incident in Modify, saved together with every other part as read', async () => {
     const { container } = await modify();
     await addSpeeding();

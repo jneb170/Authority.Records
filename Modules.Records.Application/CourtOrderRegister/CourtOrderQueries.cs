@@ -221,6 +221,9 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// Of an order to destroy that is not carried out yet: the name records of people on what it takes away that are then on no other record that the caller may open,
 /// and are not on the order themselves. Null for any other order, and for a caller who does not read name records.
 /// </param>
+/// <param name="EvidenceAnswer">
+/// Of an order that takes a record away, or a person out of one, once it is received: what was answered of evidence, if anything was. Null for any other order, which is not asked.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -281,6 +284,7 @@ public sealed record CourtOrderDto(
     IReadOnlyList<string> VerificationWaitsFor,
     CourtOrderOfRetainedLineDto? OfRetainedLine,
     IReadOnlyList<CourtOrderNameLeftDto>? NamesLeft,
+    CourtOrderEvidenceAnswerDto? EvidenceAnswer,
     string Version);
 
 /// <summary>A letter about the order that was recorded as sent (D10).</summary>
@@ -517,7 +521,7 @@ public sealed class GetCourtOrdersHandler(
 
 public sealed class GetCourtOrderHandler(
     IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser,
-    IRecordsCustodians custodians)
+    IRecordsCustodians custodians, IAgencyModules modules)
     : IRequestHandler<GetCourtOrderQuery, CourtOrderDto?>
 {
     public async Task<CourtOrderDto?> Handle(GetCourtOrderQuery request, CancellationToken cancellationToken)
@@ -537,7 +541,7 @@ public sealed class GetCourtOrderHandler(
                 order.LoggedByUserId, order.ScopedByUserId ?? Guid.Empty, order.ConfirmedByUserId ?? Guid.Empty,
                 order.ClosedByUserId ?? Guid.Empty, order.ProposedByUserId ?? Guid.Empty,
                 order.Lift?.AskedByUserId ?? Guid.Empty, order.Lift?.ConfirmedByUserId ?? Guid.Empty,
-                order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty,
+                order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty, order.EvidenceAnsweredByUserId ?? Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
             .Concat(order.ScopeLines.SelectMany(l => new[] { l.EndAskedByUserId ?? Guid.Empty, l.EndedByUserId ?? Guid.Empty }))
@@ -580,6 +584,11 @@ public sealed class GetCourtOrderHandler(
         int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
                          || (!access.SealedRecordsHidden && order.ScopeLines.Any(l => l.KeepsClosed))
             ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
+            : null;
+        // What whoever answers of evidence, or carries the order out, has to have looked at. Nothing says that there is any other.
+        var stillHeld = order is { AsksOfEvidence: true, IsBeforeCarryOut: true }
+            ? (await CourtOrderEvidence.StillHeldAsync(
+                db, modules.IsEnabled(agencyId, ModuleCatalog.Evidence), order, readable, cancellationToken)).Items
             : null;
         // A record kept closed is a custodian's of records alone, and so is an order to destroy one: nobody else is told that one waits (D21).
         var removals = access.SealedRecordsHidden
@@ -647,6 +656,9 @@ public sealed class GetCourtOrderHandler(
             order.PossibleLetters, order.LettersOwed, order.VerificationWaitsFor(undecided ?? 0, filesWait),
             await CourtOrderRetainedLines.LineOfAsync(db, access, order, cancellationToken),
             await CourtOrderNamesLeft.ReadAsync(db, currentUser, access, order, readable, cancellationToken),
+            order.AsksOfEvidence
+                ? new CourtOrderEvidenceAnswerDto(order.EvidenceAnswer, Step(order.EvidenceAnsweredAtUtc, order.EvidenceAnsweredByUserId), order.IsBeforeCarryOut, stillHeld)
+                : null,
             order.ContentVersion.ToString());
     }
 }

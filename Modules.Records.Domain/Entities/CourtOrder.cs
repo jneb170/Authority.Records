@@ -923,7 +923,10 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         MarkContentChanged();
         AddDomainEvent(Changed("details corrected"));
         if (before != WhatTheOrderSays())
+        {
+            AskOfEvidenceAgain();
             WhatTheOrderSaysChanged();
+        }
     }
 
     /// <summary>
@@ -943,6 +946,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         ClosedAtUtc = null;
         ClosedByUserId = null;
         ClosedNote = null;
+        AskOfEvidenceAgain();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, from, Status));
@@ -1885,6 +1889,9 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
         ClearProposedClose();
         var from = Status;
         Status = status;
+        // It holds no evidence any more, so nothing is asked of what it leaves to another order.
+        if (!IsOpen)
+            EvidenceLeftItemIds = null;
         MarkContentChanged();
         AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, from, status));
     }

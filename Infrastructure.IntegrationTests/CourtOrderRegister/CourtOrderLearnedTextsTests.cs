@@ -125,7 +125,7 @@ public sealed class CourtOrderLearnedTextsTests : CourtOrderPersonForgottenHarne
         foreach (var (store, of) in new[] { ("VehicleStatusEntries", ("Vehicles", at.Car)), ("PremiseNotes", ("Locations", at.Place)) })
             Assert.All(review.Texts.Where(t => t.Store == store), t => Assert.Equal(
                 [of, .. reportGoes ? Array.Empty<(string, Guid)>() : [("Incidents", r.IncidentId)]], t.Records.Select(x => (x.Table, x.Id))));
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
 
         await ReadTextsAsync(orderId, Said);
         await CarryOutAsync(orderId);

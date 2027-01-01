@@ -20,7 +20,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// </para>
 /// <para>
 /// <b>A record that a person is taken out of</b> stays, with its items, their chains of custody and their holds, so evidence in custody there does not stop the order (the
-/// owner, 29 December 2026). An item the order itself says to return or destroy does, until that is done (<see cref="DirectedAsync"/>).
+/// owner, 29 December 2026). An item the order itself says to return or destroy does, until that is done (<see cref="DirectedAsync"/>). Once somebody says that it is done, whoever
+/// carries the order out is shown what is in custody all the same (<see cref="StillHeldAsync"/>).
 /// </para>
 /// <para>
 /// <b>A filing that goes</b>, under any line, stops the order where nothing else holds an item for a prosecution (<see cref="HeldByFilingsAsync"/>).
@@ -109,32 +110,24 @@ internal static class CourtOrderEvidence
 
     /// <summary>
     /// What the order itself says becomes of evidence: to return an item, say, or destroy it. That is done before an order that takes a person out of a record is
-    /// called carried out. Nothing on the order's page says it, so it is read from an open request to dispose of evidence that names this order as directing it (1.11, D28), and asked of
-    /// whoever carries the order out: an item that nobody put on a request is known to nobody else.
+    /// called carried out. It is read from an open request to dispose of evidence that names this order as directing it (1.11, D28), under whatever line the item is, and from what
+    /// was answered on the order (<see cref="CourtOrder.EvidenceAnswer"/>): an item that nobody put on a request is known to nobody else.
     /// </summary>
     /// <param name="evidenceInUse">Whether the agency has the evidence module on (<see cref="KnownAsync"/>).</param>
     /// <param name="readable">The lines whose record the caller may know of (<see cref="CourtOrderRules.ReadableLinesAsync"/>).</param>
     /// <returns>
-    /// What stands in the way whatever the caller answers, and the lines they are asked at (<see cref="CarryOutCourtOrderCommand.DirectsEvidence"/>): those that take a person out of a
-    /// record on which an item is in custody. An item that they may not know of is not one they can answer for, so it stands in the way until somebody carries the order out who may.
+    /// What stands in the way whatever was answered, and the lines that take a person out of a record on which an item is in custody, which a refusal says while what the order directs is not
+    /// done. An item that the caller may not know of is not one they can go ahead with, so it stands in the way until somebody carries the order out who may.
     /// </returns>
-    public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<Guid> Asked)> DirectedAsync(
+    public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<Guid> WithEvidence)> DirectedAsync(
         IApplicationDbContext db, bool evidenceInUse, Guid orderId, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)
     {
-        var staying = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition)).ToList();
-        if (staying.Count == 0)
+        if (lines.Count == 0)
             return ([], []);
-
-        // A case has the evidence of its incident.
-        var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
-        var incidentOf = cases.Count == 0 ? []
-            : await db.Cases.ReadToDecide(db.Access).Where(c => cases.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var staying = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition)).ToList();
+        var incidentOf = await IncidentsOfCasesAsync(db, lines, cancellationToken);
         var recordOf = lines.ToDictionary(l => l.Id, l => incidentOf.GetValueOrDefault(l.RecordId, l.RecordId));
-        var records = recordOf.Values.Distinct().ToList();
-        var there = await EvidenceHoldFacts.Listed(db).Where(p => records.Contains(p.OwnerId))
-            .Join(InCustody(db), p => p.PropertyItemId, i => i.PropertyItemId, (p, i) => new { On = p.OwnerId, i.Id, i.OwnerType, i.OwnerId })
-            .Concat(InCustody(db).Where(i => records.Contains(i.OwnerId)).Select(i => new { On = i.OwnerId, i.Id, i.OwnerType, i.OwnerId }))
-            .Distinct().ToListAsync(cancellationToken);
+        var there = await OnRecordsAsync(db, recordOf.Values, cancellationToken);
 
         var agencyId = db.Access.AgencyId;
         var naming = db.EvidenceDispositionRequests.AsNoTracking().Where(r => r.AgencyId == agencyId
@@ -147,22 +140,91 @@ internal static class CourtOrderEvidence
             db, evidenceInUse, [.. there.Select(i => (i.Id, i.OwnerType, i.OwnerId)), .. directed.Select(i => (i.Id, i.OwnerType, i.OwnerId))], cancellationToken);
         // Said at a line that is about the item: one the caller is told of where there is one, so that where none is they are not told of the request either, as its own
         // page does not tell them of the order (EvidenceDispositionOrders.KeptFromAsync). An item that is on none of the order's records any more is the order's all
-        // the same, and is said of the first record that a person is taken out of.
+        // the same, and is said of the first record that a person is taken out of, or of the first there is.
         var byLine = lines.OrderByDescending(l => readable.Contains(l.Id)).ThenByDescending(l => CourtOrders.TakesPersonOut(l.Disposition)).ToList();
-        var obstacles = directed.GroupBy(i => byLine.Find(l => there.Exists(t => t.Id == i.Id && t.On == recordOf[l.Id]))?.Id ?? staying[0].Id)
+        var obstacles = directed.GroupBy(i => byLine.Find(l => there.Exists(t => t.Id == i.Id && t.On == recordOf[l.Id]))?.Id ?? (staying.Count > 0 ? staying[0] : lines[0]).Id)
             .Select(g => new CourtOrderObstacle(g.Key, g.Any(i => known.Contains(i.Id)) ? RequestOpen : CarryOutCourtOrderHandler.HiddenReason)).ToList();
 
-        var asked = new List<Guid>();
+        var withEvidence = new List<Guid>();
         foreach (var line in staying)
         {
             var items = there.Where(t => t.On == recordOf[line.Id]).Select(t => t.Id).ToList();
             var theirs = readable.Contains(line.Id) ? items.Count(known.Contains) : 0;
             if (theirs > 0)
-                asked.Add(line.Id);
+                withEvidence.Add(line.Id);
             if (theirs < items.Count)
                 obstacles.Add(new CourtOrderObstacle(line.Id, CarryOutCourtOrderHandler.HiddenReason));
         }
-        return (obstacles, asked);
+        return (obstacles, withEvidence);
+    }
+
+    /// <summary>
+    /// The evidence still in custody on the order's records and on the reports linked to them. The system cannot tell an item that the order does not speak of from one that was forgotten, and on a
+    /// linked report the order holds nothing, so once it is carried out nothing says that an item there was ever the order's. So whoever answers sees them, and nobody carries the order out on the
+    /// word that all is done (<see cref="CourtOrders.EvidenceDone"/>) without having been shown them.
+    /// </summary>
+    /// <param name="evidenceInUse">Whether the agency has the evidence module on (<see cref="KnownAsync"/>).</param>
+    /// <param name="readable">The lines whose record the caller may know of (<see cref="CourtOrderRules.ReadableLinesAsync"/>).</param>
+    /// <returns>
+    /// The items the caller may know of, each once, at the line whose own record lists it or else at the first that is linked to the report that does. And the lines at which they cannot look: the
+    /// record or a linked report is closed to them, or the property room does not show them every item. That is asked of the records and of what the caller holds and not of any item, so that
+    /// being refused there does not tell them that there is one.
+    /// </returns>
+    public static async Task<(IReadOnlyList<CourtOrderEvidenceHeldDto> Items, IReadOnlyList<Guid> Unseen)> StillHeldAsync(
+        IApplicationDbContext db, bool evidenceInUse, CourtOrder courtOrder, IReadOnlySet<Guid> readable, CancellationToken cancellationToken)
+    {
+        var lines = courtOrder.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+        var incidentOf = await IncidentsOfCasesAsync(db, lines, cancellationToken);
+        var own = lines.Where(l => l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord or CourtOrders.IncidentRecord)
+            .Select(l => (LineId: l.Id, Type: l.RecordType, Id: l.RecordId))
+            .Concat(lines.Where(l => incidentOf.ContainsKey(l.RecordId)).Select(l => (LineId: l.Id, Type: CourtOrders.IncidentRecord, Id: incidentOf[l.RecordId]))).ToList();
+        if (own.Count == 0)
+            return ([], []);
+
+        var ids = own.Select(r => r.Id).Distinct().ToList();
+        var links = (await db.IncidentArrestLinks.Where(l => ids.Contains(l.ArrestId) || ids.Contains(l.IncidentId))
+                .Select(l => new { l.IncidentId, ReportId = l.ArrestId }).ToListAsync(cancellationToken)).Select(l => (l.IncidentId, Type: CourtOrders.ArrestRecord, l.ReportId))
+            .Concat((await db.IncidentCitationLinks.Where(l => ids.Contains(l.CitationId) || ids.Contains(l.IncidentId))
+                .Select(l => new { l.IncidentId, ReportId = l.CitationId }).ToListAsync(cancellationToken)).Select(l => (l.IncidentId, Type: CourtOrders.CitationRecord, l.ReportId))).ToList();
+        // A record's own come first: an item on two of the order's records is said of the one that lists it.
+        var order = lines.Select((l, at) => (l.Id, at)).ToDictionary(l => l.Id, l => l.at);
+        var reports = own.OrderBy(r => order[r.LineId]).Concat(own.OrderBy(r => order[r.LineId]).SelectMany(r => links
+            .Where(l => r.Type == CourtOrders.IncidentRecord ? l.IncidentId == r.Id : l.Type == r.Type && l.ReportId == r.Id)
+            .Select(l => r.Type == CourtOrders.IncidentRecord ? (r.LineId, l.Type, Id: l.ReportId) : (r.LineId, Type: CourtOrders.IncidentRecord, Id: l.IncidentId)))).ToList();
+
+        var there = await OnRecordsAsync(db, reports.Select(r => r.Id), cancellationToken);
+        var known = await KnownAsync(db, evidenceInUse, there.Select(i => (i.Id, i.OwnerType, i.OwnerId)), cancellationToken);
+        var open = await CourtOrderRules.ReadableAmongAsync(db, db.Access, reports.Select(r => (r.Type, r.Id)), cancellationToken);
+        var seesEveryItem = !evidenceInUse || db.Access.ScopeFor(Permissions.EvidenceRead) == PermissionScope.Agency;
+
+        var items = reports.Where(r => readable.Contains(r.LineId) && open.Contains((r.Type, r.Id)))
+            .SelectMany(r => there.Where(i => i.On == r.Id && known.Contains(i.Id)).Select(i => new CourtOrderEvidenceHeldDto(i.Id, i.Tag, r.LineId, courtOrder.LeavesEvidence(i.Id))))
+            .DistinctBy(i => i.ItemId).OrderBy(i => order[i.LineId]).ThenBy(i => i.TagNumber, StringComparer.Ordinal).ToList();
+        // The last of these is the one that an item decides: taken in on a report that is closed to them, and listed on one that is not.
+        var unseen = reports.Where(r => !readable.Contains(r.LineId) || !open.Contains((r.Type, r.Id)) || !seesEveryItem || there.Exists(i => i.On == r.Id && !known.Contains(i.Id)))
+            .Select(r => r.LineId).Distinct().ToList();
+        return (items, unseen);
+    }
+
+    /// <summary>The incident of each case on the order, by the case: a case has the evidence of its incident.</summary>
+    private static async Task<Dictionary<Guid, Guid>> IncidentsOfCasesAsync(IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+    {
+        var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        return cases.Count == 0 ? []
+            : await db.Cases.ReadToDecide(db.Access).Where(c => cases.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+    }
+
+    /// <summary>An item in custody that a report lists, or that was taken in on it. <see cref="OwnerId"/> is the report it was taken in on.</summary>
+    private sealed record ItemOn(Guid On, Guid Id, string Tag, string OwnerType, Guid OwnerId);
+
+    private static async Task<List<ItemOn>> OnRecordsAsync(IApplicationDbContext db, IEnumerable<Guid> reportIds, CancellationToken cancellationToken)
+    {
+        var records = reportIds.Distinct().ToList();
+        return (await EvidenceHoldFacts.Listed(db).Where(p => records.Contains(p.OwnerId))
+                .Join(InCustody(db), p => p.PropertyItemId, i => i.PropertyItemId, (p, i) => new { On = p.OwnerId, i.Id, i.TagNumber, i.OwnerType, i.OwnerId })
+                .Concat(InCustody(db).Where(i => records.Contains(i.OwnerId)).Select(i => new { On = i.OwnerId, i.Id, i.TagNumber, i.OwnerType, i.OwnerId }))
+                .Distinct().ToListAsync(cancellationToken))
+            .Select(i => new ItemOn(i.On, i.Id, i.TagNumber, i.OwnerType, i.OwnerId)).ToList();
     }
 
     /// <summary>

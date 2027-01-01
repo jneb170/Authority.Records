@@ -64,7 +64,12 @@ public sealed class CourtOrderExecutorStateReportTests : NibrsSubmissionHarness
 
     private async Task<Guid> VersionAsync(Guid orderId) => Guid.Parse((await Send(new GetCourtOrderQuery(orderId)))!.ScopeVersion);
 
-    private async Task CarryOutAsync(Guid orderId) => await Send(new CarryOutCourtOrderCommand(orderId, await VersionAsync(orderId)));
+    private async Task CarryOutAsync(Guid orderId)
+    {
+        await Send(new AnswerCourtOrderEvidenceCommand(orderId, null, CourtOrders.EvidenceNotDirected));
+        var order = (await Send(new GetCourtOrderQuery(orderId)))!;
+        await Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion), Guid.Parse(order.Version)));
+    }
 
     /// <summary>A robbery with an arrest on it, dated in the month prepared, and nothing in prose on the report.</summary>
     private async Task<(Guid Incident, Guid Arrest)> RobberyWithArrestAsync()

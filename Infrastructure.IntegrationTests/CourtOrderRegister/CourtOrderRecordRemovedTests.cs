@@ -223,7 +223,7 @@ public sealed class CourtOrderRecordRemovedTests : CourtOrderEndingHarness
         var destroying = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Executor.JournalFails = new IOException("The disk is full.");
 
-        Assert.Equal("court-order.journal", (await RefusedAsync(destroying)).Code);
+        Assert.Equal("court-order.journal", (await RefusedAsync(destroying, CourtOrders.EvidenceNotDirected)).Code);
 
         Assert.False(Assert.Single((await OrderInDbAsync(sealing)).ScopeLines).IsEndedAsRemoved);
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));

@@ -6971,6 +6971,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("EvidenceAnswer")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("EvidenceAnsweredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EvidenceAnsweredByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceLeftItemIds")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("FinalOn")
                         .HasColumnType("date");
 

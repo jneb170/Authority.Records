@@ -229,6 +229,25 @@ public static class CourtOrders
     /// <summary>The code of a refusal about a letter: its kind, how it was sent, or that one is owed.</summary>
     public const string LetterCode = "court-order.letter";
 
+    // ---- What the order says of evidence (1.11, D28; PR 10e-1) ----
+
+    /// <summary>It says nothing of evidence: what is in custody stays as it is, with its record.</summary>
+    public const string EvidenceNotDirected = "NotDirected";
+    /// <summary>
+    /// It says to keep evidence, and nothing else of any: nothing has to be done before the order is carried out. Apart from <see cref="EvidenceNotDirected"/>, because another order
+    /// does not take an item away from an order that says to keep it (<see cref="Entities.CourtOrder.LeavesEvidence(Guid)"/>).
+    /// </summary>
+    public const string EvidenceToKeep = "ToKeep";
+    /// <summary>It says what becomes of evidence, to return an item, destroy it or hand it over, and that is not done yet: the order waits.</summary>
+    public const string EvidenceToDo = "ToDo";
+    /// <summary>It says what becomes of evidence, and somebody says that it is done.</summary>
+    public const string EvidenceDone = "Done";
+
+    public static readonly IReadOnlyList<string> EvidenceAnswers = [EvidenceNotDirected, EvidenceToKeep, EvidenceToDo, EvidenceDone];
+
+    /// <summary>The code of a refusal of an answer that is none of <see cref="EvidenceAnswers"/>, or that leaves an item to another order which the order's page does not show.</summary>
+    public const string EvidenceAnswerCode = "court-order.evidence-answer";
+
     // ---- The end of an order (D27, D28) ----
 
     /// <summary>The code of every refusal to change an order the register has reduced.</summary>

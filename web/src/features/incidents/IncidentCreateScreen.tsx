@@ -38,7 +38,7 @@ import { DuplicateWarning } from './DuplicateWarning';
 import type { PossibleDuplicate } from './api';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
-import { useUnpickedText } from './unpickedText';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
 import styles from './incidents.module.css';
 
@@ -201,7 +201,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
   // A place taken from the call beside the form empties the location box.
   const [placesFromCall, setPlacesFromCall] = useState(0);
   const createRef = useRef<HTMLButtonElement>(null);
-  const unpicked = useUnpickedText('Create without it');
+  const unpicked = useUnpickedText();
   const submit = handleSubmit(
     async (values) => {
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving || destination) return;
@@ -210,7 +210,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
         return;
       }
       const box = { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' };
-      if (unpicked.hold([box])) return;
+      if (unpicked.hold([box, { id: fieldId(formId, 'charge'), label: 'Add an offense' }])) return;
       inFlight.current = true;
       let created = false;
       setBusy(true);
@@ -471,7 +471,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
         </Form>
       </div>
 
-      {unpicked.dialog(() => void submit())}
+      <UnpickedTextDialog unpicked={unpicked} confirmLabel="Create without it" onProceed={() => void submit()} />
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
