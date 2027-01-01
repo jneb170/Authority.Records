@@ -521,7 +521,7 @@ public sealed class GetCourtOrdersHandler(
 
 public sealed class GetCourtOrderHandler(
     IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, IUserLookupService users, ICurrentUserContext currentUser,
-    IRecordsCustodians custodians)
+    IRecordsCustodians custodians, IAgencyModules modules)
     : IRequestHandler<GetCourtOrderQuery, CourtOrderDto?>
 {
     public async Task<CourtOrderDto?> Handle(GetCourtOrderQuery request, CancellationToken cancellationToken)
@@ -584,6 +584,11 @@ public sealed class GetCourtOrderHandler(
         int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
                          || (!access.SealedRecordsHidden && order.ScopeLines.Any(l => l.KeepsClosed))
             ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
+            : null;
+        // What whoever answers of evidence, or carries the order out, has to have looked at. Nothing says that there is any other.
+        var stillHeld = order is { AsksOfEvidence: true, IsBeforeCarryOut: true }
+            ? (await CourtOrderEvidence.StillHeldAsync(
+                db, modules.IsEnabled(agencyId, ModuleCatalog.Evidence), order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList(), readable, cancellationToken)).Items
             : null;
         // A record kept closed is a custodian's of records alone, and so is an order to destroy one: nobody else is told that one waits (D21).
         var removals = access.SealedRecordsHidden
@@ -652,7 +657,7 @@ public sealed class GetCourtOrderHandler(
             await CourtOrderRetainedLines.LineOfAsync(db, access, order, cancellationToken),
             await CourtOrderNamesLeft.ReadAsync(db, currentUser, access, order, readable, cancellationToken),
             order.AsksOfEvidence
-                ? new CourtOrderEvidenceAnswerDto(order.DirectsEvidence, Step(order.EvidenceAnsweredAtUtc, order.EvidenceAnsweredByUserId), order.IsBeforeCarryOut)
+                ? new CourtOrderEvidenceAnswerDto(order.EvidenceAnswer, Step(order.EvidenceAnsweredAtUtc, order.EvidenceAnsweredByUserId), order.IsBeforeCarryOut, stillHeld)
                 : null,
             order.ContentVersion.ToString());
     }

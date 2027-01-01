@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
 /// <summary>
-/// Whether an order says what becomes of evidence is asked on the order's page, kept on the order, and read when it is carried out (3.3, 1.11 and D28; roadmap 1.20 PR 10e). What
+/// What an order says of evidence, and whether that is done, is asked on the order's page, kept on the order, and read when it is carried out (3.3, 1.11 and D28; roadmap 1.20 PR 10e). What
 /// each answer does while evidence is in custody is in <see cref="CourtOrderEvidenceInCustodyTests"/>.
 /// </summary>
 public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarness
@@ -29,7 +29,7 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
 
         var orderId = await LogAsync(Today.AddDays(-5), kind);
 
-        Assert.Equal(new CourtOrderEvidenceAnswerDto(null, null, CanBeAnswered: true), (await GetAsync(orderId)).EvidenceAnswer);
+        IsNotAnswered((await GetAsync(orderId)).EvidenceAnswer);
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         var orderId = await LogAsync(Today.AddDays(-5), kind);
 
         Assert.Null((await GetAsync(orderId)).EvidenceAnswer);
-        var refused = await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, true));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo));
         Assert.Equal("court-order.kind", refused.Code);
     }
 
@@ -50,11 +50,11 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         var orderId = (await Send(new LogCourtOrderCommand(
             CourtOrderKinds.TexasExpunction, Court, CauseNumber, "Example", null, null, SubjectName, new DateOnly(1990, 4, 12), HearingOn: Today.AddDays(40)))).Id;
         Assert.Null((await GetAsync(orderId)).EvidenceAnswer);
-        Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, true))).Code);
+        Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo))).Code);
 
         await Send(new RecordCourtOrderReceiptCommand(orderId, null, Today.AddDays(-1), CourtOrders.FromCourt, CourtOrders.CertifiedMail));
 
-        Assert.Equal(new CourtOrderEvidenceAnswerDto(null, null, CanBeAnswered: true), (await GetAsync(orderId)).EvidenceAnswer);
+        IsNotAnswered((await GetAsync(orderId)).EvidenceAnswer);
     }
 
     /// <summary>The page says who answered and when. Somebody else may answer it again until the order is carried out; the order then keeps what it was carried out on.</summary>
@@ -65,22 +65,22 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         var before = await GetAsync(orderId);
 
-        await AnswerEvidenceAsync(orderId, true);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo);
         var first = await GetAsync(orderId);
-        Assert.Equal((true, UserA, true), (first.EvidenceAnswer!.DirectsEvidence, first.EvidenceAnswer.Answered!.ByUserId, first.EvidenceAnswer.CanBeAnswered));
+        Assert.Equal((CourtOrders.EvidenceToDo, UserA, true), (first.EvidenceAnswer!.Answer, first.EvidenceAnswer.Answered!.ByUserId, first.EvidenceAnswer.CanBeAnswered));
         Assert.InRange(first.EvidenceAnswer.Answered.AtUtc, DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow);
         Assert.NotEqual(before.Version, first.Version);
         Assert.Equal((CourtOrders.Confirmed, before.ScopeVersion), (first.Status, first.ScopeVersion)); // nobody confirms the scope again for it
 
         ActAs(Supervisor, AgencyA);
-        await AnswerEvidenceAsync(orderId, false);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceDone);
         ActAs(UserA, AgencyA);
-        Assert.Equal((false, Supervisor), ((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence, (await GetAsync(orderId)).EvidenceAnswer!.Answered!.ByUserId));
+        Assert.Equal((CourtOrders.EvidenceDone, Supervisor), ((await GetAsync(orderId)).EvidenceAnswer!.Answer, (await GetAsync(orderId)).EvidenceAnswer!.Answered!.ByUserId));
 
         await CarryOutAsync(orderId);
         var after = (await GetAsync(orderId)).EvidenceAnswer!;
-        Assert.Equal((false, Supervisor, false), (after.DirectsEvidence, after.Answered!.ByUserId, after.CanBeAnswered));
-        Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, true))).Code);
+        Assert.Equal((CourtOrders.EvidenceDone, Supervisor, false, null), (after.Answer, after.Answered!.ByUserId, after.CanBeAnswered, after.StillHeld));
+        Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo))).Code);
     }
 
     /// <summary>What the paper says was read wrong: the answer may be as well. The scope, its dates and its hold say nothing of the paper.</summary>
@@ -89,17 +89,17 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
     {
         var r = await WithoutTextArrestAsync();
         var orderId = await LogAsync(Today.AddDays(-5));
-        await AnswerEvidenceAsync(orderId, true);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo);
 
         await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
         await CorrectAsync(Court, Today.AddDays(-4));
         await Send(new SetCourtOrderDueDateCommand(orderId, null, Today.AddDays(1), "Sooner."));
         await ConfirmAsync(orderId);
         await Send(new ReopenCourtOrderScopeCommand(orderId, null));
-        Assert.True((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
+        Assert.Equal(CourtOrders.EvidenceToDo, (await GetAsync(orderId)).EvidenceAnswer!.Answer);
 
         await CorrectAsync("District Court 147", Today.AddDays(-4));
-        Assert.Equal(new CourtOrderEvidenceAnswerDto(null, null, CanBeAnswered: true), (await GetAsync(orderId)).EvidenceAnswer);
+        IsNotAnswered((await GetAsync(orderId)).EvidenceAnswer);
 
         Task CorrectAsync(string court, DateOnly finalOn) => Send(new UpdateCourtOrderCommand(
             orderId, null, court, CauseNumber, "Example", Today.AddDays(-40), finalOn, SubjectName, new DateOnly(1990, 4, 12)));
@@ -111,11 +111,11 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
     {
         var orderId = await LogAsync(Today.AddDays(-5));
         var shown = Guid.Parse((await GetAsync(orderId)).Version);
-        await Send(new AnswerCourtOrderEvidenceCommand(orderId, shown, true));
+        await Send(new AnswerCourtOrderEvidenceCommand(orderId, shown, CourtOrders.EvidenceToDo));
 
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new AnswerCourtOrderEvidenceCommand(orderId, shown, false)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new AnswerCourtOrderEvidenceCommand(orderId, shown, CourtOrders.EvidenceNotDirected)));
 
-        Assert.True((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
+        Assert.Equal(CourtOrders.EvidenceToDo, (await GetAsync(orderId)).EvidenceAnswer!.Answer);
     }
 
     [Fact]
@@ -130,11 +130,11 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         var orderId = await LogAsync(Today.AddDays(-5));
 
         ActAs(UserB, AgencyB);
-        var refused = await Assert.ThrowsAnyAsync<Exception>(() => AnswerEvidenceAsync(orderId, true));
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo));
         ActAs(UserA, AgencyA);
 
         Assert.Equal(CourtOrderRules.NotFound, refused.Message);
-        Assert.Null((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
+        Assert.Null((await GetAsync(orderId)).EvidenceAnswer!.Answer);
     }
 
     /// <summary>Who may read the register and not carry an order out is shown the answer and is refused one of their own.</summary>
@@ -142,25 +142,26 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
     public async Task Whoever_carries_no_order_out_reads_the_answer_and_gives_none()
     {
         var orderId = await LogAsync(Today.AddDays(-5));
-        await AnswerEvidenceAsync(orderId, false);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         ActWith(Clerk.Except([Permissions.CourtOrderCarryOut]).ToHashSet());
-        Assert.False((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
-        await Assert.ThrowsAnyAsync<Exception>(() => AnswerEvidenceAsync(orderId, true));
+        Assert.Equal(CourtOrders.EvidenceNotDirected, (await GetAsync(orderId)).EvidenceAnswer!.Answer);
+        await Assert.ThrowsAnyAsync<Exception>(() => AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo));
 
         ActWith(Clerk);
-        Assert.False((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
+        Assert.Equal(CourtOrders.EvidenceNotDirected, (await GetAsync(orderId)).EvidenceAnswer!.Answer);
     }
 
     /// <summary>The trail has who answered on which order, and not what, also of an answer that was refused: what a court's order says stays on the order (D25).</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task The_trail_says_that_it_was_answered_and_not_what(bool directs)
+    [InlineData(CourtOrders.EvidenceNotDirected)]
+    [InlineData(CourtOrders.EvidenceToDo)]
+    [InlineData(CourtOrders.EvidenceDone)]
+    public async Task The_trail_says_that_it_was_answered_and_not_what(string answer)
     {
         var orderId = await LogAsync(Today.AddDays(-5));
-        await AnswerEvidenceAsync(orderId, directs);
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new AnswerCourtOrderEvidenceCommand(orderId, Guid.NewGuid(), directs)));
+        await AnswerEvidenceAsync(orderId, answer);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new AnswerCourtOrderEvidenceCommand(orderId, Guid.NewGuid(), answer)));
         await DeliverOutboxAsync();
 
         await using var db = CreateDb();
@@ -170,7 +171,30 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
         Assert.Single(said, s => s.Contains("what it says of evidence answered", StringComparison.Ordinal));
         said.AddRange(await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync());
         said.Add(refused.Message + " " + refused.Payload);
-        Assert.All(said, s => Assert.DoesNotContain(nameof(AnswerCourtOrderEvidenceCommand.DirectsEvidence), s, StringComparison.OrdinalIgnoreCase));
+        Assert.All(said, s => Assert.DoesNotContain($"\"{answer}\"", s, StringComparison.OrdinalIgnoreCase));
+        Assert.All(said, s => Assert.DoesNotContain("\"Answer\"", s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>It is the same of who was shown what is still in custody and is refused: the row has the order, and neither an item nor that there is one (D21).</summary>
+    [Fact]
+    public async Task The_trail_of_a_refusal_over_evidence_still_held_names_no_item()
+    {
+        var r = await WithoutTextArrestAsync();
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var chain = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceDone);
+        var other = Guid.NewGuid();
+        var carryOut = await CarryOutCommandAsync(orderId, [other]);
+
+        Assert.Equal(CarryOutCourtOrderHandler.EvidenceStillHeldCode, (await Assert.ThrowsAsync<DomainException>(() => Send(carryOut))).Code);
+
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).SingleAsync(a => a.RequestName == nameof(CarryOutCourtOrderCommand));
+        Assert.Equal([orderId], Named(row));
+        var said = row.Message + " " + row.Payload;
+        Assert.Contains(CarryOutCourtOrderHandler.CannotFinishCode, said, StringComparison.Ordinal);
+        Assert.All([chain.Item.ToString(), other.ToString(), "evidence"], s => Assert.DoesNotContain(s, said, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Carried out and ended, the order forgets the person and keeps what it was carried out on: it names nobody (D28).</summary>
@@ -179,44 +203,72 @@ public sealed class CourtOrderEvidenceAnswerTests : CourtOrderEvidenceAnswerHarn
     {
         var r = await WithoutTextArrestAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceDone);
         foreach (var kind in (await GetAsync(orderId)).LettersOwed)
             await Send(new RecordCourtOrderLetterCommand(orderId, Guid.Parse((await GetAsync(orderId)).Version), kind, Today, CourtOrders.CertifiedMail));
         await Send(new VerifyCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).Version)));
 
         var ended = await GetAsync(orderId);
         Assert.NotEqual(SubjectName, ended.SubjectName);
-        Assert.Equal((CourtOrders.Verified, false, UserA, false),
-            (ended.Status, ended.EvidenceAnswer!.DirectsEvidence, ended.EvidenceAnswer.Answered!.ByUserId, ended.EvidenceAnswer.CanBeAnswered));
+        Assert.Equal((CourtOrders.Verified, CourtOrders.EvidenceDone, UserA, false),
+            (ended.Status, ended.EvidenceAnswer!.Answer, ended.EvidenceAnswer.Answered!.ByUserId, ended.EvidenceAnswer.CanBeAnswered));
     }
+
+    [Fact]
+    public Task An_answer_given_since_the_order_was_shown_is_not_carried_out_unseen() => AnAnswerGivenSinceTheOrderWasShownIsNotCarriedOutUnseenAsync();
+
+    private static void IsNotAnswered(CourtOrderEvidenceAnswerDto? answer) =>
+        Assert.Equal((null, null, true), (answer!.Answer, answer.Answered, answer.CanBeAnswered));
 }
 
 /// <summary>What is also run on PostgreSQL.</summary>
 public abstract class CourtOrderEvidenceAnswerHarness : CourtOrderEvidenceHarness
 {
-    /// <summary>"No" becomes "yes" between the two: the order is not carried out on an answer that nobody stands by any more, and nothing is deleted.</summary>
+    /// <summary>
+    /// Somebody reads that the order says nothing of evidence, and another who carries orders out answers that it does before they press. What they press was for what they read: they are told that the
+    /// order changed, as for any other change to it, and nothing is deleted.
+    /// </summary>
+    protected async Task AnAnswerGivenSinceTheOrderWasShownIsNotCarriedOutUnseenAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceToDo);
+        var shown = await CarryOutCommandAsync(orderId);
+        ActAs(Supervisor, AgencyA);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
+        ActAs(UserA, AgencyA);
+        var before = await ContentAsync();
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(shown));
+
+        Assert.Equal(before, await ContentAsync());
+        await Send(await CarryOutCommandAsync(orderId)); // shown the other's answer, they can
+        Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
+
+    /// <summary>The answer becomes another between the two: the order is not carried out on one that nobody stands by any more, and nothing is deleted.</summary>
     protected async Task AnAnswerThatChangesWhileTheOrderIsCarriedOutStopsItAsync()
     {
         var r = await WithoutTextArrestAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        await AnswerEvidenceAsync(orderId, false);
+        await AnswerEvidenceAsync(orderId, CourtOrders.EvidenceNotDirected);
         Executor.BeforePlan = async db => await ChangedMeanwhileAsync(db, orderId);
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => CarryOutAsync(orderId)); // "Changed by someone else" over HTTP
         Executor.BeforePlan = null;
 
         var order = await GetAsync(orderId);
-        Assert.Equal((CourtOrders.Confirmed, OtherWritesStay), (order.Status, order.EvidenceAnswer!.DirectsEvidence));
+        Assert.Equal((CourtOrders.Confirmed, OtherWritesStay ? CourtOrders.EvidenceToDo : CourtOrders.EvidenceNotDirected), (order.Status, order.EvidenceAnswer!.Answer));
         Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
 
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceDone);
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
     }
 
     /// <summary>What another person's answer writes: on SQLite in the order's own transaction, since there is one connection.</summary>
     protected virtual async Task ChangedMeanwhileAsync(AppDbContext db, Guid orderId) =>
         await db.CourtOrders.Where(o => o.Id == orderId)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.DirectsEvidence, true).SetProperty(o => o.RowVersion, Guid.NewGuid().ToByteArray()));
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.EvidenceAnswer, CourtOrders.EvidenceToDo).SetProperty(o => o.RowVersion, Guid.NewGuid().ToByteArray()));
 
     /// <summary>
     /// The backup is from before anybody answered. The check after a restore carries the order out again from the journal, and it is not stopped by an answer that the backup lacks. While it
@@ -231,15 +283,15 @@ public abstract class CourtOrderEvidenceAnswerHarness : CourtOrderEvidenceHarnes
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId, "Quillfeather");
         BackUp();
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await RestoreAsync();
-        Assert.Null((await GetAsync(orderId)).EvidenceAnswer!.DirectsEvidence);
+        Assert.Null((await GetAsync(orderId)).EvidenceAnswer!.Answer);
         await CheckAsync();
 
         var order = await GetAsync(orderId);
         Assert.Equal(CourtOrders.CarriedOut, order.Status);
-        Assert.Equal(new CourtOrderEvidenceAnswerDto(null, null, CanBeAnswered: false), order.EvidenceAnswer);
+        Assert.Equal(new CourtOrderEvidenceAnswerDto(null, null, CanBeAnswered: false, StillHeld: null), order.EvidenceAnswer);
         await using var db = CreateDb();
         Assert.False(await db.NameInvolvements.AnyAsync(x => x.NameId == person));
         Assert.True(await db.EvidenceItems.IgnoreQueryFilters().AnyAsync(i => i.Id == chain.Item && i.Status == EvidenceStatus.InStorage));

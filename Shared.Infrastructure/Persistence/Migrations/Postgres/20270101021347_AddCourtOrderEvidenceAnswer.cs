@@ -11,10 +11,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<bool>(
-                name: "DirectsEvidence",
+            migrationBuilder.AddColumn<string>(
+                name: "EvidenceAnswer",
                 table: "CourtOrders",
-                type: "boolean",
+                type: "character varying(30)",
+                maxLength: 30,
                 nullable: true);
 
             migrationBuilder.AddColumn<DateTime>(
@@ -34,7 +35,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
-                name: "DirectsEvidence",
+                name: "EvidenceAnswer",
                 table: "CourtOrders");
 
             migrationBuilder.DropColumn(

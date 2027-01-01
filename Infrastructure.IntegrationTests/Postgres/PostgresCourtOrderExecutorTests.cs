@@ -404,7 +404,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
 
     private async Task<Func<Task>> CarryOutOfAsync(Guid orderId)
     {
-        var carryOut = new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion));
+        var carryOut = await CarryOutCommandAsync(orderId);
         return () => Send(carryOut);
     }
 

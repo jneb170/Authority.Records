@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101005558_AddCourtOrderEvidenceAnswer")]
+    [Migration("20270101021347_AddCourtOrderEvidenceAnswer")]
     partial class AddCourtOrderEvidenceAnswer
     {
         /// <inheritdoc />
@@ -6771,9 +6771,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
-                    b.Property<bool?>("DirectsEvidence")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("DueBasis")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -6792,6 +6789,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("EvidenceAnswer")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<DateTime?>("EvidenceAnsweredAtUtc")
                         .HasColumnType("timestamp with time zone");

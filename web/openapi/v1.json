@@ -11635,6 +11635,12 @@
       },
       "CourtOrderEvidenceAnswerDto": {
         "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "answered": {
             "oneOf": [
               {
@@ -11648,17 +11654,42 @@
           "canBeAnswered": {
             "type": "boolean"
           },
-          "directsEvidence": {
+          "stillHeld": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderEvidenceHeldDto"
+            },
             "type": [
               "null",
-              "boolean"
+              "array"
             ]
           }
         },
         "required": [
-          "directsEvidence",
+          "answer",
           "answered",
-          "canBeAnswered"
+          "canBeAnswered",
+          "stillHeld"
+        ],
+        "type": "object"
+      },
+      "CourtOrderEvidenceHeldDto": {
+        "properties": {
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "lineId"
         ],
         "type": "object"
       },

@@ -724,6 +724,8 @@ public sealed class AuditBehaviorTests
             Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode));
         Assert.Equal(Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode),
             Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode));
+        Assert.Equal(Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode),
+            Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceStillHeldCode));
     }
 
     [Fact]

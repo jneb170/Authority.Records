@@ -83,7 +83,7 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceAnswerHa
     protected override async Task ChangedMeanwhileAsync(AppDbContext db, Guid orderId)
     {
         await using var another = CreateDb();
-        (await another.CourtOrders.SingleAsync(o => o.Id == orderId)).AnswerEvidence(true, Supervisor, DateTime.UtcNow);
+        (await another.CourtOrders.SingleAsync(o => o.Id == orderId)).AnswerEvidence(CourtOrders.EvidenceToDo, Supervisor, DateTime.UtcNow);
         await another.SaveChangesAsync();
     }
 
@@ -118,6 +118,19 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceAnswerHa
     /// <summary>Somebody else's answer is committed on a connection of its own while the order is being carried out.</summary>
     [PostgresFact]
     public Task An_answer_that_changes_while_the_order_is_carried_out_stops_it_on_postgres() => AnAnswerThatChangesWhileTheOrderIsCarriedOutStopsItAsync();
+
+    [PostgresFact]
+    public Task An_answer_given_since_the_order_was_shown_is_not_carried_out_unseen_on_postgres() => AnAnswerGivenSinceTheOrderWasShownIsNotCarriedOutUnseenAsync();
+
+    [PostgresFact]
+    public Task Evidence_on_a_linked_report_is_shown_before_the_order_goes_ahead_on_postgres() => EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.LinkedReport);
+
+    [PostgresFact]
+    public Task Evidence_on_a_report_that_is_kept_is_shown_before_the_order_goes_ahead_on_postgres() => EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.KeptReport);
+
+    [PostgresFact]
+    public Task Evidence_on_the_report_of_a_mistaken_arrest_is_shown_before_the_order_goes_ahead_on_postgres() =>
+        EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.ReportOfAMistakenArrest);
 
     [PostgresFact]
     public Task After_a_restore_the_order_is_finished_without_asking_again_on_postgres() => AfterARestoreTheOrderIsFinishedWithoutAskingAgainAsync();

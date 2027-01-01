@@ -90,7 +90,7 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
     {
         var r = await ArrestAsync();
         var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var scope = Guid.Parse((await GetAsync(orderId)).ScopeVersion);
+        var carryOut = await CarryOutCommandAsync(orderId);
 
         AsClerk();
         // The agency has no custodian: the words say what to do about it.
@@ -99,12 +99,12 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Custodians.Count = 1;
         await RefusedWithAsync(CourtOrders.CustodianCode, orderId);
         // Before the scope is compared: a scope that is not the order's gets the same answer, so the refusal tells nothing of it.
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CarryOutCourtOrderCommand(orderId, Guid.NewGuid())));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(carryOut with { ScopeVersion = Guid.NewGuid(), Version = Guid.NewGuid() }));
         Assert.Equal(CourtOrders.CustodianCode, refused.Code);
         Assert.Equal(None, await MarksOfAsync(r.ArrestId));
 
         AsCustodian();
-        await Send(new CarryOutCourtOrderCommand(orderId, scope));
+        await Send(carryOut);
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
     }
 
@@ -174,11 +174,11 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         var r = await ArrestAsync();
         var first = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
         var second = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var scope = Guid.Parse((await GetAsync(first)).ScopeVersion);
+        var carryOut = await CarryOutCommandAsync(first);
 
         await CarryOutAsync(first);
         var after = await ContentAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new CarryOutCourtOrderCommand(first, scope)));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(carryOut));
         Assert.Equal(after, await ContentAsync());
 
         await CarryOutAsync(second);

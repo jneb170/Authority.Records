@@ -171,7 +171,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId, "Quillfeather");
 
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using (var db = CreateDb())
         {

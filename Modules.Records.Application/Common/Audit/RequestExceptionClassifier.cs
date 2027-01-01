@@ -51,7 +51,7 @@ public static partial class RequestExceptionClassifier
         Evidence.Items.EvidenceBatchRefusedException batch => RefusedBatch(batch.Refusals.Select(r => r.Code)),
         DomainException { Code: EvidenceDispositionCodes.Order } => RefusedBatch([EvidenceDispositionCodes.Order]),
         // The trail names the order beside it, and does not say that evidence is in custody on one of its records (3.3, D21).
-        DomainException { Code: CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode } =>
+        DomainException { Code: CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode or CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceStillHeldCode } =>
             new { Error = exception.GetType().Name, Code = CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode },
         // Nor that the register has forgotten whom the order was about, which not every kind of order ends in (3.3, D25 and D28).
         DomainException { Code: CourtOrders.ReducedCode } => new { Error = exception.GetType().Name, Code = "court-order.status" },

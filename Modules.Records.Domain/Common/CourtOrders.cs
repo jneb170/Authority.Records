@@ -229,6 +229,20 @@ public static class CourtOrders
     /// <summary>The code of a refusal about a letter: its kind, how it was sent, or that one is owed.</summary>
     public const string LetterCode = "court-order.letter";
 
+    // ---- What the order says of evidence (1.11, D28; PR 10e-1) ----
+
+    /// <summary>It says nothing of evidence: what is in custody stays as it is, with its record.</summary>
+    public const string EvidenceNotDirected = "NotDirected";
+    /// <summary>It says what becomes of evidence, to return an item, destroy it or hand it over, and that is not done yet: the order waits.</summary>
+    public const string EvidenceToDo = "ToDo";
+    /// <summary>It says what becomes of evidence, and somebody says that it is done.</summary>
+    public const string EvidenceDone = "Done";
+
+    public static readonly IReadOnlyList<string> EvidenceAnswers = [EvidenceNotDirected, EvidenceToDo, EvidenceDone];
+
+    /// <summary>The code of a refusal of an answer that is none of <see cref="EvidenceAnswers"/>.</summary>
+    public const string EvidenceAnswerCode = "court-order.evidence-answer";
+
     // ---- The end of an order (D27, D28) ----
 
     /// <summary>The code of every refusal to change an order the register has reduced.</summary>

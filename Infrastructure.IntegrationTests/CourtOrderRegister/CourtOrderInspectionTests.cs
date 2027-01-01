@@ -176,7 +176,7 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
         // Opened, the list of records is as it is, and the order is not carried out or lifted as one that changes records is.
         Assert.Equal("court-order.status", await CodeAsync(() => ListAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId)));
-        Assert.Equal("court-order.status", await CodeAsync(() => Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion)))));
+        Assert.Equal("court-order.status", await CodeAsync(() => Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion), Guid.Parse(order.Version)))));
         await Assert.ThrowsAsync<DomainException>(() => Send(new LiftCourtOrderCommand(orderId, null, VacatedSeal)));
     }
 

@@ -718,7 +718,7 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
 
         IBaseRequest[] steps =
         [
-            new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion)),
+            new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion), Guid.Parse(order.Version)),
             .. order.ScopeLines.Select(l => new RemoveCourtOrderScopeLineCommand(orderId, null, l.Id)),
             new ReopenCourtOrderScopeCommand(orderId, null),
             new HoldCourtOrderCommand(orderId, null, CourtOrders.AppealPending),

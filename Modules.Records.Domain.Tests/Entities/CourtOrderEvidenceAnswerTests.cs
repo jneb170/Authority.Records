@@ -5,7 +5,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Tests.Entities;
 
-/// <summary>Whether an order says what becomes of evidence, kept on it with who answered and when (roadmap 1.20 PR 10e).</summary>
+/// <summary>What an order says of evidence and whether that is done, kept on it with who answered and when (roadmap 1.20 PR 10e).</summary>
 public class CourtOrderEvidenceAnswerTests
 {
     private static readonly Guid Clerk = Guid.NewGuid();
@@ -24,17 +24,17 @@ public class CourtOrderEvidenceAnswerTests
             noticeOnly ? new DateOnly(2026, 12, 20) : null,
             [new CourtOrderMatterDetails("Theft of property", new DateOnly(2025, 3, 9), null, "CR-2025-00417", "Example Police Department", null)], 30, Today, Clerk, Now);
 
-    private static CourtOrder Answered(bool directs = true, string kind = CourtOrderKinds.TexasExpunction)
+    private static CourtOrder Answered(string answer = CourtOrders.EvidenceToDo, string kind = CourtOrderKinds.TexasExpunction)
     {
         var order = Log(kind);
-        order.AnswerEvidence(directs, Clerk, Now);
+        order.AnswerEvidence(answer, Clerk, Now);
         order.ClearDomainEvents();
         return order;
     }
 
-    private static (bool? Directs, Guid? By, DateTime? At) AnswerOf(CourtOrder order) => (order.DirectsEvidence, order.EvidenceAnsweredByUserId, order.EvidenceAnsweredAtUtc);
+    private static (string? Answer, Guid? By, DateTime? At) AnswerOf(CourtOrder order) => (order.EvidenceAnswer, order.EvidenceAnsweredByUserId, order.EvidenceAnsweredAtUtc);
 
-    private static readonly (bool?, Guid?, DateTime?) None = (null, null, null);
+    private static readonly (string?, Guid?, DateTime?) None = (null, null, null);
 
     private static Guid Confirm(CourtOrder order)
     {
@@ -51,7 +51,7 @@ public class CourtOrderEvidenceAnswerTests
     {
         var notice = Log(kind, noticeOnly: true);
         Assert.False(notice.AsksOfEvidence);
-        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => notice.AnswerEvidence(true, Clerk, Now)).Code);
+        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => notice.AnswerEvidence(CourtOrders.EvidenceToDo, Clerk, Now)).Code);
         Assert.Equal(None, AnswerOf(notice));
 
         notice.ReceiveOrder(Receipt(), 30, Today, Clerk, Now);
@@ -68,7 +68,7 @@ public class CourtOrderEvidenceAnswerTests
         var version = order.ContentVersion;
 
         Assert.False(order.AsksOfEvidence);
-        Assert.Equal("court-order.kind", Assert.Throws<DomainException>(() => order.AnswerEvidence(false, Clerk, Now)).Code);
+        Assert.Equal("court-order.kind", Assert.Throws<DomainException>(() => order.AnswerEvidence(CourtOrders.EvidenceNotDirected, Clerk, Now)).Code);
         Assert.Equal((None, version), (AnswerOf(order), order.ContentVersion));
     }
 
@@ -80,14 +80,28 @@ public class CourtOrderEvidenceAnswerTests
         order.ClearDomainEvents();
         var (version, scope) = (order.ContentVersion, order.ScopeVersion);
 
-        order.AnswerEvidence(true, Clerk, Now);
-        Assert.Equal((true, Clerk, Now), AnswerOf(order));
+        order.AnswerEvidence(CourtOrders.EvidenceToDo, Clerk, Now);
+        Assert.Equal((CourtOrders.EvidenceToDo, Clerk, Now), AnswerOf(order));
         Assert.Equal((CourtOrders.Confirmed, scope), (order.Status, order.ScopeVersion));
         Assert.NotEqual(version, order.ContentVersion); // somebody who was shown the order before is told that it changed
         Assert.Equal("what it says of evidence answered", Assert.Single(order.DomainEvents.OfType<CourtOrderChangedDomainEvent>()).What); // and not what was answered
 
-        order.AnswerEvidence(false, Supervisor, Later);
-        Assert.Equal((false, Supervisor, Later), AnswerOf(order));
+        // That it is done is somebody's word, and the order says whose and since when.
+        order.AnswerEvidence(CourtOrders.EvidenceDone, Supervisor, Later);
+        Assert.Equal((CourtOrders.EvidenceDone, Supervisor, Later), AnswerOf(order));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("done")]
+    [InlineData("Yes")]
+    public void Only_one_of_the_three_answers_is_kept(string answer)
+    {
+        var order = Log();
+
+        Assert.Equal(CourtOrders.EvidenceAnswerCode, Assert.Throws<DomainException>(() => order.AnswerEvidence(answer, Clerk, Now)).Code);
+
+        Assert.Equal(None, AnswerOf(order));
     }
 
     [Fact]
@@ -97,7 +111,7 @@ public class CourtOrderEvidenceAnswerTests
         order.ProposeClose(CourtOrders.NoRecords, "Searched by name and date of birth.", Clerk, Now, undecidedCandidates: 0);
         Assert.NotNull(order.ProposedOutcome);
 
-        order.AnswerEvidence(true, Supervisor, Later);
+        order.AnswerEvidence(CourtOrders.EvidenceToDo, Supervisor, Later);
 
         Assert.Null(order.ProposedOutcome);
     }
@@ -132,7 +146,7 @@ public class CourtOrderEvidenceAnswerTests
     {
         var details = Details() with { Authority = "22 O.S. sec. 18" };
         var order = Log(CourtOrderKinds.GenericRemove, details: details);
-        order.AnswerEvidence(true, Clerk, Now);
+        order.AnswerEvidence(CourtOrders.EvidenceToDo, Clerk, Now);
 
         order.Update(details with { Authority = "22 O.S. sec. 19" }, null, Today);
 
@@ -156,7 +170,7 @@ public class CourtOrderEvidenceAnswerTests
         Confirm(order);
         order.ReopenScope();
 
-        Assert.Equal((true, Clerk, Now), AnswerOf(order));
+        Assert.Equal((CourtOrders.EvidenceToDo, Clerk, Now), AnswerOf(order));
     }
 
     /// <summary>The order arrives once more after nobody could tell who it was about: it is another paper.</summary>
@@ -167,8 +181,8 @@ public class CourtOrderEvidenceAnswerTests
         order.ProposeClose(CourtOrders.CannotIdentify, "No record has that name.", Clerk, Now, undecidedCandidates: 0);
         if (order.Status != CourtOrders.CannotIdentify)
             order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
-        Assert.Equal((CourtOrders.CannotIdentify, (true, Clerk, Now)), (order.Status, AnswerOf(order)));
-        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => order.AnswerEvidence(false, Clerk, Later)).Code);
+        Assert.Equal((CourtOrders.CannotIdentify, (CourtOrders.EvidenceToDo, Clerk, Now)), (order.Status, AnswerOf(order)));
+        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => order.AnswerEvidence(CourtOrders.EvidenceNotDirected, Clerk, Later)).Code);
 
         order.ReceiveOrder(Receipt(), 30, Today, Clerk, Later);
 
@@ -178,11 +192,11 @@ public class CourtOrderEvidenceAnswerTests
     [Fact]
     public void Nobody_changes_it_once_the_order_is_carried_out_and_it_stays_on_the_order()
     {
-        var order = Answered(directs: false);
+        var order = Answered(CourtOrders.EvidenceDone);
         var line = Confirm(order);
         order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval> { [line] = new(Guid.NewGuid(), false) }, filesToDelete: false, Supervisor, Later);
 
-        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => order.AnswerEvidence(true, Supervisor, Later)).Code);
-        Assert.Equal((false, Clerk, Now), AnswerOf(order));
+        Assert.Equal("court-order.status", Assert.Throws<DomainException>(() => order.AnswerEvidence(CourtOrders.EvidenceToDo, Supervisor, Later)).Code);
+        Assert.Equal((CourtOrders.EvidenceDone, Clerk, Now), AnswerOf(order));
     }
 }
