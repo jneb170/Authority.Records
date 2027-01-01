@@ -12,6 +12,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.FieldContacts.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Locations.PremiseNotes;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -234,7 +235,9 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
             var scope = trail.OpenScope();
             using (AuditScope.Enter(scope))
                 foreach (var (text, isFile) in of)
-                    if (read.Screens.GetValueOrDefault(of.Key) is { } screen)
+                    if (of.Key.Table == Places)
+                        read.Words.Text(of.Key.Id, text);
+                    else if (read.Screens.GetValueOrDefault(of.Key) is { } screen)
                     {
                         // What a file shows, or its name says without the word, nobody can tell: it was shown whoever is protected there.
                         if (isFile)
@@ -255,7 +258,11 @@ public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading
         ["Cases"] = (AuditSubjects.Case, nameof(GetCaseByIdQuery)),
         ["FieldContacts"] = (AuditSubjects.FieldContact, nameof(GetFieldContactByIdQuery)),
         ["CallsForService"] = (AuditSubjects.CallForService, nameof(GetCallQuery)),
+        [Places] = (AuditSubjects.Location, nameof(GetPremiseNotesQuery)),
     };
+
+    /// <summary>A place is not restricted, but what is typed of it can name a victim protected there (1.12).</summary>
+    internal const string Places = "Locations";
 
     private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t)
     {
@@ -378,9 +385,10 @@ public sealed class SealCourtOrderTextRecordHandler(
 internal sealed record CourtOrderReadText(Guid ItemId, CourtOrderText Text, bool Readable, bool BesideSeal = false);
 
 /// <param name="Screens">For each record a text belongs to, the victims with a pseudonym on its incidents.</param>
+/// <param name="Words">For each place a text belongs to, what the caller is shown of what is typed about it.</param>
 internal sealed record CourtOrderTextsRead(
     CourtOrder Order, IReadOnlyList<CourtOrderReadText> Texts, IReadOnlyDictionary<Guid, CourtOrderTextReview> Reviews, CourtOrderPersonTerms Terms,
-    IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens)
+    IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens, PlaceWords Words)
 {
     private readonly List<Guid> _lines = Order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).Select(l => l.Id).ToList();
 
@@ -471,14 +479,14 @@ public sealed class CourtOrderTextReading(
         var reviews = await db.CourtOrderTextReviews.AsNoTracking().Where(r => r.OrderId == order.Id).ToDictionaryAsync(r => r.Id, cancellationToken);
         // Outside system mode: what follows is what this caller may open. A text found through a line whose record they may not open is not
         // shown either: it would tell them which report that record is on (D25).
-        var (readable, screens) = await ReadableAsync(access, texts, cancellationToken);
+        var (readable, screens, words) = await ReadableAsync(access, texts, cancellationToken);
         // A text beside a record that is kept closed is a custodian's of records to read, as the seal is theirs to carry out (D18, B8): to anybody else
         // it is one of the texts they cannot open.
         return new CourtOrderTextsRead(
             order, texts.Select((t, i) => new CourtOrderReadText(
                 CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t,
                 readable[i] && readableLines.Contains(t.LineId) && (i < ownCount || !access.SealedRecordsHidden),
-                BesideSeal: besideSeal || i >= ownCount)).ToList(), reviews, terms, screens);
+                BesideSeal: besideSeal || i >= ownCount)).ToList(), reviews, terms, screens, words);
     }
 
     /// <summary>
@@ -594,6 +602,9 @@ public sealed class CourtOrderTextReading(
         // Why some were disposed of (D20) says nothing of whom it was typed about, so it is also only for somebody no restriction keeps from anything.
         ["FieldContactDisposals"] = [Permissions.FieldContactManage],
         ["VehicleInvolvements"] = [Permissions.VehicleRead],
+        // An agency's own words beside an entry the agencies share, learned from a record on the order (PR 10d): as the vehicle's and the place's pages ask.
+        ["PremiseNotes"] = [Permissions.LocationRead],
+        ["VehicleStatusEntries"] = [Permissions.VehicleRead],
         // Evidence: a text of an item is for whoever sees the item too.
         ["EvidenceCustodyEvents"] = [Permissions.EvidenceRead],
         ["EvidenceDispositionDecisions"] = [Permissions.EvidenceRead],
@@ -620,9 +631,10 @@ public sealed class CourtOrderTextReading(
     /// <summary>
     /// For each text, whether the caller could read it where it stands: every record it belongs to, one the order removes too, is theirs to open, with what that
     /// kind of text asks besides, and none is an incident with a victim whose name is kept from them (1.27): prose can say who they are
-    /// without the name. One that belongs to no record with a rule of its own is only for somebody no restriction keeps from anything.
+    /// without the name. Nor does it name one whose own place it is typed about, as the place's page would show it (1.12): marked, it has to be read whole.
+    /// One that belongs to no record with a rule of its own is only for somebody no restriction keeps from anything.
     /// </summary>
-    private async Task<(IReadOnlyList<bool> Readable, IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens)> ReadableAsync(
+    private async Task<(IReadOnlyList<bool> Readable, IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens, PlaceWords Words)> ReadableAsync(
         RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
         var records = texts.SelectMany(t => t.Everywhere).Distinct().ToList();
@@ -638,6 +650,9 @@ public sealed class CourtOrderTextReading(
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         var withheld = await WithheldOnRequestsAsync(db, currentUser, texts, cancellationToken);
+        var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser,
+            texts.SelectMany(t => t.Everywhere.Where(r => r.Table == GetCourtOrderTextReviewHandler.Places).Select(r => (r.Id, t.Text))).GroupBy(x => x.Id, x => x.Text)
+                .Select(place => PlaceTyped.Saying(place.Key, string.Join('\n', place))), cancellationToken);
         // No category opens a court's seal (D18): where the agency holds a sealed record, a text that belongs to no record is a custodian's of records
         // to read. One answer for everybody about the agency, asked without a reader, as CourtOrderCustody asks it.
         var sealedFlag = (int)RecordRestrictions.Sealed;
@@ -650,9 +665,10 @@ public sealed class CourtOrderTextReading(
             && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)
             && (!t.IsRemoved || access.CanSeeDeletedAttachments)
             && !withheld.Contains((t.Store, t.RowId))
+            && t.Everywhere.All(r => r.Table != GetCourtOrderTextReviewHandler.Places || words.ShowsWhole(r.Id, t.Text))
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
-        return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));
+        return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)), words);
     }
 
     /// <summary>
@@ -737,6 +753,11 @@ public sealed class CourtOrderTextReading(
                 .ToListAsync(cancellationToken)).ToHashSet(),
             "CallsForService" => (await db.CallsForService.AsNoTracking().WhereVisibleTo(access, db).Where(c => ids.Contains(c.Id)).Select(c => c.Id)
                 .ToListAsync(cancellationToken)).ToHashSet(),
+            // The indexes are the jurisdiction's. An entry that was deleted since still has the row, and its words are read by whoever reads the index.
+            "Vehicles" => !access.CanReadVehicles ? [] : (await db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(v => ids.Contains(v.Id))
+                .Select(v => v.Id).ToListAsync(cancellationToken)).ToHashSet(),
+            "Locations" => !access.CanReadLocations ? [] : (await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(l => ids.Contains(l.Id))
+                .Select(l => l.Id).ToListAsync(cancellationToken)).ToHashSet(),
             _ => new HashSet<Guid>(),
         };
     }

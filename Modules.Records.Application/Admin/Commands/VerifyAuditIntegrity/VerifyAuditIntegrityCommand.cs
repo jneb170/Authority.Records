@@ -37,8 +37,7 @@ public sealed class VerifyAuditIntegrityHandler(
             if (!verified)
                 next = throttle.GiveBack(scope.AgencyId.Value, next);
         }
-        var status = AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken),
-            managesAudit: currentUser?.HasPermission(Permissions.AuditManage) == true);
+        var status = AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken), currentUser);
         return new AuditVerificationView(verified, next, status);
     }
 }

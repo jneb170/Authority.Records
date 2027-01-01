@@ -97,6 +97,16 @@ internal static class EvidenceItemRules
             ? new HashSet<Guid>()
             : await TagOnly(db, agencyId).Where(i => itemIds.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
 
+    /// <summary>
+    /// Which of <paramref name="itemIds"/>, which the caller sees or is told of, a paper or a file names by their tag alone: whoever prints it, their custodian of records
+    /// too, since it is read by others afterwards (roadmap 1.20 PR 10d; 3.3 B9). On the screen it is <see cref="TagOnlyAmongAsync"/>.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> TagOnlyOnPaperAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken) =>
+        itemIds.Count == 0
+            ? new HashSet<Guid>()
+            : await OfSealedReports(db, agencyId).Where(i => itemIds.Contains(i.Id)).Select(i => i.Id).ToHashSetAsync(cancellationToken);
+
     /// <summary>The caller's visible item, tracked, or the refusal of <see cref="NotFoundAsync"/>.</summary>
     public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
         => await Visible(db, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)

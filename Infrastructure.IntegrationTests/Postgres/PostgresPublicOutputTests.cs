@@ -26,8 +26,10 @@ public sealed class PostgresPublicOutputTests : IDisposable
     private static readonly Guid Preparer = Guid.NewGuid();
     private static readonly Guid Issuer = Guid.NewGuid();
 
-    // A complete month, quarter and year before today (2025-12-15): the blotter's day and every table's period.
-    private static readonly DateOnly Day = new(DateTime.UtcNow.Year - 1, 12, 15);
+    // A complete month, quarter and year before the agency's today (2025-12-15 during 2026): the blotter's day and every
+    // table's period. The agency's year, not the UTC one: for some hours after UTC new year its December has not ended.
+    private static readonly DateOnly Day =
+        new(AgencyTimeZone.ToAgencyTime(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)).Year - 1, 12, 15);
 
     private readonly PostgresTestDatabase? _database;
 

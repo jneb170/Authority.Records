@@ -50,14 +50,16 @@ public sealed class CourtOrderRepeat
     /// <param name="access">Every record of the order's agency: the check works for nobody in particular.</param>
     /// <param name="removedLines">Every line that took something away and what it did (its disposition), those included that something stands in the way of now.</param>
     /// <param name="closedLines">Every line whose record the journal says was sealed with the order, retained and closed (PR 7b-3).</param>
+    /// <param name="wereSealed">The records the journal says were sealed when it was carried out: the copies stored say which are of one (PR 10d).</param>
     public static async Task<CourtOrderRepeat?> FindAsync(
-        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyDictionary<Guid, string> removedLines, IReadOnlySet<Guid> closedLines, TimeZoneInfo zone,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, Guid orderId, IReadOnlyDictionary<Guid, string> removedLines, IReadOnlySet<Guid> closedLines, IReadOnlySet<Guid> wereSealed,
+        TimeZoneInfo zone, CancellationToken cancellationToken)
     {
         var order = await db.CourtOrders.FirstOrDefaultAsync(o => o.Id == orderId && o.AgencyId == access.AgencyId, cancellationToken);
         if (order is null || !order.WasCarriedOutAs(removedLines, closedLines))
             return null;
-        return new CourtOrderRepeat(order, removedLines.Keys.ToList(), await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken));
+        return new CourtOrderRepeat(order, removedLines.Keys.ToList(), await CourtOrderCopies.ReadAsync(
+            db, access, order.ScopeLines, zone, cancellationToken, wereSealed));
     }
 
     /// <summary>
@@ -115,15 +117,16 @@ public sealed class CourtOrderRepeat
     /// left (D30), so that the register has it and its marks can be lifted. It keeps its number unless another order was given that one since. The caller saves.
     /// </summary>
     /// <param name="counts">Which lines' records carry the mark.</param>
+    /// <param name="wereSealed">The records that others had sealed by then, by what the journal says: the copies stored say which are of one (PR 10d).</param>
     /// <returns>The order, and whether it kept its number.</returns>
     public static async Task<(CourtOrder Order, bool KeptNumber)> WriteAgainAsync(
         IApplicationDbContext db, RecordAccess access, (Guid Id, Guid JurisdictionId, Guid AgencyId) of, (int Year, long Number) was, CourtOrderKind kind,
         IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts, DateTime carriedOutAtUtc, TimeZoneInfo zone,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlySet<Guid>? wereSealed = null)
     {
         var (number, isTaken) = await TakeNumberAsync(db, of, was, cancellationToken);
         var order = CourtOrder.WriteAgain(of.Id, of.JurisdictionId, of.AgencyId, was.Year, number, kind, lines, carriedOutAtUtc);
-        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken, wereSealed);
         db.CourtOrders.Add(order);
         return (order, !isTaken);
     }
@@ -203,10 +206,10 @@ public sealed class CourtOrderRepeat
     /// </summary>
     public static async Task MarkAgainAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts,
-        DateTime carriedOutAtUtc, TimeZoneInfo zone, CancellationToken cancellationToken)
+        DateTime carriedOutAtUtc, IReadOnlySet<Guid> wereSealed, TimeZoneInfo zone, CancellationToken cancellationToken)
     {
         order.MarkAgain(lines, carriedOutAtUtc);
-        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken, wereSealed);
     }
 
     /// <summary>
@@ -255,11 +258,12 @@ public sealed class CourtOrderRepeat
     }
 
     private static async Task AddOutcomeAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderStoreCount> counts, TimeZoneInfo zone, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderStoreCount> counts, TimeZoneInfo zone, CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? wereSealed = null)
     {
         // A record that the order exempts is left as it is: what left the agency of it tells nobody of the order.
         db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(
-            db, access, order.ScopeLines.Where(l => l.Disposition != CourtOrders.Exempt).ToList(), zone, cancellationToken)));
+            db, access, order.ScopeLines.Where(l => l.Disposition != CourtOrders.Exempt).ToList(), zone, cancellationToken, wereSealed)));
         db.CourtOrderStoreCounts.AddRange(counts);
     }
 
@@ -273,7 +277,7 @@ public sealed class CourtOrderRepeat
 
     internal static IEnumerable<CourtOrderCopyLeft> CopiesLeft(Guid orderId, IReadOnlyList<CourtOrderCopy> copies, int from = 0) =>
         copies.Select((c, i) => new CourtOrderCopyLeft(
-            orderId, from + i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId));
+            orderId, from + i, c.Kind, c.Recipient, c.On, c.Format, c.Reference, c.ByUserId, c.LineIds, c.IsOfIncident, c.OfIncidentId, c.IsOfSealedRecord));
 
     /// <summary>
     /// Keeps a rebuild of the read models from starting while records are removed, which would write back what it had read of them;

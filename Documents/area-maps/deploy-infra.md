@@ -87,7 +87,7 @@ State that assumes one process (1.6I PR 8):
 
 ## Entry points
 
-- **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`.
+- **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`, `.github/actions/playwright-apt-cache/action.yml` (keeps the packages `playwright install --with-deps` downloads).
 - **Where CI runs**: the repository variable `CI_RUNNER` sends a private repository's pull request and master-push jobs to self-hosted runners; deploys, resets and `publish-image` stay on GitHub's. What a self-hosted machine needs is in the note above `jobs:` in `deploy.yml`.
 - **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:1031-1037` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
 - **HTTP**: `GET /health`, `/health/live`, `/health/ready` and `/.well-known/security.txt` (anonymous); `GET /mugshots/{id}` (signed in, `records.read`).

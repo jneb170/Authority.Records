@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Release;
@@ -100,14 +101,16 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         // what was given out since under its mark as well. Of one whose records are
         // removed again after a restore, some can be: then both. Before that nothing is stored.
         var stored = await db.CourtOrderCopiesLeft.AsNoTracking().Where(c => c.OrderId == order.Id).OrderBy(c => c.Position).ToListAsync(cancellationToken);
-        // A print made for an inspection says that the record was sealed, for good: nobody but a custodian of records is told of one (D21), or that one is left out.
-        if (access.SealedRecordsHidden)
-            stored.RemoveAll(c => c.Kind == CourtOrders.InspectionPrintCopy);
         IReadOnlyList<CourtOrderCopy> now = order.CarriedOutAtUtc is not null
             ? []
             : await CourtOrderCopies.ReadAsync(
                 db, access, order.ScopeLines.Where(l => readable.Contains(l.Id)).ToList(), zones.GetTimeZone(agencyId), cancellationToken);
-        var found = CourtOrderCopies.NotStored(now, stored).Concat(Readable(stored, readable, await ReportsOfHiddenAsync(db, order, readable, access, cancellationToken))).ToList();
+        now = CourtOrderCopies.NotStored(now, stored);
+        // A print made for an inspection says that the record was sealed, for good: nobody but a custodian of records is told of one (D21), or that one is left out.
+        // Nor of a filing that names a sealed arrest, which is not found for them before the order is carried out either (PR 10d).
+        if (access.SealedRecordsHidden)
+            stored.RemoveAll(c => c.Kind == CourtOrders.InspectionPrintCopy || c.IsOfSealedRecord);
+        var found = now.Concat(Readable(stored, readable, await ReportsOfHiddenAsync(db, order, readable, access, cancellationToken))).ToList();
         // One that the order removed can't be opened any more, by anybody.
         var incidents = (await CourtOrderRules.ReadableIdsAsync(
                 db, access, CourtOrders.IncidentRecord, found.Select(c => c.OfIncidentId).OfType<Guid>().Distinct().ToList(), cancellationToken))
@@ -115,7 +118,10 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         // A copy of an incident on the order is shown with that incident's line, not with the line of an arrest on it alone.
         var ofIncidents = order.ScopeLines.Where(l => l.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord && readable.Contains(l.Id))
             .Select(l => l.Id).ToHashSet();
-        var copies = found.Where(c => !c.IsOfIncident || (c.OfIncidentId is { } of ? incidents.Contains(of) : c.LineIds.Any(ofIncidents.Contains))).ToList();
+        var shown = found.ToLookup(c => !c.IsOfIncident || (c.OfIncidentId is { } of ? incidents.Contains(of) : c.LineIds.Any(ofIncidents.Contains)));
+        var (copies, hidden) = (shown[true].ToList(), shown[false].ToList());
+        // One of a report that is sealed to the caller, or was when the order removed it, is not counted to them: the count would say that there is one.
+        var sealedReports = await SealedToAsync(db, order, readable, access, hidden.Select(c => c.OfIncidentId).OfType<Guid>().ToList(), cancellationToken);
 
         var userIds = copies.Select(c => c.ByUserId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList();
         IReadOnlyDictionary<Guid, string> names = userIds.Count == 0
@@ -127,8 +133,21 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
                 c.Kind, CourtOrders.CopyKindLabel(c.Kind), c.Recipient, c.On, c.Format, c.Reference, c.ByUserId,
                 c.ByUserId is { } by ? names.GetValueOrDefault(by) : null, [.. c.LineIds])).ToList(),
             order.ScopeLines.Count - readable.Count,
-            found.Count - copies.Count,
+            hidden.Count(c => c.OfIncidentId is not { } of || !sealedReports.Contains(of)),
             CourtOrderCopies.NotListed);
+    }
+
+    /// <summary>
+    /// Those of <paramref name="reports"/> that a court closed to the caller, with the reports and cases of the order's hidden lines whose record was sealed when it went.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> SealedToAsync(
+        IApplicationDbContext db, CourtOrder order, IReadOnlySet<Guid> readable, RecordAccess access, IReadOnlyCollection<Guid> reports, CancellationToken cancellationToken)
+    {
+        if (reports.Count == 0 || !access.SealedRecordsHidden)
+            return new HashSet<Guid>();
+        var closed = await db.RestrictedRecords.SealsClosedTo(access).Where(id => reports.Contains(id)).ToHashSetAsync(cancellationToken);
+        closed.UnionWith(order.ScopeLines.Where(l => l.WasSealed && !readable.Contains(l.Id)).Select(l => l.RecordId));
+        return closed;
     }
 
     /// <param name="hidden">The report of each line on a report or a case that is hidden from the caller (<see cref="ReportsOfHiddenAsync"/>).</param>
@@ -150,8 +169,10 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
         var hidden = order.ScopeLines.Where(l => !readable.Contains(l.Id)).ToList();
         var cases = await CourtOrderInvolvements.IncidentsOfAsync(
             db, access, hidden.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList(), cancellationToken);
-        return hidden.Where(l => l.RecordType == CourtOrders.IncidentRecord || cases.ContainsKey(l.RecordId))
-            .ToDictionary(l => l.Id, l => l.RecordType == CourtOrders.IncidentRecord ? l.RecordId : cases[l.RecordId]);
+        // Of a case that went with its sealed report no record says the report any more: the case's own id then stands for it (SealedToAsync).
+        return hidden.Where(l => l.RecordType == CourtOrders.IncidentRecord || cases.ContainsKey(l.RecordId)
+                                 || (l is { RecordType: CourtOrders.CaseRecord, WasSealed: true } && access.SealedRecordsHidden))
+            .ToDictionary(l => l.Id, l => cases.GetValueOrDefault(l.RecordId, l.RecordId));
     }
 }
 
@@ -161,9 +182,10 @@ public sealed class GetCourtOrderCopiesThatLeftHandler(
 /// it is listed for an arrest or a citation on it.
 /// </param>
 /// <param name="OfIncidentId">That incident, where neither it nor its case is in the scope; its line says so otherwise.</param>
+/// <param name="IsOfSealedRecord">It tells of a sealed record of its own: a filing that names a sealed arrest (<see cref="CourtOrderCopyLeft.IsOfSealedRecord"/>).</param>
 internal sealed record CourtOrderCopy(
     string Kind, string? Recipient, DateOnly On, string? Format, string? Reference, Guid? ByUserId, IReadOnlyCollection<Guid> LineIds,
-    bool IsOfIncident, Guid? OfIncidentId);
+    bool IsOfIncident, Guid? OfIncidentId, bool IsOfSealedRecord = false);
 
 /// <summary>
 /// Finds the copies of a scope's records that left the agency (D30), from every store that says one did: the output log, the
@@ -226,9 +248,12 @@ internal static partial class CourtOrderCopies
     }
 
     /// <summary>The copies of the records on <paramref name="lines"/>, the latest first.</summary>
+    /// <param name="wereSealed">
+    /// Of what is stored after a restore: the records the journal says were sealed. The backup can be from before the seal, which is put on again after this.
+    /// </param>
     public static async Task<IReadOnlyList<CourtOrderCopy>> ReadAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<CourtOrderScopeLine> lines, TimeZoneInfo zone,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlySet<Guid>? wereSealed = null)
     {
         if (lines.Count == 0)
             return [];
@@ -238,7 +263,7 @@ internal static partial class CourtOrderCopies
         await InspectionPrintsAsync(db, access, reach, found, cancellationToken);
         await ListsAsync(db, access, reach, found, cancellationToken);
         var events = await EventsAsync(db, access, lines, cancellationToken);
-        await FilingsAsync(db, access, events, reach, found, cancellationToken);
+        await FilingsAsync(db, access, events, reach, wereSealed, found, cancellationToken);
         await ReleaseCopiesAsync(db, access, lines, events, reach, found, cancellationToken);
         await BlottersAsync(db, access, reach, found, cancellationToken);
         await StateReportsAsync(db, access, events, reach, found, cancellationToken);
@@ -314,7 +339,7 @@ internal static partial class CourtOrderCopies
     {
         private sealed record Copy(
             string? Recipient, DateOnly On, DateTime AtUtc, string? Format, string? Reference, Guid? ByUserId, bool IsOfIncident,
-            Guid? OfIncidentId)
+            Guid? OfIncidentId, bool IsOfSealedRecord)
         {
             public HashSet<Guid> Lines { get; } = [];
         }
@@ -324,9 +349,10 @@ internal static partial class CourtOrderCopies
         /// <param name="source">The row that says the copy left; with <paramref name="part"/>, what tells one copy from another.</param>
         /// <param name="on">The day it left where the row holds a calendar day; otherwise <paramref name="atUtc"/>'s.</param>
         /// <param name="ofIncident">Whether it is a copy of an incident (<see cref="CourtOrderCopy.IsOfIncident"/>), and <paramref name="of"/> the incident where it is not in the scope.</param>
+        /// <param name="ofSealed">Whether it tells of a sealed record of its own (<see cref="CourtOrderCopy.IsOfSealedRecord"/>).</param>
         public void Add(
             string kind, Guid source, int part, IEnumerable<Guid> lines, string? recipient, DateTime atUtc, string? format,
-            string? reference, Guid? byUserId, DateOnly? on = null, bool ofIncident = false, Guid? of = null)
+            string? reference, Guid? byUserId, DateOnly? on = null, bool ofIncident = false, Guid? of = null, bool ofSealed = false)
         {
             var reached = lines.ToList();
             if (reached.Count == 0)
@@ -336,7 +362,7 @@ internal static partial class CourtOrderCopies
                 var instant = DateTime.SpecifyKind(atUtc, DateTimeKind.Utc);
                 _copies[(kind, source, part)] = copy = new Copy(
                     recipient, on ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(instant, zone)), instant, format, reference,
-                    byUserId == Guid.Empty ? null : byUserId, ofIncident, of);
+                    byUserId == Guid.Empty ? null : byUserId, ofIncident, of, ofSealed);
             }
             copy.Lines.UnionWith(reached);
         }
@@ -346,7 +372,7 @@ internal static partial class CourtOrderCopies
                 .ThenBy(c => c.Key.Kind, StringComparer.Ordinal).ThenBy(c => c.Value.Reference, StringComparer.Ordinal)
                 .Select(c => new CourtOrderCopy(
                     c.Key.Kind, c.Value.Recipient, c.Value.On, c.Value.Format, c.Value.Reference, c.Value.ByUserId, c.Value.Lines,
-                    c.Value.IsOfIncident, c.Value.OfIncidentId))
+                    c.Value.IsOfIncident, c.Value.OfIncidentId, c.Value.IsOfSealedRecord))
                 .ToList();
     }
 
@@ -444,14 +470,15 @@ internal static partial class CourtOrderCopies
     /// defendant's on the same report when the packet that went with it names the person or the arrest, or when it was a draft.
     /// </summary>
     private static async Task FilingsAsync(
-        IApplicationDbContext db, RecordAccess access, IReadOnlyList<ScopeEvent> events, Reach reach, Found found,
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<ScopeEvent> events, Reach reach, IReadOnlySet<Guid>? wereSealed, Found found,
         CancellationToken cancellationToken)
     {
         var ids = reach.Ids;
         var reports = events.SelectMany(e => e.Incidents).Distinct().ToList();
         // A filing sends what was on every arrest and citation that was on the report then, on it still or not.
         var sentOf = await FilingsSentOfAsync(db, access, events.Select(e => e.RecordId).ToList(), cancellationToken);
-        // One that went with its sealed arrest is told of to no reader the seal is closed to; what an order stores is read in system mode, and is all of them.
+        // One that went with its sealed arrest is told of to no reader the seal is closed to; what an order stores is read in system mode, and is all of them,
+        // each saying whether it is one.
         var filings = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access)
             .Where(f => f.AgencyId == access.AgencyId
                         && (ids.Contains(f.CaseId) || ids.Contains(f.IncidentId) || reports.Contains(f.IncidentId)
@@ -466,6 +493,9 @@ internal static partial class CourtOrderCopies
             return;
 
         var filingIds = filings.Select(f => f.Id).ToList();
+        var arrestIds = filings.Select(f => f.ArrestId).OfType<Guid>().Distinct().ToList();
+        var sealedArrests = await SealedRecords.Ids(db).Where(id => arrestIds.Contains(id)).ToHashSetAsync(cancellationToken);
+        sealedArrests.UnionWith(arrestIds.Where(id => wereSealed?.Contains(id) == true));
         var officeIds = filings.Select(f => f.ProsecutorOfficeId).Distinct().ToList();
         var offices = await db.PicklistItems.AsNoTracking()
             .Where(p => p.AgencyId == access.AgencyId && officeIds.Contains(p.Id))
@@ -486,10 +516,12 @@ internal static partial class CourtOrderCopies
         {
             var office = offices.GetValueOrDefault(f.ProsecutorOfficeId) ?? "Prosecutor";
             Guid? of = reach.LinesOf(f.CaseId).Concat(reach.LinesOf(f.IncidentId)).Any() ? null : f.IncidentId;
+            var ofSealed = f.ArrestId is { } arrestId && sealedArrests.Contains(arrestId);
             foreach (var d in f.Disclosures)
                 found.Add(d.Number == 1 ? CourtOrders.ProsecutorFilingCopy : CourtOrders.ProsecutorDisclosureCopy, f.Id, d.Number,
                     whole[f.Id].Concat(named[(f.Id, d.Number)]), office, d.DisclosedAtUtc, null,
-                    d.Number == 1 ? Text($"Filing {f.Number}") : Text($"Filing {f.Number}, disclosure {d.Number}"), d.CertifiedByUserId, ofIncident: true, of: of);
+                    d.Number == 1 ? Text($"Filing {f.Number}") : Text($"Filing {f.Number}, disclosure {d.Number}"), d.CertifiedByUserId, ofIncident: true, of: of,
+                    ofSealed: ofSealed);
             foreach (var x in handedOut[f.Id])
                 // A draft's preview keeps no copy of what it held. It held the people on the report, so it counts for every arrest and
                 // citation on that report: a copy too many on the list costs a call, one missing is a copy nobody asks for.
@@ -499,7 +531,7 @@ internal static partial class CourtOrderCopies
                         : events.Where(e => e.Incidents.Contains(f.IncidentId)).SelectMany(e => reach.LinesOf(e.RecordId))),
                     null, x.ExportedAtUtc, null,
                     x.DisclosureNumber is { } nth ? Text($"Filing {f.Number}, disclosure {nth}") : Text($"Filing {f.Number}, draft"), x.ExportedByUserId,
-                    ofIncident: true, of: of);
+                    ofIncident: true, of: of, ofSealed: ofSealed);
         }
     }
 

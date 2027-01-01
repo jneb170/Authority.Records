@@ -65,7 +65,14 @@ public sealed record GetEvidenceItemsPageQuery(
     [property: AuditKeep] string SortField = EvidenceListSortFields.Intake,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<EvidenceItemListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<EvidenceItemListItemDto>>
+{
+    /// <summary>
+    /// For a file that leaves the screen: an item of a sealed report is told by its tag alone, whoever asks (<see cref="EvidenceItemRules.OfSealedReports"/>), so
+    /// the file of a custodian of records is the property room's. Internal: no request from outside sets it.
+    /// </summary>
+    internal bool ForPaper { get; init; }
+}
 
 /// <summary>The columns the evidence list sorts by.</summary>
 public static class EvidenceListSortFields
@@ -166,11 +173,10 @@ internal static class EvidenceItemViews
     /// <paramref name="query"/>, of items seen and items told by their tag alone, in the order asked for: the latter last, by tag, unless the
     /// order is by tag.
     /// </summary>
-    public static IQueryable<EvidenceItem> OrderedWithTagOnly(IApplicationDbContext db, Guid agencyId, IQueryable<EvidenceItem> query, string sortField, bool descending)
+    public static IQueryable<EvidenceItem> OrderedWithTagOnly(IQueryable<Guid> tagOnly, IQueryable<EvidenceItem> query, string sortField, bool descending)
     {
         if (sortField == EvidenceListSortFields.Tag)
             return Ordered(query, sortField, descending);
-        var tagOnly = EvidenceItemRules.TagOnly(db, agencyId).Select(i => i.Id);
         var shownFirst = query.OrderBy(i => tagOnly.Contains(i.Id));
         return (sortField, descending) switch
         {
@@ -183,11 +189,14 @@ internal static class EvidenceItemViews
         };
     }
 
-    /// <summary>Items as a list shows them to the caller, whichever way they are told of each.</summary>
+    /// <summary>Items as a list shows them to the caller, whichever way they are told of each, or as a paper of theirs does.</summary>
     public static async Task<List<EvidenceItemListItemDto>> ToListItemsAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken, bool forPaper = false)
     {
-        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, items.Select(i => i.Id).ToList(), cancellationToken);
+        var ids = items.Select(i => i.Id).ToList();
+        var tagOnly = forPaper
+            ? await EvidenceItemRules.TagOnlyOnPaperAsync(db, agencyId, ids, cancellationToken)
+            : await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, ids, cancellationToken);
         var reports = await VisibleReportsAsync(db, items.Where(i => !tagOnly.Contains(i.Id)), cancellationToken);
         return items.Select(i => tagOnly.Contains(i.Id) ? TagOnly(i) : ToListItem(i, reports)).ToList();
     }
@@ -312,8 +321,11 @@ public sealed class GetEvidenceItemsPageHandler(
         // One told by its tag alone answers to no filter that would tell more of it.
         var tellsMore = request is { Status: not null } or { CustodyReason: not null } or { RetentionClass: not null } or { Overdue: true } or { Eligible: true }
             or { OwnerType: not null };
-        var withTagOnly = !tellsMore && await EvidenceItemRules.TagOnly(db, agencyId).AnyAsync(cancellationToken);
-        var query = (withTagOnly ? EvidenceItemRules.VisibleOrTagOnly(db, agencyId) : EvidenceItemRules.Visible(db, agencyId)).AsNoTracking();
+        var tagOnly = request.ForPaper ? EvidenceItemRules.OfSealedReports(db, agencyId) : EvidenceItemRules.TagOnly(db, agencyId);
+        var tagOnlyIds = tagOnly.Select(i => i.Id);
+        var withTagOnly = !tellsMore && await tagOnly.AnyAsync(cancellationToken);
+        var query = (withTagOnly ? EvidenceItemRules.VisibleOrTagOnly(db, agencyId)
+            : request.ForPaper ? EvidenceItemRules.Visible(db, agencyId).Where(i => !tagOnlyIds.Contains(i.Id)) : EvidenceItemRules.Visible(db, agencyId)).AsNoTracking();
         if (request.Status is { } status)
             query = query.Where(i => i.Status == status);
         if (request.LocationId is { } locationId)
@@ -340,7 +352,7 @@ public sealed class GetEvidenceItemsPageHandler(
             query = query.Where(i => (i.Status == EvidenceStatus.CheckedOut || i.Status == EvidenceStatus.InTransit) && i.DueOn != null && i.DueOn < today);
         }
         if (request.OnHold)
-            query = EvidenceHoldFacts.WhereOnHold(db, query, withTagOnly ? EvidenceItemRules.TagOnly(db, agencyId).Select(i => i.Id) : null);
+            query = EvidenceHoldFacts.WhereOnHold(db, query, withTagOnly ? tagOnlyIds : null);
         if (request.Eligible)
             query = (await EvidenceEligibility.ReadAsync(db, timeZones, agencyId, cancellationToken)).WhereEligible(query);
         if (request.OwnerType is { } ownerType)
@@ -354,10 +366,10 @@ public sealed class GetEvidenceItemsPageHandler(
         }
 
         var ordered = withTagOnly
-            ? EvidenceItemViews.OrderedWithTagOnly(db, agencyId, query, request.SortField, request.SortDescending)
+            ? EvidenceItemViews.OrderedWithTagOnly(tagOnlyIds, query, request.SortField, request.SortDescending)
             : EvidenceItemViews.Ordered(query, request.SortField, request.SortDescending);
         var (rows, totalCount, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        return new PagedResult<EvidenceItemListItemDto>(await EvidenceItemViews.ToListItemsAsync(db, agencyId, rows, cancellationToken), totalCount, page,
+        return new PagedResult<EvidenceItemListItemDto>(await EvidenceItemViews.ToListItemsAsync(db, agencyId, rows, cancellationToken, request.ForPaper), totalCount, page,
             request.PageSize);
     }
 

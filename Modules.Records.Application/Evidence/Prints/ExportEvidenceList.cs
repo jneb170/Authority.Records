@@ -16,7 +16,8 @@ namespace Modules.Records.Application.Evidence.Prints;
 /// <summary>
 /// Exports the evidence list to CSV (roadmap 1.11, "Prints, labels and receipts"), as every list is (1.7): the list's own page query, sent page by
 /// page, so the file holds the items the caller sees on the page and no other. Its columns are the page's. The report an item was taken in on is
-/// not one, nor is who has it for an outside party. An item the page tells by its tag alone has the tag, "Legal hold" and where it is kept.
+/// not one, nor is who has it for an outside party. An item the page tells by its tag alone has the tag, "Legal hold" and where it is kept, and so has one of a sealed
+/// report that the page shows its custodian of records whole (roadmap 1.20 PR 10d).
 /// </summary>
 /// <param name="Query">The list's filters and sort; its page number and size are ignored.</param>
 [RequiresPermission(Permissions.RecordsExport)]
@@ -47,7 +48,7 @@ public sealed class ExportEvidenceListHandler(ISender sender, IApplicationDbCont
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
         return await Exporter.ExportAsync(Shape(Context, words),
-            (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
+            (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize, ForPaper = true }, ct),
             description, cancellationToken);
     }
 

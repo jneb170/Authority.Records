@@ -207,6 +207,8 @@ const agencySetUp = (administrator: object = { administrator: null, administrato
   ...administrator,
 });
 
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
   setUpAgency.mockReset();
   regionValues = [];
@@ -239,6 +241,8 @@ describe('the agency setup wizard', () => {
   });
 
   it('previews the time and the numbers, refuses a format with no year, and goes back with the values kept', async () => {
+    // New year in UTC, still 31 December 2026 in the agency's zone: the numbers take the agency's year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T00:30:00Z') });
     const u = userEvent.setup();
     show();
     await fillAgency(u);
@@ -248,8 +252,7 @@ describe('the agency setup wizard', () => {
     const incident = textbox(/Incident number format/);
     await u.clear(incident);
     await u.type(incident, 'INC-yy-xxxx');
-    const year = String(new Date().getUTCFullYear() % 100).padStart(2, '0');
-    expect(screen.getByText(`The first number this year: INC-${year}-0001`)).toBeInTheDocument();
+    expect(screen.getByText('The first number this year: INC-26-0001')).toBeInTheDocument();
 
     const arrest = textbox(/Arrest number format/);
     await u.clear(arrest);
