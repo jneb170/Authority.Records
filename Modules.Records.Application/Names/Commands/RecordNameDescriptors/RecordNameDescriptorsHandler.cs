@@ -12,15 +12,18 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _agencyClock;
 
     public RecordNameDescriptorsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock agencyClock)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _agencyClock         = agencyClock;
     }
 
     public async Task<Guid?> Handle(RecordNameDescriptorsCommand request, CancellationToken cancellationToken)
@@ -40,6 +43,7 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
             request.EffectiveDate,
             new NameDescriptors(request.HeightInches, request.WeightLbs, request.HairColorId, request.EyeColorId, request.SkinToneId),
             source,
+            _agencyClock.Calendar,
             _modificationContext);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

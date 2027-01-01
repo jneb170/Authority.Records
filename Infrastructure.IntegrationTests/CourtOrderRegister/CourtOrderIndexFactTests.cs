@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
@@ -116,7 +117,7 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
         var home = await CreateLocationAsync();
         await using (var db = CreateDb())
         {
-            db.Entry(await db.Locations.SingleAsync(l => l.Id == home)).Property(l => l.CommonPlaceName).CurrentValue = "Harbinger residence";
+            db.Entry(await db.Locations.SingleAsync(l => l.Id == home)).Property(l => l.Address).CurrentValue = "Harbinger residence, 100 Main St, Austin";
             await db.SaveChangesAsync();
         }
         // Protected on a report that has nothing to do with the order, and the place is their home.

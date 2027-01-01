@@ -15,6 +15,9 @@ public interface IAgencyWallClock
     /// <summary>Now, as a UTC instant. Record times are compared with it as instants (#134 step 4).</summary>
     DateTime UtcNow { get; }
 
+    /// <summary>Now and the active agency's zone, for an aggregate that dates something itself.</summary>
+    AgencyCalendar Calendar => new(UtcNow, EntryZone(null));
+
     /// <summary>
     /// The zone a screen entered a time in (<paramref name="entryTimeZoneId"/>), or the active agency's zone when it
     /// names none or one this host does not know.

@@ -70,6 +70,9 @@ public abstract class MasterIndexHarness : IDisposable
     /// </summary>
     protected DateTime ContactsJudgedAtUtc { get; set; } = new(2026, 12, 1, 18, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>The harness agencies' date (the default zone), which is the day before the UTC one in their evening.</summary>
+    protected static DateTime AgencyToday => new AgencyCalendar(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)).Today;
+
     /// <summary>Replaces services before the provider is built; a derived class's field initializers have run by then.</summary>
     protected virtual void ConfigureServices(IServiceCollection services) { }
 

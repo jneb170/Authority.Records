@@ -50,7 +50,8 @@ public abstract class DatedHistoryEntry : Entity, IMultiTenant
             throw new ArgumentException("Subject is required.", nameof(subjectId));
 
         var recordedAt = recordedAtUtc ?? DateTime.UtcNow;
-        if (effectiveDate.Date > recordedAt.Date)
+        // The furthest ahead any place's calendar runs (UTC+14): an agency's own day is checked where the entry is made.
+        if (effectiveDate.Date > recordedAt.AddHours(14).Date)
             throw new ArgumentOutOfRangeException(nameof(effectiveDate), effectiveDate, "A value cannot take effect in the future.");
 
         Id = Guid.NewGuid();

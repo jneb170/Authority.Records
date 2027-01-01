@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
@@ -164,19 +165,20 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         var email = await Send(new SaveNameEmailCommand(name, null, "marcus@example.test"));
         await EditAsync(name, c => c with { PrimaryPhone = "512-555-0199" });
         await Send(new SaveNameEmailCommand(name, email, "m.carter@example.test"));
+        await Send(new ReleaseNameLockCommand(name));
 
         ActAs(UserB, AgencyB);
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "Pacific/Pago_Pago"));
-        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0147", SecondaryPhone = "512-555-0148" });
+        await EditAsync(name, c => c with { PrimaryPhone = "512-555-0147", PlaceOfBirth = "Lubbock" });
         await Send(new SaveNameEmailCommand(name, email, "carter@example.test"));
 
-        foreach (var facts in (await FactsAsync()).Where(f => f.Field != "secondary-phone").GroupBy(f => f.Field))
+        foreach (var facts in (await FactsAsync()).Where(f => f.Field != "place-of-birth").GroupBy(f => f.Field))
         {
             Assert.Equal([(Guid?)AgencyA, AgencyB], facts.Skip(1).Select(f => f.RecordedByAgencyId));
             Assert.Equal(facts.ElementAt(1).EarliestOn, facts.ElementAt(2).EarliestOn);
         }
         // What replaces nothing is dated by their own day.
-        var first = (await FactsAsync()).Single(f => f.Field == "secondary-phone");
+        var first = (await FactsAsync()).Single(f => f.Field == "place-of-birth");
         Assert.Equal(DateOnly.FromDateTime(first.RecordedAtUtc.AddHours(-11)), first.EarliestOn);
     }
 

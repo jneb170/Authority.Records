@@ -30,7 +30,7 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             var id = await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
-            await Send(new RecordNameDescriptorsCommand(id, DateTime.UtcNow.Date, null, 180, null, null, null));
+            await Send(new RecordNameDescriptorsCommand(id, AgencyToday, null, 180, null, null, null));
         }
         var other = (await Send(new CreateNameCommand(NameTypes.Person, "Brooks", "Hannah", null, null, white,
             null, null, null, null, null, blackHair, null, null, null, null, null, null, false, null))).RecordNumber;
