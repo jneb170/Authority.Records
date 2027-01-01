@@ -176,7 +176,7 @@ public sealed class LookupAnswerTests : LookupHarness
         var held = await RunAsync();
         await HearAsync(held, ScriptedSwitch.NoRecord(ScriptedSwitch.National, "ncic.vehicle"));
         await PassAsync(held.WaitEndsAtUtc);
-        await UntilAsync(() => !held.Waiting, "the wait ended");
+        await UntilAsync(() => !held.Waiting && !held.Unkept, "the wait ended");
         Assert.Equal(held.WaitEndsAtUtc.AddMinutes(30), (await Send(new GetLookupQuery(held.Id))).HeldUntilUtc);
         Time.Advance(TimeSpan.FromMinutes(20));
         await HearAsync(held, ScriptedSwitch.NoRecord(ScriptedSwitch.State, "tcic.stolen-vehicle"));
