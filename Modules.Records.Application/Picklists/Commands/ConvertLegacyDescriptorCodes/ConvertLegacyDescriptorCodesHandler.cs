@@ -129,6 +129,16 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
                     break;
             }
 
+            // Past values hold the code too (roadmap 1.29, D4): the same conversion, so a race of then and of now compare as one. The words kept beside
+            // it stay as they were recorded.
+            if (HistoryField(code.PicklistType) is { } field)
+            {
+                var (from, to) = (oldId.ToString("D"), replacement.ToString("D"));
+                await _dbContext.IndexFacts.IgnoreQueryFilters()
+                    .Where(f => f.JurisdictionId == jurisdictionId && f.SubjectType == MasterIndexTypes.Name && f.Field == field && f.Value == from)
+                    .ExecuteUpdateAsync(s => s.SetProperty(f => f.Value, to), cancellationToken);
+            }
+
             if (item.IsActive)
                 item.Deactivate();
         }
@@ -136,6 +146,14 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
         await _dbContext.SaveChangesAsync(cancellationToken);
         return changedNames.Count;
     }
+
+    private static string? HistoryField(string picklistType) => picklistType switch
+    {
+        PicklistTypes.Race => "race",
+        PicklistTypes.HairColor => "hair",
+        PicklistTypes.EyeColor => "eyes",
+        _ => null,
+    };
 
     private Task<List<PicklistItem>> ItemsAsync(List<string> types, CancellationToken cancellationToken)
     {

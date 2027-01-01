@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
@@ -363,6 +364,12 @@ public interface IApplicationDbContext
     /// record; asked through <c>RecordNumbers</c>.
     /// </summary>
     IQueryable<RecordNumberInUse> RecordNumbersInUse => throw new NotSupportedException("This context has no list of numbers in use.");
+
+    /// <summary>
+    /// The past values of names, vehicles, property and locations (roadmap 1.29). Written only by the save, and read only for the history of one record,
+    /// past what the reader may not see (D15).
+    /// </summary>
+    IQueryable<IndexFact> IndexFacts => throw new NotSupportedException("This context keeps no past values.");
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }

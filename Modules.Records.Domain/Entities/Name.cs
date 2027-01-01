@@ -13,7 +13,7 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>
 /// Master Name Index (MNI) record. Represents either an individual person or a business entity.
 /// </summary>
-public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
+public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexHistory
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -74,6 +74,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     /// <summary>Social Security Number stored as formatted string (XXX-XX-XXXX) — Person only.</summary>
     public string? SocialSecurityNumber { get; private set; }
+
+    /// <summary>What a merge, or an edit that takes proposed details, says of the past values the save is about to keep (roadmap 1.29, D4). Not stored.</summary>
+    public IndexFactOriginsSaid HistoryOrigins { get; } = new();
 
     /// <summary>US Citizen flag — Person only. Defaults to false.</summary>
     public bool IsCitizen { get; private set; }
@@ -1018,6 +1021,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             merge.RecordField(key, change.Before, change.After);
 
         ApplyFieldValues(changes.ToDictionary(c => c.Key, c => c.Value.After), context.UserId);
+        HistoryOrigins.OfProperties(changes.Keys, IndexFactOrigin.Merge(merge.Id));
 
         // The primary date of birth may now be one of this person's additional ones.
         if (DateOfBirth is { } dob && dob.Date != previousDateOfBirth?.Date)
@@ -1101,6 +1105,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         }
 
         ApplyFieldValues(restore, context.UserId);
+        HistoryOrigins.OfProperties(restore.Keys, IndexFactOrigin.Unmerge(merge.Id));
 
         foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.ProfileItem))
         {
@@ -1128,6 +1133,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 continue;
             var (fromDate, reviewedOn, toDate) = ParseContactDates(entry.PreviousValue);
             item.RestoreDates(fromDate, toDate, reviewedOn);
+            HistoryOrigins.OfItem(item.Id, IndexFactOrigin.Unmerge(merge.Id));
             AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, item.Kind, item.Id, context.UserId));
         }
 
@@ -1182,6 +1188,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             throw new DomainException("name.profile.employer.self", "A name cannot be its own employer.");
 
         item.PointEmployerAt(toNameId);
+        HistoryOrigins.OfItem(item.Id, IndexFactOrigin.LinkMoved(mergeId));
         AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Employer, item.Id, fromNameId, toNameId, mergeId, null, userId));
     }
 
@@ -1203,6 +1210,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             throw DuplicateContact(item.RoleCode);
 
         item.PointContactAt(toNameId);
+        HistoryOrigins.OfItem(item.Id, IndexFactOrigin.LinkMoved(mergeId));
         AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.OrganizationContact, item.Id, fromNameId, toNameId, mergeId, null, userId));
     }
 
@@ -1359,6 +1367,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 if (mine.KeepOnceWith(item))
                 {
                     merge.RecordRowValues(NameMergeEntryKinds.KeptContact, mine.Id, before, ContactDates(mine));
+                    HistoryOrigins.OfItem(mine.Id, IndexFactOrigin.Merge(merge.Id));
                     AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, mine.Kind, mine.Id, context.UserId));
                 }
                 continue;

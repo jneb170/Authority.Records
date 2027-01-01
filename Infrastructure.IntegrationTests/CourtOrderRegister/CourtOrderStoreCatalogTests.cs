@@ -89,6 +89,7 @@ public sealed class CourtOrderStoreCatalogTests
             "CitationNameSnapshots.PrimaryLocationAddress", "CitationNameSnapshots.SecondaryLocationAddress",
             "NameInvolvements.Address",          // the report's copy of the person: deleted with the involvement
             "FieldContactPersons.Address",       // the contact's copy of the person: removed with the person
+            "IndexFacts.Value",                  // a code, a date, a number or the parts of a name: what was typed as prose is in Text
             "Incidents.IncidentNum",             // a number
             "Incidents.PreviousIncidentNum",     // the number a correction replaced
             "RecordNumbersInUse.Number",         // the number a record has, as it is compared

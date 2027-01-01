@@ -314,6 +314,12 @@ public static class CourtOrderStoreCatalog
             .GoesWith("NameId").GoesWith("SourceOwnerId", Reports).RefersTo("ContactNameId"),
         Row("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description").GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
         Row("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("SubjectId").GoesWith("SourceOwnerId", Reports),
+        // What a name record and its details said before (roadmap 1.29, D15): a fact goes with its record, with either report that gave it, with the detail
+        // row, the merge or the proposal it came from, and with the name it refers to. Nobody is asked about one alone: what it says is the record's.
+        Row("IndexFacts", CourtOrderStoreClass.SourcedDetail, Names, "Text", "Label", "DateAsWritten", "InErrorReason")
+            .GoesWith("SubjectId").GoesWith("SourceOwnerId", Reports).GoesWith("AlsoSourceOwnerId", Reports).GoesWith("ItemId", NameDetails)
+            .GoesWith("MergeId", "NameMerges").GoesWith("ProposalId", "NameProposedUpdates").GoesWith("RefersToNameId", Names)
+            .Empties("CorrectsFactId", null, "IndexFacts"),
         Row("VehiclePersonLinks", CourtOrderStoreClass.SourcedDetail, "Vehicles")
             .GoesWith("VehicleId").GoesWith("SourceOwnerId", Reports).RefersTo("NameId"),
 
@@ -597,6 +603,8 @@ public static class CourtOrderStoreCatalog
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),
         new("PicklistItems", CourtOrderStoreClass.NoPersonData),
+        // One row, which says when this database began to keep past values (roadmap 1.29, D5).
+        new("IndexFactState", CourtOrderStoreClass.NoPersonData),
         // An agency's own opening and closing of each kind of letter to a requester (roadmap 3.4): its wording, of no person.
         new("ReleaseLetterWordings", CourtOrderStoreClass.NoPersonData),
         new("PicklistSettings", CourtOrderStoreClass.NoPersonData),

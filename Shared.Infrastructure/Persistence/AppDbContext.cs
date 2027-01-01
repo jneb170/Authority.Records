@@ -12,6 +12,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -898,6 +899,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         var addedCustodyEvents = EvidenceAppendOnlyGuard.Apply(ChangeTracker);
         // Roadmap 1G.0 (D24): no interface engine worker saves an incident, arrest, citation or case, or a part of a report.
         InterfaceEngineSaveGuard.Apply(ChangeTracker);
+        // Roadmap 1.29 (D2): a past value of an index record is not changed once it is written.
+        IndexFactGuard.Apply(ChangeTracker);
 
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
@@ -919,6 +922,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         StampOwningUnits();
         // Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's.
         await RecordNumberList.ApplyAsync(this, cancellationToken);
+        // Roadmap 1.29 (D4): what the index records this save changes said before, and say now, as dated facts.
+        await KeepIndexHistoryAsync(cancellationToken);
         // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
         // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
         await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
@@ -1133,6 +1138,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         foreach (var entity in domainEntities)
         {
             entity.Entity.ClearDomainEvents();
+            (entity.Entity as IHasIndexHistory)?.HistoryOrigins.Clear();
         }
 
         // Dispatch synchronously for immediate in-process consistency, and mark what was delivered, so that the
@@ -1852,6 +1858,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<RecordNumberInUse>()
             .HasQueryFilter(QueryFilterNames.Agency, n => !IsAgencyScoped || n.AgencyId == CurrentAgencyId);
+
+        // The past values of index records (roadmap 1.29): the jurisdiction's, as the records are, so no agency filter.
+        modelBuilder.Entity<IndexFact>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, f => f.JurisdictionId == CurrentTenantId);
 
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()

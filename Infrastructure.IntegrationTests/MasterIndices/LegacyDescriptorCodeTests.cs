@@ -4,6 +4,7 @@ using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -40,10 +41,22 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
             otherVersionBefore = await db.Names.Where(n => n.RecordNumber == other).Select(n => n.ContentVersion).SingleAsync();
         }
 
+        // Another's race was the legacy code once and is not now: only the history says it (roadmap 1.29).
+        var once = (await Send(new CreateNameCommand(NameTypes.Person, "Ortega", "Luis", null, null, hispanic,
+            null, null, null, null, null, null, null, null, null, null, null, null, false, null))).RecordNumber;
+        await using (var db = CreateDb())
+        {
+            var was = await db.Names.SingleAsync(n => n.RecordNumber == once);
+            db.Entry(was).Property(n => n.RaceId).CurrentValue = white;
+            await db.SaveChangesAsync();
+        }
+
         var changed = await Send(new ConvertLegacyDescriptorCodesCommand());
 
         Assert.Equal(1, changed);
         await using var check = CreateDb();
+        var races = await check.IndexFacts.AsNoTracking().Where(f => f.Field == "race").OrderBy(f => f.Kind == IndexFactKinds.Changed).ToListAsync();
+        Assert.Equal([(unknownRace.ToString(), "Hispanic or Latino"), (white.ToString(), "White")], races.Select(f => (f.Value!, f.Label!)));
         var items = await check.PicklistItems.AsNoTracking().ToListAsync();
         Guid Item(string type, string value) => items.Single(i => i.PicklistType == type && i.Value == value).Id;
 

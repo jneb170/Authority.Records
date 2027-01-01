@@ -385,7 +385,8 @@ internal sealed partial class CourtOrderRemoval(
         foreach (var name in _taken.Tables.ToList())
         {
             var table = _tables[name];
-            var owners = OwnerColumns.SelectMany(c => table.Columns(c).Take(1)).ToList();
+            // A past value of a name record is the record's, whichever agency's entry ended it (roadmap 1.29): that one typed over it makes nothing theirs.
+            var owners = OwnerColumns.Where(c => name != "IndexFacts" || c != "RecordedByAgencyId").SelectMany(c => table.Columns(c).Take(1)).ToList();
             if (owners.Count == 0 || CourtOrderStoreCatalog.Find(name) is not { } store
                 || CourtOrderStoreRules.For(store, CourtOrders.Remove) == CourtOrderStoreEffect.Searched)
                 continue;

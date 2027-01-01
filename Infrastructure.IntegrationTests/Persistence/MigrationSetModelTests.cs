@@ -74,6 +74,8 @@ public sealed class MigrationSetModelTests
         // The rule for each connection that accepted by its checkbox or under the agency's retired setting, and the line of the
         // connection's history that says so (roadmap 1G.0 PR 22, automatic acceptance A23 to A25). No audit row.
         ["AddInterfaceAcceptanceRules"] = "FROM \"InterfaceConnections\"",
+        // The moment the past values of index records began to be kept, where a record is older than that (roadmap 1.29, D5). No audit row.
+        ["AddIndexFacts"] = "FROM \"Names\"",
     };
 
     private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>

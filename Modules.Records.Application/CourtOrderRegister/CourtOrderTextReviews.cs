@@ -581,6 +581,7 @@ public sealed class CourtOrderTextReading(
         ["SupplementReviews"] = [Permissions.RecordsRead],
         // The indexes.
         ["FieldContactPersons"] = [Permissions.NameRead],
+        ["IndexFacts"] = [Permissions.NameRead],
         ["NameInvolvements"] = [Permissions.NameRead],
         ["NameMergeEntries"] = [Permissions.NameRead],
         ["NameMerges"] = [Permissions.NameRead],
