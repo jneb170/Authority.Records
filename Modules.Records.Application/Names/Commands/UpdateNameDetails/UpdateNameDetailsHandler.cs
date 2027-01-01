@@ -95,6 +95,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.SocialSecurityNumber,
             request.IsCitizen,
             request.DeceasedDate,
+            _agencyClock.Calendar,
             _modificationContext,
             request.PrimaryPhone,
             request.PrimaryPhoneExtension,

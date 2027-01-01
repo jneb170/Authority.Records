@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Audit.Values;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Locations.PremiseNotes;
@@ -75,13 +76,16 @@ internal static class AuditLogValues
         }
         return shown;
 
-        // Held for the whole agency, as the value may be any record's: the juvenile category by the reader's reach (a unit's holder is decided record by
-        // record on the record's page), any other permission by its scope.
-        bool Holds(string permission) => user?.HasPermission(permission) == true
-                                         && (permission == Permissions.RestrictedJuvenile
-                                             ? access?.QualifiesForJuvenile == true
-                                             : access?.ScopeFor(permission) is null or PermissionScope.Agency);
+        bool Holds(string permission) => HoldsAgencyWide(permission, access, user);
     }
+
+    /// <summary>
+    /// Whether the reader holds a permission for the whole agency, as what they read may be any record's: the juvenile category by the reader's reach (a unit's
+    /// holder is decided record by record on the record's page), any other permission by its scope.
+    /// </summary>
+    internal static bool HoldsAgencyWide(string permission, RecordAccess? access, ICurrentUserContext? user) =>
+        user?.HasPermission(permission) == true
+        && (permission == Permissions.RestrictedJuvenile ? access?.QualifiesForJuvenile == true : access?.ScopeFor(permission) is null or PermissionScope.Agency);
 
     /// <summary>
     /// Those of the rows in <paramref name="values"/> that the record's own pages do not show this reader, as <c>Entity:id</c>: a removed file (1.8, D8), a
@@ -184,9 +188,9 @@ internal static class AuditLogValues
 
     /// <summary>
     /// Those of <paramref name="records"/> the reader can open, by each type's own rule (<see cref="AgencyScopeExtensions"/>), a deleted one where they may see
-    /// that type's deleted records. A type with no rule here cannot be opened.
+    /// that type's deleted records, and a case on a deleted report where they may see those (<see cref="CaseVisibility"/>). A type with no rule here cannot be opened.
     /// </summary>
-    private static async Task<HashSet<string>> OpenableAsync(
+    internal static async Task<HashSet<string>> OpenableAsync(
         IApplicationDbContext db, IEnumerable<string> records, RecordAccess access, Func<string, bool> holds, CancellationToken cancellationToken)
     {
         var asked = records.Distinct(StringComparer.Ordinal).Select(r => r.Split(':')).Where(p => p.Length == 2 && Guid.TryParse(p[1], out _))
@@ -213,6 +217,10 @@ internal static class AuditLogValues
                 .Select(l => ($"{nameof(PropertyInvolvement)}:{l.Id}", $"{l.OwnerType}:{l.OwnerId}")));
         foreach (var owner in through.Select(t => t.Owner.Split(':')))
             (asked.TryGetValue(owner[0], out var ids) ? ids : asked[owner[0]] = []).Add(Guid.Parse(owner[1]));
+
+        // A case goes with its report once that is deleted. Its list row does not tell that from a voided one, whose case stays its readers'.
+        if (asked.TryGetValue(nameof(Case), out var cases))
+            cases.ExceptWith(await CaseVisibility.HiddenAsDeletedAsync(db, access, cases, cancellationToken));
 
         foreach (var (type, ids) in asked)
         {

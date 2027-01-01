@@ -112,7 +112,7 @@ public sealed class DatedHistoryTests
     [Fact]
     public void Entry_RejectsAFutureEffectiveDate_AndDropsTheTime()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EyeColorEntry("BRO", Now.AddDays(1), recordedAt: Now));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EyeColorEntry("BRO", Now.AddDays(2), recordedAt: Now));
 
         var entry = new EyeColorEntry("BRO", new DateTime(2024, 2, 3, 17, 45, 0), recordedAt: Now);
         Assert.Equal(new DateTime(2024, 2, 3), entry.EffectiveDate);

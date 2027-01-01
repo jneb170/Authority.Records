@@ -30,7 +30,7 @@ public sealed class AuditValueTests : AuditLogOfRecordsHarness
     private static readonly DateTime Born = new(1984, 5, 17);
 
     /// <summary>A code for each number, as the host's key ring makes one: no part of the number in it, and the same number the same code.</summary>
-    private sealed class Codes : IAuditIdentifierTokenizer, IAuditIdentifierTokenLookup
+    internal sealed class Codes : IAuditIdentifierTokenizer, IAuditIdentifierTokenLookup
     {
         public string? Tokenize(AuditIdentifier identifier, string value) =>
             "idt-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{identifier}:{value}"))).ToLowerInvariant();

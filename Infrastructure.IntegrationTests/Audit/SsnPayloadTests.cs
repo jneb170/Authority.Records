@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Authority.Records.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -55,7 +56,7 @@ public sealed class SsnPayloadTests : IDisposable
                 "Person", "Carter", "Marcus", null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null,
                 newSsn, false, null,
-                new UserModificationContext(UserId));
+                new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), new UserModificationContext(UserId));
             await context.SaveChangesAsync();
         }
 

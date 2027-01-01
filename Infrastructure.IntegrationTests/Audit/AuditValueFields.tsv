@@ -334,7 +334,7 @@ Attachment	OwnerType	Text
 Attachment	PreviousReference	Text
 Attachment	RemovedAtUtc	Kept
 Attachment	RemovedByUserId	Key
-Attachment	RemovedReason	Text
+Attachment	RemovedReason	Text	records.delete
 Attachment	RowVersion	Left
 Attachment	ScanStatus	Left
 Attachment	Sequence	Kept

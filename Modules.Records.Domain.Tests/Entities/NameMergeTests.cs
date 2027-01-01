@@ -30,7 +30,7 @@ public sealed class NameMergeTests
             null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
 
     private static NameMerge Merge(Name survivor, Name retired, params string[] fieldsFromRetired) =>
-        survivor.Merge(retired, fieldsFromRetired, "Same SID and date of birth", "SAME_SID", null, Context, Timeout);
+        survivor.Merge(retired, fieldsFromRetired, "Same SID and date of birth", "SAME_SID", null, TestCalendar.Utc, Context, Timeout);
 
     // ── Merge ───────────────────────────────────────────────────────────────
 
@@ -248,7 +248,7 @@ public sealed class NameMergeTests
         Assert.Equal("HealthCare", survivor.MergeValue(NameMergeFields.OrganizationTypeCode));
         Assert.Equal("2025-06-30", survivor.MergeValue(NameMergeFields.ClosedOn));
 
-        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Two stores", TestCalendar.Utc, Context, Timeout);
         Assert.Null(survivor.OrganizationTypeCode);
         Assert.Null(survivor.ClosedOn);
         Assert.Equal(OrganizationTypes.HealthCare, retired.OrganizationTypeCode);
@@ -273,7 +273,7 @@ public sealed class NameMergeTests
         retired.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(10));
 
         // The other user's lock has outlived the timeout, as when a browser was closed mid-edit.
-        survivor.Merge(retired, [], "Same person", null, null, Context, lockTimeout: TimeSpan.Zero);
+        survivor.Merge(retired, [], "Same person", null, null, TestCalendar.Utc, Context, lockTimeout: TimeSpan.Zero);
 
         Assert.True(retired.IsRetired);
         Assert.False(retired.IsLocked);
@@ -283,7 +283,7 @@ public sealed class NameMergeTests
     public void Merge_RequiresAReason()
     {
         var ex = Assert.Throws<DomainException>(() =>
-            Person("Smith", "John").Merge(Person("Smith", "John"), [], "  ", null, null, Context, Timeout));
+            Person("Smith", "John").Merge(Person("Smith", "John"), [], "  ", null, null, TestCalendar.Utc, Context, Timeout));
         Assert.Equal("name.merge.reason", ex.Code);
     }
 
@@ -313,7 +313,7 @@ public sealed class NameMergeTests
 
         var merge = Merge(survivor, retired,
             NameMergeFields.LastOrBusinessName, NameMergeFields.SocialSecurityNumber, NameMergeFields.HeightInches);
-        var result = survivor.Unmerge(retired, merge, "Different people: fingerprints differ", Context, Timeout);
+        var result = survivor.Unmerge(retired, merge, "Different people: fingerprints differ", TestCalendar.Utc, Context, Timeout);
 
         Assert.False(retired.IsRetired);
         Assert.Null(retired.MergedAtUtc);
@@ -337,8 +337,8 @@ public sealed class NameMergeTests
         var retired = Person("Smith", "John", height: 72);
         var merge = Merge(survivor, retired, NameMergeFields.HeightInches);
 
-        survivor.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(74, null, null, null, null), null, Context);
-        var result = survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
+        survivor.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(74, null, null, null, null), null, TestCalendar.Utc, Context);
+        var result = survivor.Unmerge(retired, merge, "Wrong merge", TestCalendar.Utc, Context, Timeout);
 
         Assert.Equal(74, survivor.HeightInches);
         Assert.Equal(1, result.FieldsKept);
@@ -353,7 +353,7 @@ public sealed class NameMergeTests
         var retired = Person("Smith", "John", new DateTime(1980, 2, 1));
         var merge = Merge(survivor, retired, NameMergeFields.DateOfBirth);
 
-        survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Wrong merge", TestCalendar.Utc, Context, Timeout);
 
         Assert.Equal(new DateTime(1980, 1, 2), survivor.DateOfBirth);
         Assert.False(other.IsRemoved);
@@ -368,7 +368,7 @@ public sealed class NameMergeTests
         var first = Merge(a, b);
         Merge(c, a);
 
-        var ex = Assert.Throws<DomainException>(() => a.Unmerge(b, first, "Wrong merge", Context, Timeout));
+        var ex = Assert.Throws<DomainException>(() => a.Unmerge(b, first, "Wrong merge", TestCalendar.Utc, Context, Timeout));
         Assert.Equal("name.unmerge.chained", ex.Code);
     }
 
@@ -378,9 +378,9 @@ public sealed class NameMergeTests
         var survivor = Person("Smith", "John");
         var retired = Person("Smith", "John");
         var merge = Merge(survivor, retired);
-        survivor.Unmerge(retired, merge, "Wrong merge", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Wrong merge", TestCalendar.Utc, Context, Timeout);
 
-        Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Again", Context, Timeout));
+        Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Again", TestCalendar.Utc, Context, Timeout));
     }
 
     // ── Moving links ────────────────────────────────────────────────────────

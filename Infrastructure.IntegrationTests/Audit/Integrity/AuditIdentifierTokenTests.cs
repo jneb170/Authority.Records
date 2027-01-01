@@ -405,7 +405,7 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         name.UpdateDetails(
             "Person", "Carter", "Marcus", null, null, null, new DateTime(1985, 4, 2), "TX-7731 0042", null, null, null, null, null,
             null, "Lubbock", "661773AB4", "J-88213", null, false, null,
-            new Modules.Records.Domain.Common.Implementations.UserModificationContext(AuditIntegrityHarness.User), primaryPhone: "(806) 555-0142");
+            new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), new Modules.Records.Domain.Common.Implementations.UserModificationContext(AuditIntegrityHarness.User), primaryPhone: "(806) 555-0142");
         await using (var scope = _h.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Shared.Infrastructure.Persistence.AppDbContext>();

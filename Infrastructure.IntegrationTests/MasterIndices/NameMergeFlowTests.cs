@@ -461,7 +461,7 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
         {
             var doe = await db.Names.SingleAsync(n => n.Id == johnDoe);
             doe.UpdateDetails(doe.NameType, doe.LastOrBusinessName, doe.FirstName, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, false, null, new UserModificationContext(UserA), isUnidentified: true);
+                null, null, null, null, null, null, null, null, null, false, null, new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), new UserModificationContext(UserA), isUnidentified: true);
             await db.SaveChangesAsync();
         }
 
