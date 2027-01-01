@@ -160,6 +160,40 @@ public sealed class AuditEventTextTests : AuditLogOfRecordsHarness, IAsyncLifeti
         Assert.Equal(2, await FoundByPhoneAsync(AuditSubjects.Attachment));
     }
 
+    /// <summary>
+    /// A file on its record is shown by the record's own screen to who may open that record and to no other, so its words are kept from the rest. The Auditor's
+    /// default role reads the log and opens no report.
+    /// </summary>
+    [Fact]
+    public async Task What_was_typed_about_a_file_on_its_record_is_for_who_may_open_the_record()
+    {
+        AsEditor();
+        var incidentId = await CreateIncidentAsync();
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId, await _uploads.BufferAsync(TestUploads.Jpeg()),
+            "ScenePhotograph", "Quillfeather yard", $"Taken from the alley, call {Phone}"));
+
+        ActAs(Reader, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Auditor).ToHashSet(StringComparer.Ordinal));
+        AssertLeftOutOfTheAdded(await EntryAsync(AuditSubjects.Attachment, "Added"));
+        Assert.Equal(0, await FoundByPhoneAsync(AuditSubjects.Attachment));
+
+        // Reading files is not opening the record they are on.
+        AsReaderWithout(Permissions.IncidentRead);
+        AssertLeftOutOfTheAdded(await EntryAsync(AuditSubjects.Attachment, "Added"));
+        Assert.Equal(0, await FoundByPhoneAsync(AuditSubjects.Attachment));
+
+        // Nor is opening the record the reading of its files.
+        AsReaderWithout(Permissions.RecordsRead);
+        AssertLeftOutOfTheAdded(await EntryAsync(AuditSubjects.Attachment, "Added"));
+        Assert.Equal(0, await FoundByPhoneAsync(AuditSubjects.Attachment));
+
+        static void AssertLeftOutOfTheAdded(AuditLogEntryDto added)
+        {
+            AssertLeftOut(added, "Quillfeather", "the alley", "ScenePhotograph", "TakenAtUtc", "idt-");
+            Assert.Equal("Attachment INC-A1 added (Image).", added.Message);
+        }
+    }
+
     /// <summary>What the page says in place of the words is no part of what a search reads: it would find the entries whose hidden words say the same, and no others.</summary>
     [Fact]
     public async Task A_word_of_the_notice_finds_no_entry_by_the_words_left_out_of_it()

@@ -14,9 +14,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// record's own screen keeps from somebody, the log keeps from them too, as it does for the old and new values beside it (<see cref="AuditLogValues"/>).
 /// </summary>
 /// <remarks>
-/// Why a field contact is kept past its time, and until when, is for who answers for that (1.17, D19), always. What was said of a file is the record's readers'
-/// while it is on the record, and once it is taken off, for who is shown removed files there and may open the record (1.8, D8); so is why it was taken off,
-/// whether or not it was put back. Who did what, to which record and when is told in every case. The super-user opens no record and is shown none of it.
+/// Why a field contact is kept past its time, and until when, is for who answers for that (1.17, D19), always. What was said of a file is for who may open the
+/// record while it is on it, and once it is taken off, for who is also shown removed files there (1.8, D8); so is why it was taken off, whether or not it was
+/// put back. Who did what, to which record and when is told in every case. The super-user opens no record and is shown none of it.
 /// Nothing is changed in the entry, which keeps its words and its seal.
 /// </remarks>
 internal static class AuditLogEventTexts
@@ -110,8 +110,8 @@ internal static class AuditLogEventTexts
     }
 
     /// <summary>
-    /// Of the rows in <paramref name="ids"/>, of one kind, those that are on their record for its readers to see, and those the reader is shown there whether or
-    /// not they were taken off it.
+    /// Of the rows in <paramref name="ids"/>, of one kind, those the reader is shown while they are on their record, and those the reader is shown whether or not
+    /// they were taken off it.
     /// </summary>
     private static async Task<(HashSet<Guid> OnRecord, HashSet<Guid> EvenRemoved)> ShownOfAsync(
         IApplicationDbContext db, string entity, HashSet<Guid> ids, RecordAccess? access, ICurrentUserContext? user, CancellationToken cancellationToken)
@@ -125,11 +125,12 @@ internal static class AuditLogEventTexts
 
         var files = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(a => ids.Contains(a.Id))
             .Select(a => new { a.Id, a.OwnerType, a.OwnerId, IsRemoved = a.IsDeleted || a.RemovedAtUtc != null }).ToListAsync(cancellationToken);
-        var onRecord = files.Where(f => !f.IsRemoved).Select(f => f.Id).ToHashSet();
-        if (!access.CanSeeDeletedAttachments || !Holds(Permissions.RecordsRead))
-            return (onRecord, []);
+        // A file is seen by who may open its record, removed or not (1.8, D8).
+        if (!Holds(Permissions.RecordsRead))
+            return ([], []);
         var open = await AuditLogValues.OpenableAsync(db, files.Select(f => $"{f.OwnerType}:{f.OwnerId}"), access, Holds, cancellationToken);
-        return (onRecord, files.Where(f => open.Contains($"{f.OwnerType}:{f.OwnerId}")).Select(f => f.Id).ToHashSet());
+        var theirs = files.Where(f => open.Contains($"{f.OwnerType}:{f.OwnerId}")).ToList();
+        return (theirs.Where(f => !f.IsRemoved).Select(f => f.Id).ToHashSet(), access.CanSeeDeletedAttachments ? theirs.Select(f => f.Id).ToHashSet() : []);
 
         bool Holds(string permission) => AuditLogValues.HoldsAgencyWide(permission, access, user);
     }
