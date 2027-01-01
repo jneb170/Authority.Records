@@ -261,6 +261,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
 
+      - uses: ./.github/actions/playwright-apt-cache
+        with:
+          playwright-version: ${{ needs.publish.outputs.playwright_version }}
+
       - name: Install Playwright
         env:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
@@ -359,6 +363,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
 
+      - uses: ./.github/actions/playwright-apt-cache
+        with:
+          playwright-version: ${{ needs.publish.outputs.playwright_version }}
+
       - name: Install Playwright and axe-core
         env:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
@@ -448,6 +456,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - uses: ./.github/actions/playwright-apt-cache
+        with:
+          playwright-version: ${{ needs.publish.outputs.playwright_version }}
 
       - name: Install Playwright and axe-core
         env:
@@ -539,6 +551,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - uses: ./.github/actions/playwright-apt-cache
+        with:
+          playwright-version: ${{ needs.publish.outputs.playwright_version }}
 
       - name: Install web dependencies and Playwright browser
         working-directory: web
