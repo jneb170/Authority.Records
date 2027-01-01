@@ -574,6 +574,45 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         Assert.Contains(Own, contact.Entries[^1].Value, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// An update that another agency proposed for a person waits on the page of the record they were merged into. What was taken from it there stays after the undoing, until somebody
+    /// sees that it was never this person's.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_proposed_for_a_record_the_reader_is_not_told_of_is_not_shown_on_another_that_it_was_merged_into(bool isProtected)
+    {
+        var name = await PersonAsync();
+        var other = await PersonAsync("Karter", null, made: new DateOnly(2016, 5, 9));
+        await using (var db = CreateDb())
+        {
+            db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(
+                JurisdictionId, other, AgencyA, UserA, [nameof(Name.PrimaryPhone)], new NameProposedValues { PrimaryPhone = Theirs }, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var merge = await MergeAsync(name, other);
+        await BackdateAsync(merge, days: 3);
+        await SetAsync(name, nameof(Name.PrimaryPhone), Theirs);
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        if (isProtected)
+            await ProtectAsync(other);
+        else
+            await MarkJuvenileAsync(MasterIndexTypes.Name, other);
+
+        // The page still shows it: an edit like any other.
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        Assert.Equal([Own, Theirs], Field(await ReadAsync(name), "primary-phone").Entries.Select(NumberOf));
+
+        AsClerk();
+        await SetAsync(name, nameof(Name.PrimaryPhone), Own);
+        Assert.Contains(Theirs, await TextAsync(name), StringComparison.Ordinal);
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        Assert.DoesNotContain(Theirs, await TextAsync(name), StringComparison.Ordinal);
+
+        static string NumberOf(IndexHistoryEntry entry) => entry.Value!.Contains(Own, StringComparison.Ordinal) ? Own : Theirs;
+    }
+
     /// <summary>Removed before the merge was undone, a contact row keeps the other business's start, which no page shows.</summary>
     [Fact]
     public async Task A_contact_removed_while_two_businesses_were_merged_does_not_tell_the_start_it_had_from_the_one_the_reader_may_not_see()

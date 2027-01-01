@@ -290,10 +290,17 @@ internal sealed class NameHistoryReader
                 .Select(f => f.Id));
         }
 
+        // An update proposed for another record waits on the page of the one it is merged into, and what was taken from it there stays after an undoing.
+        var proposals = _facts.Where(f => f.ItemId is null).Select(f => f.ProposalId).OfType<Guid>().Distinct().ToList();
+        var proposedForOthers = proposals.Count == 0 ? []
+            : (await _db.NameProposedUpdates.AsNoTracking().Where(p => proposals.Contains(p.Id)).Select(p => new { p.Id, p.NameId }).ToListAsync(_cancellationToken))
+                .Where(p => !_told.Contains(p.NameId)).Select(p => p.Id).ToHashSet();
+
         var removed = _rows.Where(r => r.IsRemoved).Select(r => r.Id).ToHashSet();
         var (closed, undoneAt) = (_closedMerges.Select(m => m.Id).ToHashSet(), _closedMerges.Select(m => m.UndoneAtUtc).ToHashSet());
         _hidden.UnionWith(_facts.Where(f => IsClosed(f.SourceOwnerId) || IsClosed(f.AlsoSourceOwnerId)
                 || f.ClosedByOrderLineId is { } line && !ownLines.Contains(line)
+                || f.ItemId is null && f.ProposalId is { } proposal && proposedForOthers.Contains(proposal)
                 // Typed on a row while it was on a record that is not told of, before an undoing gave the row back. Not what the row said before that.
                 || f.ItemId is not null && f.Kind != IndexFactKinds.First && !_told.Contains(f.SubjectId)
                 // What such a merge gave a contact stays on a row that was removed before the undoing, which no page shows.
