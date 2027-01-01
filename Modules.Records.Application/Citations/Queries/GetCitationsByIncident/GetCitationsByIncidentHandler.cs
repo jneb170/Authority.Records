@@ -66,9 +66,9 @@ public sealed class GetCitationsByIncidentHandler
                 {
                     DefendantNameId = null, DefendantName = shown.NameCell, DefendantNameRecordNumber = null, AtTimeOfName = null,
                     Vehicle = null, OffenseDetails = c.OffenseDetails is null ? null : c.OffenseDetails with { DefendantSignatureText = null },
-                    Pseudonym = shown.Pseudonym, NameWithheld = true,
+                    Pseudonym = shown.PseudonymShown, NameWithheld = true,
                 }
-                : screened with { Pseudonym = shown.Pseudonym };
+                : screened with { Pseudonym = shown.PseudonymShown };
         }).ToList();
     }
 }

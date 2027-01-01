@@ -215,12 +215,64 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         Assert.Equal("Dale Suspectson followed [A.B.].", await ShownAsync(incident));
     }
 
-    /// <summary>A second record nobody merged: under the name the victim had, it is them, but where it was born another day.</summary>
+    /// <summary>
+    /// And where no date of birth can tell the two apart. Somebody born on a day that was never on the victim's record is somebody else. One of whom nobody knows when they
+    /// were born may be the victim, entered twice, or may not: the name is withheld, and nothing says whose it is.
+    /// </summary>
+    [Theory]
+    [InlineData("1985-01-09", "Dale Suspectson followed [A.B.].")]
+    [InlineData(null, "[Withheld] followed [A.B.].")]
+    public async Task Whoever_has_a_name_that_the_victims_record_had_is_never_shown_as_the_victim(string? born, string text)
+    {
+        var victim = await CreateNameAsync("Suspectson", "Dale");
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma" });
+        var incident = await CreateIncidentAsync(number: NextIncidentNumber("26-EAR"));
+        await ProtectAsync(incident, victim, "A.B.");
+        var suspect = await CreateNameAsync("Suspectson", "Dale", born is null ? null : DateTime.Parse(born, System.Globalization.CultureInfo.InvariantCulture));
+        var entry = await LinkAsync(incident, suspect, "Suspect");
+        await DescribeAsync(incident, "Dale Suspectson followed Alma Pseudovictim.");
+
+        Assert.Equal(text, await ShownAsync(incident));
+        ActWith(NonHolder);
+        var shown = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident))).People.Single(p => p.InvolvementId == entry);
+        Assert.Equal((born is null ? Guid.Empty : suspect, (string?)null), (shown.NameId, shown.Pseudonym));
+        // Whoever may see the victim's name is not told that it is this one.
+        ActWith(Holder);
+        shown = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident))).People.Single(p => p.InvolvementId == entry);
+        Assert.Equal((suspect, (string?)null), (shown.NameId, shown.Pseudonym));
+    }
+
+    /// <summary>The two records gave the same person with another middle name, surname or accent: a text by either spelling can be about the suspect.</summary>
+    [Theory]
+    [InlineData("Suspectson", "Dale Allen", "Suspectson", "Dale", "Dale Allen Suspectson followed Alma Pseudovictim. Allen ran. Dale Suspectson left.",
+        "[Withheld] followed [A.B.]. [Withheld] ran. Dale Suspectson left.")]
+    [InlineData("Suspectson", "Dale", "Suspectson Lopez", "Dale", "Dale Suspectson followed Alma Pseudovictim. Dale Suspectson Lopez left.",
+        "[Withheld] followed [A.B.]. Dale Suspectson Lopez left.")]
+    [InlineData("Suspectson", "Rene", "Suspectson", "Ren\u00e9", "Rene Suspectson followed Alma Pseudovictim. Ren\u00e9 Suspectson left.",
+        "[Withheld] followed [A.B.]. Ren\u00e9 Suspectson left.")]
+    [InlineData("Dale", "Suspectson", "Suspectson", "Dale", "Suspectson Dale followed Alma Pseudovictim. Dale Suspectson left.",
+        "[Withheld] [Withheld] followed [A.B.]. Dale Suspectson left.")]
+    public async Task A_former_name_that_can_be_the_suspects_by_another_spelling_is_withheld_without_the_pseudonym(
+        string formerLast, string formerFirst, string last, string first, string text, string printed)
+    {
+        var victim = await RenamedAsync(formerLast, formerFirst, SuspectBorn);
+        var incident = await CreateIncidentAsync(number: NextIncidentNumber("26-EAR"));
+        await ProtectAsync(incident, victim, "A.B.");
+        await LinkAsync(incident, await CreateNameAsync(last, first, SuspectBorn), "Suspect");
+        await DescribeAsync(incident, text);
+
+        Assert.Equal(printed, await ShownAsync(incident));
+    }
+
+    /// <summary>
+    /// A second record nobody merged, under the name the victim had: it can be them, and is withheld, but where it was born another day. It can be somebody else who was typed
+    /// on their record by mistake too, so the pseudonym does not stand for it.
+    /// </summary>
     [Theory]
     [InlineData("1980-06-01", true)]
     [InlineData(null, true)]
     [InlineData("1991-02-03", false)]
-    public async Task A_second_record_under_the_former_name_is_shown_by_the_pseudonym(string? born, bool isVictim)
+    public async Task A_second_record_under_the_former_name_is_withheld_without_the_pseudonym(string? born, bool isWithheld)
     {
         var victim = await RenamedAsync("Formerlast", "Berta");
         var (incident, _) = await ReportAsync(victim, "Nothing.");
@@ -229,10 +281,10 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
 
         ActWith(NonHolder);
         var row = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
-        Assert.Equal((isVictim, isVictim ? "A.B." : null, isVictim ? null : (Guid?)second), (row.OwnerWithheld, row.OwnerPseudonym, row.OwnerNameId));
+        Assert.Equal((isWithheld, null, isWithheld ? null : (Guid?)second), (row.OwnerWithheld, row.OwnerPseudonym, row.OwnerNameId));
     }
 
-    /// <summary>And under the name they have now, with the date of birth their record had before: one of the two records was corrected.</summary>
+    /// <summary>And under the name they have now, with the date of birth their record had before: a parent of the same name can have been typed on it.</summary>
     [Fact]
     public async Task So_is_a_second_record_with_the_name_of_now_and_the_former_birth_date()
     {
@@ -244,7 +296,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
 
         ActWith(NonHolder);
         var row = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
-        Assert.Equal((true, "A.B.", (Guid?)null), (row.OwnerWithheld, row.OwnerPseudonym, row.OwnerNameId));
+        Assert.Equal((true, (string?)null, (Guid?)null), (row.OwnerWithheld, row.OwnerPseudonym, row.OwnerNameId));
     }
 
     /// <summary>A surname somebody else on the report has is withheld without the pseudonym, as a present one is, and stays in their whole name.</summary>

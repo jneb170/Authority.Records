@@ -97,7 +97,7 @@ internal sealed partial class ReleaseProtections
                 var name = new EarlierName(last, first, middle);
                 result.AddFormerNames(nameType, [name], facts.Shown);
                 if (nameType != NameTypes.Business && name.Parts is { Last: { } surname } parts)
-                    result.AddWholeNames(surname, parts.First, result.MarkShared(new ProtectedTerm(surname, IsPhone: false, facts.Shown)).Replacement);
+                    result.AddWholeNames(surname, parts.First, result.IsAnothers(name) ? null : result.MarkShared(new ProtectedTerm(surname, IsPhone: false, facts.Shown)).Replacement);
             }
             foreach (var birth in facts.Births.Distinct())
                 result.AddBirth(birth, under: null);

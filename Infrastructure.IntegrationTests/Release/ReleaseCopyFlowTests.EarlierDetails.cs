@@ -94,6 +94,7 @@ public sealed partial class ReleaseCopyFlowTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
+    [InlineData(false, false)]
     public async Task The_suspect_once_typed_on_the_victims_record_is_not_written_as_the_victim(bool withBirth, bool isBornKnown)
     {
         var report = await FormerlyAsync(("Elsewhere", "Walt", withBirth ? OtherBorn : Adult), "Walt Elsewhere struck Alma Pseudovictim twice. Elsewhere, Walt left.",
@@ -102,20 +103,50 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Equal("[?] struck [A.B.] twice. [?] left.", await PrintedWithOthersAsync(report));
     }
 
-    /// <summary>
-    /// A second record nobody merged: under the name they had and with their date of birth it is them, and the name is theirs alone. One with no date of birth is withheld for
-    /// itself, as anybody whose age nobody recorded, so the name is no longer one person's.
-    /// </summary>
+    /// <summary>The victim's record had another middle name, or the surname alone of two: a text by either spelling can be about the suspect.</summary>
     [Theory]
-    [InlineData(1980, "Ms. [A.B.] ran.")]
-    [InlineData(null, "Ms. [?] ran.")]
-    [InlineData(1991, "Ms. [?] ran.")]
-    public async Task A_second_record_under_the_former_name_is_nobody_else(int? bornIn, string printed)
+    [InlineData("Elsewhere", "Walt Allen", "Elsewhere", "Walt Allen Elsewhere struck Alma Pseudovictim twice. Allen left.", "[?] struck [A.B.] twice. [?] left.")]
+    [InlineData("Elsewhere", "Walt", "Elsewhere Lopez", "Walt Elsewhere struck Alma Pseudovictim twice. Walt left.", "[?] struck [A.B.] twice. [?] left.")]
+    [InlineData("Walt", "Elsewhere", "Elsewhere", "Elsewhere Walt struck Alma Pseudovictim twice. Walt left.", "[?] struck [A.B.] twice. [?] left.")]
+    public async Task A_former_name_that_can_be_the_suspects_by_another_spelling_is_withheld_without_the_pseudonym(
+        string formerLast, string formerFirst, string last, string text, string printed)
     {
-        var report = await FormerlyAsync(("Formerlast", "Berta", Adult), "Ms. Formerlast ran.",
-            others: ("Formerlast", "Berta", bornIn is { } year ? new DateTime(year, Adult.Month, Adult.Day) : null, "Witness"));
+        var report = await FormerlyAsync((formerLast, formerFirst, OtherBorn), text, others: (last, "Walt", OtherBorn, "Suspect"));
 
         Assert.Equal(printed, await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>
+    /// A second record nobody merged, under the name they had: it can be them, or somebody else who was typed on their record by mistake. Either way the name is withheld, and the
+    /// pseudonym does not stand for it.
+    /// </summary>
+    [Theory]
+    [InlineData(1980)]
+    [InlineData(null)]
+    [InlineData(1991)]
+    public async Task A_name_that_a_second_record_has_too_is_withheld_without_the_pseudonym(int? bornIn)
+    {
+        var report = await FormerlyAsync(("Formerlast", "Berta", Adult), "Ms. Formerlast ran. Berta Formerlast fell.",
+            others: ("Formerlast", "Berta", bornIn is { } year ? new DateTime(year, Adult.Month, Adult.Day) : null, "Witness"));
+
+        Assert.Equal("Ms. [?] ran. [?] fell.", await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>And where the copy gives the second record's name on a line of its own: a name that can be the victim's stays in no text.</summary>
+    [Theory]
+    [InlineData("Formerlast", "Berta", 1980)]
+    [InlineData("Pseudovictim", "Alma", 1979)]
+    public async Task A_name_that_can_be_the_victims_is_withheld_where_the_copy_names_the_second_record(string last, string first, int bornIn)
+    {
+        var victim = await CreateNameAsync("Formerlast", "Berta", new DateTime(1979, 3, 2));
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma", DateOfBirth = Adult });
+        var report = await ReportAsync((last, first, bornIn == 1980 ? Adult : new DateTime(1979, 3, 2), "Witness"));
+        var entry = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, report.IncidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"{first} {last} fell."));
+
+        Assert.DoesNotContain(last, await PrintedWithOthersAsync(report with { People = [entry, .. report.People] }), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A word that says of nobody who they are stands in every text.</summary>

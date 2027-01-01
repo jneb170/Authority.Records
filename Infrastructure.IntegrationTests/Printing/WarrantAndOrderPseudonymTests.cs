@@ -415,6 +415,39 @@ public sealed partial class WarrantAndOrderPseudonymTests : FieldContactHarness
         Assert.Equal(report.Incident, (await WarrantShownAsync(warrant)).LinkedIncident!.Id);
     }
 
+    /// <summary>
+    /// The person wanted was once typed on the victim's record by mistake (roadmap 1.29, D17). That a name of theirs is one the record had makes them nobody the warrant names as
+    /// the victim: her name stays withheld, his stays as it was typed.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("1985-01-09", false)]
+    public async Task A_warrant_for_whoever_was_typed_on_the_victims_record_does_not_name_the_victim(string? born, bool inTheCourtsWords)
+    {
+        var incident = await CreateIncidentAsync(number: NextIncidentNumber("26-PWO"));
+        var victim = await CreateNameAsync("Suspectson", "Dale");
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma" });
+        await Send(new SaveNameAddressCommand(victim, null, await CreateLocationAsync("Larkspur Ln"), null, null, null));
+        await ProtectAsync(incident, victim, "A.B.");
+        var suspect = await CreateNameAsync("Suspectson", "Dale", born is null ? null : DateTime.Parse(born, System.Globalization.CultureInfo.InvariantCulture));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, suspect, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        var details = await WarrantDetailsAsync(suspect);
+        var warrant = (await Send(new CreateWarrantCommand(details with
+        {
+            Charges = inTheCourtsWords ? [new(null, "Assault by Dale Suspectson")] : details.Charges,
+            Notes = $"Dale Suspectson is armed. Alma Pseudovictim, {Street}, will call if he returns",
+        }))).Id;
+        await Send(new LinkWarrantRecordsCommand(warrant, incident, null, null));
+
+        ActWith(NonHolder);
+        var shown = await WarrantShownAsync(warrant);
+        Assert.Equal("Suspectson, Dale", shown.Subject.DisplayName);
+        Assert.StartsWith("Dale Suspectson is armed. [", shown.Notes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pseudovictim", shown.Notes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Larkspur", shown.Notes, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

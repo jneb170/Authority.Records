@@ -66,8 +66,8 @@ internal sealed record VictimVehicles(
     /// <summary>What a victim's name record says they are called, and when they were born.</summary>
     internal sealed record KnownAs(Guid Person, IReadOnlyList<(string? Last, string? First)> Names, IReadOnlySet<DateTime> Births)
     {
-        /// <summary>The dates of birth that show somebody else where no other is known: those a record had before, beside a name it had before.</summary>
-        public IReadOnlySet<DateTime> OthersBirths { get; init; } = new HashSet<DateTime>();
+        /// <summary>The names or the dates are those their records had before (roadmap 1.29, D17): with none of <see cref="Births"/>, any date of birth shows somebody else.</summary>
+        public bool IsFormer { get; init; }
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ internal sealed record VictimVehicles(
 
     /// <summary>The date of birth does not show somebody else.</summary>
     private static bool IsBorn((Guid Person, KnownAs Known, string Last, string First) name, DateTime? born) => born is not { } day
-        || (name.Known.Births.Count == 0 ? !name.Known.OthersBirths.Contains(day.Date) : name.Known.Births.Contains(day.Date));
+        || (name.Known.Births.Count == 0 ? !name.Known.IsFormer : name.Known.Births.Contains(day.Date));
 
     /// <summary>The vehicles of each victim in <paramref name="personOf"/>, which gives the person each name record stands for.</summary>
     public static async Task<IReadOnlyDictionary<Guid, VictimVehicles>> OfAsync(

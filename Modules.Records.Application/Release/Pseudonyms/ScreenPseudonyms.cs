@@ -644,9 +644,18 @@ internal sealed class ScreenSubstitution
     {
         if (_substitution.VictimOf(nameId, printedName, dateOfBirth) is not { } victim)
             return null;
-        if (SeesTrueName)
+        return Told(victim, isTold: true);
+    }
+
+    /// <summary>
+    /// The victim as the row shows them, recorded for a user who sees the true name. That user is told of nobody who only can be one
+    /// (<see cref="PrintPseudonyms.Victim.IsPerhaps"/>): the name is there, and a pseudonym beside it would say whose it is.
+    /// </summary>
+    private Shown? Told(PrintPseudonyms.Victim victim, bool isTold)
+    {
+        if (SeesTrueName && isTold)
             Record(victim);
-        return ShownAs(victim);
+        return SeesTrueName && victim.IsPerhaps ? null : ShownAs(victim);
     }
 
     /// <summary>
@@ -658,9 +667,7 @@ internal sealed class ScreenSubstitution
     {
         if (_substitution.VictimListedAs(nameId) is not { } victim)
             return null;
-        if (SeesTrueName && isTold)
-            Record(victim);
-        return ShownAs(victim);
+        return Told(victim, isTold);
     }
 
     /// <summary>
@@ -787,7 +794,7 @@ internal sealed class ScreenSubstitution
         }
         foreach (var victim in _substitution.Victims)
         {
-            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.FullNames, calledAfter);
+            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.AllNames.ToHashSet(), calledAfter);
             if (!string.Equals(PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, victim.Kept), text, StringComparison.Ordinal))
                 Record(victim);
         }

@@ -271,7 +271,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             var (display, number) = NameOf(nameId);
             if (nameId is null || screen.Person(nameId) is not { } shown)
                 return (display, number, null);
-            return shown.Hide ? (shown.NameCell, null, shown.Pseudonym) : (display, number, shown.Pseudonym);
+            return shown.Hide ? (shown.NameCell, null, shown.PseudonymShown) : (display, number, shown.PseudonymShown);
         }
 
         var victims = incident.Victims.Select(v =>
