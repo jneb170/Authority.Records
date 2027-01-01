@@ -385,13 +385,13 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     }
 
     /// <summary>The source cut at each <c>;</c>: a statement, with whatever opened it since the last one.</summary>
-    private static IEnumerable<string> Statements(string source) => source.Split(';');
+    internal static IEnumerable<string> Statements(string source) => source.Split(';');
 
     /// <summary>
     /// The source with its comments blanked. Strings are matched first and kept, so a "//" or "/*" inside one (a URL, a glob such
     /// as <c>"**/*.cs"</c>) opens no comment that would hide the code after it.
     /// </summary>
-    private static string WithoutComments(string source) =>
+    internal static string WithoutComments(string source) =>
         CommentsAndStrings().Replace(source, match => match.Groups["comment"].Success ? " " : match.Value);
 
     [GeneratedRegex(@"\bExecute(Update|Delete)(Async)?\b")]
@@ -421,7 +421,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     private static partial Regex CommentsAndStrings();
 
     /// <summary>The product's C# files under <paramref name="root"/>, relative to it: no tests, build output, agents' worktrees or migrations.</summary>
-    private static List<string> ProductFiles(string root)
+    internal static List<string> ProductFiles(string root)
     {
         // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's worktree
         // (its files are never listed, and a worktree removed while the scan runs cannot break it), and that it also lists files
@@ -462,7 +462,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
 
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
-    private static string FindSolutionRoot()
+    internal static string FindSolutionRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))

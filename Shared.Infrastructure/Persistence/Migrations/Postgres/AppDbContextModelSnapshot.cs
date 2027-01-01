@@ -3229,6 +3229,190 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ViolationFacts", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Common.History.IndexFact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AlsoSourceOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AlsoSourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("BesideOnly")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("ClosedByOrderLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CorrectsFactId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DateAsWritten")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DateBasis")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("EarliestOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EndEarliestOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EndLatestOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EnteredThereOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("ImportProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ImportRowKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("InErrorAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("InErrorByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InErrorReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("KindSaidBy")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("LatestOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("MergeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RecordedByAgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RefersToNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ShownFromUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SubjectType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Text")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("UndoneAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlsoSourceOwnerId")
+                        .HasFilter("\"AlsoSourceOwnerId\" IS NOT NULL");
+
+                    b.HasIndex("ClosedByOrderLineId")
+                        .HasFilter("\"ClosedByOrderLineId\" IS NOT NULL");
+
+                    b.HasIndex("CorrectsFactId")
+                        .HasFilter("\"CorrectsFactId\" IS NOT NULL");
+
+                    b.HasIndex("MergeId")
+                        .HasFilter("\"MergeId\" IS NOT NULL");
+
+                    b.HasIndex("ProposalId")
+                        .HasFilter("\"ProposalId\" IS NOT NULL");
+
+                    b.HasIndex("RefersToNameId")
+                        .HasFilter("\"RefersToNameId\" IS NOT NULL");
+
+                    b.HasIndex("SourceOwnerId")
+                        .HasFilter("\"SourceOwnerId\" IS NOT NULL");
+
+                    b.HasIndex("ItemId", "Field")
+                        .HasFilter("\"ItemId\" IS NOT NULL");
+
+                    b.HasIndex("SubjectId", "Field");
+
+                    b.HasIndex("ImportProjectId", "ImportRowKey", "SubjectId", "Field")
+                        .IsUnique()
+                        .HasFilter("\"ImportProjectId\" IS NOT NULL");
+
+                    b.ToTable("IndexFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Common.History.IndexFactState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("BeganAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("IndexFactState", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Common.Implementations.AgencySequenceCounter", b =>
                 {
                     b.Property<Guid>("Id")

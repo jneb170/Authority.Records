@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Areas;
@@ -194,6 +195,9 @@ public static class AuditValueCatalog
         [typeof(JurisdictionPicklistItem)] = Left(SaidAlready),
         [typeof(ChargeSearchEntry)] = Left(SaidAlready),
         [typeof(JurisdictionConfiguration)] = Left("It holds a map service's key, a secret. Its own entry says that it changed."),
+        // Roadmap 1.29, D19: the log says who changed what with the record's own entry, and a fact is never changed.
+        [typeof(IndexFact)] = Left("The store of past values itself. The record's own changes are kept field by field."),
+        [typeof(IndexFactState)] = Left("One row, which the migration writes: when past values began to be kept."),
         [typeof(NameMergeEntry)] = Left("The merge's own list of what it moved, for its undo. The names' own changes are kept field by field."),
         [typeof(NameDuplicateCandidate)] = Left("Found by the software. Its own entry says who decided what."),
         [typeof(NibrsReportState)] = Left(Derived),

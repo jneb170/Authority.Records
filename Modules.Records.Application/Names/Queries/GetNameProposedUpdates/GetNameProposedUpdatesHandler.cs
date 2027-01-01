@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.History;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
@@ -32,8 +33,7 @@ public sealed class GetNameProposedUpdatesHandler : IRequestHandler<GetNamePropo
 
     /// <summary>
     /// The name and every record merged into it, directly or through a chain of merges; empty
-    /// when the name is itself merged away. The chain is short in practice; the cap stops a
-    /// damaged cycle from looping.
+    /// when the name is itself merged away.
     /// </summary>
     private async Task<HashSet<Guid>> NamesShownOnAsync(Guid nameId, CancellationToken cancellationToken)
     {
@@ -44,19 +44,6 @@ public sealed class GetNameProposedUpdatesHandler : IRequestHandler<GetNamePropo
         if (mergedInto is null || mergedInto.MergedIntoNameId is not null)
             return [];
 
-        var ids = new HashSet<Guid> { nameId };
-        var frontier = new List<Guid> { nameId };
-        for (var depth = 0; depth < 20 && frontier.Count > 0; depth++)
-        {
-            var parents = frontier;
-            frontier = (await _dbContext.Names
-                    .Where(n => n.MergedIntoNameId != null && parents.Contains(n.MergedIntoNameId.Value))
-                    .Select(n => n.Id)
-                    .ToListAsync(cancellationToken))
-                .Where(ids.Add)
-                .ToList();
-        }
-
-        return ids;
+        return await NameProposalOrigins.NamesShownOnAsync(_dbContext, nameId, cancellationToken);
     }
 }

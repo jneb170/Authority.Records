@@ -44,6 +44,9 @@ internal static class RecordValueCapture
         return new Restored(before);
     }
 
+    /// <summary>Whether <see cref="Suppress"/> is in force here.</summary>
+    internal static bool IsSuppressed => Withheld.Value;
+
     private sealed class Restored(bool before) : IDisposable
     {
         public void Dispose() => Withheld.Value = before;

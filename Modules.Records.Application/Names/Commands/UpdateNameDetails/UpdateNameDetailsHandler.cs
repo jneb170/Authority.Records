@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
@@ -133,6 +134,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             jurisdictionId, agencyId, name.Id, stored ?? unedited, EditedProfile(stored, request),
             request.ReviewedMatchNameIds, request.NotDuplicateReason, cancellationToken);
         duplicates.AddOverrideAudit(jurisdictionId, agencyId, name.Id, name.Version, overridden, request.NotDuplicateReason);
+        await NameProposalOrigins.SayAsync(_dbContext, name, cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

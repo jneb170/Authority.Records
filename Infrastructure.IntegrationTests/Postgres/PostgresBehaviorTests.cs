@@ -207,6 +207,12 @@ public sealed class PostgresBehaviorTests : IDisposable
         // A letter carries one estimate or charge; those told without a letter have none and are any number (post-MVP 17 PR 2).
         Assert.Equal("(\"LetterId\" IS NOT NULL)", predicates["IX_ReleaseFeeStatements_LetterId"]);
 
+        // Few past values of an index record are of a detail row, or from a report, a merge, a proposal or an import (roadmap 1.29, D23).
+        foreach (var column in new[] { "SourceOwnerId", "AlsoSourceOwnerId", "MergeId", "ProposalId", "RefersToNameId", "CorrectsFactId", "ClosedByOrderLineId" })
+            Assert.Equal($"(\"{column}\" IS NOT NULL)", predicates[$"IX_IndexFacts_{column}"]);
+        Assert.Equal("(\"ItemId\" IS NOT NULL)", predicates["IX_IndexFacts_ItemId_Field"]);
+        Assert.Equal("(\"ImportProjectId\" IS NOT NULL)", predicates["IX_IndexFacts_ImportProjectId_ImportRowKey_SubjectId_Field"]);
+
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
         // should be written down beside the others.
@@ -248,6 +254,9 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"Occurrence\" > 1)",
             "(\"StartKey\" IS NOT NULL)",
             "(\"LetterId\" IS NOT NULL)",
+            "(\"SourceOwnerId\" IS NOT NULL)", "(\"AlsoSourceOwnerId\" IS NOT NULL)", "(\"MergeId\" IS NOT NULL)", "(\"ProposalId\" IS NOT NULL)",
+            "(\"RefersToNameId\" IS NOT NULL)", "(\"CorrectsFactId\" IS NOT NULL)", "(\"ClosedByOrderLineId\" IS NOT NULL)", "(\"ItemId\" IS NOT NULL)",
+            "(\"ImportProjectId\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
