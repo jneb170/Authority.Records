@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Infrastructure.IntegrationTests.Restrictions;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,16 +8,24 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
 /// The audit log's filter lists on PostgreSQL, whose order of a column's values is a language's and not the bytes', as SQLite's is; that no statement asks
-/// every row of the log for one, which would be right and slow; what a reader is told beside a sealed record; and what a record's number finds.
+/// every row of the log for one, which would be right and slow; what a reader is told beside a sealed record; what a record's number finds; and the words that are left out of an entry and of what a search finds.
 /// </summary>
 public sealed class PostgresAuditLogFilterListsTests : AuditLogOfRecordsHarness
 {
@@ -26,6 +35,8 @@ public sealed class PostgresAuditLogFilterListsTests : AuditLogOfRecordsHarness
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
         if (_database is null)
             return;
         // As the host registers it: a context for each request that asks for one.
@@ -136,6 +147,44 @@ public sealed class PostgresAuditLogFilterListsTests : AuditLogOfRecordsHarness
         Assert.Equal(rows, await FoundAsync());
         AsReaderWithout(Permissions.RestrictedSensitive);
         Assert.Equal(rows - 3, await FoundAsync());
+    }
+
+    [PostgresFact]
+    public async Task What_the_records_screen_keeps_back_is_left_out_on_postgres_and_found_by_no_search_of_the_text()
+    {
+        await using var uploads = new TestUploads();
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.ToHashSet());
+        var incidentId = await CreateIncidentAsync();
+        var file = (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId, await uploads.BufferAsync(TestUploads.Jpeg()),
+            "ScenePhotograph", "Quillfeather yard"))).Id;
+        await Send(new RemoveAttachmentCommand(file, "Quillfeather is another case"));
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Quillfeather statement", "The gate was open."));
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync(), UserA, TestFieldContacts.Unidentified(30, 40));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+        {
+            narrativeId = await db.Narratives.Select(n => n.Id).SingleAsync();
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+        await Send(new SoftDeleteNarrativeCommand(narrativeId));
+        await Send(new PlaceFieldContactHoldCommand(contact.Id, "Quillfeather appeal", DateOnly.FromDateTime(ContactsJudgedAtUtc).AddDays(60)));
+
+        async Task<(int Listed, int Saying, int Found)> ReadAsync()
+        {
+            var changes = (await RowsAsync()).Where(r => r.Category == AuditCategories.Change).ToList();
+            return (changes.Count, changes.Count(r => (r.Message + r.Payload).Contains("Quillfeather", StringComparison.Ordinal)),
+                (await RowsAsync(new(SearchText: "quillfeather"))).Count(r => r.Category == AuditCategories.Change));
+        }
+
+        AsReaderWithout(Permissions.RecordsDelete, Permissions.FieldContactManage);
+        var (listed, saying, found) = await ReadAsync();
+        Assert.Equal((0, 0), (saying, found));
+        AsCustodian();
+        // The file's two entries, the narrative's first and the hold's.
+        Assert.Equal((listed, 1), ((await ReadAsync()).Listed, (await ReadAsync()).Found));
+        Assert.InRange((await ReadAsync()).Saying, 4, listed);
     }
 
     private sealed class Statements : DbCommandInterceptor
