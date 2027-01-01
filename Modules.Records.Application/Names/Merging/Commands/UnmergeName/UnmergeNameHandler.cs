@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -52,8 +53,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         var locks = new MergeLocks(_db, _tenantProvider.GetAgencyId());
         var nameLockTimeout = await locks.TimeoutForAsync(_tenantProvider.GetAgencyId(), cancellationToken);
+        var shownAgain = merge.IsUndone ? null : await NameMergeFacts.ShownAgainAsync(_db, merge, cancellationToken); // 1.29 D13
         var result = survivor.Unmerge(
-            retired, merge, request.Reason, _agencyClock.Calendar, _modificationContext, nameLockTimeout);
+            retired, merge, request.Reason, _agencyClock.Calendar, _modificationContext, nameLockTimeout, shownAgain);
 
         var survivorId = survivor.Id;
         var retiredId = retired.Id;
