@@ -143,6 +143,39 @@ internal static class CourtOrderGather
     }
 
     /// <summary>
+    /// The aliases and the further birth dates that a merge of a removed name record added to the other one, to keep a name or a date that is no longer the first. The merge was
+    /// undone, which took them off that record and left the rows; once the merge is gone as well, nothing says whose name it was. So does what a later merge
+    /// added of the same name, while the other record went by it (roadmap 1.29, D15).
+    /// </summary>
+    public static async Task TakeKeptByMergesAsync(AppDbContext db, CourtOrderWalk walk, CourtOrderRows taken, CancellationToken cancellationToken)
+    {
+        var going = new List<(string Table, Guid Id, Guid Line)>();
+        var ids = taken.Ids("NameMerges");
+        var given = new Queue<(KeptByMerge Merge, Guid Line)>((await KeptByMerge.ReadAsync(db, m => ids.Contains(m.Id), cancellationToken)).Select(m => (m, taken.LineOf("NameMerges", m.Id))));
+        foreach (var (merge, line) in given)
+            going.AddRange(merge.Added.Select(a => (a.Table, a.ItemId, line)));
+
+        var seen = ids.ToHashSet();
+        while (given.TryDequeue(out var next))
+        {
+            var (merge, line) = next;
+            if (merge.Gave.Count == 0)
+                continue;
+            var (holder, from, to) = (merge.SurvivorId, merge.MergedAtUtc, merge.UndoneAtUtc);
+            foreach (var later in await KeptByMerge.ReadAsync(db, m => (m.SurvivorNameId == holder || m.RetiredNameId == holder) && m.MergedAtUtc >= from, cancellationToken))
+            {
+                if (seen.Contains(later.Id) || later.MergedAtUtc > to)
+                    continue;
+                going.AddRange((await later.SayingAsync(db, merge.Gave, holder, cancellationToken)).Select(a => (a.Table, a.ItemId, line)));
+                // Handed on to a third record, which went by it in turn.
+                if (later.RetiredId == holder && later.Gave.Where(g => merge.Gave.GetValueOrDefault(g.Key) == g.Value).ToDictionary() is { Count: > 0 } handedOn && seen.Add(later.Id))
+                    given.Enqueue((later with { Gave = handedOn }, line));
+            }
+        }
+        await walk.FollowAsync(taken, going, null, Follows, cancellationToken);
+    }
+
+    /// <summary>
     /// The outbox and the dead letters: an event of a removed row, or of another that names one, would bring it back; and one of a
     /// record whose text was redacted carries the text as it was (D23).
     /// </summary>

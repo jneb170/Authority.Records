@@ -331,22 +331,45 @@ internal sealed partial class ScreenPseudonyms
     private static async Task<(Guid Person, IReadOnlySet<Guid> Incidents, ScreenPseudonyms Screens)> ProtectingAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
     {
-        // Read to decide, whatever the caller may see: the survivor's visibility does not change who the record stands for.
-        var person = nameId;
-        var seen = new HashSet<Guid> { person };
-        for (var hops = 0; hops < MaxMerges; hops++)
-        {
-            var from = person;
-            var into = await db.Names.AsNoTracking().ReadToDecide(db.Access)
-                .Where(n => n.Id == from && n.MergedIntoNameId != null)
-                .Select(n => n.MergedIntoNameId)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (into is not { } next || !seen.Add(next))
-                break;
-            person = next;
-        }
+        var person = (await StandForAsync(db, [nameId], cancellationToken))[nameId];
         var screens = await ForPeopleAsync(db, user, [person], cancellationToken);
         return (person, screens.IncidentsProtecting(person), screens);
+    }
+
+    /// <summary>
+    /// Those of the name records <paramref name="nameIds"/> that <see cref="ForNameAsync"/> shows this caller by a pseudonym and not by the true name. Nothing is shown, so
+    /// nothing is recorded.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> HiddenAmongAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var people = await StandForAsync(db, nameIds, cancellationToken);
+        var screens = await ForPeopleAsync(db, user, people.Values.Distinct().ToList(), cancellationToken);
+        return people.Where(p => screens.IncidentsProtecting(p.Value) is { Count: > 0 } protecting
+                && screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(p.Value) is { Hide: true })
+            .Select(p => p.Key).ToHashSet();
+    }
+
+    /// <summary>The name each of these was merged into, at the end of the chain; itself where it was not merged.</summary>
+    private static async Task<Dictionary<Guid, Guid>> StandForAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var people = nameIds.Distinct().ToDictionary(id => id, id => id);
+        for (var hops = 0; hops < MaxMerges; hops++)
+        {
+            // Read to decide, whatever the caller may see: the survivor's visibility does not change who the record stands for.
+            var from = people.Values.Distinct().ToList();
+            var into = await db.Names.AsNoTracking().ReadToDecide(db.Access)
+                .Where(n => from.Contains(n.Id) && n.MergedIntoNameId != null)
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToDictionaryAsync(n => n.Id, n => n.Into, cancellationToken);
+            if (into.Count == 0)
+                break;
+            foreach (var (id, person) in people.ToList())
+                if (into.TryGetValue(person, out var next))
+                    people[id] = next;
+        }
+        return people;
     }
 
     /// <summary>

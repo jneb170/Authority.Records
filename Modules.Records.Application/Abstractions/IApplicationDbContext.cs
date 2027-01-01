@@ -371,6 +371,9 @@ public interface IApplicationDbContext
     /// </summary>
     IQueryable<IndexFact> IndexFacts => throw new NotSupportedException("This context keeps no past values.");
 
+    /// <summary>The day the past values began to be kept (roadmap 1.29, D5): one row, or none where the store is as old as the database.</summary>
+    IQueryable<IndexFactState> IndexFactStates => throw new NotSupportedException("This context keeps no past values.");
+
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 

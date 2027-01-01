@@ -11,7 +11,7 @@ public sealed record IndexFactSubject(Guid JurisdictionId, string Type, Guid Id,
 /// <param name="Value">A code, an id, a number, a date, words, or a small JSON object for a field of several parts.</param>
 /// <param name="Text">Instead of <paramref name="Value"/>, for prose.</param>
 /// <param name="Label">How the codes and the address in it read then.</param>
-/// <param name="RefersToNameId">The other name an employer or a contact is.</param>
+/// <param name="RefersToNameId">The other name an employer or a contact is; see <see cref="IndexFact.RefersToNameId"/>.</param>
 public sealed record IndexFactValue(string? Value, string? Text = null, string? Label = null, Guid? RefersToNameId = null)
 {
     public static readonly IndexFactValue Blank = new(Value: null);
@@ -67,6 +67,11 @@ public sealed class IndexFact : Entity, IMultiTenant
     /// <inheritdoc cref="IndexFactValue.Label" />
     public string? Label { get; private set; }
 
+    /// <summary>
+    /// The name an order has to take this with, beside the record it is of: the one an employer or a contact is; and in a field of the record itself, the
+    /// name record a part of the value was first recorded on, where a merge brought it and <see cref="MergeId"/> alone does not lead there (D13): it came
+    /// through two merges, or beside a part that another merge brought.
+    /// </summary>
     public Guid? RefersToNameId { get; private set; }
 
     /// <summary>The first day it can have begun to be true (D6).</summary>
@@ -108,7 +113,11 @@ public sealed class IndexFact : Entity, IMultiTenant
 
     /// <summary>One of <see cref="IndexFactOrigins"/>.</summary>
     public string Origin { get; private set; } = string.Empty;
+
+    /// <summary>The merge that made it or was undone by it, or that gave a part of the value, whatever made this fact: it goes with the merge.</summary>
     public Guid? MergeId { get; private set; }
+
+    /// <summary>The proposed update that the value, or a part of it, was taken from, whatever made this fact: it goes with the proposal.</summary>
     public Guid? ProposalId { get; private set; }
 
     /// <summary>The import it came with, the old system's row, and the day it was typed there (D24).</summary>
@@ -123,7 +132,7 @@ public sealed class IndexFact : Entity, IMultiTenant
     public Guid? InErrorByUserId { get; private set; }
     public string? InErrorReason { get; private set; }
 
-    /// <summary>When the merge that made it was undone (D13).</summary>
+    /// <summary>When the merge that made it, or gave a part of it, was undone (D13): the record did say it, and it was never true of it.</summary>
     public DateTime? UndoneAtUtc { get; private set; }
 
     /// <summary>The line of the court order with which a custodian closed it (D16).</summary>
@@ -136,7 +145,7 @@ public sealed class IndexFact : Entity, IMultiTenant
 
     public IndexFact(
         IndexFactSubject subject, string field, IndexFactValue value, IndexFactDate date, string kind, string kindSaidBy,
-        IndexFactRecording recording, IndexFactOrigin origin, SourceReport? source)
+        IndexFactRecording recording, IndexFactOrigin origin, SourceReport? source, SourceReport? alsoSource = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(value);
@@ -171,6 +180,7 @@ public sealed class IndexFact : Entity, IMultiTenant
         EarliestOn = date.EarliestOn;
         LatestOn = date.LatestOn;
         DateBasis = date.Basis;
+        DateAsWritten = date.AsWritten;
         RecordedAtUtc = recording.AtUtc;
         RecordedByUserId = recording.UserId;
         RecordedByAgencyId = recording.AgencyId;
@@ -182,5 +192,14 @@ public sealed class IndexFact : Entity, IMultiTenant
         ProposalId = origin.ProposalId;
         SourceOwnerType = source?.OwnerType;
         SourceOwnerId = source?.OwnerId;
+        AlsoSourceOwnerType = alsoSource?.OwnerType;
+        AlsoSourceOwnerId = alsoSource?.OwnerId;
     }
+
+    public SourceReport? Source => SourceOwnerType is { } type && SourceOwnerId is { } id ? new SourceReport(type, id) : null;
+
+    public SourceReport? AlsoSource => AlsoSourceOwnerType is { } type && AlsoSourceOwnerId is { } id ? new SourceReport(type, id) : null;
+
+    /// <summary>The merge that gave it was undone at <paramref name="atUtc"/>; the first time stays.</summary>
+    public void MarkUndone(DateTime atUtc) => UndoneAtUtc ??= atUtc;
 }

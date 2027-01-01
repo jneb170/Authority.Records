@@ -15,6 +15,8 @@ internal sealed class IndexFactConfiguration : IEntityTypeConfiguration<IndexFac
         builder.ToTable("IndexFacts");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Ignore(x => x.Source);
+        builder.Ignore(x => x.AlsoSource);
 
         builder.Property(x => x.SubjectType).HasMaxLength(IndexFact.SubjectTypeMaxLength).IsRequired();
         builder.Property(x => x.Field).HasMaxLength(IndexFact.FieldMaxLength).IsRequired();

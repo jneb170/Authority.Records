@@ -27,12 +27,36 @@ public sealed record IndexFactDate
     /// <summary>One of <see cref="IndexFactDateBases"/>.</summary>
     public string Basis { get; }
 
-    private IndexFactDate(DateOnly? earliestOn, DateOnly? latestOn, string basis) =>
-        (EarliestOn, LatestOn, Basis) = (earliestOn, latestOn, basis);
+    /// <summary>As an old system wrote it, where the value came with an import.</summary>
+    public string? AsWritten { get; }
+
+    private IndexFactDate(DateOnly? earliestOn, DateOnly? latestOn, string basis, string? asWritten = null) =>
+        (EarliestOn, LatestOn, Basis, AsWritten) = (earliestOn, latestOn, basis, asWritten);
+
+    /// <summary>The day it counts from among others: the first it can have begun on, and where that is not known the last. Null: nothing is known.</summary>
+    public DateOnly? CountsFrom => EarliestOn ?? LatestOn;
 
     /// <summary>Typed on <paramref name="day"/>, and nothing better is known.</summary>
     public static IndexFactDate RecordedOn(DateOnly day) => new(day, day, IndexFactDateBases.Recorded);
 
     /// <summary>Typed on <paramref name="day"/> or some day before it.</summary>
     public static IndexFactDate RecordedOnOrBefore(DateOnly day) => new(null, day, IndexFactDateBases.Recorded);
+
+    /// <summary>Nothing is known of when it was.</summary>
+    public static readonly IndexFactDate NotKnown = new(null, null, IndexFactDateBases.Recorded);
+
+    /// <summary>The date <paramref name="fact"/> has: what a merge takes keeps it (D13).</summary>
+    public static IndexFactDate Of(IndexFact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        return new(fact.EarliestOn, fact.LatestOn, fact.DateBasis, fact.DateAsWritten);
+    }
+
+    /// <summary>Of two parts of one value, the one that came last: from then they were true together.</summary>
+    public static IndexFactDate Later(IndexFactDate one, IndexFactDate other)
+    {
+        ArgumentNullException.ThrowIfNull(one);
+        ArgumentNullException.ThrowIfNull(other);
+        return other.CountsFrom is { } day && !(one.CountsFrom >= day) ? other : one;
+    }
 }
