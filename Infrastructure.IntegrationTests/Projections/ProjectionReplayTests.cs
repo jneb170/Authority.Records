@@ -2858,7 +2858,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
         name.NameType, lastName, name.FirstName, middleName: null,
         sexId: null, raceId: null, dateOfBirth: null, driversLicenseNumber: null, driversLicenseStateId: null,
         heightInches: null, weightLbs: null, hairColorId: null, eyeColorId: null, suffixId: null, placeOfBirth: null,
-        fbiNumber: null, localNumber: null, socialSecurityNumber: null, isCitizen: false, deceasedDate: null, Context);
+        fbiNumber: null, localNumber: null, socialSecurityNumber: null, isCitizen: false, deceasedDate: null, new AgencyCalendar(DateTime.UtcNow, TimeZoneInfo.Utc), Context);
 
     private void Readdress(Location location, string streetAddress) => location.Save(
         new LocationContent { StreetAddress = streetAddress, City = location.City }, Context);

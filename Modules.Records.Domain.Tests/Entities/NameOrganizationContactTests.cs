@@ -37,7 +37,7 @@ public sealed class NameOrganizationContactTests
         organization.AddOrganizationContact(contactNameId, role, from, to, phone, AgencyId, null, Context);
 
     private static NameMerge Merge(Name survivor, Name retired, params string[] fieldsFromRetired) =>
-        survivor.Merge(retired, fieldsFromRetired, "Same store", null, null, Context, Timeout);
+        survivor.Merge(retired, fieldsFromRetired, "Same store", null, null, TestCalendar.Utc, Context, Timeout);
 
     // ── The row ─────────────────────────────────────────────────────────────
 
@@ -192,7 +192,7 @@ public sealed class NameOrganizationContactTests
         name.UpdateDetails(NameTypes.Person, name.LastOrBusinessName, "Pat", name.MiddleName,
             name.SexId, name.RaceId, name.DateOfBirth, name.DriversLicenseNumber, name.DriversLicenseStateId,
             name.HeightInches, name.WeightLbs, name.HairColorId, name.EyeColorId, name.SuffixId, name.PlaceOfBirth, name.FbiNumber,
-            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, Context);
+            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, TestCalendar.Utc, Context);
 
     // ── Review (D13) ────────────────────────────────────────────────────────
 
@@ -274,7 +274,7 @@ public sealed class NameOrganizationContactTests
         var kept = Assert.Single(merge.EntriesOf(NameMergeEntryKinds.KeptContact));
         Assert.Equal(mine.Id, kept.ItemId);
 
-        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Two stores", TestCalendar.Utc, Context, Timeout);
 
         Assert.Equal(new DateTime(2022, 5, 1), mine.FromDate);
         Assert.Equal(new DateOnly(2025, 1, 10), mine.ReviewedOn);
@@ -296,7 +296,7 @@ public sealed class NameOrganizationContactTests
         Assert.Null(mine.ToDate);
         Assert.True(mine.IsCurrentOn(Today));
 
-        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Two stores", TestCalendar.Utc, Context, Timeout);
 
         Assert.Equal(new DateTime(2023, 4, 30), mine.ToDate);
     }
@@ -324,7 +324,7 @@ public sealed class NameOrganizationContactTests
         // Since the merge, the survivor (now a business) took an owner, which a religious organization does not hold.
         Add(survivor, Guid.NewGuid(), OrganizationContactRoles.Owner);
 
-        var ex = Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Two places", Context, Timeout));
+        var ex = Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Two places", TestCalendar.Utc, Context, Timeout));
 
         Assert.Equal("name.merge.contact-role", ex.Code);
         Assert.False(merge.IsUndone);
@@ -341,7 +341,7 @@ public sealed class NameOrganizationContactTests
         survivor.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.Manager, null, null, null, null, Today, Context);
 
         Assert.Equal("name.merge.contact-role", Assert.Throws<DomainException>(() =>
-            survivor.Unmerge(retired, merge, "Two places", Context, Timeout)).Code);
+            survivor.Unmerge(retired, merge, "Two places", TestCalendar.Utc, Context, Timeout)).Code);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class NameOrganizationContactTests
         Assert.Empty(survivor.OrganizationContacts);
         Assert.Contains(merge.EntriesOf(NameMergeEntryKinds.RemovedContact), e => e.ItemId == row.Id);
 
-        survivor.Unmerge(retired, merge, "Two companies", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Two companies", TestCalendar.Utc, Context, Timeout);
 
         Assert.False(row.IsRemoved);
         Assert.Same(row, Assert.Single(retired.OrganizationContacts));
@@ -371,7 +371,7 @@ public sealed class NameOrganizationContactTests
         var row = Add(retired, Guid.NewGuid(), OrganizationContactRoles.EmergencyContact);
         var merge = Merge(survivor, retired);
 
-        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+        survivor.Unmerge(retired, merge, "Two stores", TestCalendar.Utc, Context, Timeout);
 
         Assert.Empty(survivor.OrganizationContacts);
         Assert.Same(row, Assert.Single(retired.OrganizationContacts));

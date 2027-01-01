@@ -289,6 +289,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         string? socialSecurityNumber,
         bool isCitizen,
         DateTime? deceasedDate,
+        AgencyCalendar calendar,
         IModificationContext context,
         string? primaryPhone = null,
         string? primaryPhoneExtension = null,
@@ -322,12 +323,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         var newModusOperandi = NormalizeText(modusOperandi);
         var modusOperandiChanged = !string.Equals(ModusOperandi, newModusOperandi, StringComparison.Ordinal);
 
-        // A changed description of a person is kept as dated history (today, no source report)
+        // A changed description of a person is kept as dated history (the agency's today, no source report)
         // before the fields take the new values. A business has no description history.
         var descriptors = new NameDescriptors(heightInches, weightLbs, hairColorId, eyeColorId, skinToneId);
         NameDescriptorEntry? descriptorEntry = null;
         if (nameType == NameTypes.Person && descriptors != CurrentDescriptors)
-            descriptorEntry = AppendDescriptorEntry(DateTime.UtcNow.Date, descriptors, source: null, context.UserId).Recorded;
+            descriptorEntry = AppendDescriptorEntry(calendar.Today, descriptors, source: null, calendar, context.UserId).Recorded;
 
         NameType              = nameType;
         LastOrBusinessName    = lastOrBusinessName;
@@ -434,6 +435,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         DateTime effectiveDate,
         NameDescriptors reported,
         SourceReport? source,
+        AgencyCalendar calendar,
         IModificationContext context)
     {
         ArgumentNullException.ThrowIfNull(reported);
@@ -445,9 +447,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         if (effectiveDate.Date > DateTime.UtcNow.Date)
             throw new DomainException("name.descriptors.future", "A description cannot take effect in the future.");
 
-        EnsureDescriptorBaseline();
+        EnsureDescriptorBaseline(calendar);
         var inEffect = TimelineFor(source).AsOf(effectiveDate)?.Descriptors;
-        var change = AppendDescriptorEntry(effectiveDate, reported.Over(inEffect), source, context.UserId);
+        var change = AppendDescriptorEntry(effectiveDate, reported.Over(inEffect), source, calendar, context.UserId);
         if (change.Recorded is not { } entry)
             return null;
 
@@ -458,9 +460,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     }
 
     private DatedHistoryChange<NameDescriptorEntry> AppendDescriptorEntry(
-        DateTime effectiveDate, NameDescriptors descriptors, SourceReport? source, Guid userId)
+        DateTime effectiveDate, NameDescriptors descriptors, SourceReport? source, AgencyCalendar calendar, Guid userId)
     {
-        EnsureDescriptorBaseline();
+        EnsureDescriptorBaseline(calendar);
 
         var entry = new NameDescriptorEntry(JurisdictionId, Id, effectiveDate, userId, source, descriptors);
         var change = TimelineFor(source).Record(entry);
@@ -505,14 +507,14 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// day the record was created, attributed to its creator, so the history shows what it
     /// changed from.
     /// </summary>
-    private void EnsureDescriptorBaseline()
+    private void EnsureDescriptorBaseline(AgencyCalendar calendar)
     {
         if (_descriptorHistory.Count > 0 || CurrentDescriptors.IsEmpty)
             return;
 
-        var recordedAt = CreatedAt == default ? DateTime.UtcNow : CreatedAt;
+        var recordedAt = CreatedAt == default ? calendar.UtcNow : CreatedAt;
         _descriptorHistory.Add(new NameDescriptorEntry(
-            JurisdictionId, Id, recordedAt.Date, CreatedBy, source: null, CurrentDescriptors, recordedAt));
+            JurisdictionId, Id, calendar.DateOf(recordedAt), CreatedBy, source: null, CurrentDescriptors, recordedAt));
     }
 
     // ── Repeating detail: aliases, dates of birth, identifiers, SMT, addresses, emails, employers ──
@@ -958,6 +960,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         string reason,
         string? evidenceCodes,
         Guid? duplicateCandidateId,
+        AgencyCalendar calendar,
         IModificationContext context,
         TimeSpan lockTimeout)
     {
@@ -1017,7 +1020,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         foreach (var (key, change) in changes)
             merge.RecordField(key, change.Before, change.After);
 
-        ApplyFieldValues(changes.ToDictionary(c => c.Key, c => c.Value.After), context.UserId);
+        ApplyFieldValues(changes.ToDictionary(c => c.Key, c => c.Value.After), calendar, context.UserId);
 
         // The primary date of birth may now be one of this person's additional ones.
         if (DateOfBirth is { } dob && dob.Date != previousDateOfBirth?.Date)
@@ -1068,7 +1071,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// merge added are removed. Detail and links added to this name after the merge stay here. The
     /// caller moves back the reports, photos and employer rows the merge recorded.
     /// </summary>
-    public NameUnmergeResult Unmerge(Name retired, NameMerge merge, string reason, IModificationContext context, TimeSpan lockTimeout)
+    public NameUnmergeResult Unmerge(
+        Name retired, NameMerge merge, string reason, AgencyCalendar calendar, IModificationContext context, TimeSpan lockTimeout)
     {
         ArgumentNullException.ThrowIfNull(retired);
         ArgumentNullException.ThrowIfNull(merge);
@@ -1100,7 +1104,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 fieldsKept++; // changed since the merge: the newer value stays
         }
 
-        ApplyFieldValues(restore, context.UserId);
+        ApplyFieldValues(restore, calendar, context.UserId);
 
         foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.ProfileItem))
         {
@@ -1246,7 +1250,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         _ => throw new DomainException("name.merge.field", $"Unknown field '{key}'.")
     };
 
-    private void ApplyFieldValues(IReadOnlyDictionary<string, string?> values, Guid userId)
+    private void ApplyFieldValues(IReadOnlyDictionary<string, string?> values, AgencyCalendar calendar, Guid userId)
     {
         if (values.Count == 0)
             return;
@@ -1260,7 +1264,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             values.TryGetValue(NameMergeFields.SkinToneId, out var skin) ? ParseId(skin) : SkinToneId);
         if (NameType == NameTypes.Person && descriptors != CurrentDescriptors)
         {
-            var entry = AppendDescriptorEntry(DateTime.UtcNow.Date, descriptors, source: null, userId).Recorded;
+            var entry = AppendDescriptorEntry(calendar.Today, descriptors, source: null, calendar, userId).Recorded;
             if (entry is not null)
                 AddDomainEvent(new NameDescriptorsRecordedDomainEvent(
                     Id, entry.Id, entry.EffectiveDate, BecameCurrent: true, SourceOwnerType: null, SourceOwnerId: null, userId));
