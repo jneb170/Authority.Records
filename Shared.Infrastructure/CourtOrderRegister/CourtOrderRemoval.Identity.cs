@@ -402,16 +402,6 @@ internal sealed partial class CourtOrderRemoval
         line.Journaled!.Contents.SelectMany(c => c.Emptied).Where(e => e.Table == table.Name && table.Columns(column).Contains(e.Column))
             .SelectMany(e => e.Ids).Select(Guid.Parse).ToHashSet();
 
-    private void EmptyPointer(string name, CourtOrderStoreKey key, Guid id, Guid line)
-    {
-        var table = _tables[name];
-        var set = table.Emptying(key);
-        var columns = set.Keys.ToList();
-        if (table.Columns("ContentVersion").Count > 0)
-            set[table.Column("ContentVersion")] = Guid.NewGuid();
-        _edits.Add(new CourtOrderEdit(name, id, line, columns, set));
-    }
-
     /// <summary>
     /// A filing against the person for a record that has somebody else in their place is against that one: the case, the charges and what was disclosed are
     /// theirs. Its packets say who the defendant was, and go. Where nobody is known there is no defendant, and the filing goes as with a person taken out of a case.

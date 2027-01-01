@@ -190,6 +190,9 @@ public sealed record CourtOrderRemovalPlan(
 
     /// <summary>The filings that stay and are against somebody else from now on: whoever takes the place of a mistaken identity on the arrest or the citation.</summary>
     public IReadOnlyList<Guid> FilingsMoved { get; init; } = [];
+
+    /// <summary>The victims' pseudonyms that go, with a report or with an entry taken off one: who they kept a name from is asked (<c>CourtOrderVictimNames</c>).</summary>
+    public IReadOnlySet<Guid> Pseudonyms { get; init; } = new HashSet<Guid>();
 }
 
 /// <summary>One text of a record that stays, as it is now.</summary>

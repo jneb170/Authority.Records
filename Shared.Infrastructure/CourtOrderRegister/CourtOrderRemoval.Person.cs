@@ -905,6 +905,8 @@ internal sealed partial class CourtOrderRemoval
                      ("IncidentArrestLinks", "ArrestId", "Incidents", "IncidentId"), ("Arrests", "Id", "Incidents", "PrimaryIncidentId"),
                      ("IncidentCitationLinks", "CitationId", "Incidents", "IncidentId"), ("Warrants", "CitationId", "Warrants", null),
                      ("WarrantServices", "ArrestId", "Warrants", "WarrantId"), ("CaseFilings", "Id", "CaseFilings", null), ("CaseFilings", "Id", "Cases", "CaseId"),
+                     // What was learned from the record and typed beside a vehicle or a place (PR 10d).
+                     ("VehicleStatusEntries", "SourceOwnerId", "VehicleStatusEntries", null), ("PremiseNotes", "SourceOwnerId", "PremiseNotes", null),
                  })
         {
             var table = _tables[name];

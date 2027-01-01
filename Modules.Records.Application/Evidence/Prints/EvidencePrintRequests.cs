@@ -406,7 +406,8 @@ public sealed class PrintEvidenceLabelsHandler(
             .ToList();
         var itemIds = items.Select(i => i.Id).ToList();
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, itemIds, new HashSet<Guid>(), cancellationToken);
-        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, itemIds, cancellationToken);
+        // The label stays on the bag for everybody in the property room to read, whoever printed it.
+        var tagOnly = await EvidenceItemRules.TagOnlyOnPaperAsync(db, agencyId, itemIds, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);

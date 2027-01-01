@@ -133,7 +133,8 @@ internal static class AuditRecordStamp
     /// <summary>
     /// Marks the row of a list or an export with the records on it that a court has sealed (roadmap 1.20; 3.3 D25): each it names, by id or by
     /// number, and the record of each part of one that it names (a case, a file, an evidence item), as the audit viewer reads a row about it.
-    /// Now, because a seal says nothing later of when it was put on, and what a list held before it was on everybody's.
+    /// Now, because a seal says nothing later of when it was put on, and what a list held before it was on everybody's. So is each name on it that nothing
+    /// but sealed records closes (roadmap 1.20 PR 10d): how many the list held would tell of that one as of a sealed record.
     /// <para>
     /// Not the report of a victim's pseudonym, which the row notes because the list showed the true name
     /// (<see cref="IAuditScope.ProtectedShown"/>) and not because the report was on it: a mark for that one would tell whoever looks the
@@ -160,6 +161,13 @@ internal static class AuditRecordStamp
             marked.AddRange(await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0 && r.RecordType != CourtOrders.NameRecord && some.Contains(r.RecordId))
                 .Select(r => r.RecordId).ToListAsync(cancellationToken));
+        var names = named.Where(n => n.Type == AuditSubjects.Name && n.Id is not null).Select(n => n.Id!.Value).Distinct();
+        var seals = db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId);
+        var onRecords = db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking();
+        foreach (var some in names.Chunk(IdsPerQuery))
+            marked.AddRange(await onRecords.Where(n => some.Contains(n.NameId) && seals.Contains(n.RecordId)
+                    && !onRecords.Any(other => other.NameId == n.NameId && !other.RecordDeleted && !seals.Contains(other.RecordId)))
+                .Select(n => n.NameId).Distinct().ToListAsync(cancellationToken));
         if (marked.Count > 0)
             db.AddRange(row.MarkSealed(marked));
     }
