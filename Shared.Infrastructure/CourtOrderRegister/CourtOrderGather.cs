@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -145,15 +146,19 @@ internal static class CourtOrderGather
     /// <summary>
     /// The aliases and the further birth dates that a merge of a removed name record added to the other one, to keep a name or a date that is no longer the first. The merge was
     /// undone, which took them off that record and left the rows; once the merge is gone as well, nothing says whose name it was. So does what a later merge
-    /// added of the same name, while the other record went by it (roadmap 1.29, D15).
+    /// added of the same name, while the other record went by it (roadmap 1.29, D15). And so does what was typed of them as an organization's contact while the merge stood,
+    /// which names the other record.
     /// </summary>
-    public static async Task TakeKeptByMergesAsync(AppDbContext db, CourtOrderWalk walk, CourtOrderRows taken, CancellationToken cancellationToken)
+    public static async Task TakeKeptByMergesAsync(
+        AppDbContext db, RecordAccess access, CourtOrderWalk walk, CourtOrderRows taken, CancellationToken cancellationToken)
     {
         var going = new List<(string Table, Guid Id, Guid Line)>();
         var ids = taken.Ids("NameMerges");
         var given = new Queue<(KeptByMerge Merge, Guid Line)>((await KeptByMerge.ReadAsync(db, m => ids.Contains(m.Id), cancellationToken)).Select(m => (m, taken.LineOf("NameMerges", m.Id))));
         foreach (var (merge, line) in given)
             going.AddRange(merge.Added.Select(a => (a.Table, a.ItemId, line)));
+        going.AddRange((await CourtOrderPastValues.TypedAsContactAsync(db, access, ids, taken.Ids("Names").ToHashSet(), cancellationToken))
+            .Select(f => ("IndexFacts", f.FactId, taken.LineOf("Names", f.NameId))));
 
         var seen = ids.ToHashSet();
         while (given.TryDequeue(out var next))

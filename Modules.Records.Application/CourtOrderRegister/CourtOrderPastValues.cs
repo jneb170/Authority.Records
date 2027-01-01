@@ -110,24 +110,49 @@ public static class CourtOrderPastValues
     /// another's: the row, and so the value, named that one then (<see cref="IndexFactNames"/>). They are the person's, so they go when an order takes the person
     /// out of the record (1.29, D15).
     /// </summary>
+    /// <param name="access">Of the order's agency. Not the context's own: after a restore the check repeats the order, and nobody is signed in.</param>
     public static async Task<IReadOnlyList<Guid>> TypedAsContactAsync(
-        IApplicationDbContext db, Guid record, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, Guid record, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
     {
         // Each of the two has an index of its own.
         var naming = db.IndexFacts.AsNoTracking().Where(f => f.SubjectType == MasterIndexTypes.Name && f.ItemId != null && f.RefersToNameId != null);
         var said = await naming.Where(f => f.SourceOwnerId == record).Select(f => f.ItemId!.Value).ToListAsync(cancellationToken);
         said.AddRange(await naming.Where(f => f.AlsoSourceOwnerId == record).Select(f => f.ItemId!.Value).ToListAsync(cancellationToken));
-        if (said.Count == 0)
+        return [.. (await TypedOnContactsAsync(db, access, said, people, cancellationToken)).Where(f => f.Fact.SourceOwnerId == record || f.Fact.AlsoSourceOwnerId == record)
+            .Select(f => f.Fact.Id)];
+    }
+
+    /// <summary>
+    /// The same of every report, for an order that removes the name records themselves. The merges go with them, and with those what told that the value was ever theirs:
+    /// left, it would be read as the other one's.
+    /// </summary>
+    /// <param name="merges">The merges that go.</param>
+    /// <param name="names">The name records that go.</param>
+    /// <returns>By past value, which of the name records it is of.</returns>
+    public static async Task<IReadOnlyList<(Guid FactId, Guid NameId)>> TypedAsContactAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> merges, IReadOnlySet<Guid> names, CancellationToken cancellationToken)
+    {
+        if (merges.Count == 0 || names.Count == 0)
             return [];
-        var contacts = await db.Names.AsNoTracking().ReadToDecide(db.Access).SelectMany(n => n.OrganizationContacts).Where(c => said.Contains(c.Id))
+        var pointed = await db.NameMerges.AsNoTracking().Where(m => merges.Contains(m.Id))
+            .SelectMany(m => m.Entries.Where(e => e.Kind == NameMergeEntryKinds.OrganizationContactReference && e.ItemId != null), (_, e) => e.ItemId!.Value)
+            .ToListAsync(cancellationToken);
+        return [.. (await TypedOnContactsAsync(db, access, pointed, names, cancellationToken)).Select(f => (f.Fact.Id, f.NameId))];
+    }
+
+    private static async Task<IReadOnlyList<(IndexFact Fact, Guid NameId)>> TypedOnContactsAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> details, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    {
+        if (details.Count == 0)
+            return [];
+        var contacts = await db.Names.AsNoTracking().ReadToDecide(access).SelectMany(n => n.OrganizationContacts).Where(c => details.Contains(c.Id))
             .Select(c => new { c.Id, c.ContactNameId }).ToDictionaryAsync(c => c.Id, c => (Guid?)c.ContactNameId, cancellationToken);
         if (contacts.Count == 0)
             return [];
         var rows = contacts.Keys.ToList();
         var facts = await db.IndexFacts.AsNoTracking().Where(f => f.ItemId != null && rows.Contains(f.ItemId.Value)).ToListAsync(cancellationToken);
         var meant = await IndexFactNames.MeantAsync(db, facts, contacts, cancellationToken);
-        return [.. facts.Where(f => (f.SourceOwnerId == record || f.AlsoSourceOwnerId == record) && meant.TryGetValue(f.Id, out var of) && people.Contains(of.NameId))
-            .Select(f => f.Id)];
+        return [.. facts.Where(f => meant.TryGetValue(f.Id, out var of) && people.Contains(of.NameId)).Select(f => (f, meant[f.Id].NameId))];
     }
 
     /// <summary>What these lines closed.</summary>

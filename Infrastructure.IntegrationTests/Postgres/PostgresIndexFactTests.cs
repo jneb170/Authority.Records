@@ -265,7 +265,6 @@ public sealed class PostgresIndexFactTests(ITestOutputHelper output) : MasterInd
         }
     }
 
-    /// <summary>The tables that <see cref="PlantFactsAsync"/> and <see cref="PlantPeopleAsync"/> fill.</summary>
     /// <summary>What a mistaken identity asks of the store (1.20, D17): what its arrest said of a detail before, and which name record the detail is on now.</summary>
     [PostgresFact]
     public async Task What_an_order_asks_about_past_values_is_read_by_indexes_however_many_facts_and_people_there_are()
@@ -297,6 +296,52 @@ public sealed class PostgresIndexFactTests(ITestOutputHelper output) : MasterInd
         Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_AlsoSourceOwnerId", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The same of an order that takes a person out of a report, or removes their name record: whom a contact's past values mean, which were typed while the person's record was
+    /// merged, by mistake, into another's (1.29, D15).
+    /// </summary>
+    [PostgresFact]
+    public async Task What_was_typed_of_a_contact_while_they_were_merged_is_found_by_indexes_however_many_facts_and_people_there_are()
+    {
+        var (person, witness, report) = (await CreateNameAsync("Carter", "Marcus"), await CreateNameAsync("Harbour", "Odette"), Guid.NewGuid());
+        var shop = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var row = await Send(new SaveNameOrganizationContactCommand(shop, null, person, OrganizationContactRoles.KeyHolder, null, null, null));
+        var merge = (await Send(new MergeNamesCommand(witness, person, [], "Same person: fingerprints match"))).MergeId;
+        foreach (var phone in new[] { "512-555-0177", "512-555-0188" })
+            await Send(new SaveNameOrganizationContactCommand(shop, row, witness, OrganizationContactRoles.KeyHolder, null, null, phone));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.IndexFacts.Where(f => f.ItemId == row && f.Value!.Contains("512-555-0177")).ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.SourceOwnerType, InvolvementOwnerTypes.Incident).SetProperty(f => f.SourceOwnerId, report)));
+        var facts = await PlantFactsAsync();
+        await PlantPeopleAsync(Math.Min(facts / 10, 100_000));
+        // Every detail that the other facts are of names somebody too: otherwise those few that do are found by that alone.
+        await using (var db = CreateDb())
+        {
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(20));
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE \"IndexFacts\" SET \"RefersToNameId\" = md5('n' || \"SubjectId\")::uuid WHERE \"ItemId\" IS NOT NULL AND \"RefersToNameId\" IS NULL; ANALYZE \"IndexFacts\"");
+        }
+
+        using var scope = Provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        _reads.Seen.Clear();
+        _reads.All = true;
+        var ofReport = await CourtOrderPastValues.TypedAsContactAsync(context, context.Access, report, new HashSet<Guid> { person }, CancellationToken.None);
+        var ofEvery = await CourtOrderPastValues.TypedAsContactAsync(context, context.Access, [merge], new HashSet<Guid> { person }, CancellationToken.None);
+        _reads.All = false;
+
+        Assert.Single(ofReport);
+        Assert.Equal(3, ofEvery.Count); // what the row said first, and the two phones
+        var plans = await PlansAsync(_reads.Seen);
+        Assert.True(plans.Count >= 5);
+        foreach (var (sql, plan) in plans)
+            Assert.False(Planted.Any(table => plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal)), plan + "\n" + sql);
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_SourceOwnerId", StringComparison.Ordinal));
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_ItemId_Field", StringComparison.Ordinal));
+    }
+
+    /// <summary>The tables that <see cref="PlantFactsAsync"/> and <see cref="PlantPeopleAsync"/> fill.</summary>
     private static readonly string[] Planted =
         ["IndexFacts", "Names", "NameReadModels", "NameEmails", "NameAliases", "NameAddresses", "NameEmployers", "NameMerges", "NameMergeEntries"];
 

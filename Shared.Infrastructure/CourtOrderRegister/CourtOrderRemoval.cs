@@ -123,7 +123,7 @@ internal sealed partial class CourtOrderRemoval(
             _sealed = await SealedAsync(db, _lines, cancellationToken);
             await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
             await TakeJournaledAsync(cancellationToken);
-            await CourtOrderGather.TakeKeptByMergesAsync(db, _walk, _taken, cancellationToken);
+            await CourtOrderGather.TakeKeptByMergesAsync(db, RecordAccess.AllOf(order.AgencyId), _walk, _taken, cancellationToken);
             await TakeEvidenceRequestsAsync(cancellationToken);
             await AskIdentitiesAsync(cancellationToken);
             personNames = await TakePersonAsync(personNames, cancellationToken);
