@@ -363,6 +363,160 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         Assert.Equal(before, await TextAsync(name));
     }
 
+    /// <summary>Typed a month ago, before any merge of these tests.</summary>
+    private async Task<Guid> OldEmailAsync(Guid nameId, string address)
+    {
+        var id = await Send(new SaveNameEmailCommand(nameId, null, address));
+        await using var db = CreateDb();
+        await db.Names.SelectMany(n => n.Emails).Where(e => e.Id == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.RecordedAtUtc, DateTime.UtcNow.AddDays(-30)));
+        return id;
+    }
+
+    private async Task ProtectAsync(Guid nameId)
+    {
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+    }
+
+    /// <summary>
+    /// A record merged into a protected victim's has fields that would tell who it is and fields that would not. To leave out the first alone would be a gap that nobody else's
+    /// history has: the same as before the merge, as everything that the page shows is.
+    /// </summary>
+    [Fact]
+    public async Task What_was_merged_into_a_protected_victim_leaves_no_gap_that_tells_of_them()
+    {
+        var name = await PersonAsync();
+        // The same person twice, with nothing that the other record does not say.
+        var twin = await PersonAsync(phone: null, made: new DateOnly(2016, 5, 9));
+        await ProtectAsync(name);
+        AsReader(NoPseudonym);
+        var before = await TextAsync(name);
+        AsClerk();
+        var merge = await MergeAsync(name, twin);
+        await BackdateAsync(merge, days: 3);
+
+        AsReader(NoPseudonym);
+        Assert.Equal(before, await TextAsync(name));
+        AsReader(Without());
+        Assert.NotEqual(before, await TextAsync(name));
+
+        AsClerk();
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        AsReader(NoPseudonym);
+        Assert.Equal(before, await TextAsync(name));
+    }
+
+    /// <summary>What the page shows since is told, and not where it came from.</summary>
+    [Fact]
+    public async Task What_a_merge_gave_a_protected_victim_is_an_edit_to_whoever_is_not_told_who_they_are()
+    {
+        var name = await PersonAsync();
+        var other = await PersonAsync("Karter", Theirs, ssn: TheirSsn, made: new DateOnly(2016, 5, 9));
+        var email = await OldEmailAsync(other, "marcus@example.com");
+        await ProtectAsync(name);
+        var merge = await MergeAsync(name, other, NameMergeFields.PrimaryPhone, NameMergeFields.SocialSecurityNumber);
+        await BackdateAsync(merge, days: 3);
+
+        AsReader(NoPseudonym);
+        var history = await ReadAsync(name);
+
+        Assert.All(history!.Fields, f => Assert.Single(f.Entries));
+        Assert.Equal((IndexFactKinds.Filled, IndexFactDateBases.Recorded), (Field(history, "ssn").Entries[0].Kind, Field(history, "ssn").Entries[0].Date.Basis));
+        Assert.Equal(email, Field(history, "email").ItemId);
+        var text = await TextAsync(name);
+        Assert.DoesNotContain(other.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(merge.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        // Nor is there a day on which the row that came along was nobody's.
+        Assert.All(new[] { -10, 1 }, day => Assert.Contains(history.ShownOn(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(day))!.Single().Values, v => v.ItemId == email));
+    }
+
+    /// <summary>The same merge undone, read on the other record: what it said for those days is the protected person's, and none of it is on their own page's history.</summary>
+    [Fact]
+    public async Task What_a_protected_victim_left_on_a_record_they_were_merged_into_is_not_shown_on_it()
+    {
+        var survivor = await PersonAsync();
+        var victim = await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9));
+        await OldEmailAsync(victim, "marcus@example.com");
+        await ProtectAsync(victim);
+        AsReader(NoPseudonym);
+        var (before, theirs) = (await TextAsync(survivor), await TextAsync(victim));
+        AsClerk();
+        var merge = await MergeAsync(survivor, victim, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(merge, days: 3);
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+
+        AsReader(NoPseudonym);
+        Assert.Equal(before, await TextAsync(survivor));
+        Assert.Equal(theirs, await TextAsync(victim));
+        AsReader(Without());
+        Assert.Contains("Karter", await TextAsync(survivor), StringComparison.Ordinal);
+    }
+
+    /// <summary>Two merges, each of them a mistake: what the first brought went on with the second. The reader may be told of the second and not of the first.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_came_through_another_record_from_one_the_reader_is_not_told_of_is_not_shown(bool isProtected)
+    {
+        var (closed, middle, last) = (
+            await PersonAsync("Karter", Theirs, made: new DateOnly(2016, 5, 9)), await PersonAsync("Harper", phone: null), await PersonAsync());
+        await OldEmailAsync(closed, "marcus@example.com");
+        await OldEmailAsync(middle, "harper@example.com");
+        var first = await MergeAsync(middle, closed, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(first, days: 5);
+        var second = await MergeAsync(last, middle, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(second, days: 3);
+        await Send(new UnmergeNameCommand(second, "Different people after all"));
+        await Send(new UnmergeNameCommand(first, "Different people after all"));
+        if (isProtected)
+            await ProtectAsync(closed);
+        else
+            await MarkJuvenileAsync(MasterIndexTypes.Name, closed);
+        string[] ofClosed = ["Karter", Theirs, "marcus@example.com", closed.ToString(), first.ToString()];
+
+        AsReader(Without());
+        var all = await TextAsync(last);
+        Assert.All(ofClosed[..3], said => Assert.Contains(said, all, StringComparison.Ordinal));
+
+        AsReader(isProtected ? NoPseudonym : NoJuvenile);
+        foreach (var id in new[] { middle, last })
+        {
+            var text = await TextAsync(id);
+            Assert.All(ofClosed, said => Assert.DoesNotContain(said, text, StringComparison.OrdinalIgnoreCase));
+        }
+        // What was the other record's own is told.
+        var shown = (await ReadAsync(last))!.ShownOn(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2))!.Single().Values;
+        Assert.Contains(shown, v => v.Entry is { Undone: true, Value: { } value } && value.Contains("Harper", StringComparison.Ordinal));
+        Assert.Contains(shown, v => v.Entry.Value == "harper@example.com");
+    }
+
+    /// <summary>A number from a record that is told of, beside an extension from one that is not, and the merge that gave the number undone first.</summary>
+    [Fact]
+    public async Task A_value_with_a_part_from_a_record_the_reader_is_not_told_of_is_not_shown()
+    {
+        var (closed, open, name) = (await PersonAsync("Karter", null), await PersonAsync("Harper", Theirs), await PersonAsync());
+        await SetAsync(closed, nameof(Name.PrimaryPhoneExtension), "7731");
+        var first = await MergeAsync(name, closed, NameMergeFields.PrimaryPhoneExtension);
+        await BackdateAsync(first, days: 5);
+        var second = await MergeAsync(name, open, NameMergeFields.PrimaryPhone);
+        await BackdateAsync(second, days: 3);
+        await Send(new UnmergeNameCommand(second, "Different people after all"));
+        await Send(new UnmergeNameCommand(first, "Different people after all"));
+        await MarkJuvenileAsync(MasterIndexTypes.Name, closed);
+
+        Assert.Contains(await ExtensionsAsync(), e => e);
+        AsReader(NoJuvenile);
+        Assert.DoesNotContain(await ExtensionsAsync(), e => e);
+
+        async Task<List<bool>> ExtensionsAsync()
+        {
+            var (history, today) = ((await ReadAsync(name))!, DateOnly.FromDateTime(DateTime.UtcNow));
+            return [.. Enumerable.Range(-6, 8).SelectMany(day => history.ShownOn(today.AddDays(day))!.Single().Values).Where(v => v.Field.Key == "primary-phone")
+                .Select(v => v.Entry.Value!.Contains("7731", StringComparison.Ordinal))];
+        }
+    }
+
     [Fact]
     public async Task A_contact_the_reader_may_not_see_is_no_row_and_no_earlier_value()
     {
@@ -388,6 +542,35 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         Assert.NotEqual(before, await TextAsync(shop));
     }
 
+    /// <summary>The business's page shows the protected person as its contact, as it shows any other. What was there before is theirs.</summary>
+    [Fact]
+    public async Task What_a_contact_who_is_a_protected_victim_was_reached_at_before_is_not_told()
+    {
+        var shop = await CreateNameAsync("Acme Supply", null, nameType: NameTypes.Business);
+        var (victim, next) = (await PersonAsync(), await PersonAsync("Harper", null));
+        Task<Guid> SaveAsync(Guid? row, Guid person, string? phone, string role = OrganizationContactRoles.KeyHolder) =>
+            Send(new SaveNameOrganizationContactCommand(shop, row, person, role, null, null, phone, null, null));
+        var row = await SaveAsync(null, victim, Own);
+        await ProtectAsync(victim);
+        AsReader(NoPseudonym);
+        var before = await TextAsync(shop);
+
+        AsClerk();
+        await SaveAsync(row, victim, Theirs);
+        await SaveAsync(row, victim, Own);
+        await Send(new RemoveNameProfileItemCommand(shop, NameProfileItemKinds.OrganizationContact, await SaveAsync(null, victim, Theirs, OrganizationContactRoles.EmergencyContact)));
+        Assert.Contains(Theirs, await TextAsync(shop), StringComparison.Ordinal);
+        AsReader(NoPseudonym);
+        Assert.Equal(before, await TextAsync(shop));
+
+        AsClerk();
+        await SaveAsync(row, next, null);
+        AsReader(NoPseudonym);
+        var text = await TextAsync(shop);
+        Assert.DoesNotContain(victim.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(next.ToString(), text, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task A_Social_Security_number_is_masked_and_an_address_has_words_only_for_who_may_read_locations()
     {
@@ -408,6 +591,35 @@ public sealed class NameHistoryReaderTests : MasterIndexHarness
         text = await TextAsync(name);
         Assert.DoesNotContain("Juniper", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cypress", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The record still shows the address that a closed report gave, and the words kept with it are those of that day: the place has lost the name of who lives there since.</summary>
+    [Fact]
+    public async Task The_words_of_an_address_from_a_closed_report_do_not_name_a_protected_person_who_lives_there()
+    {
+        var (name, home, incident) = (await PersonAsync(), await CreateLocationAsync("Main St"), await CreateIncidentAsync());
+        await SetAddressAsync("Harbinger residence, 100 Main St, Austin");
+        var victim = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await Send(new SaveNameAddressCommand(victim, null, home, null, null, null));
+        await ProtectAsync(victim);
+        await SetAsync(name, nameof(Name.PrimaryLocationId), home);
+        await using (var db = CreateDb())
+            await FromAsync(await db.IndexFacts.Where(f => f.SubjectId == name).Select(f => f.Id).SingleAsync(), incident);
+        await SetAddressAsync("100 Main St, Austin");
+        await MarkJuvenileAsync(InvolvementOwnerTypes.Incident, incident);
+
+        AsReader(Without());
+        Assert.Contains("Harbinger", await TextAsync(name), StringComparison.Ordinal);
+        AsReader(Without(Permissions.RestrictedJuvenile, Permissions.RecordsPseudonym));
+        Assert.Equal(home.ToString("D"), Field(await ReadAsync(name), "primary-address").Entries[^1].Value);
+        Assert.DoesNotContain("Harbinger", await TextAsync(name), StringComparison.Ordinal);
+
+        async Task SetAddressAsync(string address)
+        {
+            await using var db = CreateDb();
+            db.Entry(await db.Locations.SingleAsync(l => l.Id == home)).Property(l => l.Address).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
     }
 
     /// <summary>A row goes with a merge, and what was typed there keeps whose it is.</summary>

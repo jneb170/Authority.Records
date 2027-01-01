@@ -47,15 +47,20 @@ internal sealed class NameHistoryReader
     /// <summary>The records the history is of: the one asked for and those merged into it, that the reader may open.</summary>
     private Dictionary<Guid, Name> _names = [];
 
-    /// <summary>Every merge with one of them, the oldest first, and what each did to detail rows.</summary>
+    /// <summary>Every merge with one of them, the oldest first.</summary>
     private List<Merge> _merges = [];
+
+    /// <summary>What these merges did to detail rows, and those that had come to the other record before it was merged into one of them (<see cref="ReadMergesBehindAsync"/>).</summary>
     private ILookup<Guid, RowMerge> _mergesOfRow = Enumerable.Empty<RowMerge>().ToLookup(m => m.ItemId);
 
-    /// <summary>The other records of those merges that the reader may open.</summary>
-    private HashSet<Guid> _others = [];
+    /// <summary>The records, of all those merges, that the reader may be told of: they may open it, and it is nobody whom they are only shown a pseudonym of (D17).</summary>
+    private HashSet<Guid> _told = [];
 
-    /// <summary>The undone merges with a record the reader may not open: what they gave, and that there was one, are that record's to tell.</summary>
+    /// <summary>The undone merges with any other record: what they gave, and that there was one, are that record's to tell.</summary>
     private HashSet<Merge> _closedMerges = [];
+
+    /// <summary>For an undone merge, the records that what it brought can have come from first, other than through one that is not told of.</summary>
+    private Dictionary<Merge, HashSet<Guid>> _broughtFrom = [];
 
     private List<NameProfileItem> _rows = [];
     private List<IndexFact> _facts = [];
@@ -91,11 +96,10 @@ internal sealed class NameHistoryReader
         if (!_names.ContainsKey(nameId))
             return null;
 
-        await ReadMergesAsync();
+        var withheld = await ReadMergesAsync(nameId);
         await ReadRowsAsync(access);
         await ReadFactsAsync(access);
         await ReadNamesNowAsync();
-        var withheld = await ScreenPseudonyms.ForNameAsync(_db, _user, nameId, _cancellationToken) is { Hide: true };
 
         _beganAtUtc = await _db.IndexFactStates.AsNoTracking().Select(s => (DateTime?)s.BeganAtUtc).SingleOrDefaultAsync(_cancellationToken) ?? DateTime.MinValue;
         var days = await IndexFactDays.ReadAsync(_db, _facts.Select(f => f.RecordedByAgencyId).Concat(_names.Values.Select(n => (Guid?)n.AgencyId))
@@ -104,7 +108,7 @@ internal sealed class NameHistoryReader
         var sealedReports = await IndexFactOrder.SealedReportsAsync(
             _db, _facts.Select(f => f.SourceOwnerId).Concat(_facts.Select(f => f.AlsoSourceOwnerId)).Concat(_rows.Select(r => r.SourceOwnerId)), _cancellationToken);
         var entries = new IndexHistoryEntries(
-            days, sealedReports, _merges.Where(m => MayOpen(m.Survivor) && MayOpen(m.Retired)).Select(m => m.Id).ToHashSet(), _namesNow, _tellsErrors);
+            days, sealedReports, _merges.Where(IsTold).Select(m => m.Id).ToHashSet(), _namesNow, _tellsErrors);
         var facts = _facts.ToLookup(f => (f.ItemId ?? f.SubjectId, f.Field));
         var shown = await ShownAsync(access, held);
 
@@ -113,7 +117,7 @@ internal sealed class NameHistoryReader
             // Whoever is not told who a protected victim is gets no history of what would tell them, and no word that there is one (D17).
             var of = withheld && h.Field.Protects ? [] : facts[(h.ItemId ?? h.RecordId, h.Field.Key)];
             return [.. entries.Of(h, [.. of.Where(f => !_hidden.Contains(f.Id))], [.. of.Where(f => _hidden.Contains(f.Id))], asShown)
-                .Select(e => e with { RecordId = MayOpen(e.RecordId) ? e.RecordId : h.RecordId })];
+                .Select(e => e with { RecordId = _told.Contains(e.RecordId) ? e.RecordId : h.RecordId })];
         }
 
         return new IndexHistory(
@@ -122,7 +126,9 @@ internal sealed class NameHistoryReader
             day => days.EndOf(_names[nameId].JurisdictionId, access.AgencyId, day));
     }
 
-    private bool MayOpen(Guid nameId) => _names.ContainsKey(nameId) || _others.Contains(nameId);
+    private bool IsTold(Merge merge) => _told.Contains(merge.Survivor) && _told.Contains(merge.Retired);
+
+    private bool Touches(Merge merge) => _names.ContainsKey(merge.Survivor) || _names.ContainsKey(merge.Retired);
 
     // ---- What is read ----
 
@@ -140,29 +146,78 @@ internal sealed class NameHistoryReader
         _names = await _db.Names.AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, _cancellationToken);
     }
 
-    private async Task ReadMergesAsync()
+    /// <summary>
+    /// The merges, and which of their records the reader may be told of. Answers whether the name itself is somebody whom they are only shown a pseudonym of. Then it is read
+    /// as if nothing had ever been merged with it: the records merged into it would say the same kind of thing of the same person, and to leave out of them only what tells
+    /// who it is would say that there is something to leave out.
+    /// </summary>
+    private async Task<bool> ReadMergesAsync(Guid nameId)
     {
         var names = _names.Keys.ToList();
-        var merges = _db.NameMerges.AsNoTracking().Where(m => names.Contains(m.SurvivorNameId) || names.Contains(m.RetiredNameId));
-        var read = await merges.Select(m => new { m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.UnmergedAtUtc }).ToListAsync(_cancellationToken);
-        if (read.Count == 0)
-            return;
-        var ids = read.SelectMany(m => new[] { m.SurvivorNameId, m.RetiredNameId }).Where(id => !_names.ContainsKey(id)).Distinct().ToList();
-        if (ids.Count > 0)
-            _others = await _db.Names.AsNoTracking().Where(n => ids.Contains(n.Id)).Select(n => n.Id).ToHashSetAsync(_cancellationToken);
-        _merges = [.. read.OrderBy(m => m.MergedAtUtc).Select(m => new Merge(m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.UnmergedAtUtc))];
-        _closedMerges = _merges.Where(m => m.UndoneAtUtc is not null && !(MayOpen(m.Survivor) && MayOpen(m.Retired))).ToHashSet();
+        _merges = await MergesAsync(_db.NameMerges.Where(m => names.Contains(m.SurvivorNameId) || names.Contains(m.RetiredNameId)));
+        var behind = await ReadMergesBehindAsync();
+        var all = _merges.Concat(behind.SelectMany(b => b.Value)).DistinctBy(m => m.Id).ToList();
+
+        var others = all.SelectMany(m => new[] { m.Survivor, m.Retired }).Where(id => !_names.ContainsKey(id)).Distinct().ToList();
+        var open = others.Count == 0 ? [] : await _db.Names.AsNoTracking().Where(n => others.Contains(n.Id)).Select(n => n.Id).ToListAsync(_cancellationToken);
+        var hidden = await ScreenPseudonyms.HiddenAmongAsync(_db, _user, [nameId, .. open], _cancellationToken);
+        var withheld = hidden.Contains(nameId);
+        if (withheld)
+        {
+            _names = new() { [nameId] = _names[nameId] };
+            _merges.RemoveAll(m => m.Survivor != nameId && m.Retired != nameId);
+        }
+        _told = [.. _names.Keys, .. withheld ? [] : open.Where(id => !hidden.Contains(id))];
+        foreach (var (merge, before) in behind)
+        {
+            var from = _broughtFrom[merge] = [merge.Retired];
+            foreach (var earlier in before)
+                if (from.Contains(earlier.Survivor) && _told.Contains(earlier.Retired))
+                    from.Add(earlier.Retired);
+        }
+        _closedMerges = _merges.Where(m => m.UndoneAtUtc is not null && !IsTold(m)).ToHashSet();
+        if (all.Count == 0)
+            return withheld;
 
         string[] kinds =
         [
             NameMergeEntryKinds.ProfileItem, NameMergeEntryKinds.AddedAlias, NameMergeEntryKinds.AddedDateOfBirth, NameMergeEntryKinds.RemovedDateOfBirth,
             NameMergeEntryKinds.RemovedContact,
         ];
-        var byId = _merges.ToDictionary(m => m.Id);
-        _mergesOfRow = (await merges.SelectMany(m => m.Entries.Where(e => e.ItemId != null && kinds.Contains(e.Kind)), (m, e) => new { m.Id, e.Kind, e.Detail, ItemId = e.ItemId!.Value })
+        var byId = all.ToDictionary(m => m.Id);
+        var ids = byId.Keys.ToList();
+        _mergesOfRow = (await _db.NameMerges.AsNoTracking().Where(m => ids.Contains(m.Id))
+                .SelectMany(m => m.Entries.Where(e => e.ItemId != null && kinds.Contains(e.Kind)), (m, e) => new { m.Id, e.Kind, e.Detail, ItemId = e.ItemId!.Value })
                 .ToListAsync(_cancellationToken))
             .Select(e => new RowMerge(e.ItemId, e.Kind, e.Detail, byId[e.Id])).OrderBy(e => e.Merge.MergedAtUtc).ToLookup(e => e.ItemId);
+        return withheld;
     }
+
+    /// <summary>
+    /// For each undone merge into one of these records, the merges that had been made into the other record by then, and into those, the nearest first: what it brought can have
+    /// been theirs. Of a merge that stands they are among the records themselves.
+    /// </summary>
+    private async Task<Dictionary<Merge, List<Merge>>> ReadMergesBehindAsync()
+    {
+        var behind = _merges.Where(m => m.UndoneAtUtc is not null && _names.ContainsKey(m.Survivor)).ToDictionary(m => m, _ => new List<Merge>());
+        var into = behind.Keys.ToDictionary(m => m, m => new HashSet<Guid> { m.Retired });
+        for (var hop = 0; hop < MaxMerges && into.Values.Any(records => records.Count > 0); hop++)
+        {
+            var records = into.Values.SelectMany(r => r).Distinct().ToList();
+            var read = await MergesAsync(_db.NameMerges.Where(m => records.Contains(m.SurvivorNameId)));
+            foreach (var (merge, before) in behind)
+            {
+                var found = read.Where(m => into[merge].Contains(m.Survivor) && m.Span.Holds(merge.MergedAtUtc) && !before.Contains(m)).ToList();
+                before.AddRange(found);
+                into[merge] = [.. found.Select(m => m.Retired)];
+            }
+        }
+        return behind;
+    }
+
+    private async Task<List<Merge>> MergesAsync(IQueryable<NameMerge> merges) =>
+        [.. (await merges.AsNoTracking().Select(m => new { m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.UnmergedAtUtc }).ToListAsync(_cancellationToken))
+            .OrderBy(m => m.MergedAtUtc).Select(m => new Merge(m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.UnmergedAtUtc))];
 
     /// <summary>
     /// The detail rows on these records, removed ones too, but not one learned from a report closed to the reader, which their pages leave out whole; and, for what a
@@ -180,14 +235,16 @@ internal sealed class NameHistoryReader
         await AddAsync(NameProfileItemKinds.Employer, n => n.Employers);
         await AddAsync(NameProfileItemKinds.OrganizationContact, n => n.OrganizationContacts);
 
-        // What an undone merge with a closed record added says who that is.
-        _rows = [.. _rows.Where(r => !_mergesOfRow[r.Id].Any(m => m.IsAdding && _closedMerges.Contains(m.Merge))).OrderBy(r => r.RecordedAtUtc).ThenBy(r => r.Id)];
+        // What an undone merge with a record that is not told of added says who that is, whichever record it has come to since.
+        _rows = [.. _rows.Where(r => !_mergesOfRow[r.Id].Any(m => m.IsAdding && m.Merge.UndoneAtUtc is not null && !IsTold(m.Merge))).OrderBy(r => r.RecordedAtUtc).ThenBy(r => r.Id)];
 
         async Task AddAsync<T>(string kind, Expression<Func<Name, IEnumerable<T>>> of) where T : NameProfileItem
         {
             var here = await _db.Names.AsNoTracking().Where(n => names.Contains(n.Id)).SelectMany(of).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(_cancellationToken);
             _rows.AddRange(here);
-            var elsewhere = !_tellsErrors ? [] : _mergesOfRow.Where(r => r.Any(m => m.Kind == NameMergeEntryKinds.ProfileItem && (m.RowKind ?? kind) == kind))
+            // Not one that had come from a record that is not told of: it is back there.
+            var elsewhere = !_tellsErrors ? [] : _mergesOfRow
+                .Where(r => r.Any(m => m.Kind == NameMergeEntryKinds.ProfileItem && (m.RowKind ?? kind) == kind && Touches(m.Merge)) && r.All(m => m.IsAdding || IsTold(m.Merge)))
                 .Select(r => r.Key).Except(here.Select(i => i.Id)).ToList();
             if (elsewhere.Count > 0)
                 _rows.AddRange(await _db.Names.AsNoTracking().SelectMany(of).Where(i => elsewhere.Contains(i.Id)).WhereSourceAllows(access, i => i.SourceOwnerId).ToListAsync(_cancellationToken));
@@ -218,15 +275,23 @@ internal sealed class NameHistoryReader
         if (people.Count > 0)
         {
             var seen = await OrganizationPeopleRules.NamesNowAsync(_db, _names.Values.First().JurisdictionId, people, _cancellationToken);
-            _rows.RemoveAll(r => r is NameOrganizationContact c && !seen.ContainsKey(c.ContactNameId));
-            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row) && f.RefersToNameId is { } person && !seen.ContainsKey(person)).Select(f => f.Id));
+            // Of a protected victim the page's own row and no more, as if it had never said anything else: a phone they were reached at before is a detail of theirs (D17).
+            var withheld = await ScreenPseudonyms.HiddenAmongAsync(_db, _user, [.. seen.Keys], _cancellationToken);
+            bool IsOfThem(IndexFact fact) => fact.RefersToNameId is { } person && withheld.Contains(person);
+            _rows.RemoveAll(r => r is NameOrganizationContact c && (!seen.ContainsKey(c.ContactNameId) || c.IsRemoved && withheld.Contains(c.ContactNameId)));
+            var ofThemAlone = _facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).GroupBy(f => f.ItemId).Where(g => g.All(IsOfThem)).Select(g => g.Key).ToHashSet();
+            _facts.RemoveAll(f => f.ItemId is { } row && withheld.Contains(contacts.GetValueOrDefault(row)?.ContactNameId ?? Guid.Empty) && ofThemAlone.Contains(row));
+            _hidden.UnionWith(_facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row) && f.RefersToNameId is { } person && (!seen.ContainsKey(person) || IsOfThem(f)))
+                .Select(f => f.Id));
         }
 
         var (closed, undoneAt) = (_closedMerges.Select(m => m.Id).ToHashSet(), _closedMerges.Select(m => m.UndoneAtUtc).ToHashSet());
         _hidden.UnionWith(_facts.Where(f => IsClosed(f.SourceOwnerId) || IsClosed(f.AlsoSourceOwnerId)
                 || f.ClosedByOrderLineId is { } line && !ownLines.Contains(line)
                 // An edit beside a part that the merge gave can name another merge: the moment says which undoing marked it.
-                || f.UndoneAtUtc is not null && (f.MergeId is { } merge && closed.Contains(merge) || undoneAt.Contains(f.UndoneAtUtc)))
+                || f.UndoneAtUtc is not null && (f.MergeId is { } merge && closed.Contains(merge) || undoneAt.Contains(f.UndoneAtUtc)
+                    // Whose it was first, where it came through another record or beside a part of another one's.
+                    || f.ItemId is null && f.RefersToNameId is { } first && !_names.ContainsKey(first) && !(_told.Contains(first) && _broughtFrom.Values.Any(from => from.Contains(first)))))
             .Select(f => f.Id));
     }
 
@@ -311,8 +376,8 @@ internal sealed class NameHistoryReader
         var ofRows = held.Where(h => h.ItemId is not null).ToLookup(h => h.ItemId!.Value);
         var rows = _rows.Where(r => ofRows.Contains(r.Id)).Select(r =>
         {
-            // A merge with a closed record never happened, for this reader, once it is undone.
-            var merges = _mergesOfRow[r.Id].Where(m => !_closedMerges.Contains(m.Merge)).ToList();
+            // A merge with a record that is not told of never happened, for this reader.
+            var merges = _mergesOfRow[r.Id].Where(m => IsTold(m.Merge)).ToList();
             return new IndexRowTrail(
                 r.Id, r.NameId, r.RemovedAtUtc, [.. merges.Where(m => m.Kind == NameMergeEntryKinds.ProfileItem).Select(m => m.Merge.Span)],
                 [.. merges.Where(m => m.Kind is NameMergeEntryKinds.RemovedDateOfBirth or NameMergeEntryKinds.RemovedContact && m.Merge.UndoneAtUtc is not null).Select(m => m.Merge.Span)],
@@ -337,7 +402,8 @@ internal sealed class NameHistoryReader
     private async Task<Func<IndexFactField, IndexHistoryEntry, IndexHistoryEntry>> ShownAsync(RecordAccess access, IReadOnlyList<IndexHeld> held)
     {
         var addresses = held.Select(h => Address(h.Field, h.Value.Value, h.Value.Label))
-            .Concat(_facts.Where(f => !_hidden.Contains(f.Id)).Select(f => IndexFactCatalog.Find(f.SubjectType, f.Field) is { } field ? Address(field, f.Value, f.Label) : null))
+            // The hidden ones too: the record can still show what one of them gave.
+            .Concat(_facts.Select(f => IndexFactCatalog.Find(f.SubjectType, f.Field) is { } field ? Address(field, f.Value, f.Label) : null))
             .OfType<CopiedAddress>().ToList();
         var words = access.CanReadLocations ? await ScreenPseudonyms.ForCopiedAddressesAsync(_db, _user, addresses, _cancellationToken) : null;
         return (field, entry) =>
