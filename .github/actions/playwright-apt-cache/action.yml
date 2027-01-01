@@ -1,0 +1,41 @@
+name: Cache Playwright's system packages
+description: >
+  Keeps the packages that `playwright install --with-deps` downloads with apt (fonts, mostly) from one
+  run to the next. Use it before that step. apt still refreshes its package lists, and still downloads
+  whatever the cache does not hold or holds in an older version.
+
+# Why. On some runners Ubuntu's mirror gives 20 to 40 KB/s, and the 22 MB took 14 to 15 minutes
+# (30 Dec 2026). apt is told to use a directory of its own for downloaded packages, so the cache holds
+# them and nothing has to be copied. GitHub-hosted runners only: others install nothing here.
+
+inputs:
+  playwright-version:
+    description: The Playwright version about to be installed; it decides which packages are needed.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Point apt at a directory that is cached
+      id: apt
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=/var/tmp/playwright-apt
+        # apt downloads into partial/ as its own user, _apt.
+        mkdir -p "$dir"
+        sudo install -d -o _apt -g root -m 700 "$dir/partial"
+        printf 'Dir::Cache::archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' "$dir" |
+          sudo tee /etc/apt/apt.conf.d/99-playwright-cache > /dev/null
+        echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+        echo "image-version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    # Saved when the job ends, if no cache has this exact key. A new image version restores the last one
+    # and saves what it had to add.
+    - uses: actions/cache@v6
+      if: runner.environment == 'github-hosted'
+      with:
+        path: /var/tmp/playwright-apt/*.deb
+        key: playwright-apt-${{ steps.apt.outputs.image }}-${{ inputs.playwright-version }}-${{ steps.apt.outputs.image-version }}
+        restore-keys: playwright-apt-${{ steps.apt.outputs.image }}-${{ inputs.playwright-version }}-
