@@ -157,6 +157,33 @@ public sealed class IndexFactMergeTests : MasterIndexHarness
         Assert.Equal(IndexFactKinds.Emptied, (await FactsAsync("ssn"))[^1].Kind);
     }
 
+    /// <summary>Whoever undoes it, and whichever agency's report it is: a record shows nobody what a sealed report gave it.</summary>
+    [Fact]
+    public async Task An_undone_merge_does_not_put_back_a_value_whose_report_was_sealed_since()
+    {
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob, phone: Own, ssn: "234-56-7891");
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob, phone: Theirs, ssn: "345-67-8912");
+        var merge = await MergeAsync(survivor, retired, NameMergeFields.PrimaryPhone, NameMergeFields.SocialSecurityNumber);
+        var (report, other) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(1, await db.IndexFacts.Where(f => f.Field == "ssn" && f.Kind == IndexFactKinds.First).ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.SourceOwnerType, InvolvementOwnerTypes.Arrest).SetProperty(f => f.SourceOwnerId, report)));
+            Assert.Equal(1, await db.IndexFacts.Where(f => f.Field == "primary-phone" && f.Kind == IndexFactKinds.First).ExecuteUpdateAsync(s => s
+                .SetProperty(f => f.SourceOwnerType, InvolvementOwnerTypes.Arrest).SetProperty(f => f.SourceOwnerId, other)));
+            db.AddRange(
+                RestrictedRecord.NameStillClosed(report, JurisdictionId, Guid.NewGuid(), RecordRestrictions.Sealed, DateTime.UtcNow),
+                RestrictedRecord.NameStillClosed(other, JurisdictionId, Guid.NewGuid(), RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        await UndoAsync(merge);
+
+        await using var check = CreateDb();
+        var name = await check.Names.AsNoTracking().SingleAsync(n => n.Id == survivor);
+        Assert.Equal((Own, (string?)null), (name.PrimaryPhone, name.SocialSecurityNumber));
+    }
+
     [Fact]
     public async Task A_value_that_came_through_two_merges_names_the_record_it_was_first_on()
     {
