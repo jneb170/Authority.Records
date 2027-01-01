@@ -53,6 +53,8 @@ public sealed partial class IndexFactArchitectureTests
     [InlineData("await db.Names.ExecuteUpdateAsync(s => s.SetProperty(n => n.LockedByUserId, (Guid?)null), ct);", false)]
     [InlineData("// await db.IndexFacts.ExecuteDeleteAsync(ct);\nvar facts = db.IndexFacts.Where(f => f.SubjectId == id);", false)]
     [InlineData("await db.OutboxMessages.ExecuteDeleteAsync(ct);", false)]
+    [InlineData("await db.NameReadModels.Where(r => !db.Names.Any(n => n.Id == r.NameId)).ExecuteDeleteAsync(ct);", false)]
+    [InlineData("await db.IndexFacts.Where(f => !db.Incidents.Any(i => i.Id == f.SourceOwnerId)).ExecuteDeleteAsync(ct);", true)]
     public void The_scan_finds_a_bulk_change_or_sql_and_nothing_else(string source, bool isOffence) =>
         Assert.Equal(isOffence, Offences(source).Count > 0);
 
@@ -64,7 +66,7 @@ public sealed partial class IndexFactArchitectureTests
         source = EvidenceAppendOnlyArchitectureTests.WithoutComments(source);
         // Any bulk change of a column that a kept field has, whatever the set is called where it is made.
         var offences = SetsColumn().Matches(source).Select(m => m.Groups["column"].Value).Where(KeptFields.Contains).Select(c => $"sets {c}").ToList();
-        offences.AddRange(EvidenceAppendOnlyArchitectureTests.Statements(source)
+        offences.AddRange(EvidenceAppendOnlyArchitectureTests.Statements(source).Select(WithoutConditions)
             .Where(s => (s.Contains("ExecuteDelete", StringComparison.Ordinal) && Sets.Any(set => Names(s, set)))
                         || (s.Contains("ExecuteUpdate", StringComparison.Ordinal) && Names(s, "IndexFact")))
             .Select(_ => "a bulk statement"));
@@ -72,6 +74,22 @@ public sealed partial class IndexFactArchitectureTests
         return offences.Distinct().ToList();
 
         static bool Names(string statement, string set) => Regex.IsMatch(statement, $@"\.{set}\w*\b|Set<{set}\w*>");
+    }
+
+    /// <summary>A statement without what stands in its <c>Where</c>s: a table that is only asked there is not the one that is changed.</summary>
+    private static string WithoutConditions(string statement)
+    {
+        const string where = ".Where(";
+        for (var from = statement.IndexOf(where, StringComparison.Ordinal); from >= 0; from = statement.IndexOf(where, from + where.Length, StringComparison.Ordinal))
+        {
+            var (start, depth) = (from + where.Length, 1);
+            var end = start;
+            for (; end < statement.Length && depth > 0; end++)
+                depth += statement[end] switch { '(' => 1, ')' => -1, _ => 0 };
+            if (depth == 0)
+                statement = statement.Remove(start, end - 1 - start);
+        }
+        return statement;
     }
 
     [GeneratedRegex(@"\bSetProperty\(\s*(\w+|\(\s*\w+\s*\))\s*=>\s*\w+\.(?<column>\w+)")]
