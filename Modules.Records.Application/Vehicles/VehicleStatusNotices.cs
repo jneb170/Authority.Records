@@ -59,12 +59,12 @@ internal static class VehicleStatusNotices
         var agencies = listed.Keys.ToList();
 
         // Their entries on these vehicles. The agency filter is lifted for this one question; nothing but the agency, the
-        // status and the vehicle leaves the query.
+        // status and the vehicle leaves the query. One learned from a report that a court sealed is told to no other agency, nor is one whose report has gone since.
         var sealedRecords = SealedRecords.Ids(db);
         var entries = await db.VehicleStatusEntries.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(e => vehicleIds.Contains(e.VehicleId) && agencies.Contains(e.AgencyId) && e.RemovedAtUtc == null
-                        && (e.SourceOwnerId == null || !sealedRecords.Contains(e.SourceOwnerId.Value)))
+                        && !e.IsFromSealedReport && (e.SourceOwnerId == null || !sealedRecords.Contains(e.SourceOwnerId.Value)))
             .Select(e => new { e.VehicleId, e.AgencyId, e.StatusId, e.EffectiveDate, e.RecordedAtUtc })
             .ToListAsync(cancellationToken);
         if (entries.Count == 0)

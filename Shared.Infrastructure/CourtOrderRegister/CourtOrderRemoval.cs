@@ -114,6 +114,7 @@ internal sealed partial class CourtOrderRemoval(
             await ReadTextsBesideSealAsync(cancellationToken);
         else if (await HoldRecordsAsync(cancellationToken))
         {
+            _sealed = await SealedAsync(db, _lines, cancellationToken);
             await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
             await TakeJournaledAsync(cancellationToken);
             await TakeEvidenceRequestsAsync(cancellationToken);
@@ -160,7 +161,6 @@ internal sealed partial class CourtOrderRemoval(
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
             _restricted = await RestrictedAsync(db, _tables, _lines, cancellationToken);
-            _sealed = await SealedAsync(db, _lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }
         _planned = true;
@@ -169,6 +169,7 @@ internal sealed partial class CourtOrderRemoval(
         {
             Filings = _taken.Ids("CaseFilings").Select(id => (id, _taken.LineOf("CaseFilings", id))).ToList(),
             FilingsMoved = [.. _filingsMoved.Keys],
+            Pseudonyms = _taken.Ids("VictimPseudonyms").ToHashSet(),
         };
     }
 
@@ -472,16 +473,32 @@ internal sealed partial class CourtOrderRemoval(
                     if (_taken.Has(store.Table, id))
                         continue;
                     var line = _taken.LineOf(of, CourtOrderTables.ToGuid(row[^1]));
-                    var set = table.Emptying(key);
-                    var columns = set.Keys.ToList();
-                    if (table.Columns("ContentVersion").Count > 0)
-                        set[table.Column("ContentVersion")] = Guid.NewGuid();
-                    _edits.Add(new CourtOrderEdit(store.Table, id, line, columns, set));
+                    EmptyPointer(store.Table, key, id, line);
                     rows.Add((store.Table, new CourtOrderRow(line, id, table.KeyColumns[0], id)));
                 }
             }
         return rows;
     }
+
+    private void EmptyPointer(string name, CourtOrderStoreKey key, Guid id, Guid line)
+    {
+        var table = _tables[name];
+        var set = table.Emptying(key);
+        var columns = set.Keys.ToList();
+        if (table.Columns("ContentVersion").Count > 0)
+            set[table.Column("ContentVersion")] = Guid.NewGuid();
+        // Like the version, neither journaled nor counted: a count of the order would say that the record had been sealed.
+        if (IsOfSealed(line))
+            foreach (var (column, value) in table.StayingClosed())
+                set[column] = value;
+        _edits.Add(new CourtOrderEdit(name, id, line, columns, set));
+    }
+
+    /// <summary>
+    /// The line's record is under a court's seal, or the journal says that it was when the order that is repeated was carried out: the backup can be from before
+    /// the seal.
+    /// </summary>
+    private bool IsOfSealed(Guid line) => _sealed.Contains(line) || order.WereSealed.Contains(LineOf(line).RecordId);
 
     /// <summary>
     /// The rows that stay and were joined to a removed one: the other side of a link, the owner of a pointer that was emptied,

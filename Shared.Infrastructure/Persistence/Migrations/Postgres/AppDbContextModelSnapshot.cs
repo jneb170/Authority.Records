@@ -7155,6 +7155,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<bool>("IsOfIncident")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsOfSealedRecord")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -17921,6 +17924,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsFromSealedReport")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")

@@ -181,8 +181,9 @@ internal static class EvidenceInventoryRules
     /// The lines of a count with these sequence numbers, by tag, as the caller may see them: only an item they may see is shown as more than its
     /// tag (D24), and one they are told of by its tag alone with where it is kept now.
     /// </summary>
+    /// <param name="forPaper">Every item of a sealed report by its tag alone, whoever prints (<see cref="EvidenceItemRules.TagOnlyOnPaperAsync"/>).</param>
     public static async Task<List<EvidenceInventoryLineDto>> LinesAsync(
-        IApplicationDbContext db, Guid agencyId, Guid inventoryId, List<int> sequences, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, Guid inventoryId, List<int> sequences, CancellationToken cancellationToken, bool forPaper = false)
     {
         var lines = (await db.EvidenceInventoryLines.AsNoTracking()
                 .Where(l => l.EvidenceInventoryId == inventoryId && sequences.Contains(l.Sequence))
@@ -194,7 +195,9 @@ internal static class EvidenceInventoryRules
             .Where(i => ids.Contains(i.Id))
             .Select(i => new { i.Id, i.CategoryCode, i.Status, i.LocationId, i.LocationPath, i.DisposedKind, i.PendingMissingEventId })
             .ToDictionaryAsync(i => i.Id, cancellationToken);
-        var tagOnly = await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, seen.Keys, cancellationToken);
+        var tagOnly = forPaper
+            ? await EvidenceItemRules.TagOnlyOnPaperAsync(db, agencyId, seen.Keys, cancellationToken)
+            : await EvidenceItemRules.TagOnlyAmongAsync(db, agencyId, seen.Keys, cancellationToken);
         EvidenceInventoryItemDto? Item(EvidenceInventoryLine line) => line.EvidenceItemId is not { } id || !seen.TryGetValue(id, out var item) ? null
             : tagOnly.Contains(id)
                 ? new EvidenceInventoryItemDto(id, TagOnly: true, CategoryCode: null, StatusThen: null, LocationIdThen: null, LocationPathThen: null,

@@ -73,6 +73,15 @@ public sealed record CourtOrderStore(string Table, CourtOrderStoreClass Class, s
     public CourtOrderStore Empties(string column, string? typeColumn, params string[] of) => With(column, CourtOrderKeyRule.Empties, of, typeColumn);
 
     /// <summary>
+    /// The column a removal sets where the record that an emptied pointer named was under a court's seal (roadmap 1.20 PR 10d): the seal went with the record,
+    /// and what the row says of it stays a custodian of records' alone. Null where nothing in the row needs it.
+    /// </summary>
+    public string? SealedColumn { get; private init; }
+
+    /// <summary>States <see cref="SealedColumn"/>.</summary>
+    public CourtOrderStore StaysClosedBy(string column) => this with { SealedColumn = column };
+
+    /// <summary>
     /// The row names a person's name record and stays: a name record is not removed while such a row is left. The name record
     /// is a scope line of its own, and never goes with a report.
     /// </summary>
@@ -448,12 +457,14 @@ public static class CourtOrderStoreCatalog
         Row("LocationPlaceNames", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
         // Which beat or district each agency's map puts it in (1.12, D18, D30): worked out from the place, never from a report.
         Row("LocationAreaAssignments", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId"),
-        // An agency's hazard notes on it (1.12, D17, D30): about the premises, so a note stays, without the report it was learned from.
-        Row("PremiseNotes", CourtOrderStoreClass.Index, "Locations").GoesWith("LocationId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
+        // An agency's hazard notes on it (1.12, D17, D30): about the premises, so a note stays, without the report it was learned from. What was typed on it, and
+        // why it was taken off, can name the person of that report and is read (PR 10d); so are the words beside a vehicle's status.
+        Row("PremiseNotes", CourtOrderStoreClass.Index, "Locations", "Remarks", "RemovedReason").GoesWith("LocationId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
         new("PropertyItems", CourtOrderStoreClass.Index),
         Row("Vehicles", CourtOrderStoreClass.Index).Empties("CreatedFromOwnerId", "CreatedFromOwnerType", Reports),
         Row("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
-        Row("VehicleStatusEntries", CourtOrderStoreClass.Index, "Vehicles").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports),
+        Row("VehicleStatusEntries", CourtOrderStoreClass.Index, "Vehicles", "Remarks", "RemovedReason").GoesWith("VehicleId").Empties("SourceOwnerId", "SourceOwnerType", Reports)
+            .StaysClosedBy("IsFromSealedReport"),
 
         // ---- Other records that can name the person ----
         Row("ProtectionOrders", CourtOrderStoreClass.OtherRecord, null, "OtherTerms", "DeleteReason")
@@ -595,7 +606,7 @@ public static class CourtOrderStoreCatalog
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
         new("CourtOrderStoreCounts", CourtOrderStoreClass.Register, "CourtOrders"),
-        Row("CourtOrderCopiesLeft", CourtOrderStoreClass.Register, "CourtOrders").Empties("OfIncidentId", null, Incidents),
+        Row("CourtOrderCopiesLeft", CourtOrderStoreClass.Register, "CourtOrders").Empties("OfIncidentId", null, Incidents).StaysClosedBy("IsOfSealedRecord"),
         new("CourtOrderPendingFiles", CourtOrderStoreClass.Register, "CourtOrders"),
         // What was decided about each text of a record that stays (PR 5a): ids and positions, never a text.
         new("CourtOrderTextReviews", CourtOrderStoreClass.Register, "CourtOrders"),

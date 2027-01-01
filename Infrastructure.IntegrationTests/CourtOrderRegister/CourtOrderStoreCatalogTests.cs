@@ -98,8 +98,7 @@ public sealed class CourtOrderStoreCatalogTests
             "NameProposedUpdates.FieldNames",    // field names
             "CaseSolvabilityAssessments.Factors", // codes
             "NibrsReportStates.AcceptedProjection", // the stated report, deleted whole (D24)
-            "VehicleStatusEntries.Remarks", "VehicleStatusEntries.RemovedReason", "Vehicles.Features", // about the vehicle
-            "PremiseNotes.Remarks", "PremiseNotes.RemovedReason", // about the premises: an agency's hazard note on a place, which names no person
+            "Vehicles.Features", // about the vehicle
             "Locations.Address", "Locations.Comments", "Locations.PlaceDescription", "PropertyItems.Description", // about the place and the item
             "ProtectionOrderProtectedContacts.ChildCareOrSchool", // a protected person's place, not the subject of an order
             "ProtectionOrderCustodyNotices.WithdrawReason", "ProtectionOrderExpiryChanges.WithdrawReason",
@@ -159,7 +158,11 @@ public sealed class CourtOrderStoreCatalogTests
                 key.TypeColumn is null || Has(store.Table, key.TypeColumn) ? null : $"{store.Table}.{key.TypeColumn}",
             }.Concat(key.Of.Select(of => tables.ContainsKey(of) ? null : $"{store.Table}.{key.Column} -> {of}"))
             where problem is not null
-            select problem).ToList();
+            select problem)
+            // The column that keeps a row closed once its sealed record is gone (PR 10d) is a yes or no beside a pointer that is emptied.
+            .Concat(CourtOrderStoreCatalog.All.Where(s => s.SealedColumn is { } column
+                    && !(tables[s.Table].Any(t => t.FindProperty(column)?.ClrType == typeof(bool)) && s.Keys.Any(k => k.Rule == CourtOrderKeyRule.Empties)))
+                .Select(s => $"{s.Table}.{s.SealedColumn}")).ToList();
 
         Assert.True(missing.Count == 0, "CourtOrderStoreCatalog follows columns or tables the model does not have: " + string.Join(", ", missing));
     }

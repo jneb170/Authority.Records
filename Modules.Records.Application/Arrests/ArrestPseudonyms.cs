@@ -22,7 +22,7 @@ namespace Modules.Records.Application.Arrests;
 /// for, in the notice to whoever lost it; the audit log withholds that. Off the incident all of it is shown in full, so one from whom
 /// something is kept may not take it off, as with a field contact's own links (<see cref="FieldContactPseudonyms.EnsureMayUnlinkAsync"/>).
 /// Both requests that take an arrest off an incident ask here, the arrest's page and the unlink; a court order that removes the incident
-/// itself does not (roadmap 1.20).
+/// itself asks whom the arrest would name to everybody (roadmap 1.20, <c>CourtOrderVictimNames</c>).
 /// </summary>
 /// <remarks>
 /// Asked of what the arrest holds, not of the incident alone: with no file, and texts and field contacts that keep nothing of the

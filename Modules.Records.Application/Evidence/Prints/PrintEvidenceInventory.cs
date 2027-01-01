@@ -69,7 +69,7 @@ public sealed class PrintEvidenceInventoryHandler(
         var last = await EvidenceInventoryRules.LastLinesAsync(db, count.Id, cancellationToken);
         var lines = new List<EvidenceInventoryLineDto>();
         foreach (var batch in last.Select(l => l.Sequence).Chunk(BatchSize))
-            lines.AddRange(await EvidenceInventoryRules.LinesAsync(db, agencyId, count.Id, [.. batch], cancellationToken));
+            lines.AddRange(await EvidenceInventoryRules.LinesAsync(db, agencyId, count.Id, [.. batch], cancellationToken, forPaper: true));
         // Of an item found in its place the paper says what it says of one the caller may not see: its tag and where it was scanned.
         var shown = lines.Where(l => l.Item is not null && l.Result != EvidenceInventoryResult.Found).Select(l => l.Item!.Id).ToList();
         foreach (var batch in shown.Chunk(BatchSize))
@@ -88,7 +88,8 @@ public sealed class PrintEvidenceInventoryHandler(
         return new RecordReport(
             await printer.HeaderAsync(reservation, request.Recipient, containsJuvenile: false, cancellationToken),
             "Evidence discrepancy report", $"Evidence {(count.Kind == EvidenceInventoryKind.Audit ? "audit" : "inventory")} {count.RecordNumber}", Watermark: null, sections,
-            NotIncluded: ["What an item is and where the system has it, where the item is not in the printing person's sight: it is listed by its tag"])
+            NotIncluded: ["What an item is and where the system has it, where the item is not in the printing person's sight: it is listed by its tag",
+                $"What an item listed as \"{EvidencePaper.LegalHold}\" is, whoever printed this: it is listed by its tag and its shelf"])
         {
             // As the count's page does, those in their place among them: each is on the paper by its tag.
             AlsoNames = lines.Where(l => l.Item is not null).Select(l => AuditSubject.ById(AuditSubjects.EvidenceItem, l.Item!.Id)).Distinct().ToList(),
@@ -103,6 +104,9 @@ internal sealed class EvidenceDiscrepancyDocument(
 {
     /// <summary>How many tags one row names: a long cell is slow to lay out.</summary>
     private const int TagsInARow = 60;
+
+    /// <summary>In place of what the paper says of an item of a sealed report to nobody, its custodian of records among them.</summary>
+    private const string NotOnPaper = "Not on this paper";
 
     public IReadOnlyList<ReportSection> Sections() =>
     [
@@ -161,7 +165,7 @@ internal sealed class EvidenceDiscrepancyDocument(
             [
                 l.TagNumber,
                 l.Item is { } item ? item.TagOnly ? LegalHold : Word(PicklistTypes.EvidenceCategory, item.CategoryCode!) : NotShown,
-                l.Item is { StatusThen: { } statusThen } then ? Place(statusThen, then.LocationPathThen) : NotShown,
+                l.Item is { StatusThen: { } statusThen } then ? Place(statusThen, then.LocationPathThen) : l.Item is { TagOnly: true } ? NotOnPaper : NotShown,
                 .. scanned ? [Scanned(l), By(l.RecordedAtUtc, l.RecordedByName)] : Array.Empty<string?>(),
                 l.Item is { StatusNow: { } statusNow } now ? OrReportedMissing(Place(statusNow, now.LocationPathNow, now.DisposedKindNow), now.IsReportedMissingNow)
                     : l.Item is { TagOnly: true } held ? held.LocationPathNow is { } shelf ? EvidencePrintRules.OneLine(shelf) : OnNoShelf : NotShown,

@@ -739,7 +739,7 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsRoomBoss();
         var missing = RowsOf(await Send(new PrintEvidenceInventoryCommand(count.Id)), "missing").Single();
-        Assert.Equal([scarf.Tag, "Legal hold", "Not shown to the person who printed this", (await ItemAsync(scarf)).LocationPath], missing);
+        Assert.Equal([scarf.Tag, "Legal hold", "Not on this paper", (await ItemAsync(scarf)).LocationPath], missing);
         // Whoever may not be told of it has its tag on the count, as of any item they may not see.
         AsRoomBoss(Permissions.EvidenceCustody);
         Assert.Null((await Send(new GetEvidenceInventoryQuery(count.Id, EvidenceInventoryShow.All)))!.Lines.Items.Single(l => l.TagNumber == scarf.Tag).Item);
@@ -778,6 +778,61 @@ public sealed partial class EvidenceHoldFlowTests
         AsCommander();
         Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => PrintAsync(coat)));
         Assert.NotNull(await Send(new GetEvidenceChainQuery(coat.Item)));
+    }
+
+    /// <summary>
+    /// A file and a label are read by others once they are made, so of a sealed report's item they say to a custodian of records what they say to the property room: the
+    /// list's own rows, order and filters, the label and the discrepancy report are the same (roadmap 1.20 PR 10d). The screen still shows the custodian the item.
+    /// </summary>
+    [Fact]
+    public async Task A_custodian_of_records_prints_of_a_sealed_reports_item_what_the_property_room_prints()
+    {
+        var drop = await RoomAsync();
+        var (coat, scarf, knife, lamp) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop), await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        var shelf = await LocationAsync("MAIN-GEN");
+        AsCustodian();
+        InDirectory(Reader, RoleNames.Officer);
+        // With a due date, by which its place in the list would tell the day it comes back.
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, [coat.Item, knife.Item], UserId: Reader, PurposeCode: "Court", DueOn: new DateOnly(2099, 1, 15)));
+        await SealAsync(coat.Incident);
+        await SealAsync(scarf.Incident);
+        AsCustodian();
+        var count = await Send(new OpenEvidenceInventoryCommand(EvidenceInventoryKind.Inventory, shelf));
+        await Send(new RecordInventoryScansCommand(count.Id, shelf, [coat.Tag, lamp.Tag]));
+        await Send(new CompleteEvidenceInventoryCommand(count.Id));
+
+        async Task<List<string>> PapersAsync()
+        {
+            var papers = new List<string>();
+            foreach (var query in new GetEvidenceItemsPageQuery[]
+                     {
+                         new(), new(SortDescending: false), new(SortField: EvidenceListSortFields.Due), new(SortField: EvidenceListSortFields.Due, SortDescending: false),
+                         new(SortField: EvidenceListSortFields.Tag), new(LocationId: shelf), new(OnHold: true), new(HeldByMe: true),
+                         // What each of these would tell of a sealed report's item is more than its tag: it is in none of them.
+                         new(Status: EvidenceStatus.InStorage), new(CustodyReason: EvidenceCustodyReason.Evidence), new(Eligible: true),
+                         new(OwnerType: InvolvementOwnerTypes.Incident), new(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: scarf.Incident),
+                     })
+            {
+                var file = Encoding.UTF8.GetString((await Send(new ExportEvidenceListCommand(query))).Content);
+                papers.Add(string.Join('\n', file.Split(["\r\n", "\n"], StringSplitOptions.None).Where(l => !l.Contains("Output ", StringComparison.Ordinal))));
+            }
+            papers.Add(JsonSerializer.Serialize((await Send(new PrintEvidenceLabelsCommand([coat.Item, scarf.Item, knife.Item]))).Labels));
+            var report = await Send(new PrintEvidenceInventoryCommand(count.Id));
+            papers.Add(JsonSerializer.Serialize(report.Sections.Select(s => new { s.Code, Blocks = s.Blocks.Select(b => (object)b) })));
+            papers.Add(JsonSerializer.Serialize(report.NotIncluded));
+            return papers;
+        }
+        AsRoomBoss();
+        var room = await PapersAsync();
+        AsCommander();
+        Assert.Equal(room, await PapersAsync());
+
+        // Which are the words for such an item, on every paper it is on, and the screen shows its custodian the rest.
+        Assert.All(room.Take(6), file => Assert.Contains($"{scarf.Tag},Legal hold,,,", file, StringComparison.Ordinal));
+        Assert.All(room.Skip(8).Take(5), file => Assert.DoesNotContain(scarf.Tag, file, StringComparison.Ordinal));
+        Assert.Contains(knife.Tag, room[9], StringComparison.Ordinal);
+        Assert.False((await Send(new GetEvidenceItemsPageQuery(PageSize: 100))).Items.Single(i => i.Id == scarf.Item).TagOnly);
+        Assert.False((await Send(new GetEvidenceInventoryQuery(count.Id, EvidenceInventoryShow.All)))!.Lines.Items.Single(l => l.TagNumber == scarf.Tag).Item!.TagOnly);
     }
 
     /// <summary>Who handed an item over prints its receipt though they see the item no more: not once its report is sealed.</summary>
