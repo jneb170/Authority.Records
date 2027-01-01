@@ -218,8 +218,8 @@ public sealed class NameProfileTests
         var name = Person();
         var type = Guid.NewGuid();
 
-        var alias = name.AddAlias(type, "Smyth", "Johnny", null, null, Context);
-        var again = name.AddAlias(type, " smyth ", "JOHNNY", null, null, Context);
+        var alias = name.AddAlias(type, "Smyth", "Johnny", null, null, TestCalendar.Utc, Context);
+        var again = name.AddAlias(type, " smyth ", "JOHNNY", null, null, TestCalendar.Utc, Context);
 
         Assert.Same(alias, again);
         Assert.Single(name.Aliases);
@@ -238,9 +238,9 @@ public sealed class NameProfileTests
     {
         var name = Person();
         var source = new SourceReport(InvolvementOwnerTypes.Incident, Guid.NewGuid());
-        var alias = name.AddAlias(null, "Smyth", null, null, source, Context);
+        var alias = name.AddAlias(null, "Smyth", null, null, source, TestCalendar.Utc, Context);
 
-        name.UpdateAlias(alias.Id, null, "Smithe", "Jon", null, null, Context);
+        name.UpdateAlias(alias.Id, null, "Smithe", "Jon", null, null, TestCalendar.Utc, Context);
 
         Assert.Equal("Smithe", alias.LastOrBusinessName);
         Assert.Equal("Jon", alias.FirstName);
@@ -283,13 +283,13 @@ public sealed class NameProfileTests
         var name = Person(dob: dob);
 
         Assert.Equal("name.dob.primary", Assert.Throws<DomainException>(() =>
-            name.AddAdditionalDateOfBirth(dob, null, Context)).Code);
+            name.AddAdditionalDateOfBirth(dob, null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.dob.future", Assert.Throws<DomainException>(() =>
-            name.AddAdditionalDateOfBirth(DateTime.UtcNow.AddDays(3), null, Context)).Code);
+            name.AddAdditionalDateOfBirth(DateTime.UtcNow.AddDays(3), null, TestCalendar.Utc, Context)).Code);
 
-        var other = name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 5, 13, 0, 0), null, Context);
+        var other = name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 5, 13, 0, 0), null, TestCalendar.Utc, Context);
         Assert.Equal(new DateTime(1990, 1, 5), other.DateOfBirth);
-        Assert.Same(other, name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 5), null, Context));
+        Assert.Same(other, name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 5), null, TestCalendar.Utc, Context));
     }
 
     [Fact]
@@ -315,16 +315,16 @@ public sealed class NameProfileTests
         var location = Guid.NewGuid();
         var home = Guid.NewGuid();
 
-        var open = name.AddAddress(location, home, new DateTime(2020, 1, 1), null, null, Context);
-        Assert.Same(open, name.AddAddress(location, home, null, null, null, Context));
+        var open = name.AddAddress(location, home, new DateTime(2020, 1, 1), null, null, TestCalendar.Utc, Context);
+        Assert.Same(open, name.AddAddress(location, home, null, null, null, TestCalendar.Utc, Context));
 
-        var ended = name.AddAddress(location, home, new DateTime(2015, 1, 1), new DateTime(2016, 1, 1), null, Context);
+        var ended = name.AddAddress(location, home, new DateTime(2015, 1, 1), new DateTime(2016, 1, 1), null, TestCalendar.Utc, Context);
         Assert.NotSame(open, ended);
 
         Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
-            name.AddAddress(location, home, new DateTime(2020, 1, 1), new DateTime(2019, 1, 1), null, Context)).Code);
+            name.AddAddress(location, home, new DateTime(2020, 1, 1), new DateTime(2019, 1, 1), null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.profile.date.future", Assert.Throws<DomainException>(() =>
-            name.AddAddress(location, home, DateTime.UtcNow.AddDays(5), null, null, Context)).Code);
+            name.AddAddress(location, home, DateTime.UtcNow.AddDays(5), null, null, TestCalendar.Utc, Context)).Code);
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public sealed class NameProfileTests
     {
         var name = Person();
         var ex = Assert.Throws<DomainException>(() =>
-            name.AddEmployer("Myself Inc", name.Id, null, null, null, null, Context));
+            name.AddEmployer("Myself Inc", name.Id, null, null, null, null, TestCalendar.Utc, Context));
         Assert.Equal("name.profile.employer.self", ex.Code);
     }
 
@@ -341,13 +341,13 @@ public sealed class NameProfileTests
     {
         var business = Business();
 
-        Assert.Throws<DomainException>(() => business.AddAdditionalDateOfBirth(new DateTime(2000, 1, 1), null, Context));
+        Assert.Throws<DomainException>(() => business.AddAdditionalDateOfBirth(new DateTime(2000, 1, 1), null, TestCalendar.Utc, Context));
         Assert.Throws<DomainException>(() => business.AddScarMarkTattoo(null, null, "Logo", null, Context));
-        Assert.Throws<DomainException>(() => business.AddEmployer("Parent Co", null, null, null, null, null, Context));
+        Assert.Throws<DomainException>(() => business.AddEmployer("Parent Co", null, null, null, null, null, TestCalendar.Utc, Context));
 
-        business.AddAlias(null, "Acme Widgets", null, null, null, Context); // trade name
+        business.AddAlias(null, "Acme Widgets", null, null, null, TestCalendar.Utc, Context); // trade name
         business.AddEmail("info@acme.test", null, Context);
-        business.AddAddress(Guid.NewGuid(), null, null, null, null, Context);
+        business.AddAddress(Guid.NewGuid(), null, null, null, null, TestCalendar.Utc, Context);
         Assert.Equal(3, business.DomainEvents.OfType<NameProfileItemAddedDomainEvent>().Count());
     }
 
@@ -357,7 +357,7 @@ public sealed class NameProfileTests
         var name = Person();
         name.AcquireLock(new Ctx(Guid.NewGuid()), TimeSpan.FromMinutes(5));
 
-        Assert.Throws<DomainException>(() => name.AddAlias(null, "Smyth", null, null, null, Context));
+        Assert.Throws<DomainException>(() => name.AddAlias(null, "Smyth", null, null, null, TestCalendar.Utc, Context));
         Assert.Throws<DomainException>(() =>
             name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context));
     }
@@ -366,11 +366,11 @@ public sealed class NameProfileTests
     public void RequiredText_IsRequired()
     {
         var name = Person();
-        Assert.Throws<DomainException>(() => name.AddAlias(null, "  ", null, null, null, Context));
+        Assert.Throws<DomainException>(() => name.AddAlias(null, "  ", null, null, null, TestCalendar.Utc, Context));
         Assert.Throws<DomainException>(() => name.AddScarMarkTattoo(null, null, "", null, Context));
         Assert.Throws<DomainException>(() => name.AddIdentifier(Guid.NewGuid(), " ", null, null, Context));
         Assert.Throws<DomainException>(() => name.AddIdentifier(Guid.Empty, "123", null, null, Context));
-        Assert.Throws<DomainException>(() => name.AddAddress(Guid.Empty, null, null, null, null, Context));
+        Assert.Throws<DomainException>(() => name.AddAddress(Guid.Empty, null, null, null, null, TestCalendar.Utc, Context));
     }
 
     // ── Review fixes ────────────────────────────────────────────────────────
@@ -435,40 +435,40 @@ public sealed class NameProfileTests
     public void CorrectingARow_IntoACopyOfAnother_IsRefused()
     {
         var name = Person();
-        name.AddAlias(null, "Smyth", "John", null, null, Context);
-        var alias = name.AddAlias(null, "Smithe", "John", null, null, Context);
+        name.AddAlias(null, "Smyth", "John", null, null, TestCalendar.Utc, Context);
+        var alias = name.AddAlias(null, "Smithe", "John", null, null, TestCalendar.Utc, Context);
         name.AddEmail("a@example.test", null, Context);
         var email = name.AddEmail("b@example.test", null, Context);
         var type = Guid.NewGuid();
         name.AddIdentifier(type, "TX123", "TX", null, Context);
         var identifier = name.AddIdentifier(type, "TX999", "TX", null, Context);
-        name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 1), null, Context);
-        var dob = name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, Context);
+        name.AddAdditionalDateOfBirth(new DateTime(1990, 1, 1), null, TestCalendar.Utc, Context);
+        var dob = name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, TestCalendar.Utc, Context);
         var location = Guid.NewGuid();
-        name.AddAddress(location, null, null, null, null, Context);
-        var address = name.AddAddress(Guid.NewGuid(), null, null, null, null, Context);
+        name.AddAddress(location, null, null, null, null, TestCalendar.Utc, Context);
+        var address = name.AddAddress(Guid.NewGuid(), null, null, null, null, TestCalendar.Utc, Context);
 
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.UpdateAlias(alias.Id, null, "SMYTH", "john", null, null, Context)).Code);
+            name.UpdateAlias(alias.Id, null, "SMYTH", "john", null, null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
             name.UpdateEmail(email.Id, "A@example.test", null, Context)).Code);
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
             name.UpdateIdentifier(identifier.Id, type, "tx-123", "TX", null, Context)).Code);
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.UpdateAdditionalDateOfBirth(dob.Id, new DateTime(1990, 1, 1), null, Context)).Code);
+            name.UpdateAdditionalDateOfBirth(dob.Id, new DateTime(1990, 1, 1), null, TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.UpdateAddress(address.Id, location, null, null, null, null, Context)).Code);
+            name.UpdateAddress(address.Id, location, null, null, null, null, TestCalendar.Utc, Context)).Code);
 
         // A row may be saved with its own values, and an ended address may repeat a current one.
-        name.UpdateAlias(alias.Id, null, "Smithe", "Johnny", null, null, Context);
-        name.UpdateAddress(address.Id, location, null, new DateTime(2020, 1, 1), new DateTime(2021, 1, 1), null, Context);
+        name.UpdateAlias(alias.Id, null, "Smithe", "Johnny", null, null, TestCalendar.Utc, Context);
+        name.UpdateAddress(address.Id, location, null, new DateTime(2020, 1, 1), new DateTime(2021, 1, 1), null, TestCalendar.Utc, Context);
     }
 
     [Fact]
     public void PrimaryDateOfBirth_CannotRepeatAnAdditionalOne()
     {
         var name = Person(dob: new DateTime(1990, 1, 1));
-        name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, Context);
+        name.AddAdditionalDateOfBirth(new DateTime(1991, 1, 1), null, TestCalendar.Utc, Context);
 
         var ex = Assert.Throws<DomainException>(() =>
             name.UpdateDetails(name.NameType, name.LastOrBusinessName, name.FirstName, null, null, null,
@@ -483,29 +483,29 @@ public sealed class NameProfileTests
     {
         var name = Business();
 
-        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context,
+        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context,
             (new DateTime(2019, 3, 1, 15, 30, 0), new DateTime(2021, 6, 30)));
 
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
         Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Ltd", null, null, null, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
+            name.AddAlias(null, "Acme Ltd", null, null, null, TestCalendar.Utc, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
         Assert.Equal("name.profile.date.future", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Ltd", null, null, null, Context, (DateTime.UtcNow.Date.AddDays(2), null))).Code);
+            name.AddAlias(null, "Acme Ltd", null, null, null, TestCalendar.Utc, Context, (DateTime.UtcNow.Date.AddDays(2), null))).Code);
         Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
-            name.UpdateAlias(alias.Id, null, "Acme Holdings", null, null, null, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
+            name.UpdateAlias(alias.Id, null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
         // A refused correction leaves the row as it was.
         Assert.Equal("Acme Holdings", alias.LastOrBusinessName);
         Assert.Single(name.Aliases);
 
         // The same name added again comes back, without dates or with its own; with other dates it is refused, never
         // returned with them dropped.
-        Assert.Same(alias, name.AddAlias(null, "ACME HOLDINGS", null, null, null, Context));
-        Assert.Same(alias, name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30))));
+        Assert.Same(alias, name.AddAlias(null, "ACME HOLDINGS", null, null, null, TestCalendar.Utc, Context));
+        Assert.Same(alias, name.AddAlias(null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30))));
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2022, 1, 1), null))).Code);
+            name.AddAlias(null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context, (new DateTime(2022, 1, 1), null))).Code);
         // No dates, sent as such, are other dates too.
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Holdings", null, null, null, Context, (null, null))).Code);
+            name.AddAlias(null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context, (null, null))).Code);
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
         Assert.Single(name.Aliases);
     }
@@ -514,12 +514,12 @@ public sealed class NameProfileTests
     public void UpdateAlias_WithoutDates_KeepsTheStoredOnes_AndWithThem_ReplacesBoth()
     {
         var name = Business();
-        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)));
+        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, TestCalendar.Utc, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)));
 
-        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, Context);
+        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, TestCalendar.Utc, Context);
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
 
-        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, Context, (null, new DateTime(2022, 1, 31)));
+        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, TestCalendar.Utc, Context, (null, new DateTime(2022, 1, 31)));
         Assert.Equal((null, new DateTime(2022, 1, 31)), (alias.FromDate, alias.ToDate));
     }
 

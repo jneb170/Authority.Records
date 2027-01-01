@@ -102,7 +102,7 @@ public sealed class SaveOverloadTests : IDisposable
     public void Dispose() => _connection.Dispose();
 
     private Vehicle NewVehicle() =>
-        new(_jurisdictionId, _agencyId, new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" });
+        new(_jurisdictionId, _agencyId, new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" }, DateTime.UtcNow.Date);
 
     private SqliteTestAppDbContext Context(RecordingDispatcher dispatcher) =>
         new(_options, new Tenant(_jurisdictionId, _agencyId, _userId), dispatcher);

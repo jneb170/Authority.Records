@@ -11,12 +11,15 @@ public sealed class SaveNameAdditionalDateOfBirthHandler : IRequestHandler<SaveN
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _clock;
 
     public SaveNameAdditionalDateOfBirthHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
@@ -31,12 +34,12 @@ public sealed class SaveNameAdditionalDateOfBirthHandler : IRequestHandler<SaveN
         Guid id;
         if (request.ItemId is { } itemId)
         {
-            name.UpdateAdditionalDateOfBirth(itemId, request.DateOfBirth, source, _modificationContext);
+            name.UpdateAdditionalDateOfBirth(itemId, request.DateOfBirth, source, _clock.Calendar, _modificationContext);
             id = itemId;
         }
         else
         {
-            id = name.AddAdditionalDateOfBirth(request.DateOfBirth, source, _modificationContext).Id;
+            id = name.AddAdditionalDateOfBirth(request.DateOfBirth, source, _clock.Calendar, _modificationContext).Id;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

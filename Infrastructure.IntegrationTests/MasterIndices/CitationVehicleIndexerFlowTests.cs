@@ -83,7 +83,7 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         DateTime? from = null, DateTime? to = null, string? plateType = null, string? state = "TX")
     {
         await using var db = CreateDb();
-        var vehicle = new Vehicle(JurisdictionId, AgencyB, new VehicleDetails { MakeCode = make, ModelYear = year });
+        var vehicle = new Vehicle(JurisdictionId, AgencyB, new VehicleDetails { MakeCode = make, ModelYear = year }, DateTime.UtcNow.Date);
         vehicle.RecordPlate(new VehiclePlateDetails
         {
             Number = plate, StateCode = state, StateUnknown = state is null, FromDate = from, ToDate = to, PlateTypeCode = plateType,
@@ -555,7 +555,7 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         Guid vehicleId;
         await using (var db = CreateDb())
         {
-            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { MakeCode = "FORD", ModelYear = 2004 });
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { MakeCode = "FORD", ModelYear = 2004 }, DateTime.UtcNow.Date);
             db.Vehicles.Add(vehicle);
             await db.SaveChangesAsync();
             vehicleId = vehicle.Id;

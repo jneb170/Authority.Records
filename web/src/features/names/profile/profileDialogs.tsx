@@ -185,10 +185,12 @@ export const refusedIdentifierType =
     (isPerson ? organizationIdentifierValues : personIdentifierValues).has(item.value.trim().toUpperCase());
 
 /** What the screen checks before sending (the server checks again and decides). */
-export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
+export function checkItem(kind: ProfileKind, v: Values, today: string, stored?: Values): Errors {
   const errors: Errors = {};
+  // A date the row being corrected already holds passes: an agency further east saved it as its today.
+  const isFuture = (field: string) => !!v[field] && v[field] > today && v[field] !== stored?.[field];
   const notAfterToday = (field: string, text: string) => {
-    if (v[field] && v[field] > today) errors[field] = text;
+    if (isFuture(field)) errors[field] = text;
   };
   const range = () => {
     notAfterToday('fromDate', 'The start date cannot be after today.');
@@ -204,7 +206,7 @@ export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
       break;
     case 'dates-of-birth':
       if (!v.dateOfBirth) errors.dateOfBirth = 'Enter a date of birth.';
-      else if (v.dateOfBirth > today) errors.dateOfBirth = 'A date of birth cannot be after today.';
+      else if (isFuture('dateOfBirth')) errors.dateOfBirth = 'A date of birth cannot be after today.';
       else if (v.dateOfBirth <= '1900-01-01') errors.dateOfBirth = 'A date of birth must be after 1900.';
       break;
     case 'identifiers':
@@ -337,7 +339,7 @@ export function ItemDialog({
 
   const save = async (review?: Review) => {
     if (sending) return;
-    const found = checkItem(kind, values, today);
+    const found = checkItem(kind, values, today, editing.item ? initialValues(editing) : undefined);
     // A row held from before the rule (roadmap 1.13, D8) keeps its stored type selected, which the server refuses on any
     // correction: say so here, so the user chooses a type that fits or removes the row. A stored Social Security type is
     // left to the server, whose answer names the SSN field.

@@ -238,12 +238,12 @@ public sealed partial class StartReportHandler
                 VehicleCreateProbe probe;
                 try
                 {
-                    probe = await VehicleCreateGate.ProbeAsync(db, tenant, modification, command, cancellationToken);
+                    probe = await VehicleCreateGate.ProbeAsync(db, tenant, modification, agencyClock, command, cancellationToken);
                 }
                 catch (VinWarningsException vin)
                 {
                     warnings = vin.Warnings;
-                    probe = await VehicleCreateGate.ProbeAsync(db, tenant, modification, command with { VinOverrideReason = ReasonAskedFor }, cancellationToken);
+                    probe = await VehicleCreateGate.ProbeAsync(db, tenant, modification, agencyClock, command with { VinOverrideReason = ReasonAskedFor }, cancellationToken);
                 }
                 vehicleSettings = probe.Settings;
                 newVehicles.Add((index, VehicleMatchFinder.ProfileOf(probe.Vehicle)));

@@ -394,7 +394,8 @@ internal static class FieldContactRules
                         + "report. Describe it on this contact instead.");
                 db.TouchConcurrencyToken(vehicle);
                 vehicleId = vehicle.Id;
-                copy = ReportVehicleSnapshot.Of(vehicle, PlateSeen(vehicle, entry), tenant.GetUserId());
+                var zoneOf = await VehicleRules.RecordingZonesAsync(db, [vehicle], cancellationToken);
+                copy = ReportVehicleSnapshot.Of(vehicle, PlateSeen(vehicle, entry, zoneOf), tenant.GetUserId());
             }
 
             if (line is not null)
@@ -414,10 +415,11 @@ internal static class FieldContactRules
     }
 
     /// <summary>The record's plate the officer saw, or its current one when they gave none; null when the plate seen is not the record's.</summary>
-    private static VehiclePlate? PlateSeen(Vehicle vehicle, FieldContactVehicleEntry entry)
+    private static VehiclePlate? PlateSeen(
+        Vehicle vehicle, FieldContactVehicleEntry entry, Func<Guid, TimeZoneInfo> zoneOf)
     {
         if (VehicleNumbers.NormalizePlate(entry.PlateNumber) is not { } seen)
-            return vehicle.GetCurrentPlates().FirstOrDefault();
+            return vehicle.GetCurrentPlates(zoneOf).FirstOrDefault();
         var state = entry.PlateStateCode?.Trim();
         return vehicle.Plates.Where(p => p.Number == seen
                 && (string.IsNullOrEmpty(state) || string.Equals(p.StateCode, state, StringComparison.OrdinalIgnoreCase)))

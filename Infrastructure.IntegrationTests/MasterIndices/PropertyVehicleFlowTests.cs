@@ -537,7 +537,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         await using var vehicleSave = CreateDb();
         var loaded = await vehicleSave.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle);
         loaded.UpdateDetails(new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", Model = "Accord" },
-            new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA));
+            new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA), DateTime.UtcNow.Date);
         Assert.False(loaded.IsIdentified);
 
         // Meanwhile a shared item names the vehicle; its save moves the vehicle's concurrency token.

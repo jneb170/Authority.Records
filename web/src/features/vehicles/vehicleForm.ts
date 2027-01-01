@@ -104,7 +104,8 @@ export function plateIssues(p: PlateFields): [keyof PlateFields, string][] {
 
 const text = (max: number, label: string) => z.string().max(max, `${label} cannot be longer than ${max} characters.`);
 
-export const vehicleFormSchema = z
+const schemaFor = (storedModelYear?: string) =>
+  z
   .object({
     vinState: z.enum([VinStates.known, VinStates.unknown]),
     vin: z.string(),
@@ -139,7 +140,7 @@ export const vehicleFormSchema = z
     }
     if (v.modelYear.trim() !== '') {
       const year = yearValue(v.modelYear);
-      if (year === undefined || year < vehicleLimits.earliestYear || year > thisYear() + 1)
+      if (year === undefined || year < vehicleLimits.earliestYear || (year > thisYear() + 1 && v.modelYear !== storedModelYear))
         issues.push(['modelYear', `The model year must be from ${vehicleLimits.earliestYear} to next year.`]);
     }
     if (v.modelCode.trim() !== '' && !/^[A-Za-z0-9]{1,3}$/.test(v.modelCode.trim()))
@@ -182,6 +183,14 @@ export const vehicleFormSchema = z
     }
     for (const [path, message] of issues) ctx.addIssue({ code: 'custom', path: [path], message });
   });
+
+export const vehicleFormSchema = schemaFor();
+
+/**
+ * For a vehicle on file: the model year it already holds passes, as the server lets it (an agency further east saved it
+ * in its new year).
+ */
+export const savedVehicleFormSchema = (storedModelYear: string) => schemaFor(storedModelYear);
 
 /** The first plate's fields from the new-vehicle form. */
 const plateOf = (v: VehicleFormValues): PlateFields => ({

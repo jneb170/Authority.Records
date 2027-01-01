@@ -773,7 +773,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             Model = model,
             PrimaryColorCode = primaryColorCode,
             SecondaryColorCode = secondaryColorCode
-        });
+        }, DateTime.UtcNow.Date);
         db.Vehicles.Add(vehicle);
         await db.SaveChangesAsync();
         return vehicle.Id;

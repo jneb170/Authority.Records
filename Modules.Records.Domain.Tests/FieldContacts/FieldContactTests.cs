@@ -46,7 +46,7 @@ public sealed class FieldContactTests
         {
             VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord",
             StyleCode = "4D", PrimaryColorCode = "SIL",
-        });
+        }, DateTime.UtcNow.Date);
         vehicle.RecordPlate(new VehiclePlateDetails { Number = "ABC1234", StateCode = "TX", ExpiryYear = 2027, PlateTypeCode = "PC" },
             new UserModificationContext(User), Agency, new DateTime(2026, 7, 14));
         return vehicle;

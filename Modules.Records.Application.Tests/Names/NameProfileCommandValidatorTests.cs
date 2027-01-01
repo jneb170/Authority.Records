@@ -67,7 +67,7 @@ public sealed class NameProfileCommandValidatorTests
     [Fact]
     public void AdditionalDateOfBirth_CannotBeInTheFuture()
     {
-        var validator = new SaveNameAdditionalDateOfBirthCommandValidator();
+        var validator = new SaveNameAdditionalDateOfBirthCommandValidator(TestAgencyClocks.Utc());
         Assert.True(validator.Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, null, new DateTime(1990, 1, 1))).IsValid);
         Assert.False(validator.Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, null, DateTime.UtcNow.AddDays(2))).IsValid);
     }
@@ -103,16 +103,53 @@ public sealed class NameProfileCommandValidatorTests
     [Fact]
     public void AddressAndEmployer_DatesMustBeInOrderAndNotInTheFuture()
     {
-        var address = new SaveNameAddressCommandValidator();
+        var address = new SaveNameAddressCommandValidator(TestAgencyClocks.Utc());
         Assert.True(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, new DateTime(2020, 1, 1), new DateTime(2021, 1, 1))).IsValid);
         Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, new DateTime(2021, 1, 1), new DateTime(2020, 1, 1))).IsValid);
         Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.NewGuid(), null, DateTime.UtcNow.AddDays(3), null)).IsValid);
         Assert.False(address.Validate(new SaveNameAddressCommand(NameId, null, Guid.Empty, null, null, null)).IsValid);
 
-        var employer = new SaveNameEmployerCommandValidator();
+        var employer = new SaveNameEmployerCommandValidator(TestAgencyClocks.Utc());
         Assert.True(employer.Validate(new SaveNameEmployerCommand(NameId, null, "Acme", null, "Clerk", null, null)).IsValid);
         Assert.False(employer.Validate(new SaveNameEmployerCommand(NameId, null, "Acme", NameId, null, null, null)).IsValid);
         Assert.False(employer.Validate(new SaveNameEmployerCommand(NameId, null, "", null, null, null, null)).IsValid);
+    }
+
+    // 03:00 UTC on 2 March is still 1 March in Central time, and 07:00 UTC is 2 March there.
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(7, true)]
+    public void ANewRowsDate_IsJudgedByTheAgencysToday_OnBothSidesOfItsMidnight(int utcHour, bool accepted)
+    {
+        var clock = TestAgencyClocks.Central(new DateTime(2026, 3, 2, utcHour, 0, 0, DateTimeKind.Utc));
+        var day = new DateTime(2026, 3, 2);
+        var location = Guid.NewGuid();
+
+        Assert.Equal(accepted, new SaveNameAddressCommandValidator(clock)
+            .Validate(new SaveNameAddressCommand(NameId, null, location, null, day, null)).IsValid);
+        Assert.Equal(accepted, new SaveNameEmployerCommandValidator(clock)
+            .Validate(new SaveNameEmployerCommand(NameId, null, "Acme", null, null, day, null)).IsValid);
+        Assert.Equal(accepted, new SaveNameAdditionalDateOfBirthCommandValidator(clock)
+            .Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, null, day)).IsValid);
+        Assert.Equal(accepted, new RecordNameDescriptorsCommandValidator(clock)
+            .Validate(new RecordNameDescriptorsCommand(NameId, day, 70, null, null, null, null)).IsValid);
+    }
+
+    [Fact]
+    public void ACorrectionsDates_AreLeftToTheAggregate_WhichHoldsWhatIsStored()
+    {
+        var clock = TestAgencyClocks.Central(new DateTime(2026, 3, 2, 3, 0, 0, DateTimeKind.Utc));
+        var day = new DateTime(2026, 3, 2);
+        var item = Guid.NewGuid();
+
+        Assert.True(new SaveNameAddressCommandValidator(clock)
+            .Validate(new SaveNameAddressCommand(NameId, item, Guid.NewGuid(), null, day, null)).IsValid);
+        Assert.True(new SaveNameEmployerCommandValidator(clock)
+            .Validate(new SaveNameEmployerCommand(NameId, item, "Acme", null, null, day, null)).IsValid);
+        Assert.True(new SaveNameAliasCommandValidator(clock)
+            .Validate(new SaveNameAliasCommand(NameId, item, null, "Acme", null, null, Dates: new AliasDates(day, day))).IsValid);
+        Assert.True(new SaveNameAdditionalDateOfBirthCommandValidator(clock)
+            .Validate(new SaveNameAdditionalDateOfBirthCommand(NameId, item, day)).IsValid);
     }
 
     [Fact]
@@ -126,7 +163,7 @@ public sealed class NameProfileCommandValidatorTests
     [Fact]
     public void Descriptors_NeedAtLeastOneValue_AndAPastOrPresentDate()
     {
-        var validator = new RecordNameDescriptorsCommandValidator();
+        var validator = new RecordNameDescriptorsCommandValidator(TestAgencyClocks.Utc());
         Assert.True(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.Date, 70, null, null, null, null)).IsValid);
         Assert.False(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.Date, null, null, null, null, null)).IsValid);
         Assert.False(validator.Validate(new RecordNameDescriptorsCommand(NameId, DateTime.UtcNow.AddDays(2), 70, null, null, null, null)).IsValid);

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Profile;
 
 namespace Modules.Records.Application.Names.DriversLicenseScan;
@@ -6,7 +7,7 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 /// <summary>The location index's own limits (see <c>CreateLocationCommandValidator</c>), and no future start date.</summary>
 public sealed class AddLicenseAddressToNameCommandValidator : NameProfileCommandValidator<AddLicenseAddressToNameCommand>
 {
-    public AddLicenseAddressToNameCommandValidator()
+    public AddLicenseAddressToNameCommandValidator(IAgencyWallClock agencyClock)
     {
         RuleFor(x => x.Street1)
             .NotEmpty().WithMessage("The street address is required.")
@@ -23,6 +24,6 @@ public sealed class AddLicenseAddressToNameCommandValidator : NameProfileCommand
             .MaximumLength(10).WithMessage("The ZIP code must not exceed 10 characters.");
 
         RuleFor(x => x.AsOf)
-            .Must(d => NotFuture(d)).WithMessage("The card's issue date cannot be in the future.");
+            .Must(d => NotFuture(d, agencyClock)).WithMessage("The card's issue date cannot be in the future.");
     }
 }

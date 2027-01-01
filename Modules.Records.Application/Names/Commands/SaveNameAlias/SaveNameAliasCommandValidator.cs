@@ -9,14 +9,14 @@ public sealed class SaveNameAliasCommandValidator : NameProfileCommandValidator<
     public SaveNameAliasCommandValidator(IAgencyWallClock agencyClock)
     {
         // The dates a name was used (roadmap 1.13, D6): calendar dates, neither after the agency's today, the end not before
-        // the start. The domain refuses the same against the UTC date; here the agency's own today decides.
+        // the start. A correction may hand back a date another agency saved as its today, so there the aggregate decides.
         RuleFor(x => x.Dates!.FromDate)
             .Must(d => d is not { } from || from.Date <= agencyClock.Now.Date)
             .WithMessage("The date the name was first used cannot be in the future.")
             .OverridePropertyName("FromDate")
-            .When(x => x.Dates is not null);
+            .When(x => x.Dates is not null && x.ItemId is null);
         RuleFor(x => x.Dates!.ToDate)
-            .Must(d => d is not { } to || to.Date <= agencyClock.Now.Date)
+            .Must((x, d) => x.ItemId is not null || d is not { } to || to.Date <= agencyClock.Now.Date)
             .WithMessage("The date the name was last used cannot be in the future.")
             .Must((x, to) => to is not { } end || x.Dates!.FromDate is not { } start || end.Date >= start.Date)
             .WithMessage("The date the name was last used cannot be before the date it was first used.")

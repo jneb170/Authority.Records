@@ -597,7 +597,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
     {
         Start(database);
         var names = Enumerable.Range(0, 6).Select(i => NewName($"Before {(char)('A' + i)}")).ToList();
-        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
         await SaveAsync(db => { db.Names.AddRange(names); db.Vehicles.Add(vehicle); });
         await using (var db = NewContext())
         {
@@ -1732,7 +1732,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
         {
             PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = "REBUILT01",
         });
-        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
         await SaveAsync(db => { db.PropertyItems.Add(item); db.Vehicles.Add(vehicle); });
 
         // The rebuild has read the involvements, whose rows are missing, and is about to add them, when this one is
@@ -2396,16 +2396,16 @@ public sealed partial class ProjectionReplayTests : IDisposable
     public async Task A_vehicle_sync_that_read_the_vehicle_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
     {
         Start(database);
-        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
         await SaveAsync(db => db.Vehicles.Add(vehicle));
 
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<VehicleReadModel>()
                 .Any(e => e.State == EntityState.Modified && e.Entity.Id == vehicle.Id),
             () => SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id))
-                .UpdateDetails(new VehicleDetails { MakeCode = "TOYT" }, Context)));
+                .UpdateDetails(new VehicleDetails { MakeCode = "TOYT" }, Context, DateTime.UtcNow.Date)));
         await SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id))
-            .UpdateDetails(new VehicleDetails { MakeCode = "FORD" }, Context));
+            .UpdateDetails(new VehicleDetails { MakeCode = "FORD" }, Context, DateTime.UtcNow.Date));
 
         Assert.True(_beforeReadModelWrite.Fired, "the newer save ran while the older one's sync was writing");
         Assert.Equal("TOYT", await ReadAsync(db => db.VehicleReadModels.Where(r => r.Id == vehicle.Id).Select(r => r.MakeCode).SingleAsync()));
@@ -2756,7 +2756,7 @@ public sealed partial class ProjectionReplayTests : IDisposable
         {
             PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = "EVERY01",
         });
-        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" }, DateTime.UtcNow.Date);
         var place = new LocationFactory().Create(_jurisdictionId, "100 Main", "Austin");
         await SaveAsync(db =>
         {

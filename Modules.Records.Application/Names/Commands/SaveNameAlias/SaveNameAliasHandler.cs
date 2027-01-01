@@ -11,12 +11,15 @@ public sealed class SaveNameAliasHandler : IRequestHandler<SaveNameAliasCommand,
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _clock;
 
     public SaveNameAliasHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock clock)
     {
+        _clock = clock;
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
@@ -36,13 +39,13 @@ public sealed class SaveNameAliasHandler : IRequestHandler<SaveNameAliasCommand,
         {
             // No dates sent keeps the stored ones (roadmap 1.13, D6): the classic profile panel never sends them.
             name.UpdateAlias(itemId, request.AliasTypeId, request.LastOrBusinessName, request.FirstName, request.MiddleName, source,
-                _modificationContext, request.Dates is { } dates ? (dates.FromDate, dates.ToDate) : null);
+                _clock.Calendar, _modificationContext, request.Dates is { } dates ? (dates.FromDate, dates.ToDate) : null);
             id = itemId;
         }
         else
         {
             id = name.AddAlias(request.AliasTypeId, request.LastOrBusinessName, request.FirstName, request.MiddleName, source,
-                _modificationContext, request.Dates is { } sent ? (sent.FromDate, sent.ToDate) : null).Id;
+                _clock.Calendar, _modificationContext, request.Dates is { } sent ? (sent.FromDate, sent.ToDate) : null).Id;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
