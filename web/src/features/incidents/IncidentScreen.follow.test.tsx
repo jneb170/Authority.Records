@@ -274,3 +274,33 @@ it('has a submit and an open wait for a follow being sent', async () => {
   expect(settledForSubmit).toBe(settled);
   expect(settledForOpen).toBe(settled);
 });
+
+it('asks before a save that would leave out text typed in the charge box', async () => {
+  await mount();
+  // The offenses are stood in for here: a box with the id of theirs holds what was typed.
+  const box = Object.assign(document.createElement('input'), { id: 'incident-charge', value: 'x' });
+  document.body.append(box);
+  await save();
+  const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+  expect(asked).toHaveTextContent('“Add an offense”');
+  expect(saveIncident).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Save without it' }));
+  await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
+  box.remove();
+});
+
+it('holds the save before a transition the same way, and saves once told to leave it out', async () => {
+  await mount();
+  const box = Object.assign(document.createElement('input'), { id: 'incident-charge', value: 'x' });
+  document.body.append(box);
+  let saved: boolean | undefined;
+  await act(async () => {
+    saved = await saveAndOpen();
+  });
+  expect(saved).toBe(false);
+  expect(saveIncident).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: 'Save without it' }));
+  await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
+  expect(stopEditing).not.toHaveBeenCalled();
+  box.remove();
+});

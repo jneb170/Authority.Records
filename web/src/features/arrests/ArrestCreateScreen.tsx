@@ -74,6 +74,7 @@ import {
 } from './custodyForm';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { ArrestChargeLines } from './ArrestChargeLines';
 import type { ChargeLine } from './chargeLines';
 import { type IncidentRef } from './links';
@@ -352,6 +353,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     }
   };
 
+  const unpicked = useUnpickedText<boolean>();
   // handleSubmit is called when the form is submitted, not during render: the callback reads refs (inFlight).
   const onValid = async (typedValues: NewArrestValues) => {
     {
@@ -359,6 +361,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         ? { ...typedValues, custodyAnswer: '', custodyFacilityId: '', custodyPlace: '' }
         : typedValues;
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving) return;
+      if (unpicked.hold([{ id: `${formId}-charge-search`, label: 'Add a charge' }], saveAndNew.current)) return;
       inFlight.current = true;
       let created = false;
       setBusy(true);
@@ -805,6 +808,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         </div>
       </Form>
 
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Create without it"
+        onProceed={(andNew) => void submit(undefined, andNew)}
+      />
       <ConfirmDialog
         isOpen={confirmCancel}
         title="Discard this arrest?"

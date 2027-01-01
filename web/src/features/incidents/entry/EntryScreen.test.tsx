@@ -921,6 +921,20 @@ describe('who', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('warns before a save that would leave out text typed in the charge box', async () => {
+    mount();
+    await description();
+    await user.click(button(/Charges$/));
+    await user.type(await screen.findByRole('combobox', { name: 'Add an offense' }), 'x');
+    await user.tab();
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+    expect(asked).toHaveTextContent('“Add an offense”');
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it('warns before a save that would leave out text typed in the search boxes', async () => {
     mount();
     await description();

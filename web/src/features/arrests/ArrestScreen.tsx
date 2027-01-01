@@ -97,6 +97,7 @@ import {
   toOfficersRequest,
   type StagedOfficer,
 } from '../incidents/officers';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { ArrestChargeLines } from './ArrestChargeLines';
 import { fromRead, sameLines } from './chargeLines';
 import { useChargeLineErrors } from './useChargeLineErrors';
@@ -485,8 +486,10 @@ function ArrestEditor({
 
   // Set at once, so a second save in the same frame (a double press of a confirmation) does not start.
   const savingNow = useRef(false);
+  const unpicked = useUnpickedText<ArrestFormValues>();
   const save = async (values: ArrestFormValues) => {
     if (savingNow.current) return;
+    if (unpicked.hold([{ id: `${formId}-charge-search`, label: 'Add a charge' }], values)) return;
     savingNow.current = true;
     setSaving(true);
     try {
@@ -1485,6 +1488,14 @@ function ArrestEditor({
         </aside>
       </div>
 
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={(values) => {
+          // A lock that lapsed while the question was open: nothing is sent without it.
+          if (lock.mode === 'editing') void save(values);
+        }}
+      />
       <ConfirmDialog
         isOpen={confirmBlankNumber}
         title="Save without an arrest number?"

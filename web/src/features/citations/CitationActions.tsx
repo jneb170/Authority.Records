@@ -75,7 +75,7 @@ export function CitationActions({
     setBusy(true);
     setResult(undefined);
     try {
-      if (edit.dirty && !(await edit.saveForIssue())) return;
+      if ((edit.dirty || edit.typedCharge()) && !(await edit.saveForIssue())) return;
       try {
         const check = await queryClient.fetchQuery({ ...issueCheckQuery(citation.id), staleTime: 0 });
         setAsking({ kind: 'issue', problems: check.problems ?? [] });

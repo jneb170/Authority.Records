@@ -604,3 +604,26 @@ describe('a new arrest', () => {
     });
   });
 });
+
+describe('a charge typed and not chosen', () => {
+  beforeEach(() => {
+    user = {
+      userId: 'me',
+      permissions: ['arrest.read', 'arrest.write', 'name.read', 'incident.read', 'charge.read', 'picklist.read'],
+    };
+    posted.length = 0;
+  });
+
+  it('is asked about before the arrest is created', async () => {
+    mount();
+    await chooseArrestee();
+    setDateTime('Arrested at', '2026-11-20T10:00');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+    expect(asked).toHaveTextContent('“Add a charge”');
+    expect(posted).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Create without it' }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+  });
+});

@@ -1678,6 +1678,20 @@ describe('the arrest record', () => {
     expect(screen.queryByText(/Will be copied from/)).toBeNull();
   });
 
+  it('asks before a save that would leave out text typed in the charge box', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Add a charge' }), 'x');
+    await userEvent.click(firstSave());
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+    expect(asked).toHaveTextContent('“Add a charge”');
+    expect(saved).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+  });
+
   it('adds a charge and removes one, with undo, and sends both with the save', async () => {
     saved.length = 0;
     mount();

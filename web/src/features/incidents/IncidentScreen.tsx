@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FormPart } from '../../components/FormPart';
 import { useFormParts } from '../../components/useFormParts';
+import { UnpickedTextDialog, useUnpickedText } from '../../components/unpickedText';
 import { useOpenAllChoice } from '../../components/openAllChoice';
 import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
@@ -376,9 +377,11 @@ function IncidentEditor({
     setSaveError(undefined);
   };
 
+  const unpicked = useUnpickedText<{ values: IncidentFormValues; keepLock: boolean }>();
   const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
     // Enter in a field, the hotkey and the button all come here: one save at a time.
     if (sendingRef.current) return false;
+    if (unpicked.hold([{ id: fieldId(formId, 'charge'), label: 'Add an offense' }], { values, keepLock })) return false;
     sendingRef.current = true;
     setSending(true);
     setSaveError(undefined);
@@ -1321,6 +1324,22 @@ function IncidentEditor({
         }}
         onConfirm={amend}
       />
+      <UnpickedTextDialog
+        unpicked={unpicked}
+        confirmLabel="Save without it"
+        onProceed={({ values, keepLock }) => {
+          // Held before a transition, whose own question has closed: the focus goes back to the actions, to press again.
+          // A lock that lapsed while the question was open: nothing is sent without it.
+          if (lock.mode !== 'editing') return;
+          // Once saved: the actions are off while the save is out.
+          void save(values, keepLock).then((ok) => {
+            if (ok && keepLock)
+              focusWhenPresent(() =>
+                document.querySelector<HTMLElement>('[aria-label="Report status actions"] button:not([disabled])'),
+              );
+          });
+        }}
+      />
       <CorrectNumberDialog
         isOpen={correctingNumber}
         current={incident.details.incidentNum}
@@ -1331,7 +1350,8 @@ function IncidentEditor({
       <LifecycleBar
         incident={incident}
         actions={actions}
-        pending={pending}
+        // A charge typed and not chosen is saved first too, so the question about it comes before the edit ends.
+        pending={pending || (editing && searching.offenses)}
         heldBy={heldBy ?? (officerDraft ? 'the officer of another agency' : undefined)}
         isSaving={sending}
         save={saveForTransition}
