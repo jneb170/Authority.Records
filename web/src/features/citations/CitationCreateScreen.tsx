@@ -134,6 +134,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const scanButton = `${formId}-scan-licence`;
   const [incidents, setIncidents] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
+  // The next citation's charge box starts empty, and asks anew about what is typed in it.
+  const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
   const setDefendantTo = (n: { id: string; label: string } | undefined) => {
     setDefendant(n);
@@ -258,6 +260,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         setScanning(false);
         setAddressNotAdded(false);
         setCharges([]);
+        setChargesFor((n) => n + 1);
         // The incident the screen was opened from stays, as on the arrest create: several citations from one stop are
         // the usual case. Any other incident chosen for this one goes.
         const kept = incidents.filter((i) => i.id === incidentId);
@@ -695,6 +698,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               </ul>
             )}
             <ChargePicker
+              key={chargesFor}
               id={`${formId}-charge-search`}
               label="Add a charge"
               effectiveOn={issuedOn}

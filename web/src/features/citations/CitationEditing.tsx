@@ -147,6 +147,8 @@ export interface CitationEditing {
   lock: RecordLockState;
   /** Changes on screen not saved yet: typed, or a defendant, copy or link staged. */
   dirty: boolean;
+  /** A charge typed and not chosen: Issue saves first for it too, which asks about it. */
+  typedCharge: () => boolean;
   /**
    * Changes that leaving would lose and the leave prompt guards: `dirty` while editing, and after an edit that ended
    * unsaved (the lock lapsed or lost, a version conflict), while the values typed still show.
@@ -1055,6 +1057,10 @@ export function useCitationEditing(
     dirty,
     unsaved,
     saving: saving || formState.isSubmitting,
+    typedCharge: () => {
+      const box = document.getElementById(chargeSearchId);
+      return box instanceof HTMLInputElement && box.value.trim() !== '';
+    },
     saveForIssue,
     discard,
   };

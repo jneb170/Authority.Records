@@ -157,6 +157,16 @@ describe('a new citation', () => {
     await waitFor(() => expect(posted).toHaveLength(1));
   });
 
+  it('starts the next citation with an empty charge box, after one created without what was typed', async () => {
+    user = { ...user, permissions: [...user.permissions, 'charge.read'] };
+    mount();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and start another' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Create without it' }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Add a charge' })).toHaveValue(''));
+  });
+
   it('warns, without blocking, where the agency requires a court: issuing asks for it (usability item 7)', async () => {
     courtRequired = true;
     mount();

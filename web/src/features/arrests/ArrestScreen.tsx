@@ -1491,7 +1491,10 @@ function ArrestEditor({
       <UnpickedTextDialog
         unpicked={unpicked}
         confirmLabel="Save without it"
-        onProceed={(values) => void save(values)}
+        onProceed={(values) => {
+          // A lock that lapsed while the question was open: nothing is sent without it.
+          if (lock.mode === 'editing') void save(values);
+        }}
       />
       <ConfirmDialog
         isOpen={confirmBlankNumber}

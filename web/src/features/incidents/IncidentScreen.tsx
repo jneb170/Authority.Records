@@ -1329,6 +1329,8 @@ function IncidentEditor({
         confirmLabel="Save without it"
         onProceed={({ values, keepLock }) => {
           // Held before a transition, whose own question has closed: the focus goes back to the actions, to press again.
+          // A lock that lapsed while the question was open: nothing is sent without it.
+          if (lock.mode !== 'editing') return;
           // Once saved: the actions are off while the save is out.
           void save(values, keepLock).then((ok) => {
             if (ok && keepLock)
@@ -1348,7 +1350,8 @@ function IncidentEditor({
       <LifecycleBar
         incident={incident}
         actions={actions}
-        pending={pending}
+        // A charge typed and not chosen is saved first too, so the question about it comes before the edit ends.
+        pending={pending || (editing && searching.offenses)}
         heldBy={heldBy ?? (officerDraft ? 'the officer of another agency' : undefined)}
         isSaving={sending}
         save={saveForTransition}

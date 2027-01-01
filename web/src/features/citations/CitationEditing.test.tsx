@@ -1569,6 +1569,18 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(saved).toHaveLength(1);
   });
 
+  it('asks about typed charge text before Issue, with nothing else unsaved', async () => {
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Issue…' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The lock is kept for the Issue, pressed again.
+    expect(screen.getByRole('combobox', { name: 'Add a charge' })).toBeInTheDocument();
+  });
+
   it('adds a charge and links an incident in Modify, saved together with every other part as read', async () => {
     const { container } = await modify();
     await addSpeeding();
