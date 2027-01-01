@@ -20,13 +20,16 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IAgencyWallClock _agencyClock;
 
-    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
+    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser,
+        IAgencyWallClock agencyClock)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _currentUser = currentUser;
+        _agencyClock = agencyClock;
     }
 
     public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
@@ -48,6 +51,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         var nameLockTimeout = await locks.TimeoutForAsync(reviewerAgencyId, cancellationToken);
 
         var merge = survivor.Merge(retired, request.FieldsFromRetired, request.Reason, evidenceCodes, candidate?.Id,
+            _agencyClock.Calendar,
             _modificationContext, nameLockTimeout);
 
         // Reports in every agency move: the name index is shared by the jurisdiction, and a link
