@@ -38,7 +38,7 @@ public sealed class LookupSweepTests : LookupHarness
         await SetUpAsync();
         var carried = await RunAsync();
         var between = await LeftAsync(handedOver: false);
-        // The desk has to be waiting for the switch to take it before the clock moves past that.
+        // The desk has to be waiting before the clock is moved at all: a wait begun while it moves would end too late.
         await UntilAsync(() => Time.IsWaitedForAt(carried.NextClock!.Value), "the desk waits for the switch to take it");
         Time.Advance(TimeSpan.FromSeconds(9));
 
