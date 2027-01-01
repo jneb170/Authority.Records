@@ -40,7 +40,8 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
     /// <summary>What an entry loses.</summary>
     /// <param name="Key">Whose doing it is, by the caller's keys: the first of the ids that the entry names.</param>
     /// <param name="Subjects">The places in its list that are emptied, each with its own key.</param>
-    private sealed record Loss(Guid Key, AuditContentParts Parts, IReadOnlyList<(AuditEntrySubjectReadModel Subject, Guid Key)> Subjects);
+    /// <param name="AgencyId">Whose entry it is.</param>
+    private sealed record Loss(Guid Key, AuditContentParts Parts, IReadOnlyList<(AuditEntrySubjectReadModel Subject, Guid Key)> Subjects, Guid? AgencyId);
 
     public async Task<IReadOnlyList<AuditTombstoneCount>> ReplaceAsync(
         IApplicationDbContext db, AuditTombstoneRequest request, CancellationToken cancellationToken)
@@ -58,6 +59,8 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         foreach (var page in (await FindAsync(context, request, judge, cancellationToken)).Order().Chunk(PageSize))
             foreach (var loss in await ReplaceAsync(context, page.ToList(), judge, cancellationToken))
             {
+                if (request.CountedFor is { } agency && loss.AgencyId is { } of && of != agency)
+                    continue;
                 if (loss.Parts != AuditContentParts.None)
                     counts[loss.Key] = counts.GetValueOrDefault(loss.Key) is var c ? (c.Entries + 1, c.Subjects) : default;
                 foreach (var (_, key) in loss.Subjects)
@@ -309,7 +312,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
 
             return parts == AuditContentParts.None && lost.Count == 0
                 ? null
-                : new Loss(own ?? stamped ?? text ?? changed ?? lost.Select(l => (Guid?)l.Value).FirstOrDefault() ?? foundIt ?? Guid.Empty, parts, lost);
+                : new Loss(own ?? stamped ?? text ?? changed ?? lost.Select(l => (Guid?)l.Value).FirstOrDefault() ?? foundIt ?? Guid.Empty, parts, lost, row.AgencyId);
         }
 
         /// <summary>The line of a row of <see cref="AuditTombstoneRequest.Read"/> whose old and new values the payload holds, or null.</summary>
