@@ -35,12 +35,13 @@ internal static class EvidencePrintRecipients
         {
             // What was typed says a victim by the pseudonym. Of anyone else out of the printing person's sight, it is left out whole.
             var unseen = await EvidenceRecipients.UnseenAsync(db, user, jurisdictionId, everNamed, cancellationToken);
-            areWordsHidden = recipient is null || unseen.Any(named => pseudonyms.VictimOf(named) is null);
+            areWordsHidden = recipient is null || unseen.Any(named => pseudonyms.VictimNamedBy(named) is null);
         }
-        if (victim is null && isHidden)
+        // Who only can be the victim is named by no pseudonym, so a paper tells no more of them than of anyone else out of sight.
+        if (victim is null or { IsPerhaps: true } && isHidden)
             return (new EvidenceChainRelease(null, TakerWithheld: true, areWordsHidden), false);
 
         var toJuvenile = ExportContext.WasJuvenile([born], [AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(onUtc, DateTimeKind.Utc), printer.Zone)], printer.AdultCriminalAge);
-        return (new EvidenceChainRelease(victim?.NameCell ?? name, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden, NamedByPseudonym: victim is not null), toJuvenile);
+        return (new EvidenceChainRelease(victim?.NameCell ?? name, TakerWithheld: victim is not null || areWordsHidden, areWordsHidden, NamedByPseudonym: victim is { IsPerhaps: false }), toJuvenile);
     }
 }

@@ -522,7 +522,6 @@ internal sealed class PrintPseudonyms
             // shows otherwise (a duplicate name record, a person typed on an arrest); a namesake with another date of birth is someone else. The name of
             // somebody who can be the victim by what their records said before stays nowhere.
             var victimsHere = found.Select(v => v.Person).ToHashSet();
-            var others = new HashSet<(string? Last, string? First, string? Middle)>();
             var shared = new HashSet<string>(StringComparer.Ordinal);
             var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             void Share(string? last, string? first, string? middle, DateTime? born)
@@ -530,7 +529,6 @@ internal sealed class PrintPseudonyms
                 var keys = new[] { Full(first, middle, last), Full(first, null, last) }.OfType<string>().Select(NameKey).ToList();
                 if (found.Any(v => keys.Any(key => IsNamed(key, born, v.FullNames, v.Births))))
                     return;
-                others.Add((last, first, middle));
                 foreach (var part in new[] { last, first, middle })
                     foreach (var word in Words(part))
                         shared.Add(word);
@@ -556,7 +554,6 @@ internal sealed class PrintPseudonyms
                 if (names.GetValueOrDefault(person) is { } facts)
                     Share(facts.LastOrBusinessName, facts.FirstName, facts.MiddleName, facts.DateOfBirth);
 
-            var keptNames = kept.Select(NameKey).ToHashSet(StringComparer.Ordinal);
             var victims = new Dictionary<Guid, Victim>();
             foreach (var (person, pseudonym, pseudonymIds, spelled, births, fullNames, alsoWritten, earlierNames, earlierBirths, besideEarlierBirths, perhapsWritten) in found)
             {
@@ -583,15 +580,15 @@ internal sealed class PrintPseudonyms
                 foreach (var perhaps in perhapsWritten)
                     AddFullNames(terms, perhaps.Last, perhaps.First, perhaps.Middle, replacement: null);
                 var before = earlier.GetValueOrDefault(person, EarlierDetails.None);
+                // One can be somebody else's who was typed on the victim's record by mistake, and who the report may know nowhere but in the text: "[A.B.] struck [A.B.]" would say
+                // that the victim did it. So it gives no pseudonym, in any part, and stays in the whole name of somebody else whom the report does list.
+                var formerTerms = new List<ProtectedTerm>();
                 foreach (var former in before.Names)
                 {
-                    // One that a text can mean somebody else here by gives no pseudonym, in any part, and their own whole name stays. Where it is another victim's, both look
-                    // for it, and it is withheld without one too.
-                    var isAnothers = others.Any(other => CanMean((former.Last, former.First, former.Middle), other));
-                    terms.AddRange(FullForms(former.Last, former.First, former.Middle).Where(value => !keptNames.Contains(NameKey(value)))
-                        .Select(value => new ProtectedTerm(value, IsPhone: false, isAnothers ? null : replacement, IsExact: true, IsShared: isAnothers)));
-                    AddParts(terms, former.Parts, replacement, isAnothers ? Words($"{former.Last} {former.First} {former.Middle}").ToHashSet(StringComparer.Ordinal) : shared);
+                    formerTerms.AddRange(FullForms(former.Last, former.First, former.Middle).Select(value => new ProtectedTerm(value, IsPhone: false, Replacement: null, IsExact: true)));
+                    AddParts(formerTerms, former.Parts, replacement: null, shared);
                 }
+                terms.AddRange(formerTerms.Select(term => term with { IsFormer = true }));
                 foreach (var phone in before.Phones)
                     Phone(phone);
                 locations.UnionWith(before.LocationIds);
@@ -625,7 +622,7 @@ internal sealed class PrintPseudonyms
                         IsPhone: false, Replacement: null, IsDate: true));
                 var vehicles = vehiclesOf.GetValueOrDefault(person, VictimVehicles.None);
                 terms.AddRange(vehicles.Terms);
-                victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, terms,
+                victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, WithoutFormerOfNow(terms),
                     locations, streets, phones, fullNames, births, kept, pseudonym, pseudonymIds, vehicles)
                 {
                     EarlierNames = earlierNames, EarlierBirths = earlierBirths, NamesBesideEarlierBirths = besideEarlierBirths,
@@ -789,7 +786,7 @@ internal sealed class PrintPseudonyms
                     if (victims.TryGetValue(person, out var earlier))
                         victims[person] = earlier with
                         {
-                            Terms = [.. earlier.Terms, .. victim.Terms],
+                            Terms = WithoutFormerOfNow([.. earlier.Terms, .. victim.Terms]),
                             PseudonymIds = [.. earlier.PseudonymIds, .. victim.PseudonymIds],
                             LocationIds = earlier.LocationIds.Union(victim.LocationIds).ToHashSet(),
                             Streets = earlier.Streets.Union(victim.Streets, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
@@ -871,7 +868,7 @@ internal sealed class PrintPseudonyms
 
     /// <summary>Each part of the name alone, and the words of a compound one.</summary>
     private static void AddParts(
-        List<ProtectedTerm> terms, (string? Last, string? First, string? Middle) name, string replacement, IReadOnlySet<string> shared)
+        List<ProtectedTerm> terms, (string? Last, string? First, string? Middle) name, string? replacement, IReadOnlySet<string> shared)
     {
         foreach (var part in new[] { name.Last, name.First, name.Middle })
         {
@@ -891,29 +888,16 @@ internal sealed class PrintPseudonyms
         terms.AddRange(FullForms(last, first, middle).Select(value => new ProtectedTerm(value, IsPhone: false, replacement, IsExact: true, IsShared: replacement is null)));
 
     /// <summary>
-    /// Whether a text that gives <paramref name="name"/>, which somebody had before (roadmap 1.29, D17), can mean <paramref name="other"/> by it: they have a word of its surname
-    /// and another of its first or middle name, in whichever order, with accents or without, whatever else the one has and the other lacks. Their middle names are not compared:
-    /// that costs the pseudonym in one place, and a pseudonym in place of somebody else's name would say what they did of the victim.
+    /// The terms, where a former name or a part of one (<see cref="ProtectedTerm.IsFormer"/>) that is also one of now is looked for as that: a first name that stayed when the
+    /// surname changed is the victim's.
     /// </summary>
-    internal static bool CanMean((string? Last, string? First, string? Middle) name, (string? Last, string? First, string? Middle) other)
+    private static List<ProtectedTerm> WithoutFormerOfNow(IReadOnlyCollection<ProtectedTerm> terms)
     {
-        var (lasts, firsts) = (NameWords(name.Last), NameWords(name.First));
-        var (theirs, theirFirsts) = (NameWords(other.Last).Concat(NameWords(other.First)).Concat(NameWords(other.Middle)).ToHashSet(StringComparer.Ordinal), NameWords(other.First));
-        // "D. Suspectson" of Dale Suspectson, and the other way round.
-        var isInitial = firsts.Count > 0 && theirFirsts.Count > 0 && Math.Min(firsts[0].Length, theirFirsts[0].Length) == 1 && firsts[0][0] == theirFirsts[0][0];
-        return lasts.Any(last => theirs.Contains(last) && (isInitial || firsts.Concat(NameWords(name.Middle)).Any(given => given != last && given.Length > 1 && theirs.Contains(given))));
-    }
-
-    /// <summary>The same where a text names them whole, in whichever order.</summary>
-    internal static bool CanMean(string name, string other) =>
-        NameWords(name).Where(word => word.Length > 1).Distinct(StringComparer.Ordinal).Intersect(NameWords(other), StringComparer.Ordinal).Count() > 1;
-
-    /// <summary>The words of a name without accents, and without the particles and suffixes that many names have.</summary>
-    private static List<string> NameWords(string? value)
-    {
-        var words = Words(value).ToList();
-        var telling = words.Where(word => !NotNameWords.Contains(word)).ToList();
-        return (telling.Count > 0 ? telling : words).Select(MatchNormalizer.Name).Where(word => word.Length > 0).ToList();
+        if (!terms.Any(t => t.IsFormer))
+            return [.. terms];
+        var ofNow = terms.Where(t => t is { IsExact: true, IsFormer: false, IsVehicleNumber: false }).GroupBy(t => NameKey(t.Text), StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => same.First(), StringComparer.Ordinal);
+        return terms.Select(t => t.IsFormer && ofNow.TryGetValue(NameKey(t.Text), out var now) ? now with { Text = t.Text } : t).ToList();
     }
 
     /// <summary>A whole name as a text writes it: first name first and surname first, with the middle name and without.</summary>
@@ -1102,18 +1086,12 @@ internal sealed class PseudonymSubstitution
             ShowsPseudonym = said.GetValueOrDefault(v.Person)?.ShowsPseudonym ?? false,
             Terms = stays.Aggregate((IReadOnlyCollection<ProtectedTerm>)v.Terms, (terms, name) => TermsBeside(terms, v.FullNames, name))
                 .Where(t => t.IsShared || !courtWords.Any(words => Says(words, [t], v.Kept)))
-                // A name they had can be the other's whom the record names, by another spelling.
-                .Select(t => t.Replacement is null ? t : CanMeanOne(v, t, stays) ? t with { Replacement = null }
-                    : IsSaid(v.Person, t.Replacement) ? t : t with { Replacement = Said(v.Person) }).ToList(),
+                .Select(t => t.Replacement is null || IsSaid(v.Person, t.Replacement) ? t : t with { Replacement = Said(v.Person) }).ToList(),
         }).Concat(numbers.Count == 0 ? [] : [OfNumbers(numbers)]));
 
         bool IsSaid(Guid person, string replacement) => said.TryGetValue(person, out var there) && there.Terms.Any(t => t.Replacement == replacement);
         string Said(Guid person) => said.GetValueOrDefault(person) is { ShowsPseudonym: true, Pseudonym: var pseudonym } ? pseudonym : PrintPseudonyms.NameWithheld;
     }
-
-    /// <summary>The term is a whole name that the victim had before, and a text can mean one of <paramref name="names"/> by it.</summary>
-    private static bool CanMeanOne(PrintPseudonyms.Victim victim, ProtectedTerm term, IReadOnlyCollection<string> names) =>
-        term.IsExact && victim.EarlierNames.Contains(PrintPseudonyms.NameKey(term.Text)) && names.Any(name => PrintPseudonyms.CanMean(term.Text, name));
 
     /// <summary>Only the numbers replaced.</summary>
     internal static PseudonymSubstitution Withholding(IReadOnlyCollection<string> numbers) =>
@@ -1267,7 +1245,7 @@ internal sealed class PseudonymSubstitution
         return With(_victims.Values.Select(v => v with
         {
             Terms = TermsBeside(v.Terms, v.FullNames, called)
-                .Select(t => (t.IsExact && !v.FullNames.Contains(PrintPseudonyms.NameKey(t.Text)) && PrintPseudonyms.Words(t.Text).All(words.Contains)) || CanMeanOne(v, t, kept)
+                .Select(t => t.IsExact && !v.FullNames.Contains(PrintPseudonyms.NameKey(t.Text)) && PrintPseudonyms.Words(t.Text).All(words.Contains)
                     ? t with { Replacement = null, IsShared = true } : t).ToList(),
             Kept = v.Kept.Union(kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
         }), others.Select(n => n.Person).ToHashSet());
@@ -1407,15 +1385,15 @@ internal sealed class PseudonymSubstitution
     }
 
     /// <summary>
-    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too (<see
-    /// cref="ProtectedTerm.IsShared"/>) stays as written: the correction a holder saves into the record (roadmap 1.27), which
+    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too, and a name the victim had before (<see
+    /// cref="ProtectedTerm.CanBeAnothers"/>), stays as written: the correction a holder saves into the record (roadmap 1.27), which
     /// must not delete another person's name. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
     /// withholding from a user who may not see the victim's name.
     /// </summary>
     public string? Corrected(string? text) =>
         text is null || _terms.Count == 0
             ? text
-            : PseudonymText.Substitute(text, _terms.Where(t => t is { IsShared: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept);
+            : PseudonymText.Substitute(text, _terms.Where(t => t is { CanBeAnothers: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept);
 
     /// <summary>
     /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so

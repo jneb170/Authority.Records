@@ -718,9 +718,6 @@ internal sealed partial class ReleaseProtections
     // writes them.
     private readonly List<(IReadOnlyList<HashSet<string>> Names, IReadOnlyList<string> AsWritten)> _others = [];
 
-    /// <summary>The names of everybody else, and of the officers as they were typed: what a name that somebody withheld had before can mean (<see cref="IsAnothers"/>).</summary>
-    private readonly List<(string? Last, string? First, string? Middle)> _calledAs = [];
-
     // The words of every name that is withheld, and the initials that stand for a first name.
     private readonly HashSet<string> _protectedWords = new(StringComparer.Ordinal);
     private readonly HashSet<char> _protectedInitials = [];
@@ -1215,6 +1212,7 @@ internal sealed partial class ReleaseProtections
         var earlier = await EarlierDetails.ReadAsync(db, await EarlierDetails.RecordsOfAsync(db, guardedPeople.Concat(ofHeld), cancellationToken), cancellationToken);
 
         var guarded = guardedPeople.Select(person => (Now: NamedWithout(person, copiesOfOthers), Before: earlier.GetValueOrDefault(person, EarlierDetails.None))).ToList();
+        var guardedWords = guardedPeople.Zip(guarded, (person, known) => (Person: person, Words: WordsOf(known.Now))).ToList();
         IEnumerable<NamedPerson> Others(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
             entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
                 .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
@@ -1298,7 +1296,7 @@ internal sealed partial class ReleaseProtections
             if (NameOf(nameId) is { } name)
             {
                 result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
-                result.AddFormerNames(name.NameType, earlier.GetValueOrDefault(Person(nameId!.Value), EarlierDetails.None).Names, null);
+                result.AddFormerNames(name.NameType, earlier.GetValueOrDefault(Person(nameId!.Value), EarlierDetails.None).Names, [.. guardedWords.Select(g => g.Words)]);
             }
         }
         void ProtectCopy(Guid person, ReleaseDecideReads.SnapshotFacts copy, bool isNamed)
@@ -1341,7 +1339,7 @@ internal sealed partial class ReleaseProtections
                 result.AddBirth(birth, under);
             // And what their records said before, a name that was typed wrong too: the text has it as it was typed.
             var before = earlier.GetValueOrDefault(person, EarlierDetails.None);
-            result.AddFormerNames(names.GetValueOrDefault(person)?.NameType, before.Names, pseudonym, under);
+            result.AddFormerNames(names.GetValueOrDefault(person)?.NameType, before.Names, [.. guardedWords.Where(g => g.Person != person).Select(g => g.Words)], under);
             foreach (var birth in before.Births)
                 result.AddBirth(birth, under);
             foreach (var phone in before.Phones)
@@ -1600,7 +1598,6 @@ internal sealed partial class ReleaseProtections
     {
         foreach (var other in others)
         {
-            _calledAs.AddRange(other.Names);
             words.UnionWith(other.Names.SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
             _otherNames.UnionWith(other.Names.Select(n => Printing.PrintPseudonyms.NameKey($"{n.First} {n.Middle} {n.Last}")));
             if (!alsoWithheld.Any(other.CanBe) && isPerhapsWithheld?.Invoke(other) is not true)
@@ -1615,7 +1612,6 @@ internal sealed partial class ReleaseProtections
         {
             words.UnionWith(Printing.PrintPseudonyms.Words(name));
             _otherNames.Add(Printing.PrintPseudonyms.NameKey(name));
-            _calledAs.Add((null, null, name));
             _others.Add(([WordsOf(name)], [FirstNameFirst(name)]));
         }
     }
@@ -1639,6 +1635,10 @@ internal sealed partial class ReleaseProtections
 
     private static HashSet<string> WordsOf(string name) => Printing.PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>Every word of every name that somebody has.</summary>
+    private static HashSet<string> WordsOf(NamedPerson person) =>
+        person.Names.SelectMany(n => Printing.PrintPseudonyms.Words($"{n.Last} {n.First} {n.Middle}")).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Somebody's whole name as a text writes it, first name first: "John Garcia", "John Edward Garcia", "John E. Garcia"; by one of two surnames too.</summary>
     private static IEnumerable<string> AsWritten(string? last, string? first, string? middle)
     {
@@ -1658,8 +1658,9 @@ internal sealed partial class ReleaseProtections
     /// part that somebody else has too is withheld without the pseudonym (<see cref="PartTerms"/>).
     /// </summary>
     /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
-    /// <param name="isAnothers">A name they had before by which a text can mean somebody else (<see cref="IsAnothers"/>): nothing of it gives the pseudonym.</param>
-    private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null, bool isAnothers = false)
+    /// <param name="former">How a term of a name that they had before is looked for (<see cref="AddFormerNames"/>); null for a name they have.</param>
+    private void AddPersonTerms(
+        string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null, Func<ProtectedTerm, ProtectedTerm>? former = null)
     {
         string?[] parts = [last, first, middle];
         _protectedWords.UnionWith(parts.SelectMany(Printing.PrintPseudonyms.Words).Where(w => w.Length > 1));
@@ -1679,41 +1680,41 @@ internal sealed partial class ReleaseProtections
             whole.AddRange(TermsOf([string.Join('-', Printing.PrintPseudonyms.Words(last))], pseudonym, under).Select(joined => MarkShared(joined with { IsExact = true })));
         // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
         var reversed = TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under).ToList();
-        if (isAnothers)
-            (words, whole, reversed) = (Unsaid(words), Unsaid(whole), Unsaid(reversed));
+        if (former is not null)
+            (words, whole, reversed) = ([.. words.Select(former)], [.. whole.Select(former)], [.. reversed.Select(former)]);
         Names.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
         WholeNames.AddRange(whole.Concat(reversed));
-
-        static List<ProtectedTerm> Unsaid(IEnumerable<ProtectedTerm> terms) => terms.Select(term => term with { Replacement = null, IsShared = true }).ToList();
     }
 
     /// <summary>
-    /// The names that somebody withheld had before (roadmap 1.29, D17), looked for as the ones they have. One by which a text can mean somebody else on the report is withheld
-    /// without the pseudonym, the whole name too: it can be there only because the other was typed on their record by mistake, and "[A.B.] struck her" for the suspect's own
-    /// name would tell who the victim is and that they did it.
+    /// The names that somebody withheld had before (roadmap 1.29, D17), looked for as the ones they have but withheld without the pseudonym. One can be there only because
+    /// somebody else was typed on their record by mistake, the suspect of the same report, whom it may list nowhere, and "[A.B.] struck her" for his own name would tell who
+    /// the victim is and that they did it. What is a part of a name they have too gives the pseudonym, as it did (<see cref="ReleaseNameFinds.Settled"/>).
     /// </summary>
-    private void AddFormerNames(string? nameType, IEnumerable<EarlierName> names, string? pseudonym, string? under = null)
+    /// <param name="beside">The words of the names that each of the others who are withheld has now: a text can mean them by one, so it gives no pseudonym of theirs either.</param>
+    private void AddFormerNames(string? nameType, IEnumerable<EarlierName> names, IReadOnlyCollection<HashSet<string>> beside, string? under = null)
     {
         foreach (var former in names)
         {
             var (last, first, middle) = former.Parts;
-            var isAnothers = IsAnothers(former);
-            AddPersonTerms(nameType, last, first, middle, pseudonym, under, isAnothers);
+            AddPersonTerms(nameType, last, first, middle, pseudonym: null, under, Former);
             if (former.Parts == (former.Last, former.First, former.Middle))
                 continue;
             // A word that says of nobody who they are ("Child") is found in the whole name alone.
-            List<ProtectedTerm> Whole(IEnumerable<string?> values) =>
-                TermsOf(values, isAnothers ? null : pseudonym, under).Select(name => name with { IsExact = true, IsShared = isAnothers }).ToList();
+            List<ProtectedTerm> Whole(IEnumerable<string?> values) => TermsOf(values, pseudonym: null, under).Select(name => Former(name with { IsExact = true })).ToList();
             var whole = Whole(Printing.PrintPseudonyms.FullForms(former.Last, former.First, former.Middle));
             Names.AddRange(whole);
             // Without the comma too, where a place is called after them.
             WholeNames.AddRange(whole.Concat(Whole([Full(former.Last, former.First, former.Middle), Full(former.Last, null, former.First)])));
         }
+
+        ProtectedTerm Former(ProtectedTerm term) => AsFormer(term, beside);
     }
 
-    /// <summary>A text can mean somebody else here by a name that somebody withheld had before, in whichever order and with whichever middle name it is written.</summary>
-    private bool IsAnothers(EarlierName former) => _calledAs.Any(other => Printing.PrintPseudonyms.CanMean((former.Last, former.First, former.Middle), other));
+    /// <inheritdoc cref="AddFormerNames"/>
+    private static ProtectedTerm AsFormer(ProtectedTerm term, IReadOnlyCollection<HashSet<string>> beside) =>
+        term with { Replacement = null, IsShared = !beside.Any(words => Printing.PrintPseudonyms.Words(term.Text).All(words.Contains)) };
 
     /// <summary>
     /// How a surname, first or middle name is looked for. One that somebody else has too, or a part of a hyphenated one that they have, can be about

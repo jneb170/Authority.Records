@@ -1,12 +1,15 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
@@ -18,6 +21,7 @@ using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
@@ -94,11 +98,11 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_name_that_was_changed_and_not_kept_as_an_alias_is_replaced_on_screens_and_prints()
+    public async Task A_name_that_was_changed_and_not_kept_as_an_alias_is_withheld_on_screens_and_prints()
     {
         var victim = await RenamedAsync("Formerlast", "Berta");
         var (incident, _) = await ReportAsync(victim, "Berta Formerlast was followed home. Ms. Formerlast knew Dale Suspectson. FORMERLAST, BERTA signed; Alma Pseudovictim calls.");
-        const string expected = "[A.B.] was followed home. Ms. [A.B.] knew Dale Suspectson. [A.B.] signed; [A.B.] calls.";
+        const string expected = "[Withheld] was followed home. Ms. [Withheld] knew Dale Suspectson. [Withheld] signed; [A.B.] calls.";
 
         Assert.Equal(expected, await ShownAsync(incident));
         Assert.Contains(expected, RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(incident))));
@@ -107,7 +111,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         await using (var db = CreateDb())
             file = await db.Cases.Where(c => c.IncidentId == incident).Select(c => c.Id).SingleAsync();
         var packet = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintCaseReportCommand(CaseId: file))));
-        Assert.Contains("[A.B.] was followed home.", packet);
+        Assert.Contains("[Withheld] was followed home.", packet);
         Assert.DoesNotContain("Formerlast", packet, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -137,7 +141,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         }
         var (incident, _) = await ReportAsync(victim, "Ms. Formerlast called. Berta Formerlast was followed.");
 
-        Assert.Equal("Ms. [A.B.] called. [A.B.] was followed.", await ShownAsync(incident));
+        Assert.Equal("Ms. [Withheld] called. [Withheld] was followed.", await ShownAsync(incident));
     }
 
     [Fact]
@@ -193,7 +197,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         var victim = await RenamedAsync("Child", "Lydia");
         var (incident, _) = await ReportAsync(victim, "Lydia Child came. Lydia sat down. A child cried.");
 
-        Assert.Equal("[A.B.] came. [A.B.] sat down. A child cried.", await ShownAsync(incident));
+        Assert.Equal("[Withheld] came. [Withheld] sat down. A child cried.", await ShownAsync(incident));
     }
 
     /// <summary>In place of the suspect's name the pseudonym would say that the victim did it, where nobody knows when the victim was born too.</summary>
@@ -251,7 +255,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     [InlineData("Suspectson", "Rene", "Suspectson", "Ren\u00e9", "Rene Suspectson followed Alma Pseudovictim. Ren\u00e9 Suspectson left.",
         "[Withheld] followed [A.B.]. Ren\u00e9 Suspectson left.")]
     [InlineData("Dale", "Suspectson", "Suspectson", "Dale", "Suspectson Dale followed Alma Pseudovictim. Dale Suspectson left.",
-        "[Withheld] [Withheld] followed [A.B.]. Dale Suspectson left.")]
+        "[Withheld] followed [A.B.]. Dale Suspectson left.")]
     public async Task A_former_name_that_can_be_the_suspects_by_another_spelling_is_withheld_without_the_pseudonym(
         string formerLast, string formerFirst, string last, string first, string text, string printed)
     {
@@ -262,6 +266,53 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         await DescribeAsync(incident, text);
 
         Assert.Equal(printed, await ShownAsync(incident));
+    }
+
+    /// <summary>
+    /// The report does not list the suspect, and knows him as a vehicle's driver alone, or nowhere but in the text: nothing tells that the name which the victim's record once
+    /// had is his. So the pseudonym never stands for a former name.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspect_whom_the_report_does_not_list_is_never_written_as_the_victim(bool isDriver)
+    {
+        var victim = await RenamedAsync("Suspectson", "Dale", SuspectBorn);
+        var incident = await CreateIncidentAsync(number: NextIncidentNumber("26-EAR"));
+        await ProtectAsync(incident, victim, "A.B.");
+        if (isDriver)
+            await DrivesAsync(incident, await CreateNameAsync("Suspectson", "Dale", SuspectBorn));
+        await DescribeAsync(incident, "Dale Suspectson struck Alma Pseudovictim. Mr. Suspectson left and SUSPECTSON, DALE signed.");
+        const string expected = "[Withheld] struck [A.B.]. Mr. [Withheld] left and [Withheld] signed.";
+
+        Assert.Equal(expected, await ShownAsync(incident));
+        Assert.Contains(expected, RecordPrintFlowTests.AllText(await Send(new PrintIncidentReportCommand(incident))));
+    }
+
+    /// <summary>What the victim's name of now has too is still theirs: a first name that never changed, and the old surname inside the new one.</summary>
+    [Theory]
+    [InlineData("Formerlast", "Alma", "Pseudovictim", "Alma Formerlast called Ms. Formerlast. Alma Pseudovictim ran; Alma fell.",
+        "[Withheld] called Ms. [Withheld]. [A.B.] ran; [A.B.] fell.")]
+    [InlineData("Kim", "Alma", "Kim-Nguyen", "Alma Kim called Ms. Kim. Alma Kim-Nguyen ran; Ms. Nguyen fell.",
+        "[Withheld] called Ms. [Withheld]. [A.B.] ran; Ms. [A.B.] fell.")]
+    [InlineData("Garcia Lopez", "Alma", "Garcia-Lopez", "Alma Garcia Lopez ran; Ms. Garcia Lopez fell.", "[A.B.] ran; Ms. [A.B.] fell.")]
+    public async Task A_part_of_a_former_name_that_they_still_have_gives_the_pseudonym(string formerLast, string first, string last, string text, string printed)
+    {
+        var victim = await CreateNameAsync(formerLast, first, Born);
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = last });
+        var (incident, _) = await ReportAsync(victim, text);
+
+        Assert.Equal(printed, await ShownAsync(incident));
+    }
+
+    /// <summary>The correction that a holder saves into the record replaces nothing that can be somebody else's name: it would be gone from the report for good.</summary>
+    [Fact]
+    public async Task The_correction_of_a_text_leaves_a_former_name_to_whoever_corrects_it()
+    {
+        var victim = await RenamedAsync("Formerlast", "Berta");
+        var (incident, _) = await ReportAsync(victim, "Berta Formerlast was followed; Alma Pseudovictim calls.");
+
+        Assert.Equal("Berta Formerlast was followed; [A.B.] calls.", (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
     }
 
     /// <summary>
@@ -306,7 +357,7 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         var victim = await RenamedAsync("Suspectson", "Berta");
         var (incident, _) = await ReportAsync(victim, "Berta Suspectson left Dale Suspectson. Suspectson shouted.");
 
-        Assert.Equal("[A.B.] left Dale Suspectson. [Withheld] shouted.", await ShownAsync(incident));
+        Assert.Equal("[Withheld] left Dale Suspectson. [Withheld] shouted.", await ShownAsync(incident));
     }
 
     /// <summary>On a row; a text can mean either, and there it is withheld without a pseudonym, as a surname that two victims share is.</summary>
@@ -323,6 +374,16 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         var people = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident))).People;
         Assert.Equal([null, "A.B.", "C.D."], people.Select(p => p.Pseudonym).Order());
         Assert.Equal("C.D.", people.Single(p => p.InvolvementId == second).Pseudonym);
+    }
+
+    private async Task DrivesAsync(Guid incident, Guid driver)
+    {
+        var car = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", PrimaryColorCode = "SIL", VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, incident, car, await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null,
+            new ReportVehicleFactsInput { DriverNameId = driver }));
     }
 
     private async Task OwnsAsync(Guid incident, Guid owner)

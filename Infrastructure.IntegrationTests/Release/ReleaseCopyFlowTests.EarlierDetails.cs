@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -56,7 +58,7 @@ public sealed partial class ReleaseCopyFlowTests
         await using (var db = CreateDb())
             await db.Locations.Where(l => l.Id == first).ExecuteUpdateAsync(s => s.SetProperty(l => l.StreetAddress, "Marygold St"));
 
-        Assert.Equal($"{shown}, born [?], called [?] from [?]; Ms. {shown} left [?] for [?]; {shown}, {shown} signed, and {shown}, {shown} too.",
+        Assert.Equal($"[?], born [?], called [?] from [?]; Ms. [?] left [?] for [?]; [?], [?] signed, and {shown}, {shown} too.",
             await PrintedNarrativeAsync(await CopyAsync(report)));
     }
 
@@ -77,8 +79,8 @@ public sealed partial class ReleaseCopyFlowTests
 
     /// <summary>After a divorce: the former surname is the suspect's too. By itself it can be either's, and his name stays where the copy gives it.</summary>
     [Theory]
-    [InlineData("John Garcia struck Maria Garcia twice. Ms. Garcia left.", "John Garcia struck [A.B.] twice. Ms. [?] left.")]
-    [InlineData("Garcia, Maria ran from John Garcia. Maria called.", "[A.B.] ran from John Garcia. [A.B.] called.")]
+    [InlineData("John Garcia struck Maria Garcia twice. Ms. Garcia left.", "John Garcia struck [?] twice. Ms. [?] left.")]
+    [InlineData("Garcia, Maria ran from John Garcia. Maria called.", "[?] ran from John Garcia. [?] called.")]
     public async Task A_former_surname_that_the_suspect_has_is_withheld_without_the_pseudonym(string text, string printed)
     {
         var report = await FormerlyAsync(("Garcia", "Maria", Adult), text, others: ("Garcia", "John", OtherBorn, "Suspect"));
@@ -114,6 +116,50 @@ public sealed partial class ReleaseCopyFlowTests
         var report = await FormerlyAsync((formerLast, formerFirst, OtherBorn), text, others: (last, "Walt", OtherBorn, "Suspect"));
 
         Assert.Equal(printed, await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>
+    /// The report does not list the suspect, and knows him as a vehicle's driver alone, or nowhere but in the text: nothing tells that the name which the victim's record once
+    /// had is his. So the pseudonym never stands for a former name.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspect_whom_the_report_does_not_list_is_never_written_as_the_victim(bool isDriver)
+    {
+        var report = await FormerlyAsync(("Elsewhere", "Walt", OtherBorn), "Walt Elsewhere struck Alma Pseudovictim twice. Mr. Elsewhere left and Walt ran.");
+        if (isDriver)
+        {
+            var driver = await CreateNameAsync("Elsewhere", "Walt", OtherBorn);
+            await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, await OldCarAsync(),
+                await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, new ReportVehicleFactsInput { DriverNameId = driver }));
+        }
+
+        Assert.Equal("[?] struck [A.B.] twice. Mr. [?] left and [?] ran.", await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>What the name of now has too is still theirs: a first name that never changed, and the old surname inside the new one.</summary>
+    [Theory]
+    [InlineData("Formerlast", "Pseudovictim", "Alma Formerlast called. Alma Pseudovictim ran; Alma fell, and Ms. Formerlast too.",
+        "[?] called. [A.B.] ran; [A.B.] fell, and Ms. [?] too.")]
+    [InlineData("Kim", "Kim-Nguyen", "Alma Kim called. Alma Kim-Nguyen ran; Ms. Nguyen fell, and Ms. Kim too.", "[?] called. [A.B.] ran; Ms. [A.B.] fell, and Ms. [A.B.] too.")]
+    public async Task A_part_of_a_former_name_that_they_still_have_gives_the_pseudonym(string formerLast, string last, string text, string printed)
+    {
+        var report = await FormerlyAsync((formerLast, "Alma", Adult), text);
+        await EditNameAsync(await NameOfAsync(report.People[0]), c => c with { LastOrBusinessName = last });
+
+        Assert.Equal(printed, await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
+    /// <summary>A name that another victim has now can be either's in a text, so neither pseudonym stands for it.</summary>
+    [Fact]
+    public async Task A_former_name_that_another_victim_has_now_is_withheld_without_either_pseudonym()
+    {
+        var report = await FormerlyAsync(("Secondvictim", "Clara", Adult), "Clara Secondvictim and Alma Pseudovictim were followed; Ms. Secondvictim ran.",
+            others: ("Secondvictim", "Clara", OtherBorn, "Victim"));
+        await Send(new RecordVictimPseudonymCommand(report.People[1], "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+
+        Assert.Equal("[?] and [A.B.] were followed; Ms. [?] ran.", await PrintedNarrativeAsync(await CopyAsync(report)));
     }
 
     /// <summary>
@@ -155,7 +201,7 @@ public sealed partial class ReleaseCopyFlowTests
     {
         var report = await FormerlyAsync(("Child", "Lydia", Adult), "Lydia Child came. Child, Lydia sat down. A child cried.");
 
-        Assert.Equal("[A.B.] came. [A.B.] sat down. A child cried.", await PrintedNarrativeAsync(await CopyAsync(report)));
+        Assert.Equal("[?] came. [?] sat down. A child cried.", await PrintedNarrativeAsync(await CopyAsync(report)));
     }
 
     /// <summary>

@@ -587,7 +587,7 @@ public sealed class PrintEvidenceReceiptHandler(
         var taker = release.ReceivedByName is { } name ? EvidencePrintRules.OneLine(name) : null;
         var (orderSaid, conditionSaid, takerSaid) = (pseudonyms.Text(order), pseudonyms.Text(condition), pseudonyms.Text(taker));
         if ((await EvidenceRecipients.WithSealedItemAsync(db, agencyId, [request.Id], cancellationToken)).Count > 0
-            || (await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimOf(id) is null))
+            || (await EvidenceRecipients.UnseenAsync(db, currentUser, request.JurisdictionId, everNamed, cancellationToken)).Any(id => pseudonyms.VictimNamedBy(id) is null))
             throw new DomainException(EvidenceDispositionAccess.UnseenCode, EvidenceDispositionAccess.UnseenMessage);
         DateTime? born = null;
         if (request.RecipientNameId is { } recipientId)

@@ -11,6 +11,7 @@ using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -358,6 +359,47 @@ public sealed partial class EvidenceHoldFlowTests
             var chain = Words(await Send(new PrintEvidenceChainCommand(coat.Item)));
             Assert.Contains("A.B. (pseudonym)", chain, StringComparison.Ordinal);
             Assert.DoesNotContain("Marsh", chain, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Somebody under the name that the victim's record had before can be the victim, or can have been typed on that record by mistake (roadmap 1.29, D17). No pseudonym says
+    /// who it is, so where their own record is closed to whoever prints, nothing typed of the return is printed for them, as of anybody else out of sight.
+    /// </summary>
+    [Fact]
+    public async Task The_papers_of_a_return_to_somebody_out_of_sight_who_only_can_be_the_victim_tell_nothing_of_it()
+    {
+        var drop = await RoomAsync();
+        await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        var coat = await ShelvedItemAsync(drop);
+        AsCommander();
+        var victim = await CreateNameAsync("Brooks", "Hannah", new DateTime(1980, 6, 1));
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma" });
+        var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, coat.Incident, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var recipient = await CreateNameAsync("Brooks", "Hannah");
+        var terms = GiveBack with { RecipientNameId = recipient, OrderCourt = "296th District Court", OrderNumber = "296-114", OrderCondition = "Kept for the trial of her brother." };
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        var asked = (await Send(new RequestEvidenceDispositionCommand(Return, terms, [coat.Item]))).Id;
+        await BothSignAsync(asked, coat);
+        AsApprover();
+        await ApproveAsync(asked, coat);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+        await Send(new CarryOutEvidenceDispositionCommand(asked, 1, [coat.Item], Receipt: new EvidencePartyReceipt("Theo Brooks"), Attestations: StolenCheck,
+            Identification: EvidenceIdentification.DriverLicense));
+        var receipt = new PrintEvidenceReceiptCommand([new(coat.Item, (await ReleaseOfAsync(coat)).Id)]);
+        Assert.Equal("Name withheld", FieldOf(await Send(receipt), "Returned to"));
+
+        AsCommander();
+        await OnlyAJuvenileElsewhereAsync(recipient);
+        foreach (var more in new[] { Array.Empty<string>(), [Permissions.RecordsPseudonym] })
+        {
+            As(Custodian, RoleNames.EvidenceTechnician, more);
+            Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(receipt)));
+            foreach (var paper in new[] { Words(await PrintRequestAsync(asked)), Words(await Send(new PrintEvidenceChainCommand(coat.Item))) })
+                foreach (var told in new[] { "296th", "296-114", "trial", "Brooks", "A.B.", "Name withheld" })
+                    Assert.DoesNotContain(told, paper, StringComparison.OrdinalIgnoreCase);
         }
     }
 
