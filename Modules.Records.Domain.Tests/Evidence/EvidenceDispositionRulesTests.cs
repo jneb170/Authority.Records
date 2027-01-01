@@ -184,6 +184,11 @@ public sealed class EvidenceDispositionRulesTests
         Assert.Empty(Refused(kind, directing, Under(leaves: true)));
         Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, Under(leaves: false)));
         Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing with { OrderDirectsDisposition = false }, Under(leaves: true)));
+        // The order named was answered as directing nothing: the tick on the request takes nothing from the other one, and its own hold it still lifts.
+        var read = Under(leaves: true);
+        var directsNothing = read with { Holds = [.. read.Holds.Select(h => h.CourtOrderId == Order ? h with { OrderDirectsNothing = true } : h)] };
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, directsNothing));
+        Assert.Empty(Refused(kind, directing, directsNothing with { Holds = [directsNothing.Holds[0]] }));
         Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, terms, Under(leaves: true)));
         Assert.Equal([EvidenceDispositionCodes.Order, EvidenceDispositionCodes.OnHold], Refused(kind, directing with { CourtOrderId = Guid.NewGuid() }, Under(leaves: true)));
         // A third order that nobody has read, and a hold that somebody placed, still hold it.

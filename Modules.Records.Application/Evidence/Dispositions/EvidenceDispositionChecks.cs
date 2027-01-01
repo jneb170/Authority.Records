@@ -71,6 +71,7 @@ internal sealed class EvidenceDispositionChecks
                 .Select(o => new { o.Id, o.EvidenceAnswer, o.EvidenceLeftItemIds }).ToDictionaryAsync(o => o.Id, cancellationToken);
         bool Left(Guid? orderId, Guid itemId) =>
             orderId is { } id && answers.TryGetValue(id, out var order) && CourtOrder.LeavesEvidence(order.EvidenceAnswer, order.EvidenceLeftItemIds, itemId);
+        bool DirectsNothing(Guid? orderId) => orderId is { } id && answers.TryGetValue(id, out var order) && CourtOrder.DirectsNoEvidence(order.EvidenceAnswer);
 
         var ids = items.Select(i => i.Id).ToList();
         var chains = (await db.EvidenceCustodyEvents.AsNoTracking()
@@ -93,7 +94,8 @@ internal sealed class EvidenceDispositionChecks
                 // Every change of the reason keeps the one before it, so a reason proposed and refused does not count.
                 EverHeldAsEvidence: i.CustodyReason == EvidenceCustodyReason.Evidence
                     || chains[i.Id].Any(e => e.OldCustodyReason == EvidenceCustodyReason.Evidence),
-                (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(h.Reason, h.IsDerived, h.CourtOrderId, Left(h.CourtOrderId, i.Id))).ToList(),
+                (holds.GetValueOrDefault(i.Id) ?? []).Select(h => new EvidenceHoldOnItem(
+                    h.Reason, h.IsDerived, h.CourtOrderId, Left(h.CourtOrderId, i.Id), DirectsNothing(h.CourtOrderId))).ToList(),
                 standings[i.Id], eligibility.TakenInOn(i), eligibility.Floors, signOffs, eligibility.Today,
                 i.CustodyReason, i.SeizureBasis, stolen.Contains(i.PropertyItemId), i.IsFromPawnshop, laws)),
             items.ToDictionary(i => i.Id, i => new EvidenceItemPeople(

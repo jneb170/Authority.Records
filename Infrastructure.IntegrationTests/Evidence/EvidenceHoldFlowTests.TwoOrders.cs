@@ -82,6 +82,28 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.Equal(new Dictionary<string, string> { [held.Tag] = EvidenceDispositionCodes.OnHold }, await RefusedAsync(Ask));
     }
 
+    /// <summary>The order the request names was read too: where the answer is that it directs nothing, a tick on the request takes no item from the other order (round 3 of the review of PR 1174).</summary>
+    [Theory]
+    [InlineData(CourtOrders.EvidenceNotDirected, false)]
+    [InlineData(CourtOrders.EvidenceToKeep, false)]
+    [InlineData(CourtOrders.EvidenceToDo, true)]
+    [InlineData(CourtOrders.EvidenceDone, true)]
+    public async Task An_order_answered_as_directing_nothing_takes_no_item_from_the_other(string basis, bool goes)
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
+        var (other, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
+        await AnswerAsync(order, basis);
+        await AnswerAsync(other, CourtOrders.EvidenceNotDirected);
+
+        AsOrderCustodian();
+        Task Ask() => Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, DirectedBy(order), [held.Item]));
+        if (goes)
+            await Ask();
+        else
+            Assert.Equal(new Dictionary<string, string> { [held.Tag] = EvidenceDispositionCodes.OnHold }, await RefusedAsync(Ask));
+    }
+
     /// <summary>Two people on one report, each with an order that directs an item of their own. Neither could be done while each waited for the other (round 2 of the review of PR 1174).</summary>
     [Fact]
     public async Task Two_orders_that_each_direct_an_item_on_one_report_are_both_done()

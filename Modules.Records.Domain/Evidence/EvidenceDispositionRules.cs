@@ -48,7 +48,12 @@ public static class EvidenceDispositionCodes
 /// Somebody has read that order and answered what it says of evidence, and it leaves this item to another one (<see cref="Entities.CourtOrder.LeavesEvidence(Guid)"/>). Without it two orders on one
 /// report that each direct an item would wait for each other for good.
 /// </param>
-public sealed record EvidenceHoldOnItem(EvidenceHoldReason Reason, bool IsDerived, Guid? CourtOrderId, bool LeftToOtherOrders = false);
+/// <param name="OrderDirectsNothing">
+/// Somebody has read that order and answered that it says to do nothing with evidence (<see cref="Entities.CourtOrder.DirectsNoEvidence"/>). A request that names it as directing the item
+/// says otherwise, so on its word the item is not taken from another order.
+/// </param>
+public sealed record EvidenceHoldOnItem(
+    EvidenceHoldReason Reason, bool IsDerived, Guid? CourtOrderId, bool LeftToOtherOrders = false, bool OrderDirectsNothing = false);
 
 /// <summary>
 /// What a disposition is checked against for one item: its state, what holds it, how long it is kept and what the agency asks. Read
@@ -143,6 +148,10 @@ public static class EvidenceDispositionRules
         // do not either.
         var orderDirects = byOrder && terms.OrderDirectsDisposition && kind is EvidenceDispositionKind.Destroy or EvidenceDispositionKind.ReturnToOwner;
 
+        // Another order gives way to one that says what becomes of the item, which one that was answered as directing nothing does not.
+        var directsBesideOthers = byOrder && terms.OrderDirectsDisposition
+            && !item.Holds.Any(h => h.CourtOrderId == terms.CourtOrderId && h.OrderDirectsNothing);
+
         var toCourtOrLaboratory = kind == EvidenceDispositionKind.TransferPermanently && EvidenceParties.IsCourtOrLaboratory(terms.PartyCode);
         var held = false;
         foreach (var hold in item.Holds)
@@ -153,7 +162,7 @@ public static class EvidenceDispositionRules
                     break;
                 // Its own hold, and that of another order that leaves the item, where the order that is the basis itself says what becomes of it.
                 case EvidenceHoldEffect.OnThatOrderOnly:
-                    held |= !(byOrder && (hold.CourtOrderId == terms.CourtOrderId || (terms.OrderDirectsDisposition && hold.LeftToOtherOrders)));
+                    held |= !(byOrder && (hold.CourtOrderId == terms.CourtOrderId || (directsBesideOthers && hold.LeftToOtherOrders)));
                     break;
                 case EvidenceHoldEffect.WithProsecutorSignOff:
                     signOffs.Add(EvidenceSignOffKind.Prosecutor);

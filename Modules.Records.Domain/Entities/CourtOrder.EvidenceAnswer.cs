@@ -66,6 +66,9 @@ public sealed partial class CourtOrder
     public static bool LeavesEvidence(string? answer, string? leftItemIds, Guid itemId) =>
         answer == CourtOrders.EvidenceNotDirected || (answer is not null && LeftItems(leftItemIds).Contains(itemId));
 
+    /// <summary>Whether what was answered says that the order has nothing done with any evidence. Not so while nobody has answered.</summary>
+    public static bool DirectsNoEvidence(string? answer) => answer is CourtOrders.EvidenceNotDirected or CourtOrders.EvidenceToKeep;
+
     /// <summary>The items of <see cref="EvidenceLeftItemIds"/>.</summary>
     public static IReadOnlyList<Guid> LeftItems(string? leftItemIds) =>
         string.IsNullOrEmpty(leftItemIds) ? [] : [.. leftItemIds.Split(',').Select(Guid.Parse)];
