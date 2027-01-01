@@ -37,6 +37,9 @@ internal sealed partial class CourtOrderRemoval(
     private readonly Dictionary<Guid, List<CourtOrderJournalFile>> _filesOf = [];
     private readonly Dictionary<(Guid Line, string Table), int> _notCleared = [];
 
+    /// <summary>What goes with a name record and is on the list of somebody of another agency: neither counted nor journaled (<see cref="SetApartListsOfOthersAsync"/>).</summary>
+    private readonly CourtOrderRows _onListsOfOthers = new();
+
     /// <summary>Narratives that stay because a surviving record links to them too: their text is read.</summary>
     private readonly Dictionary<Guid, Guid> _keptNarratives = [];
 
@@ -138,6 +141,7 @@ internal sealed partial class CourtOrderRemoval(
             CheckOtherLines();
             CheckOnlyJournaledRecords();
             await ReadCasesOpenedSinceAsync(cancellationToken);
+            await SetApartListsOfOthersAsync(cancellationToken);
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
@@ -379,17 +383,38 @@ internal sealed partial class CourtOrderRemoval(
     }
 
     /// <summary>
+    /// Another agency's people open, pin and change the name records that the agencies share, and each has a list of them (<see cref="CourtOrderStoreRules.ListsOfPeople"/>).
+    /// Such a row goes with its record like those of this agency's people, or it would say for good that somebody worked with a record that is gone. It is not this
+    /// agency's to know of, so nothing says that it went: not the order's counts, which its certificate prints, nor the journal, which has no need of it, since the
+    /// record leads to it again.
+    /// </summary>
+    private async Task SetApartListsOfOthersAsync(CancellationToken cancellationToken)
+    {
+        foreach (var name in CourtOrderStoreRules.ListsOfPeople)
+        {
+            var table = _tables[name];
+            foreach (var row in await _tables.SelectAsync(table, table.KeyColumns[0], _taken.Ids(name), [table.Column("AgencyId")], cancellationToken))
+            {
+                var id = CourtOrderTables.ToGuid(row[0]);
+                if (CourtOrderTables.ToGuid(row[^1]) == order.AgencyId)
+                    continue;
+                _onListsOfOthers.Add(name, id, _taken.LineOf(name, id));
+                _taken.Remove(name, id.ToString("D"));
+            }
+        }
+    }
+
+    /// <summary>
     /// Nothing of another agency goes with this one's order. A name record is the jurisdiction's, so another agency can keep a
-    /// file, a photograph or a print of its own with one that no report names. A message about the record is not anybody's: it
-    /// would only bring back what is gone.
+    /// file, a photograph or a print of its own with one that no report names. That it entered the record, or that a record of its own closed it once, keeps
+    /// nothing (<see cref="CourtOrderStoreRules.SaysWhoseRowItIs"/>). A message about the record is not anybody's: it would only bring back what is gone.
     /// </summary>
     private async Task CheckOwnersAsync(CancellationToken cancellationToken)
     {
         foreach (var name in _taken.Tables.ToList())
         {
             var table = _tables[name];
-            // A past value of a name record is the record's, whichever agency's entry ended it (roadmap 1.29): that one typed over it makes nothing theirs.
-            var owners = OwnerColumns.Where(c => name != "IndexFacts" || c != "RecordedByAgencyId").SelectMany(c => table.Columns(c).Take(1)).ToList();
+            var owners = OwnerColumns.Where(c => CourtOrderStoreRules.SaysWhoseRowItIs(name, c)).SelectMany(c => table.Columns(c).Take(1)).ToList();
             if (owners.Count == 0 || CourtOrderStoreCatalog.Find(name) is not { } store
                 || CourtOrderStoreRules.For(store, CourtOrders.Remove) == CourtOrderStoreEffect.Searched)
                 continue;
@@ -519,7 +544,24 @@ internal sealed partial class CourtOrderRemoval(
             found.AddRange(await _walk.NamedByAsync(group.Key, group.Select(e => e.Row).ToList(), cancellationToken));
         }
         found.AddRange(_keptNarratives.Select(n => ("Narratives", n.Key, n.Value)));
-        return found.Where(n => !_taken.Has(n.Table, n.Id)).DistinctBy(n => (n.Table, n.Id)).ToList();
+        var ofOthers = await ReportsOfOthersAsync(found, cancellationToken);
+        return found.Where(n => !_taken.Has(n.Table, n.Id) && !ofOthers.Contains((n.Table, n.Id))).DistinctBy(n => (n.Table, n.Id)).ToList();
+    }
+
+    /// <summary>
+    /// The reports of other agencies that a detail of a name record was learned from, which the record itself is not on, or it would stay. They are left to their
+    /// agency. Nobody here may open one, so its text would wait for a reader for good, and the review would say how many texts another agency has.
+    /// </summary>
+    private async Task<HashSet<(string Table, Guid Id)>> ReportsOfOthersAsync(List<(string Table, Guid Id, Guid Line)> found, CancellationToken cancellationToken)
+    {
+        var ofOthers = new HashSet<(string, Guid)>();
+        foreach (var name in new[] { "Incidents", "Arrests", "Citations" })
+        {
+            var ids = found.Where(n => n.Table == name).Select(n => n.Id).Distinct().ToList();
+            ofOthers.UnionWith((await _tables.SelectAsync(_tables[name], "Id", ids, [_tables[name].Column("AgencyId")], cancellationToken))
+                .Where(r => CourtOrderTables.ToGuid(r[^1]) != order.AgencyId).Select(r => (name, CourtOrderTables.ToGuid(r[0]))));
+        }
+        return ofOthers;
     }
 
     /// <summary>
@@ -708,6 +750,9 @@ internal sealed partial class CourtOrderRemoval(
         }
         if (TakesEvidence)
             await _tables.SayRemovalAsync(null, cancellationToken);
+        // One that its owner took off their list meanwhile is gone as it should be, and one that came is found before the commit.
+        foreach (var name in _onListsOfOthers.Tables)
+            await _tables.DeleteAsync(_tables[name], _tables[name].KeyColumns[0], _onListsOfOthers.Ids(name), cancellationToken);
         await WriteMovedAsync(moved, cancellationToken);
         await ForgetReviewsAsync(cancellationToken);
         var emptied = await EmptyAuditAsync(cancellationToken);

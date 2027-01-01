@@ -950,6 +950,7 @@ public sealed partial class CourtOrderRestoreCheck(
                     ChangedBeforeUtc = of.WrittenAtUtc,
                     PlainMessages = CourtOrderStoreCatalog.PlainAuditMessages,
                     WithWhatWasAsked = true,
+                    CountedFor = of.AgencyId,
                 };
                 // What a request that was running then has written since is for the second look, while that is to come: nothing was restored. Where a
                 // restored trail has such an entry, it has older ones.

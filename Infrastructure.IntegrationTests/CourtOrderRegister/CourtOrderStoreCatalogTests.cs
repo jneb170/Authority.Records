@@ -167,6 +167,40 @@ public sealed class CourtOrderStoreCatalogTests
         Assert.True(missing.Count == 0, "CourtOrderStoreCatalog follows columns or tables the model does not have: " + string.Join(", ", missing));
     }
 
+    /// <summary>
+    /// A name record is the jurisdiction's, and rows that name another agency go with it. A table added here decides whether such a row is a reason to refuse the
+    /// order, as a file or a print of that agency's own is, or goes whoever's it is.
+    /// </summary>
+    [Fact]
+    public void Every_agency_column_of_what_goes_with_a_name_says_whether_another_agencys_row_stops_the_order()
+    {
+        var tables = TablesOfTheModel();
+        var with = new HashSet<string>(StringComparer.Ordinal) { "Names" };
+        while (CourtOrderStoreCatalog.All.Where(s => s.Keys.Any(k => k.Rule == CourtOrderKeyRule.GoesWith && k.Of.Any(with.Contains)))
+                   .Select(s => s.Table).Where(with.Add).ToList().Count > 0) { }
+        var columns = (
+            from table in with
+            from column in new[] { "AgencyId", "RecordedByAgencyId", "ProposedByAgencyId" }
+            where tables[table].Any(t => t.GetProperties().Any(p => p.GetColumnName() == column))
+            select (Table: table, Column: column)).ToList();
+
+        Assert.Equal(
+            [
+                "IndexFacts.RecordedByAgencyId", "JuvenileOnlyNameRecords.AgencyId", "NameReadModels.AgencyId", "Names.AgencyId", "PinnedRecords.AgencyId",
+                "RecentRecords.AgencyId", "RestrictedRecords.AgencyId", "UserRecordChanges.AgencyId",
+            ],
+            columns.Where(c => !CourtOrderStoreRules.SaysWhoseRowItIs(c.Table, c.Column) || CourtOrderStoreRules.ListsOfPeople.Contains(c.Table))
+                .Select(c => $"{c.Table}.{c.Column}").Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                "Attachments.AgencyId", "InterfaceLedgerEntries.AgencyId", "InterfaceOutsideReferences.AgencyId", "InterfaceSendStates.AgencyId",
+                "InterfaceSentContents.AgencyId", "NameOrganizationContacts.RecordedByAgencyId", "NameProposedUpdates.ProposedByAgencyId",
+                "RecordOutputSubjects.AgencyId", "RecordOutputs.AgencyId", "ReportFactsQueue.AgencyId", "WorkNotices.AgencyId",
+            ],
+            columns.Where(c => CourtOrderStoreRules.SaysWhoseRowItIs(c.Table, c.Column) && !CourtOrderStoreRules.ListsOfPeople.Contains(c.Table))
+                .Select(c => $"{c.Table}.{c.Column}").Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Removing_and_keeping_have_a_rule_for_every_table_and_what_is_not_built_has_none()
     {

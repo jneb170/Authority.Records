@@ -67,6 +67,23 @@ public sealed class AuditTombstoneTests : IAsyncLifetime
         await AssertVerifiesAsync();
     }
 
+    /// <summary>A name record is the agencies' together. Every agency's entries lose it, and the one that removed it is told of its own, and of those of no agency.</summary>
+    [Fact]
+    public async Task Another_agencys_entries_lose_the_record_too_and_are_not_counted_for_the_one_that_removed_it()
+    {
+        var gone = Guid.NewGuid();
+        var payload = JsonSerializer.Serialize(new { NameId = gone });
+        var (ours, theirs, nobodys) = (await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, payload: payload),
+            await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyB, payload: payload), await _h.WriteAccessAsync(null, payload: payload));
+
+        var counted = await _h.TombstoneAsync(Removal(gone) with { CountedFor = AuditIntegrityHarness.AgencyA });
+
+        Assert.Equal(new AuditTombstoneCount(Line, 2, 0), Assert.Single(counted));
+        foreach (var id in new[] { ours, theirs, nobodys })
+            Assert.Equal(AuditTombstone.Payload, (await WordsAsync(id)).Payload);
+        await AssertVerifiesAsync();
+    }
+
     /// <summary>
     /// A list's row is marked with the sealed records it had, after them (3.3 D25). The mark is part of what the row's MAC covers, whether the
     /// lines are saved with the row or in one statement after it, and it goes with the record like the line that names it.
