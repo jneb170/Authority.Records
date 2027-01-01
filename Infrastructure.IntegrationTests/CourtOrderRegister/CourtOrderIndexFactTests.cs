@@ -213,6 +213,79 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
             (await Send(new MergeNamesCommand(survivor, retired, [NameMergeFields.PrimaryPhone], "Same person: fingerprints match"))).MergeId;
     }
 
+    /// <summary>
+    /// The same person's name and birth date, which the merge kept on the other record as an alias and a further birth date. Undoing it took both off and left the rows; and where
+    /// the other record went by that name when it was merged into a third, the third has a row of its own that says it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_person_who_was_merged_by_mistake_is_not_left_as_an_alias_of_the_other_records(bool throughAnother, bool tookTheName)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (other, third) = (await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3)), await CreateNameAsync("Harbor", "Odile", new DateTime(1972, 2, 3)));
+        // An alias of hers that no merge gave her.
+        var own = await Send(new SaveNameAliasCommand(other, null, null, "Harwood", "Odette", null));
+        var merges = new List<Guid> { await MergeAsync(other, r.NameId, tookTheName ? [NameMergeFields.LastOrBusinessName, NameMergeFields.DateOfBirth] : []) };
+        if (throughAnother)
+            merges.Add(await MergeAsync(third, other));
+        foreach (var merge in merges.AsEnumerable().Reverse())
+            await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+        Assert.Equal(["NameAdditionalDatesOfBirth.DateOfBirth", "NameAliases.LastOrBusinessName"], await LeftAsync());
+
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await LeftAsync());
+        await using var db = CreateDb();
+        Assert.Contains(own, await db.Names.Where(n => n.Id == other).SelectMany(n => n.Aliases).Where(a => a.RemovedAtUtc == null).Select(a => a.Id).ToListAsync());
+        // What the later merge kept of hers alone stays, as that merge does.
+        Assert.Equal(throughAnother && !tookTheName, await db.Names.Where(n => n.Id == third).SelectMany(n => n.Aliases).AnyAsync(a => a.LastOrBusinessName == "Harbour"));
+
+        async Task<List<string>> LeftAsync() =>
+            [.. (await TracesAsync(["Quillfeather", "1990-04-12"])).Where(t => t.StartsWith("NameAliases", StringComparison.Ordinal) || t.StartsWith("NameAdditional", StringComparison.Ordinal))];
+
+        async Task<Guid> MergeAsync(Guid survivor, Guid retired, params string[] fields) =>
+            (await Send(new MergeNamesCommand(survivor, retired, fields, "Same person: fingerprints match"))).MergeId;
+    }
+
+    /// <summary>Another merge, which stays, kept the wrong name as an alias when the record got its next one. That alias is there for everybody, and what the other merge kept of its own two stays.</summary>
+    [Fact]
+    public async Task A_person_who_was_merged_by_mistake_is_not_left_as_the_name_before_a_later_merge()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (other, twin) = (await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3)), await CreateNameAsync("Quillfeather", "Odile", new DateTime(1971, 2, 4)));
+        var mistake = (await Send(new MergeNamesCommand(other, r.NameId, [NameMergeFields.LastOrBusinessName], "Same person: fingerprints match"))).MergeId;
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.Id == twin)).Property(n => n.MiddleName).CurrentValue = "Ann";
+            await db.SaveChangesAsync();
+        }
+        await Send(new MergeNamesCommand(other, twin, [NameMergeFields.MiddleName], "Same person: fingerprints match"));
+        await Send(new UnmergeNameCommand(mistake, "Different people after all"));
+        await DeliverOutboxAsync();
+        Assert.Equal(["Odette", "Odile"], await AliasesAsync());
+
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId));
+        await ReadTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        // The twin's own name, though it is the same last name.
+        Assert.Equal(["Odile"], await AliasesAsync());
+
+        async Task<List<string?>> AliasesAsync()
+        {
+            await using var db = CreateDb();
+            return await db.Names.Where(n => n.Id == other).SelectMany(n => n.Aliases).Where(a => a.RemovedAtUtc == null && a.LastOrBusinessName == "Quillfeather")
+                .Select(a => a.FirstName).Order().ToListAsync();
+        }
+    }
+
     /// <summary>A merge of two businesses kept one of two contacts, which has the start that the other's report gave.</summary>
     [Fact]
     public async Task A_person_taken_out_of_a_report_is_not_left_in_a_contact_that_a_merge_gave_the_start_it_told()
