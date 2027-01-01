@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101023605_AddIndexFacts")]
+    [Migration("20270101053719_AddIndexFacts")]
     partial class AddIndexFacts
     {
         /// <inheritdoc />
@@ -6973,6 +6973,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("EvidenceAnswer")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("EvidenceAnsweredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EvidenceAnsweredByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceLeftItemIds")
+                        .HasColumnType("text");
 
                     b.Property<DateOnly?>("FinalOn")
                         .HasColumnType("date");
