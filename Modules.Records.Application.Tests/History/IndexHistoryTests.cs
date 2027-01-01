@@ -195,6 +195,15 @@ public sealed class IndexHistoryTests
         ["a day that moved the next one"] = new(
             Number, "C", [First("A"), Dated(Edit("C", D(2022, 6, 1), at: 20), D(2022, 6, 2))], [Dated(Edit("X", D(2022, 6, 1), One, at: 19), D(2022, 6, 2))],
             [First("A"), Edit("C", D(2022, 6, 1), at: 20)]),
+        ["a day that moved the next two"] = new(
+            Number, "E", [First("A"), Dated(Edit("C", D(2022, 6, 1), at: 20), D(2022, 6, 2)), Dated(Edit("E", D(2022, 6, 1), at: 21), D(2022, 6, 2))],
+            [Dated(Edit("X", D(2022, 6, 1), One, at: 19), D(2022, 6, 2))], [First("A"), Edit("C", D(2022, 6, 1), at: 20), Edit("E", D(2022, 6, 1), at: 21)]),
+        // The store began while the two were one: all that it has of the field is that the merge was undone.
+        ["a merge older than the store"] = new(
+            Number, "A", [Dated(Kind(Edit("A", D(2024, 1, 9)), IndexFactKinds.Unmerged, of: Guid.NewGuid()), Made)], [Undone(First("X"), 2024)], []),
+        ["a merge older than the store, and an edit since"] = new(
+            Number, "C", [Dated(Kind(Edit("A", D(2024, 1, 9)), IndexFactKinds.Unmerged, of: Guid.NewGuid()), Made), Edit("C", D(2024, 5, 1))], [Undone(First("X"), 2024)],
+            [First("A"), Edit("C", D(2024, 5, 1))]),
     };
 
     private static readonly Guid ById = Guid.NewGuid();

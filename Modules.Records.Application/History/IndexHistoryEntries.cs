@@ -47,6 +47,8 @@ internal sealed class IndexHistoryEntries(
         if (told.Count == 0 && standIn is null)
             return held.Value.IsBlank ? [] : [First(held)];
 
+        // What is not told of the seen ones moved no day either: a merge that was undone, where only what the record showed has it.
+        var dates = DatesOf(held, told, [.. hidden, .. seen.Except(told)], standIn);
         var entries = new List<IndexHistoryEntry>();
         // Where the record itself said last what it says: a report older than that, or an import beside it, never changed it.
         var said = -1;
@@ -56,13 +58,16 @@ internal sealed class IndexHistoryEntries(
         {
             var isShown = fact.ShownFromUtc is not null;
             var before = !isShown ? entries.LastOrDefault() : said < 0 ? null : entries[said];
-            var entry = Entry(held, fact, before, seen, hidden, asShown, isStandIn: ReferenceEquals(fact, standIn)) with { InError = InError(fact) };
+            // An undoing with nothing before it put back what the record had said all along: the merge was older than the store, or it is not told.
+            var isBack = fact is { Kind: IndexFactKinds.Unmerged, UndoneAtUtc: null } && before is null;
+            var entry = isBack ? First(held) with { Value = ValueOf(held.Field, fact), Text = fact.Text, Label = fact.Label, Date = dates[fact.Id] }
+                : Entry(held, fact, before, dates[fact.Id], asShown, isStandIn: ReferenceEquals(fact, standIn)) with { InError = InError(fact) };
             // Nothing was there to take off, or the record said the same already: what stood between is hidden, or was undone.
             if (entry.IsBlank && before?.IsBlank != false || isShown && fact.Kind != IndexFactKinds.First && before is not null && Repeats(entry, before))
                 continue;
             if (isShown && entry.IsBlank)
                 entries[said] = before! with { TakenOff = entry.Date };
-            onlyFirst = entries.Count == 0 && fact.Kind == IndexFactKinds.First && IsHeld(fact);
+            onlyFirst = entries.Count == 0 && (fact.Kind == IndexFactKinds.First || isBack) && IsHeld(fact);
             entries.Add(entry);
             if (isShown)
                 said = entries.Count - 1;
@@ -88,15 +93,14 @@ internal sealed class IndexHistoryEntries(
         SealedSince = IsSealed(held.Source),
     };
 
-    private IndexHistoryEntry Entry(
-        IndexHeld held, IndexFact fact, IndexHistoryEntry? before, IReadOnlyList<IndexFact> seen, IReadOnlyList<IndexFact> hidden, bool asShown, bool isStandIn)
+    private IndexHistoryEntry Entry(IndexHeld held, IndexFact fact, IndexHistoryEntry? before, IndexFactDate date, bool asShown, bool isStandIn)
     {
         var value = ValueOf(held.Field, fact);
         var kind = KindOf(held, fact, value, before, asShown, isStandIn);
         return new IndexHistoryEntry(
             fact.SubjectId, kind,
             kind == fact.Kind ? fact.KindSaidBy : kind == IndexFactKinds.Changed && held.Field.Identity ? IndexFactSaidBy.Nobody : IndexFactSaidBy.Default,
-            value, fact.Text, fact.Label, DateOf(held, fact, seen, hidden, isStandIn), isStandIn ? null : fact.EndEarliestOn, isStandIn ? null : fact.EndLatestOn,
+            value, fact.Text, fact.Label, date, isStandIn ? null : fact.EndEarliestOn, isStandIn ? null : fact.EndLatestOn,
             fact.RecordedAtUtc, fact.RecordedByUserId, fact.RecordedByAgencyId, isStandIn ? null : fact.Source, isStandIn ? null : fact.AlsoSource, fact.ShownFromUtc)
         {
             Undone = fact.UndoneAtUtc is not null,
@@ -139,23 +143,30 @@ internal sealed class IndexHistoryEntries(
             ? value.Replace(name.ToString("D"), now.ToString("D"), StringComparison.Ordinal) : fact.Value;
 
     /// <summary>
-    /// The date the fact has. The save dates an edit no earlier than the newest day its field has already, as two agencies' days can differ: where that day is a
-    /// hidden fact's, the edit goes back to its own. What is told as an edit, because the report or the other record that gave it is closed to the reader, is of the day it
-    /// was recorded: its date is from there.
+    /// The date of each fact that is told. The save dates an edit no earlier than the newest day its field has already, as two agencies' days can differ: where that day is that of
+    /// a fact that is not told, the edit goes back to its own, and so does the next one that it had moved in turn. What is told as an edit, because the report or the other
+    /// record that gave it is closed to the reader, is of the day it was recorded: its date is from there.
     /// </summary>
-    private IndexFactDate DateOf(IndexHeld held, IndexFact fact, IReadOnlyList<IndexFact> seen, IReadOnlyList<IndexFact> hidden, bool isStandIn)
+    private Dictionary<Guid, IndexFactDate> DatesOf(IndexHeld held, IReadOnlyList<IndexFact> told, IReadOnlyList<IndexFact> notTold, IndexFact? standIn)
     {
-        var date = IndexFactDate.Of(fact);
-        if (fact.Kind == IndexFactKinds.First)
-            return date;
-        var isOfTheDay = fact.Kind is IndexFactKinds.Changed or IndexFactKinds.Filled or IndexFactKinds.Emptied or IndexFactKinds.SeenAgain
-            && fact.ShownFromUtc is not null && date is { Basis: IndexFactDateBases.Recorded, EarliestOn: not null };
-        var isToldAsAnEdit = isStandIn || fact.Kind == IndexFactKinds.Merged && !IsTold(fact);
-        if (!isToldAsAnEdit && !(isOfTheDay && hidden.Any(h => h.Id != fact.Id && h.RecordedAtUtc <= fact.RecordedAtUtc && h.LatestOn == date.LatestOn)))
-            return date;
-        var day = days.Of(fact.JurisdictionId, fact.RecordedByAgencyId ?? held.Made.AgencyId, fact.RecordedAtUtc);
-        var newest = seen.Where(s => s.Id != fact.Id && s.RecordedAtUtc <= fact.RecordedAtUtc).Max(s => s.LatestOn);
-        return IndexFactDate.RecordedOn(newest > day ? newest.Value : day);
+        var dates = new Dictionary<Guid, IndexFactDate>();
+        DateOnly? newest = null;
+        foreach (var fact in told.Concat(standIn is null ? [] : [standIn]).OrderBy(f => f.RecordedAtUtc).ThenByDescending(f => f.Kind == IndexFactKinds.First))
+        {
+            var date = IndexFactDate.Of(fact);
+            var isOfTheDay = fact.Kind is IndexFactKinds.Changed or IndexFactKinds.Filled or IndexFactKinds.Emptied or IndexFactKinds.SeenAgain
+                && fact.ShownFromUtc is not null && date is { Basis: IndexFactDateBases.Recorded, EarliestOn: not null };
+            var isToldAsAnEdit = ReferenceEquals(fact, standIn) || fact.Kind == IndexFactKinds.Merged && !IsTold(fact);
+            if (isToldAsAnEdit || isOfTheDay && notTold.Any(h => h.RecordedAtUtc <= fact.RecordedAtUtc && h.LatestOn == date.LatestOn))
+            {
+                var day = days.Of(fact.JurisdictionId, fact.RecordedByAgencyId ?? held.Made.AgencyId, fact.RecordedAtUtc);
+                date = IndexFactDate.RecordedOn(newest > day ? newest.Value : day);
+            }
+            dates[fact.Id] = date;
+            if (!(newest >= date.LatestOn))
+                newest = date.LatestOn ?? newest;
+        }
+        return dates;
     }
 
     /// <summary>The same value from no other report: the record said so already.</summary>
