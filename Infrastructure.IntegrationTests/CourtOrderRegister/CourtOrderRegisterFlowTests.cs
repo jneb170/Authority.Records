@@ -305,6 +305,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(RecordCourtOrderLetterCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(VerifyCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(AnswerCourtOrderCheckCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(AnswerCourtOrderEvidenceCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(LiftCourtOrderCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(CancelCourtOrderLiftCommand)] = Permissions.CourtOrderCarryOut,
             [typeof(ConfirmCourtOrderLiftCommand)] = Permissions.CourtOrderConfirm,

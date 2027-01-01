@@ -11302,6 +11302,16 @@
           "effect": {
             "type": "string"
           },
+          "evidenceAnswer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderEvidenceAnswerDto"
+              }
+            ]
+          },
           "exemptHelp": {
             "type": [
               "null",
@@ -11618,7 +11628,72 @@
           "verificationWaitsFor",
           "ofRetainedLine",
           "namesLeft",
+          "evidenceAnswer",
           "version"
+        ],
+        "type": "object"
+      },
+      "CourtOrderEvidenceAnswerDto": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answered": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "canBeAnswered": {
+            "type": "boolean"
+          },
+          "stillHeld": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderEvidenceHeldDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "answered",
+          "canBeAnswered",
+          "stillHeld"
+        ],
+        "type": "object"
+      },
+      "CourtOrderEvidenceHeldDto": {
+        "properties": {
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "leftToOtherOrders": {
+            "type": "boolean"
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "lineId",
+          "leftToOtherOrders"
         ],
         "type": "object"
       },

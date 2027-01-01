@@ -58,7 +58,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
         BackUp();
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await RestoreAsync();
         await DrainRefusalChecksAsync();
         await using (var db = CreateDb())
@@ -109,7 +109,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         await SetStatusAsync(item, EvidenceStatus.Disposed);
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await RestoreAsync();
         await DrainRefusalChecksAsync();
 
@@ -171,7 +171,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId, "Quillfeather");
 
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using (var db = CreateDb())
         {
@@ -268,7 +268,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "Nobody of this name");
 
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using var db = CreateDb();
         var check = await _custodyKeys.Verification().CheckAsync(db, await db.EvidenceItems.SingleAsync(i => i.Id == item),
@@ -301,7 +301,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
         await SetStatusAsync(item, EvidenceStatus.Disposed);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         await ReadTextsAsync(orderId, "Quillfeather");
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using (var db = CreateDb())
             Assert.Equal("[redacted]'s phone", (await db.EvidenceItems.SingleAsync(i => i.Id == item)).IntakeCopy.Description);

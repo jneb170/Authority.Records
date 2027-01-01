@@ -25,7 +25,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// them: a row of evidence is deleted only in a transaction that says it carries out a court order, and only once the report the row belongs
 /// to is gone; and a whole order passes them, with the foreign keys of the real schema.
 /// </summary>
-public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
+public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceAnswerHarness
 {
     // Initialized before the harness builds its services, and built by the migrations, which alone create the triggers: the harness finds the
     // tables there and creates nothing.
@@ -80,6 +80,13 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
 
     protected override bool OtherWritesStay => true;
 
+    protected override async Task ChangedMeanwhileAsync(AppDbContext db, Guid orderId)
+    {
+        await using var another = CreateDb();
+        (await another.CourtOrders.SingleAsync(o => o.Id == orderId)).AnswerEvidence(CourtOrders.EvidenceToDo, Supervisor, DateTime.UtcNow);
+        await another.SaveChangesAsync();
+    }
+
     [PostgresFact]
     public async Task A_removed_arrest_takes_its_evidence_and_the_whole_chain_with_it_on_postgres()
     {
@@ -107,6 +114,32 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
 
     [PostgresFact]
     public Task An_order_on_one_person_goes_ahead_while_evidence_is_in_custody_on_postgres() => AnOrderOnOnePersonGoesAheadWhileEvidenceIsInCustodyAsync();
+
+    /// <summary>Somebody else's answer is committed on a connection of its own while the order is being carried out.</summary>
+    [PostgresFact]
+    public Task An_answer_that_changes_while_the_order_is_carried_out_stops_it_on_postgres() => AnAnswerThatChangesWhileTheOrderIsCarriedOutStopsItAsync();
+
+    [PostgresFact]
+    public Task An_order_that_waits_for_its_evidence_waits_again_once_its_paper_is_corrected_on_postgres() => AnOrderThatWaitsForItsEvidenceWaitsAgainOnceCorrectedAsync();
+
+    [PostgresFact]
+    public Task Only_an_item_that_the_page_shows_is_left_to_another_order_on_postgres() => OnlyAnItemThatThePageShowsIsLeftToAnotherOrderAsync();
+
+    [PostgresFact]
+    public Task An_answer_given_since_the_order_was_shown_is_not_carried_out_unseen_on_postgres() => AnAnswerGivenSinceTheOrderWasShownIsNotCarriedOutUnseenAsync();
+
+    [PostgresFact]
+    public Task Evidence_on_a_linked_report_is_shown_before_the_order_goes_ahead_on_postgres() => EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.LinkedReport);
+
+    [PostgresFact]
+    public Task Evidence_on_a_report_that_is_kept_is_shown_before_the_order_goes_ahead_on_postgres() => EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.KeptReport);
+
+    [PostgresFact]
+    public Task Evidence_on_the_report_of_a_mistaken_arrest_is_shown_before_the_order_goes_ahead_on_postgres() =>
+        EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn.ReportOfAMistakenArrest);
+
+    [PostgresFact]
+    public Task After_a_restore_the_order_is_finished_without_asking_again_on_postgres() => AfterARestoreTheOrderIsFinishedWithoutAskingAgainAsync();
 
     [PostgresFact]
     public Task A_filing_that_goes_with_the_person_does_not_quietly_end_a_hold_on_postgres() => AFilingThatGoesDoesNotQuietlyEndAHoldAsync(HeldBesides.Nothing);

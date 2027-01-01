@@ -58,7 +58,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Assert.Equal("court-order.date", (await RefusedAsync(orderId)).Code);
 
         var final = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new CarryOutCourtOrderCommand(final, Guid.NewGuid())));
+        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new CarryOutCourtOrderCommand(final, Guid.NewGuid(), Guid.NewGuid())));
         Assert.Equal("court-order.scope.stale", stale.Code);
         await Send(new HoldCourtOrderCommand(final, null, CourtOrders.AppealPending));
         Assert.Equal("court-order.hold", (await RefusedAsync(final)).Code);
@@ -70,11 +70,11 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     {
         var r = await WithoutTextArrestAsync();
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var version = Guid.Parse((await GetAsync(orderId)).ScopeVersion);
+        var carryOut = await CarryOutCommandAsync(orderId);
         var before = await ContentAsync();
 
         ActAs(UserB, AgencyB);
-        var refused = await Assert.ThrowsAnyAsync<Exception>(() => Send(new CarryOutCourtOrderCommand(orderId, version)));
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => Send(carryOut));
         ActAs(UserA, AgencyA);
 
         Assert.Equal(CourtOrderRules.NotFound, refused.Message);
@@ -188,7 +188,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             db.InterfaceOutsideReferences.Add(OutsideReference(connection, r.ArrestId, "26-000005"));
             await db.SaveChangesAsync();
         };
-        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         Executor.BeforeCommit = null;
         await CarryOutAsync(orderId);
 
@@ -358,7 +358,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             _ => db.PreparedPublicOutputs.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(p => p.ContentJson, r.ArrestId.ToString("D"))),
         };
 
-        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
         await using (var accounts = CreateAccountsDb())
             Assert.Empty(await accounts.CourtOrderJournalEntries.ToListAsync());
 
@@ -469,7 +469,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         Executor.BeforeCommit = db => db.CaseFilingPackets.IgnoreQueryFilters()
             .ExecuteUpdateAsync(p => p.SetProperty(x => x.Content, $"{{\"ArrestFiles\":[{{\"ArrestId\":\"{r.ArrestId:D}\"}}]}}"));
 
-        Assert.Equal("court-order.busy", (await RefusedAsync(orderId)).Code);
+        Assert.Equal("court-order.busy", (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
 
         Executor.BeforeCommit = null;
         await CarryOutAsync(orderId);

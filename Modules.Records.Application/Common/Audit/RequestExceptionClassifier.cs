@@ -50,11 +50,11 @@ public static partial class RequestExceptionClassifier
         // A refused batch of custody acts (roadmap 1.11, D9): the batch's code and each rule's code, never a message or a tag.
         Evidence.Items.EvidenceBatchRefusedException batch => RefusedBatch(batch.Refusals.Select(r => r.Code)),
         DomainException { Code: EvidenceDispositionCodes.Order } => RefusedBatch([EvidenceDispositionCodes.Order]),
-        // The trail names the order beside it, and does not say that evidence is in custody on one of its records (3.3, D21).
-        DomainException { Code: CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode } =>
+        // The trail names the order beside it, and does not say that evidence is in custody on one of its records (3.3, D21), nor by asking of evidence that the order takes something away.
+        DomainException { Code: CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode or CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceStillHeldCode } =>
             new { Error = exception.GetType().Name, Code = CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode },
-        // Nor that the register has forgotten whom the order was about, which not every kind of order ends in (3.3, D25 and D28).
-        DomainException { Code: CourtOrders.ReducedCode } => new { Error = exception.GetType().Name, Code = "court-order.status" },
+        // Nor that the register has forgotten whom the order was about, which not every kind of order ends in (3.3, D25 and D28), nor that an item was named in what was answered of evidence.
+        DomainException { Code: CourtOrders.ReducedCode or CourtOrders.EvidenceAnswerCode } => new { Error = exception.GetType().Name, Code = "court-order.status" },
         DomainException domain => new { Error = exception.GetType().Name, Code = CustodyRefusals.Kept(domain.Code) },
         // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
         Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },

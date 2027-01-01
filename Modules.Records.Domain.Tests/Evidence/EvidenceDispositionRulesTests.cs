@@ -162,6 +162,40 @@ public sealed class EvidenceDispositionRulesTests
             Refused(EvidenceDispositionKind.Destroy, naming with { CourtOrderId = Guid.NewGuid() }, held));
     }
 
+    /// <summary>
+    /// Two orders on one report that each say what becomes of an item would otherwise wait for each other for good (1.20 PR 10e-1). The other order's hold gives way only where it was read and
+    /// leaves the item, and only to an order that itself says what becomes of it: never to one that merely covers the item, nor to nobody's order.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void An_order_that_was_read_and_leaves_the_item_lets_it_go_on_another_order_that_directs_it(EvidenceDispositionKind kind)
+    {
+        // Nobody rests keeping an item on an order; one a party kept, or written off, no order lets go.
+        if (!EvidenceDispositionRules.TakesAnOrder(kind))
+            return;
+        var (terms, item) = Ready(kind);
+        var directing = terms with { CourtOrderId = Order, OrderDirectsDisposition = true };
+        EvidenceDispositionFacts Under(bool leaves, params EvidenceHoldOnItem[] more) => item with
+        {
+            Holds = [new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: true, Order),
+                new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: true, Guid.NewGuid(), LeftToOtherOrders: leaves), .. more],
+        };
+
+        Assert.Empty(Refused(kind, directing, Under(leaves: true)));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, Under(leaves: false)));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing with { OrderDirectsDisposition = false }, Under(leaves: true)));
+        // The order named was answered as directing nothing: the tick on the request takes nothing from the other one, and its own hold it still lifts.
+        var read = Under(leaves: true);
+        var directsNothing = read with { Holds = [.. read.Holds.Select(h => h.CourtOrderId == Order ? h with { OrderDirectsNothing = true } : h)] };
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, directsNothing));
+        Assert.Empty(Refused(kind, directing, directsNothing with { Holds = [directsNothing.Holds[0]] }));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, terms, Under(leaves: true)));
+        Assert.Equal([EvidenceDispositionCodes.Order, EvidenceDispositionCodes.OnHold], Refused(kind, directing with { CourtOrderId = Guid.NewGuid() }, Under(leaves: true)));
+        // A third order that nobody has read, and a hold that somebody placed, still hold it.
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, Under(leaves: true, new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: true, Guid.NewGuid()))));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], Refused(kind, directing, Under(leaves: true, new EvidenceHoldOnItem(EvidenceHoldReason.CourtOrder, IsDerived: false, null))));
+    }
+
     // ---- Retention and the law's floors ----
 
     [Theory]

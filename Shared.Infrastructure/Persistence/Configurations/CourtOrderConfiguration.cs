@@ -38,6 +38,8 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Property(x => x.InspectorName).HasMaxLength(CourtOrders.InspectorNameMaxLength);
         builder.Property(x => x.InspectionPurpose).HasMaxLength(CourtOrders.InspectionPurposeMaxLength);
         builder.Property(x => x.InspectionReleasedTo).HasMaxLength(CourtOrders.InspectorNameMaxLength);
+        builder.Property(x => x.EvidenceAnswer).HasMaxLength(30);
+        builder.Property(x => x.EvidenceLeftItemIds);
         // The line of another order, and no foreign key: a restored backup can bring this order back without that one, and then it stays a custodian's all the same.
         builder.Property(x => x.OfRetainedLineId);
         builder.Ignore(x => x.DisplayNumber);
@@ -48,6 +50,7 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Ignore(x => x.IsInspection);
         builder.Ignore(x => x.InspectionCopyIsPrivate);
         builder.Ignore(x => x.PersonStateToJournal);
+        builder.Ignore(x => x.AsksOfEvidence);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.

@@ -87,7 +87,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await PlantAsync("RecordOutputSubjects", ("RecordOutputId", several), ("RecordId", chain.Event));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await NoEvidenceIsLeftAsync();
         var rows = await RowsAsync();
@@ -138,7 +138,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await PlaceAsync(staying.Request, going.Item, going.Event, EvidenceDispositionItemState.Removed);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using var db = CreateDb();
         Assert.Equal(staying.Item, (await db.EvidenceItems.IgnoreQueryFilters().SingleAsync()).Id);
@@ -170,7 +170,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         Assert.Contains("Line 1: A hold is in force on another report that lists its evidence.", refused.Message, StringComparison.Ordinal);
 
         await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", hold));
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         var rows = await RowsAsync();
         Assert.Equal((0, 2, 1), (rows["EvidenceItems"], rows["EvidenceHolds"], rows["EvidenceHoldReleases"]));
@@ -234,7 +234,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
 
             await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
         }
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await using var after = CreateDb();
         Assert.False(await after.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
@@ -273,7 +273,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         Assert.Contains("Line 1: Evidence on another report is kept for a time that counts from this record", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
 
         await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await using var after = CreateDb();
         Assert.False(await after.CaseFilings.IgnoreQueryFilters().AnyAsync(f => f.Id == filing));
         Assert.Null((await after.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == r.ArrestId)).NameId);
@@ -295,7 +295,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
         };
 
-        Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId))).Code);
+        Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected))).Code);
 
         Executor.BeforeDelete = null;
         await using (var db = CreateDb())
@@ -319,7 +319,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId",
             await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", incidentId))));
 
-        await CarryOutAsync(await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId)));
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId)), CourtOrders.EvidenceNotDirected);
 
         await NoEvidenceIsLeftAsync();
         await using var db = CreateDb();
@@ -340,7 +340,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         BackUp();
         await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
         await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", onArrest));
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await RestoreAsync();
         await DrainRefusalChecksAsync();
 
@@ -378,7 +378,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var print = await PlantAsync("RecordOutputs", ("SubjectId", going.Request), ("SubjectRecordType", "EvidenceDispositionRequest"), ("Year", 2026), ("Number", 1L));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         BackUp();
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await NoEvidenceIsLeftAsync();
         Assert.Equal(0, (await RowsAsync())["RecordOutputs"]);
         await RestoreAsync();
@@ -422,7 +422,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await PlaceAsync(ofArrest.Request, ofCitation.Item, ofCitation.Event, EvidenceDispositionItemState.Removed);
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
         BackUp();
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await NoEvidenceIsLeftAsync();
         await RestoreAsync();
         var since = await EvidenceAsync(InvolvementOwnerTypes.Citation, citationId, EvidenceStatus.InStorage);
@@ -479,7 +479,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             (await TextsAsync(orderId)).Texts.Select(t => (t.Store, t.Field)).Order());
         await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
         BackUp();
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await NamesNobodyAsync();
         // The journal says which pointers were emptied, so that a restored backup's copy is emptied again (D29), with the words that were taken out.
@@ -524,7 +524,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
 
         await ReadTextsAsync(orderId, "Quillfeather");
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         Assert.Empty(await TracesAsync([name], [.. MayNameIt, "CourtOrderSetAsides"]));
         await using var db = CreateDb();
@@ -569,7 +569,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var listed = (await TextsAsync(orderId)).Texts.Where(t => t.Text == said).ToList();
         Assert.Equal(places, listed.Select(t => (t.Store, t.Field)).Order());
         Assert.All(listed, t => Assert.True(t.CanRedact, $"{t.Store}.{t.Field}"));
-        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected)).Code);
 
         // A row written once keeps all else it has, the version of a hold and of a release among it: past that the database lets nothing change.
         var asWritten = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -637,13 +637,12 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         Assert.Contains("Line 1: A prosecution that nobody has recorded as ended holds evidence of another report", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
         await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
 
-        // Nobody has said whether the order says what becomes of evidence. Once they have, a request that says it does is waited for whatever they said.
+        // Nobody has said what the order says of evidence. Once they have, a request that says that it directs an item is waited for whatever they said.
         var unanswered = await RefusedAsync(orderId);
-        Assert.Equal(CarryOutCourtOrderHandler.EvidenceUnansweredCode, unanswered.Code);
-        Assert.EndsWith("Line 2.", unanswered.Message, StringComparison.Ordinal);
-        Assert.EndsWith("That evidence has to be dealt with first, as the order directs. Line 2.", (await RefusedAsync(orderId, true)).Message, StringComparison.Ordinal);
+        Assert.Equal((CarryOutCourtOrderHandler.EvidenceUnansweredCode, NobodyAnswered), (unanswered.Code, unanswered.Message));
+        Assert.EndsWith(NotDoneYet + " Line 2.", (await RefusedAsync(orderId, CourtOrders.EvidenceToDo)).Message, StringComparison.Ordinal);
         var directed = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId, orderId, orderDirects: true);
-        var refused = await RefusedAsync(orderId, false);
+        var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
         Assert.Equal((CarryOutCourtOrderHandler.CannotFinishCode, "The order was not carried out, and nothing was deleted. "
             + "Line 2: A request to dispose of evidence says that this order directs it, and is still open. It has to be carried out first."), (refused.Code, refused.Message));
 
@@ -651,7 +650,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var before = await CustodyAsync(kept);
         Assert.Contains(nameof(EvidenceHoldReason.ProsecutionPending), before.Holds); // of the other who was arrested
         BackUp();
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         await IsAsItWasAsync();
         await RestoreAsync();
@@ -668,6 +667,79 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             Assert.Equal((before.Item, before.Chain), (after.Item, after.Chain));
             Assert.Equal(before.Holds, after.Holds); // the order's own among them, until the order is closed
         }
+    }
+
+    /// <summary>The same for every order, whatever is in custody and wherever: it names no line.</summary>
+    protected const string NobodyAnswered =
+        "The order was not carried out, and nothing was deleted. Nobody has answered what this order says of evidence. Read it, and say whether it says to keep an item, "
+        + "or to return, destroy or hand one over, and whether that is done.";
+
+    protected const string NotDoneYet =
+        "The answer on this order is that it says what becomes of evidence, and that this is not done yet. Deal with that evidence as the order directs, then answer that it is done. "
+        + "An item that another order covers as well can go once somebody has answered for that order too and left the item to this one.";
+
+    /// <summary>Where the evidence is that an order on an arrest leaves in custody.</summary>
+    public enum LeftOn
+    {
+        /// <summary>On the report the arrest is linked to, which an order to destroy the arrest does not name.</summary>
+        LinkedReport,
+
+        /// <summary>On that report, which the order names and keeps.</summary>
+        KeptReport,
+
+        /// <summary>On that report, and the arrest stays and is given to somebody else.</summary>
+        ReportOfAMistakenArrest,
+    }
+
+    /// <summary>
+    /// The order directs evidence on a report it does not take the person out of, where it holds nothing, so that no request can name it. While the answer is that it is not done, the order
+    /// waits. Once somebody says that it is done, whoever carries it out is shown that an item is still there, and goes ahead having seen it: the system cannot know whether it is the one.
+    /// </summary>
+    protected async Task EvidenceTheOrderHoldsNothingOnIsShownBeforeItGoesAheadAsync(LeftOn on)
+    {
+        var r = await WithoutTextArrestAsync();
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var chain = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        Guid orderId;
+        if (on == LeftOn.ReportOfAMistakenArrest)
+        {
+            orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, r.NameId, await RealAsync());
+        }
+        else
+        {
+            orderId = await LogAsync(Today.AddDays(-5));
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            if (on == LeftOn.KeptReport)
+                await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Retain, Note: "Somebody else's report.", RetainClosed: false));
+        }
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        Assert.DoesNotContain((await Send(new GetEvidenceHoldsQuery(chain.Item)))!.Holds, h => h.CourtOrderId == orderId);
+
+        var waits = await RefusedAsync(orderId, CourtOrders.EvidenceToDo);
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, waits.Code);
+        Assert.EndsWith(NotDoneYet, waits.Message, StringComparison.Ordinal);
+
+        var line = on == LeftOn.KeptReport ? 2 : 1;
+        var told = await RefusedAsync(orderId, CourtOrders.EvidenceDone);
+        Assert.Equal(CarryOutCourtOrderHandler.EvidenceStillHeldCode, told.Code);
+        Assert.Contains("evidence is still in custody on its records or on a report linked to them.", told.Message, StringComparison.Ordinal);
+        Assert.EndsWith($" Line {line}.", told.Message, StringComparison.Ordinal);
+        var order = await GetAsync(orderId);
+        var left = Assert.Single(order.EvidenceAnswer!.StillHeld!);
+        Assert.Equal((chain.Item, order.ScopeLines[line - 1].Id), (left.ItemId, left.LineId));
+
+        var before = await CustodyAsync(chain);
+        await Send(await CarryOutCommandAsync(orderId, [left.ItemId]));
+
+        order = await GetAsync(orderId);
+        Assert.Equal((CourtOrders.CarriedOut, CourtOrders.EvidenceDone, UserA, null),
+            (order.Status, order.EvidenceAnswer!.Answer, order.EvidenceAnswer.Answered!.ByUserId, order.EvidenceAnswer.StillHeld));
+        var after = await CustodyAsync(chain);
+        Assert.Equal((before.Item, before.Chain), (after.Item, after.Chain));
+        await using var db = CreateDb();
+        Assert.Equal(on == LeftOn.ReportOfAMistakenArrest, await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
     }
 
     /// <summary>What there is besides the filing that goes with the person.</summary>
@@ -709,7 +781,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
 
         if (besides != HeldBesides.AnotherFiling)
         {
-            var refused = await RefusedAsync(orderId, false);
+            var refused = await RefusedAsync(orderId, CourtOrders.EvidenceNotDirected);
             Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
             Assert.Contains(waits, refused.Message, StringComparison.Ordinal);
             // It is said whether or not somebody has answered for the evidence.
@@ -719,7 +791,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             else
                 await ConcludedAsync(InvolvementOwnerTypes.Incident, incidentId);
         }
-        await CarryOutAsync(orderId, false);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         var (_, _, holds) = await CustodyAsync(chain);
         Assert.Equal(besides == HeldBesides.AnotherFiling, holds.Contains(nameof(EvidenceHoldReason.ProsecutionPending)));
@@ -874,7 +946,7 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
         Assert.Contains("Line 1: Evidence on another report is kept for a time that counts from this record", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
 
         await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
         await using var after = CreateDb();
         Assert.False(await after.Cases.IgnoreQueryFilters().AnyAsync(c => c.Id == caseId));
     }
@@ -940,7 +1012,7 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
             Assert.Single(await db.Arrests.IgnoreQueryFilters().ToListAsync());
 
         await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", hold));
-        await CarryOutAsync(orderId);
+        await CarryOutAsync(orderId, CourtOrders.EvidenceNotDirected);
 
         var rows = await RowsAsync();
         Assert.Equal((0, 0), (rows["EvidenceHolds"], rows["EvidenceHoldReleases"]));

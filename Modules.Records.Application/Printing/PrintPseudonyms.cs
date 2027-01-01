@@ -129,6 +129,8 @@ internal sealed class PrintPseudonyms
         var access = db.Access;
         var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
             .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
+            // The first that somebody has on a report is the one printed: always the same, or one person would be printed under two names.
+            .OrderBy(x => x.RecordedAtUtc).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.OwnerId, x.InvolvementId, x.NameId, x.Pseudonym, x.JurisdictionId })
             .ToListAsync(cancellationToken);
         if (pseudonyms.Count == 0)
