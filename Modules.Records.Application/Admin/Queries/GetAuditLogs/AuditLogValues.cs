@@ -218,7 +218,7 @@ internal static class AuditLogValues
         foreach (var owner in through.Select(t => t.Owner.Split(':')))
             (asked.TryGetValue(owner[0], out var ids) ? ids : asked[owner[0]] = []).Add(Guid.Parse(owner[1]));
 
-        // A case is never deleted itself, and its list row does not say that its report is.
+        // A case goes with its report once that is deleted. Its list row does not tell that from a voided one, whose case stays its readers'.
         if (asked.TryGetValue(nameof(Case), out var cases))
             cases.ExceptWith(await CaseVisibility.HiddenAsDeletedAsync(db, access, cases, cancellationToken));
 
