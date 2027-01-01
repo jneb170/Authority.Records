@@ -1327,7 +1327,16 @@ function IncidentEditor({
       <UnpickedTextDialog
         unpicked={unpicked}
         confirmLabel="Save without it"
-        onProceed={({ values, keepLock }) => void save(values, keepLock)}
+        onProceed={({ values, keepLock }) => {
+          // Held before a transition, whose own question has closed: the focus goes back to the actions, to press again.
+          // Once saved: the actions are off while the save is out.
+          void save(values, keepLock).then((ok) => {
+            if (ok && keepLock)
+              focusWhenPresent(() =>
+                document.querySelector<HTMLElement>('[aria-label="Report status actions"] button:not([disabled])'),
+              );
+          });
+        }}
       />
       <CorrectNumberDialog
         isOpen={correctingNumber}
