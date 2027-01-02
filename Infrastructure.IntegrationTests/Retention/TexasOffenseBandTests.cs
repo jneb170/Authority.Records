@@ -39,10 +39,12 @@ public sealed class TexasOffenseBandTests
         var expected = bands.Where(b => b.Value.Contains(RetentionBand.A) || !b.Value.Contains(null)).ToDictionary(b => b.Key, b => b.Value.Min()!.Value);
         Assert.Equal(RetentionOffenseBands.Write(expected), RetentionOffenseBands.Write(StateProfile.Texas.RecordsSchedule.OffenseBands));
         Assert.Equal(["720", "90G"], bands.Keys.Except(expected.Keys).Order(StringComparer.Ordinal));
-        // What is left out still has offenses of a known degree, and an agency places the code no lower than the gravest of them.
+        // What is left out still has offenses of a known degree, and an agency places the code no lower than the gravest of them. 36B has no row, as the
+        // state reports 11A to 11D in its place.
+        Assert.DoesNotContain("36B", bands.Keys);
         Assert.Equal(
             RetentionOffenseBands.Write(bands.Where(b => !expected.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.Min()!.Value)),
-            RetentionOffenseBands.Write(StateProfile.Texas.RecordsSchedule.LeastPlacedBands));
+            RetentionOffenseBands.Write(StateProfile.Texas.RecordsSchedule.LeastPlacedBands.Where(b => b.Key != "36B").ToDictionary(b => b.Key, b => b.Value)));
     }
 
     /// <summary>The levels above are those the charges of an agency are banded by, so an offense and its charge never differ.</summary>

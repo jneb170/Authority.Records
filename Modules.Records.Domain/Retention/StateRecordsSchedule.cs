@@ -87,7 +87,8 @@ public sealed class StateRecordsSchedule
 
     /// <summary>
     /// For a code <see cref="OffenseBands"/> leaves out because the schedule's table does not settle it: the least band an agency may place it
-    /// in, which is that of the gravest offense the table does give it. Unplaced, the code is in no band, so in the gravest.
+    /// in, which is that of the gravest offense the table does give it, or gives the codes the state reports in its place. Unplaced, the code is in
+    /// no band, so in the gravest.
     /// </summary>
     public IReadOnlyDictionary<string, RetentionBand> LeastPlacedBands { get; init; } = new Dictionary<string, RetentionBand>();
 
@@ -134,6 +135,10 @@ public sealed class StateRecordsSchedule
 
     private bool AsksForConclusionOf(RetentionRuleSlot slot) => AsksForConclusion is not null && slot.Band is not null;
 
+    /// <summary><paramref name="rule"/> without <see cref="RetentionRule.NotOnStateSchedule"/>, where this schedule lists the series.</summary>
+    internal RetentionRule AsListed(RetentionRule rule, RetentionRuleSlot slot) =>
+        rule.NotOnStateSchedule && Lists(slot.Series) ? rule.OnStateSchedule() : rule;
+
     /// <summary><paramref name="rule"/>, raised to the least the schedule allows.</summary>
     public RetentionRule AtLeast(RetentionRule rule, RetentionRuleSlot slot)
     {
@@ -178,7 +183,7 @@ public sealed class StateRecordsSchedule
         var floor = Floor(slot);
         string Cited(string? item) => cite && item is not null ? $" ({item})" : string.Empty;
         if (floor.Kind == RetentionFloorKind.NotOnFile && IsIssued)
-            return $"{slot.Name} can only be Keep: the period the state's records schedule sets for {slot.Label} is not on file.";
+            return $"{slot.Name} can only be Keep: no period of the state's records schedule can be applied to {slot.Label} here.";
         if (floor.Kind == RetentionFloorKind.Permanent)
             return $"{slot.Name} can only be Keep: the state's records schedule has {slot.Label} kept permanently{Cited(floor.Citation)}.";
         if (floor.Kind == RetentionFloorKind.Years && rule.Years < floor.Years)

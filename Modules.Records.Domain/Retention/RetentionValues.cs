@@ -188,6 +188,9 @@ public sealed record RetentionRule
             : new RetentionRule(Math.Max(Years!.Value, years), Years < years ? scheduleItem ?? ScheduleItem : ScheduleItem, NotOnStateSchedule,
                 ConclusionRequired || conclusionRequired, UnclearedKeeps || unclearedKeeps);
 
+    /// <summary>The same rule of records the state's schedule lists (<see cref="NotOnStateSchedule"/>).</summary>
+    internal RetentionRule OnStateSchedule() => new(Years, ScheduleItem, notOnStateSchedule: false, ConclusionRequired, UnclearedKeeps);
+
     /// <summary>The written form, for <paramref name="band"/> of a report series, or for another series where it is null.</summary>
     public string Write(RetentionBand? band)
     {
@@ -413,6 +416,14 @@ public sealed class RetentionRuleSet
         }
         return raised;
     }
+
+    /// <summary>
+    /// <paramref name="rules"/> as they stand in the agency's own state, whose schedule is <paramref name="own"/>: raised to what it asks
+    /// (<see cref="AtLeast"/>), and no longer saying that it doesn't list what it does, which a rule written in another state may. A state the agency
+    /// has left takes that word out of nothing: its schedule is not the one the word is about.
+    /// </summary>
+    public IReadOnlyDictionary<string, RetentionRule> InState(IReadOnlyDictionary<string, RetentionRule> rules, StateRecordsSchedule own) =>
+        AtLeast(Slots.ToDictionary(s => s.Name, s => own.AsListed(rules[s.Name], s), StringComparer.Ordinal), [own]);
 
     /// <summary>
     /// The rules that hold while a change <paramref name="from"/> one set <paramref name="to"/> another waits (D6): each at least as strict

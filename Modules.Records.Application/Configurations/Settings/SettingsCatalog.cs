@@ -2420,9 +2420,10 @@ public static class SettingsCatalog
             Area = SettingAreas.RecordsRetention,
             Title = "Retention band of each offense",
             Description = "Which band an incident's offenses put it in, by NIBRS code, as Band=codes pairs separated by commas, for " +
-                          "example D=13B 90J,E=23C, or None. A is the gravest and E the least. An offense in no band is in A. A charge's " +
-                          "band comes from its level instead, and a report has the gravest of them all. An offense moved to a graver band " +
-                          "counts there at once; one moved to a lesser band, 30 days after the change. Needs retention.approve as well.",
+                          "example A=90D,C=90G, or None. A is the gravest and E the least. An offense left out is in the band the state's " +
+                          "table has it in, or in A where there is none. A charge's band comes from its level instead, and a report has the " +
+                          "gravest of them all. An offense moved to a graver band counts there at once; one moved to a lesser band, 30 days " +
+                          "after the change. Needs retention.approve as well.",
             Kind = SettingKind.Structured,
             AllowedValues = RetentionBands.OfOffenses.Select(b => new SettingChoice(b.ToString(), $"Band {b}")).ToList(),
             DefaultFor = state => RetentionOffenseBands.Write(state.RecordsSchedule.OffenseBands),
@@ -2435,7 +2436,7 @@ public static class SettingsCatalog
             LegalBasisFor = state => state.RecordsSchedule.OffenseBands.Count > 0
                 ? $"{state.Name}'s records schedule goes by the class of the offense, which a NIBRS code does not say. Each code is in the band of " +
                   "the gravest offense the state's own code table puts under it, and can't be in a lesser one; a code the table does not settle is " +
-                  "the agency's to place, no lower than the gravest offense the table does show under it."
+                  "the agency's to place, no lower than the gravest offense the table does show under it, or under the codes the state reports in its place."
                 : null,
             ResolveWith = (stored, state) => RetentionOffenseBands.Write(
                 state.RecordsSchedule.Graded(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None))),
@@ -3547,10 +3548,10 @@ public static class SettingsCatalog
             : null,
         CheckForAgency = (v, context) => context.State.RecordsSchedule.Problem(set, set.FromSetting(v)) is { } problem ? $"{set.Key}: {problem}" : null,
         LegalBasisFor = state => state.RecordsSchedule.IsIssued
-            ? $"{state.Name} issues a records schedule for local governments, and nothing may be kept for less than it says. Where its period is not on file here, a rule can only be Keep.{LeastOf(set, state.RecordsSchedule)}"
+            ? $"{state.Name} issues a records schedule for local governments, and nothing may be kept for less than it says. Where no period of it can be applied here, a rule can only be Keep.{LeastOf(set, state.RecordsSchedule)}"
             : null,
         // A value stored in another state never goes under this one's schedule (D7).
-        ResolveWith = (stored, state) => set.Write(set.AtLeast(set.FromSetting(stored), [state.RecordsSchedule])),
+        ResolveWith = (stored, state) => set.Write(set.InState(set.FromSetting(stored), state.RecordsSchedule)),
         Loosening = new(waitingKey, (from, to, _settings) => set.Write(set.WhileLooseningWaits(set.FromSetting(from), set.FromSetting(to)))),
         Permission = Abstractions.Permissions.RetentionApprove,
     };
@@ -3567,7 +3568,7 @@ public static class SettingsCatalog
         var arrest = set == RetentionRuleSet.Incidents ? schedule.Floor(RetentionSeries.ArrestAlone, RetentionBand.D) : RetentionFloor.NotOnFile;
         return $" The least it allows is {set.Write(least)}." +
                (arrest.Kind == RetentionFloorKind.Years
-                   ? $" Whatever the rules say, a report with an arrest in bands A to D is kept {arrest.Years} years ({arrest.Citation})." +
+                   ? $" Whatever the rules say, a report with an arrest in bands A to D is kept at least {arrest.Years} years ({arrest.Citation})." +
                      (schedule.KeepsUncleared is { } uncleared
                          ? $" A report with an offense or a charge no arrest or citation has cleared is kept for good ({uncleared}), and so is a " +
                            "report with no offense or charge of its own, even where its arrest or citation has one (driving while intoxicated, for example)."

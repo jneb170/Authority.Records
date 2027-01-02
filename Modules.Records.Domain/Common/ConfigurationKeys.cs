@@ -1130,8 +1130,9 @@ public static class ConfigurationKeys
     public const string RecordsRetentionRulesOther = "RecordsRetentionRulesOther";
 
     /// <summary>
-    /// The band of each NIBRS Group A offense code, for the retention of the incidents that carry it (roadmap 1.20R, D4):
-    /// <c>D=13B 13C,E=23C</c>, or <c>None</c> (<c>RetentionOffenseBands</c>). A code in no band is in the gravest.
+    /// The band of each NIBRS offense code, for the retention of the incidents that carry it (roadmap 1.20R, D4):
+    /// <c>A=90D,C=90G</c>, or <c>None</c> (<c>RetentionOffenseBands</c>). A code left out is in the band the state's table has it in
+    /// (<c>StateRecordsSchedule.OffenseBands</c>), or in the gravest where there is none.
     /// </summary>
     public const string RetentionOffenseBands = "RetentionOffenseBands";
 
@@ -1176,8 +1177,9 @@ public static class ConfigurationKeys
     public const string RetentionReviewDaysPending = "RetentionReviewDaysPending";
 
     /// <summary>
-    /// The states the agency left while its records schedule let anything go, each with the time that state's schedule stops applying, 30
-    /// days after the change (roadmap 1.20R, D6), written as <see cref="EvidenceFormerStates"/> is. Written by the settings commands alone.
+    /// The states the agency left while its records schedule let anything go, each with the time that state's schedule, and how grave it has each
+    /// offense, stop applying, 30 days after the change (roadmap 1.20R, D6), written as <see cref="EvidenceFormerStates"/> is. Written by the
+    /// settings commands alone.
     /// </summary>
     public const string RetentionFormerStates = "RetentionFormerStates";
 

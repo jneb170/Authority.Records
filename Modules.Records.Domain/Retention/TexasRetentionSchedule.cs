@@ -30,8 +30,14 @@ public static class TexasRetentionSchedule
     {
         KeepsUncleared = $"{UnclearedOffenses}, {Edition}",
         AsksForConclusion = $"{ClearedOffenses}, {Edition}",
-        // 720 has a second degree felony and 90G a state jail felony, each beside felonies of no degree the table gives.
-        LeastPlacedBands = new Dictionary<string, RetentionBand>(StringComparer.Ordinal) { ["720"] = RetentionBand.B, ["90G"] = RetentionBand.C },
+        LeastPlacedBands = new Dictionary<string, RetentionBand>(StringComparer.Ordinal)
+        {
+            // A second degree felony and a state jail felony, each beside felonies of no degree the table gives.
+            ["720"] = RetentionBand.B,
+            ["90G"] = RetentionBand.C,
+            // Statutory rape has no row because Texas does not report it: 11A to 11D take its place (T-203), and each is in A.
+            ["36B"] = RetentionBand.A,
+        },
     };
 
     private static readonly Dictionary<RetentionBand, RetentionFloor> Offenses = new()
@@ -64,7 +70,7 @@ public static class TexasRetentionSchedule
     /// for offense code list version 20), since the schedule goes by the class of the offense, which a NIBRS code does not say. A misdemeanor
     /// whose class the table leaves open is in D, as none is graver than Class A. A code with a felony whose degree it leaves open and nothing
     /// in A (720, 90G), or with no offense in the table at all, is left out: it is in A until the agency says otherwise. The agency places 720 no
-    /// lower than B and 90G no lower than C (<see cref="StateRecordsSchedule.LeastPlacedBands"/>).
+    /// lower than B, 90G no lower than C and 36B nowhere else (<see cref="StateRecordsSchedule.LeastPlacedBands"/>).
     /// </summary>
     public static IReadOnlyDictionary<string, RetentionBand> OffenseBands { get; } = new[]
     {

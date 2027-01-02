@@ -45,9 +45,9 @@ public sealed class TexasRetentionScheduleTests
         Assert.Equal(["IncidentFamily N", "ArrestAlone N", "CitationAlone N", "IndexEntry "], notOnFile);
 
         foreach (var set in new[] { RetentionRuleSet.Incidents, RetentionRuleSet.Arrests, RetentionRuleSet.Citations })
-            Assert.Contains("is not on file", Problem("N=100y|1", set), StringComparison.Ordinal);
-        Assert.Contains("is not on file", Problem("IndexEntry=100y|1", RetentionRuleSet.Others), StringComparison.Ordinal);
-        Assert.Contains("is not on file", Problem("IndexEntry=100y|1|NotOnStateSchedule", RetentionRuleSet.Others), StringComparison.Ordinal);
+            Assert.Contains("can only be Keep: no period of the state's records schedule can be applied to ", Problem("N=100y|1", set), StringComparison.Ordinal);
+        Assert.Contains("can only be Keep: no period of the state's records schedule can be applied to ", Problem("IndexEntry=100y|1", RetentionRuleSet.Others), StringComparison.Ordinal);
+        Assert.Contains("can only be Keep: no period of the state's records schedule can be applied to ", Problem("IndexEntry=100y|1|NotOnStateSchedule", RetentionRuleSet.Others), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class TexasRetentionScheduleTests
     public void A_rule_stored_elsewhere_is_raised_to_what_the_schedule_asks()
     {
         var stored = Rules("A=60y|1|UnclearedToo,B=8y|2|UnclearedToo,C=5y|3|WithoutConclusion,D=5y|4,E=0y|5,N=0y|6");
-        var used = RetentionRuleSet.Incidents.AtLeast(stored, [Texas]);
+        var used = RetentionRuleSet.Incidents.InState(stored, Texas);
 
         Assert.Equal("A=60y|1,B=10y|2,C=10y|3|KeepUncleared,D=5y|4|KeepUncleared,E=1y|5|KeepUncleared,N=Keep", RetentionRuleSet.Incidents.Write(used));
         Assert.Null(Texas.Problem(RetentionRuleSet.Incidents, used));
@@ -120,6 +120,32 @@ public sealed class TexasRetentionScheduleTests
         Assert.True(RetentionRuleSet.KeepsEverything(RetentionRuleSet.Others.AtLeast(Rules("IndexEntry=5y|1", RetentionRuleSet.Others), [Texas])));
         // Nothing is raised to a period: an agency that keeps everything keeps everything.
         Assert.True(RetentionRuleSet.KeepsEverything(RetentionRuleSet.Incidents.AtLeast(Rules("A=Keep"), [Texas])));
+    }
+
+    /// <summary>
+    /// "Not on the state's schedule" is said of the agency's own state, so a rule written where it was true no longer says so in Texas, which lists
+    /// these records. A state the agency has left takes the word out of nothing, and one with no schedule on file has nothing to list.
+    /// </summary>
+    [Fact]
+    public void A_rule_stored_elsewhere_no_longer_says_that_the_schedule_does_not_list_what_Texas_lists()
+    {
+        foreach (var (set, stored, inTexas) in new[]
+                 {
+                     (RetentionRuleSet.Incidents, "A=60y|1|NotOnStateSchedule,B=60y|1|NotOnStateSchedule,C=60y|1,D=5y|1|NotOnStateSchedule,E=5y|1,N=2y|1|NotOnStateSchedule",
+                         "A=60y|1,B=60y|1,C=60y|1|KeepUncleared,D=5y|1|KeepUncleared,E=5y|1|KeepUncleared,N=Keep"),
+                     (RetentionRuleSet.Incidents, "D=5y|1|NotOnStateSchedule,E=5y|1|NotOnStateSchedule",
+                         "A=Keep,B=Keep,C=Keep,D=5y|1|KeepUncleared,E=5y|1|KeepUncleared,N=Keep"),
+                     (RetentionRuleSet.Arrests, "D=5y|1|NotOnStateSchedule,E=5y|1", "A=Keep,B=Keep,C=Keep,D=75y|1,E=5y|1,N=Keep"),
+                 })
+        {
+            var used = set.InState(Rules(stored, set), Texas);
+            Assert.Equal(inTexas, set.Write(used));
+            Assert.Null(Texas.Problem(set, used));
+            Assert.Null(set.OrderProblem(used));
+
+            Assert.Equal(set.Write(Rules(stored, set)), set.Write(set.InState(Rules(stored, set), StateRecordsSchedule.None)));
+            Assert.True(set.AtLeast(Rules(stored, set), [StateRecordsSchedule.None, Texas])["D"] is { IsKeep: true } or { NotOnStateSchedule: true });
+        }
     }
 
     [Fact]
@@ -199,5 +225,23 @@ public sealed class TexasRetentionScheduleTests
         Assert.Equal(band, RetentionOffenseBands.Of(Texas.OffenseBands, code));
         var agency = new Dictionary<string, RetentionBand> { [code] = RetentionBand.E };
         Assert.Equal(code is "720" or "90G" ? [] : [code], RetentionOffenseBands.Under(agency, Texas.OffenseBands));
+    }
+
+    /// <summary>
+    /// Texas has a report carry 11A to 11D in the place of 36B (statutory rape), so the table has no row for it. It is as grave as they are, and is no
+    /// way to have one of them in a lesser band.
+    /// </summary>
+    [Fact]
+    public void Statutory_rape_is_as_grave_as_the_codes_Texas_reports_in_its_place()
+    {
+        var gravest = new[] { "11A", "11B", "11C", "11D" }.Min(c => Texas.OffenseBands[c]);
+        Assert.DoesNotContain("36B", Texas.OffenseBands.Keys);
+        Assert.Equal(gravest, Texas.LeastPlacedBands["36B"]);
+        foreach (var band in RetentionBands.OfOffenses)
+        {
+            var agency = new Dictionary<string, RetentionBand> { ["36B"] = band };
+            Assert.Equal(band == gravest ? [] : ["36B"], Texas.PlacedUnder(agency));
+            Assert.Equal(gravest, Texas.Graded(agency)["36B"]);
+        }
     }
 }

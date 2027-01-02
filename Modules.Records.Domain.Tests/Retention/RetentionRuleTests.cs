@@ -148,7 +148,7 @@ public sealed class RetentionRuleTests
         foreach (var set in RetentionRuleSet.All)
         {
             var let = set.Slots.ToDictionary(s => s.Name, s => s.Band is { } b ? RetentionRule.ForReports(100, "1", b) : RetentionRule.ForOthers(100, "1"));
-            Assert.All(set.Slots, s => Assert.Contains("is not on file", unread.Problem(let[s.Name], s), StringComparison.Ordinal));
+            Assert.All(set.Slots, s => Assert.Contains("can only be Keep: no period of the state's records schedule can be applied to ", unread.Problem(let[s.Name], s), StringComparison.Ordinal));
             Assert.Null(unread.Problem(set, set.FromSetting(null)));
             Assert.True(RetentionRuleSet.KeepsEverything(set.AtLeast(let, [unread])));
         }
@@ -179,7 +179,7 @@ public sealed class RetentionRuleTests
         Assert.DoesNotContain("item X", schedule.Problem(Rules("D=9y|1")["D"], slots["D"], cite: false), StringComparison.Ordinal);
         Assert.Null(schedule.Problem(Rules("E=0y|1")["E"], slots["E"]));
         Assert.Contains("kept permanently (item P)", schedule.Problem(Rules("C=100y|1")["C"], slots["C"]), StringComparison.Ordinal);
-        Assert.Contains("is not on file", schedule.Problem(Rules("N=100y|1")["N"], slots["N"]), StringComparison.Ordinal);
+        Assert.Contains("can only be Keep: no period of the state's records schedule can be applied to ", schedule.Problem(Rules("N=100y|1")["N"], slots["N"]), StringComparison.Ordinal);
         Assert.Contains("lists", schedule.Problem(Rules("E=5y|1|NotOnStateSchedule")["E"], slots["E"]), StringComparison.Ordinal);
 
         // As used, whatever is stored: the item and what is waited for stay the agency's.
