@@ -19,6 +19,7 @@ using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Organizations.Contacts;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -338,6 +339,35 @@ public sealed class PostgresIndexFactTests(ITestOutputHelper output) : MasterInd
         foreach (var (sql, plan) in plans)
             Assert.False(Planted.Any(table => plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal)), plan + "\n" + sql);
         Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_SourceOwnerId", StringComparison.Ordinal));
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_ItemId_Field", StringComparison.Ordinal));
+    }
+
+    /// <summary>What a screen that shows a report with a protected victim reads each time: what their records said of them before (D17).</summary>
+    [PostgresFact]
+    public async Task What_a_protected_victims_records_said_before_is_read_by_indexes()
+    {
+        ActWith(Permissions.Agency.ToHashSet());
+        var (name, _) = await PersonWithAHistoryAsync();
+        var facts = await PlantFactsAsync();
+        await PlantPeopleAsync(Math.Min(facts / 10, 100_000));
+
+        using var scope = Provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        _reads.Seen.Clear();
+        _reads.All = true;
+        var records = await EarlierDetails.RecordsOfAsync(db, [name], CancellationToken.None);
+        var earlier = (await EarlierDetails.ReadAsync(db, records, CancellationToken.None))[name];
+        var homes = await EarlierDetails.HomesAsync(db, [name], CancellationToken.None);
+        _reads.All = false;
+
+        Assert.Equal(2, records.Count); // the one merged into theirs, and not the one whose merge was undone
+        Assert.Equal(["Cartwright", "Karter"], earlier.Names.Select(n => n.Last).Order());
+        Assert.Equal((41, 11), (earlier.Phones.Count(p => !p.EndsWith("0101", StringComparison.Ordinal)), homes.Count));
+        var plans = await PlansAsync(_reads.Seen);
+        output.WriteLine(string.Join("\n\n", plans.Select(p => p.Sql + "\n" + p.Plan)));
+        foreach (var (sql, plan) in plans)
+            Assert.False(Planted.Any(table => plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal)), plan + "\n" + sql);
+        Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_SubjectId_Field", StringComparison.Ordinal));
         Assert.Contains(plans, p => p.Plan.Contains("IX_IndexFacts_ItemId_Field", StringComparison.Ordinal));
     }
 

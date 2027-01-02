@@ -1,6 +1,7 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Release.Copies;
@@ -20,6 +21,18 @@ internal sealed partial class ReleaseProtections
         IReadOnlyList<(string? NameType, string? Last, string? First, string? Middle)> Names, IReadOnlyList<DateTime?> Births, IReadOnlyList<string?> Phones,
         IReadOnlyList<string> Addresses, IReadOnlyList<Guid> LocationIds, string? Shown = null)
     {
+        /// <summary>
+        /// What their name records said before (roadmap 1.29, D17): withheld where a text has it, and no part of <see cref="CanBe"/>, of <see cref="HasNameOf"/> or of an age.
+        /// </summary>
+        public EarlierDetails Before { get; init; } = EarlierDetails.None;
+
+        /// <summary>These with the dates of birth, the telephone numbers and the addresses of before, for the texts alone.</summary>
+        public PersonFacts WithDetailsBefore() => this with
+        {
+            Births = [.. Births, .. Before.Births], Phones = [.. Phones, .. Before.Phones], Addresses = [.. Addresses, .. Before.Addresses],
+            LocationIds = [.. LocationIds, .. Before.LocationIds],
+        };
+
         /// <summary>These with what else is known of the same person.</summary>
         public PersonFacts And(PersonFacts more) => this with
         {
@@ -69,13 +82,24 @@ internal sealed partial class ReleaseProtections
             foreach (var location in facts.LocationIds.Distinct())
                 (homes.TryGetValue(location, out var there) ? there : homes[location] = []).Add(facts);
         }
-        foreach (var facts in withheld)
+        foreach (var known in withheld)
         {
+            var facts = known.WithDetailsBefore();
             foreach (var (nameType, last, first, middle) in Spelled(facts))
             {
                 result.AddPersonTerms(nameType, last, first, middle, facts.Shown);
                 if (nameType != NameTypes.Business)
                     result.AddWholeNames(last, first, facts.Shown);
+            }
+            // The names they had before. One that the person the paper is about has can be there only by mistake, and their own name stays.
+            var former = facts with { Names = [.. facts.Before.Names.Select(n => (facts.Names.FirstOrDefault().NameType, n.Last, n.First, n.Middle))] };
+            var beside = former.Names.Count == 0 ? [] : withheld.Where(other => !ReferenceEquals(other, known)).Select(other => WordsOf(ByName(other))).ToList();
+            foreach (var (nameType, last, first, middle) in Spelled(former with { Names = [.. former.Names.Where(n => !(former with { Names = [n] }).HasNameOf(person))] }))
+            {
+                var name = new EarlierName(last, first, middle);
+                result.AddFormerNames(nameType, [name], beside);
+                if (nameType != NameTypes.Business && name.Parts is { Last: { } surname } parts)
+                    result.AddWholeNames(surname, parts.First, pseudonym: null, term => AsFormer(term, beside));
             }
             foreach (var birth in facts.Births.Distinct())
                 result.AddBirth(birth, under: null);
@@ -94,7 +118,7 @@ internal sealed partial class ReleaseProtections
 
         // The rest of what is recorded of those who are named goes on a list of its own, which a place is not compared with.
         var rest = new ReleaseProtections();
-        foreach (var (facts, _) in named)
+        foreach (var facts in named.Select(n => n.Facts.WithDetailsBefore()))
         {
             foreach (var birth in facts.Births.Distinct())
                 rest.AddBirth(birth, under: null);
@@ -123,7 +147,8 @@ internal sealed partial class ReleaseProtections
     /// Forms of a name that are found whole and never by a word of theirs: "Mc Hollow" and "O Hollow" of McHollow and O'Hollow, whose second word is mostly something else,
     /// and "Wrenna Lee" of Wrenna Lee Garza, whose first last name is too short to be looked for alone.
     /// </summary>
-    private void AddWholeNames(string? last, string? first, string? pseudonym)
+    /// <param name="former"><inheritdoc cref="AddPersonTerms" path="/param[@name='former']"/></param>
+    private void AddWholeNames(string? last, string? first, string? pseudonym, Func<ProtectedTerm, ProtectedTerm>? former = null)
     {
         var typed = ReleaseSpanFinder.FoldApostrophes((last ?? string.Empty).Trim());
         var apart = SplitSurname.Match(typed) is { Success: true } split ? $"{split.Groups[1].Value} {split.Groups[2].Value}" : null;
@@ -135,6 +160,8 @@ internal sealed partial class ReleaseProtections
         // With a hyphen, only as it stands: a name's pattern would also look for each side of it by itself, and "De" or "La" is in every text.
         var hyphened = splits.Select(parts => string.Join('-', parts)).ToList();
         whole.AddRange(TermsOf([.. hyphened, .. hyphened.Select(h => Full(first, null, h))], pseudonym, under: null).Select(term => term with { IsExact = true }));
+        if (former is not null)
+            whole = [.. whole.Select(former)];
         Names.AddRange(whole);
         WholeNames.AddRange(whole);
     }

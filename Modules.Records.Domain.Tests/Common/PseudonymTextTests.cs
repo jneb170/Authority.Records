@@ -250,6 +250,18 @@ public sealed class PseudonymTextTests
         Assert.Equal($"Call {PseudonymText.Withheld} now.", text);
     }
 
+    /// <summary>A filing packet gives no pseudonym, so the two are told apart by nothing but that one is a name of before; the one of now never stays (roadmap 1.29, D17).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_victims_former_name_does_not_keep_the_same_name_that_another_victim_has_now(bool isFormerFirst)
+    {
+        var former = new ProtectedTerm("Kim Tran", IsPhone: false, Replacement: null, IsExact: true, IsFormer: true);
+        var ofNow = new ProtectedTerm("Kim Tran", IsPhone: false, Replacement: null, IsExact: true);
+
+        Assert.Equal($"{PseudonymText.Withheld} ran.", PseudonymText.Substitute("Kim Tran ran.", isFormerFirst ? [former, ofNow] : [ofNow, former], ["Kim Tran"]));
+    }
+
     [Fact]
     public void Text_with_no_term_comes_back_unchanged()
     {
