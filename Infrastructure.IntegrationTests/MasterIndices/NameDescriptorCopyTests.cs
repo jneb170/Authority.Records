@@ -74,7 +74,7 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         + $"{f.Kind} {(f.Source is null ? "nobody" : reports.FirstOrDefault(r => r.Report == f.Source).Called ?? "another")} {f.DateBasis} "
         + $"{f.EarliestOn!.Value.DayNumber - DateOnly.FromDateTime(Made).DayNumber}{(f.ShownFromUtc is null ? " never shown" : "")}";
 
-    /// <summary>An order sealed the record that day, and not just now.</summary>
+    /// <summary>An order sealed the record that day, and not just now. Before the old list is written: one carried out now copies the lists that name the record itself.</summary>
     private async Task<Guid> SealedOnAsync(DateTime at, string type, Guid record)
     {
         var order = await SealedAsync((type, record));
@@ -221,6 +221,72 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         Assert.Equal(0, await CopyOldDescriptionsAsync());
     }
 
+    /// <summary>The person was linked to another name since: this one is not on the arrest any more, and only its old list says that the arrest described it.</summary>
+    [Fact]
+    public async Task A_seal_finds_a_name_that_only_its_old_list_says_the_record_described()
+    {
+        await ColorsAsync();
+        var r = await ArrestAsync();
+        var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
+        await list.ReportAsync(On(20), On(20), Says(hair: _red), Arrest(r.ArrestId));
+        await ShowAsync(name, list.Shown);
+
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal(_brown, (await NameAsync(name)).HairColorId);
+    }
+
+    /// <summary>
+    /// A name that took the color the arrest gave from another one, with a merge that the release before made after a rollback, and that the next start could not copy.
+    /// Its row names no report: only the merge leads to the arrest.
+    /// </summary>
+    private async Task<(Guid Survivor, Guid Retired)> MergedAndNotCopiedAsync(Record r)
+    {
+        await ColorsAsync();
+        var (retired, theirs) = await OldNameAsync("Harbingr", first: Says(72));
+        await theirs.ReportAsync(On(20), On(20), Says(hair: _red), Arrest(r.ArrestId));
+        await ShowAsync(retired, theirs.Shown);
+        Assert.Equal(2, await CopyOldDescriptionsAsync());
+        var (survivor, list) = await OldNameAsync(first: Says(70, hair: _brown));
+        await ShowAsync(survivor, list.Shown);
+        var merged = await Send(new MergeNamesCommand(survivor, retired, [NameMergeFields.HairColorId], "Same person: fingerprints match"));
+        await DeliverOutboxAsync();
+        await using var db = CreateDb();
+        await db.IndexFacts.Where(f => f.SubjectId == survivor).ExecuteDeleteAsync();
+        var merge = await db.NameMerges.SingleAsync(m => m.Id == merged.MergeId);
+        await list.EditAsync(merge.MergedAtUtc.AddMilliseconds(-3), d => d with { HairColorId = _red });
+        return (survivor, retired);
+    }
+
+    [Fact]
+    public async Task An_order_waits_for_the_copy_of_a_name_that_a_merge_gave_what_it_removes()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (survivor, _) = await MergedAndNotCopiedAsync(r);
+        var order = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Contains(CourtOrderRemoval.DescriptionsNotCopied, (await RefusedAsync(order)).Message, StringComparison.Ordinal);
+
+        await CopyOldDescriptionsAsync();
+        await ReadTextsAsync(order);
+        await CarryOutAsync(order);
+        Assert.Equal(0, await CopyOldDescriptionsAsync());
+        Assert.Equal(["hair brown First nobody Recorded 0", "height 70 First nobody Recorded 0"], await SaidAsync(survivor));
+    }
+
+    [Fact]
+    public async Task A_seal_copies_a_name_that_a_merge_gave_what_it_closes()
+    {
+        var r = await ArrestAsync();
+        var (survivor, _) = await MergedAndNotCopiedAsync(r);
+
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal(_brown, (await NameAsync(survivor)).HairColorId);
+        Assert.Equal(Arrest(r.ArrestId), (await FactsAsync(survivor)).Single(f => f.Value == _red.ToString("D")).Source);
+    }
+
     /// <summary>What a report carried on from one that was open then, and is sealed now, is not its own; what it gave while the other was sealed is.</summary>
     [Fact]
     public async Task What_a_sealed_report_gave_is_named_as_no_others()
@@ -228,6 +294,8 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         await ColorsAsync();
         var (first, second) = (await ArrestAsync(), await ArrestAsync("AR-26-CO2", "Sorrel", "Tamsin"));
         var (carries, between, after) = (Incident(await CreateIncidentAsync()), Incident(await CreateIncidentAsync()), Incident(await CreateIncidentAsync()));
+        await SealedOnAsync(On(25), CourtOrders.ArrestRecord, first.ArrestId);
+        await SealedOnAsync(On(15), CourtOrders.ArrestRecord, second.ArrestId);
         var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
         await list.ReportAsync(On(10), On(10), Says(hair: _red), Arrest(first.ArrestId));
         await list.ReportAsync(On(12), On(12), Says(weight: 150), Arrest(second.ArrestId)); // holds red
@@ -239,8 +307,6 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         await list.EditAsync(On(35), d => d with { HairColorId = _gray });
         await list.ReportAsync(On(40), On(40), Says(weight: 150, hair: _red), after);         // gives both itself
         await ShowAsync(name, list.Shown);
-        await SealedOnAsync(On(25), CourtOrders.ArrestRecord, first.ArrestId);
-        await SealedOnAsync(On(15), CourtOrders.ArrestRecord, second.ArrestId);
 
         await CopyOldDescriptionsAsync();
 
@@ -261,18 +327,20 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
 
     /// <summary>The seal is there, and nothing says since when; or the row was written as the order was carried out. Then it is the sealed report's alone.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(5)]
-    public async Task Where_it_is_not_sure_when_a_report_was_sealed_its_value_is_named_as_no_others(int? minutesAfter)
+    [InlineData(null, false)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public async Task Where_it_is_not_sure_when_a_report_was_sealed_its_value_is_named_as_no_others(int? minutesAfter, bool isLiftedSince)
     {
         await ColorsAsync();
         var (r, other) = (await ArrestAsync(), Incident(await CreateIncidentAsync()));
+        var order = minutesAfter is { } minutes ? await SealedOnAsync(On(20).AddMinutes(-minutes), CourtOrders.ArrestRecord, r.ArrestId) : Guid.Empty;
+        if (isLiftedSince)
+            await LiftSealAsync(order);
+        else if (order == Guid.Empty)
+            await SealAsync(RestrictableRecordTypes.Arrest, r.ArrestId);
         var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
         await list.ReportAsync(On(10), On(10), Says(hair: _red), Arrest(r.ArrestId));
-        if (minutesAfter is { } minutes)
-            await SealedOnAsync(On(20).AddMinutes(-minutes), CourtOrders.ArrestRecord, r.ArrestId);
-        else
-            await SealAsync(RestrictableRecordTypes.Arrest, r.ArrestId);
         await list.ReportAsync(On(20), On(20), Says(weight: 150), other); // it did carry the color on
 
         await CopyOldDescriptionsAsync();
@@ -287,12 +355,12 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
     {
         await ColorsAsync();
         var (r, other) = (await ArrestAsync(), Incident(await CreateIncidentAsync()));
+        await LiftSealAsync(await SealedOnAsync(On(15), CourtOrders.ArrestRecord, r.ArrestId));
         var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
         await list.ReportAsync(On(10), On(10), Says(hair: _red), Arrest(r.ArrestId));
         list.Sealed.Add(r.ArrestId);
         list.ShowAgain();
         await list.ReportAsync(On(20), On(20), Says(weight: 150), other); // brown, as the red was hidden
-        await LiftSealAsync(await SealedOnAsync(On(15), CourtOrders.ArrestRecord, r.ArrestId));
 
         await CopyOldDescriptionsAsync();
 

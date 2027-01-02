@@ -24,6 +24,31 @@ public static class NameDescriptorReplay
     /// <summary>The fact of one field that a row of the old list became: the same at every start, so nothing is copied twice.</summary>
     public static Guid IdOf(Guid entryId, string field) => new(SHA256.HashData(Encoding.UTF8.GetBytes($"{entryId:N}|{field}")).AsSpan(0, 16));
 
+    /// <summary>
+    /// The names whose old list says that one of these reports described them, and those that a merge gave something of one: a merge's row names no report. The facts
+    /// say it of every name whose list is copied; this finds the one that the last start could not copy.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> DescribedByAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> reports, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var names = await db.Names.IgnoreQueryFilters().AsNoTracking().SelectMany(n => n.DescriptorHistory)
+            .Where(e => e.SourceOwnerId != null && reports.Contains(e.SourceOwnerId.Value)).Select(e => e.SubjectId).Distinct().ToListAsync(cancellationToken);
+        return [.. names, .. (await MergedIntoAsync(db, names, cancellationToken)).Keys];
+    }
+
+    /// <summary>The names that these were merged into, also where that was undone, and those that one was merged into in turn: each with the one of these it came from.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> MergedIntoAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(nameIds);
+        var from = nameIds.Distinct().ToDictionary(id => id);
+        for (var ids = from.Keys.ToList(); ids.Count > 0;)
+            ids = [.. (await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.RetiredNameId))
+                .Select(m => new { m.SurvivorNameId, m.RetiredNameId }).ToListAsync(cancellationToken))
+                .Where(m => from.TryAdd(m.SurvivorNameId, from[m.RetiredNameId])).Select(m => m.SurvivorNameId)];
+        return from.Where(f => f.Key != f.Value).ToDictionary();
+    }
+
     /// <summary>The facts that are missing of these names' old lists. Nothing is written.</summary>
     /// <param name="nameIds">Of one jurisdiction, deleted and retired ones as well. With those merged into them that are not copied yet: a merge's value has the report it had there.</param>
     public static async Task<IReadOnlyList<IndexFact>> ReadAsync(
@@ -219,9 +244,9 @@ public static class NameDescriptorReplay
         /// <summary>A row written while the order was being carried out can have carried on what the report gave, and so can any where no order left says when that was.</summary>
         private static readonly TimeSpan CarryingOut = TimeSpan.FromMinutes(10);
 
-        /// <summary>It is sealed now, and whether it was at that time is not sure.</summary>
-        public bool IsInDoubt(Guid? report, DateTime at) => report is { } id && now.Contains(id)
-            && (!times.Contains(id) || times[id].Any(t => t.FromUtc <= at && at - t.FromUtc < CarryingOut));
+        /// <summary>Whether it was sealed at that time is not sure. Asked of one whose seal came off since as well: another order can close or remove it yet.</summary>
+        public bool IsInDoubt(Guid? report, DateTime at) => report is { } id
+            && (times.Contains(id) ? times[id].Any(t => t.FromUtc <= at && at - t.FromUtc < CarryingOut) : now.Contains(id));
 
         /// <summary>One that is sealed, and no order left says since when, counts as sealed all along.</summary>
         public bool IsSealed(Guid? report, DateTime at) => report is { } id

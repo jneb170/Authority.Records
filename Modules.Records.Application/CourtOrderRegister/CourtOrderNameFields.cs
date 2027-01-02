@@ -355,6 +355,7 @@ internal static class CourtOrderNameFieldReading
             .Where(f => f.SourceOwnerId != null && records.Contains(f.SourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
         names.UnionWith(await db.IndexFacts.AsNoTracking().OfDescriptions()
             .Where(f => f.AlsoSourceOwnerId != null && records.Contains(f.AlsoSourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
+        names.UnionWith(await NameDescriptorReplay.DescribedByAsync(db, records, cancellationToken)); // its old list can be all that says so, where the last start could not copy it
         return names;
     }
 

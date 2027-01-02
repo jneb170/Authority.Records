@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -156,5 +157,47 @@ public sealed class CourtOrderDescriptionTests : CourtOrderRestoreHarness
 
         Assert.Empty(await OldRowsOfAsync(third));
         Assert.Equal("71", Assert.Single(await FactsOfAsync(third)).Value);
+    }
+
+    /// <summary>What the other person's record shows is written as its first value beside what it is given: with its old list not copied, that would be another report's.</summary>
+    [Fact]
+    public async Task What_the_arrest_gave_waits_for_the_copy_of_the_list_of_whoever_gets_it()
+    {
+        var (r, real, third) = await BesideAsync();
+        var report = await CreateIncidentAsync();
+        await PlantOldDescriptionAsync(real, Day, DateTime.UtcNow.AddHours(-1), new(70, null, null, null, null), new SourceReport(InvolvementOwnerTypes.Incident, report));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == real).ExecuteUpdateAsync(s => s.SetProperty(n => n.HeightInches, 70));
+        await DescribeAsync(third, 71, null, InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var (order, line) = await OrderAsync(r, real);
+        await DecideAsync(order, line, (Assert.Single((await RowsAsync(order, line)).Rows).RowId, CourtOrders.MoveRow));
+        await ConfirmAsync(order);
+
+        Assert.Contains(CourtOrderRemoval.DescriptionsNotCopied, (await RefusedAsync(order)).Message, StringComparison.Ordinal);
+
+        Assert.Equal(1, await CopyOldDescriptionsAsync());
+        await CarryOutAsync(order);
+        Assert.Equal([("70", (Guid?)report), ("71", r.ArrestId)], (await FactsOfAsync(real)).Select(f => (f.Value!, f.SourceOwnerId)));
+    }
+
+    /// <summary>The name's own change, old value and new, is in the entry of the description, which names the report: so it is emptied with it.</summary>
+    [Fact]
+    public async Task The_audit_log_keeps_no_value_that_the_expunged_arrest_gave()
+    {
+        var (r, _, third) = await BesideAsync();
+        var red = await RoleAsync(PicklistTypes.HairColor, "RED");
+        await Send(new RecordNameDescriptorsCommand(third, Day, null, null, red, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        await DeliverOutboxAsync();
+        Assert.NotEmpty(await SayingAsync());
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Empty(await SayingAsync());
+
+        async Task<List<string>> SayingAsync()
+        {
+            await using var db = CreateDb();
+            return await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.Payload.Contains(red.ToString()) && a.EventType.StartsWith("Name")).Select(a => a.EventType + " " + a.Payload).ToListAsync();
+        }
     }
 }

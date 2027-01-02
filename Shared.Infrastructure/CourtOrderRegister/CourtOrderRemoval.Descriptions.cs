@@ -26,7 +26,9 @@ internal sealed partial class CourtOrderRemoval
     /// <para>In a mistaken identity a clerk decides the facts, and nobody is shown the old rows, so those of the record go whatever was decided.</para>
     /// <para>
     /// Where the last start could not copy the list of such a name, what other reports said of the person is in no fact yet, and would be lost: the order waits
-    /// for the next start, and nothing is removed.
+    /// for the next start, and nothing is removed. So it does for a name that one of these was merged into, as the row of a merge names no report: without the facts and
+    /// the merge that the order takes, the next start would take the value for that name's own. And for whoever is given a value in a mistaken identity, as what their
+    /// record shows would be written beside it as said by nobody (<see cref="WriteFirstAsync"/>).
     /// </para>
     /// </summary>
     private async Task TakeOldDescriptionsAsync(CancellationToken cancellationToken)
@@ -44,9 +46,16 @@ internal sealed partial class CourtOrderRemoval
                      list, list.Column("SourceOwnerId"), mistaken.Keys, [list.Column("SourceOwnerId"), list.Column("SubjectId")], cancellationToken))
             names.TryAdd(CourtOrderTables.ToGuid(row[^1]), mistaken[CourtOrderTables.ToGuid(row[^2])]);
 
-        var staying = names.Keys.Except(_taken.Ids("Names")).ToList();
+        var toBeCopied = names.ToDictionary();
+        foreach (var name in _taken.Ids("Names"))
+            toBeCopied.TryAdd(name, _taken.LineOf("Names", name));
+        foreach (var (into, name) in await NameDescriptorReplay.MergedIntoAsync(db, toBeCopied.Keys, cancellationToken))
+            toBeCopied.TryAdd(into, toBeCopied[name]);
+        foreach (var move in _moves.Where(m => m.Key.Table == Facts).Select(m => m.Value))
+            toBeCopied.TryAdd(move.To, move.Line);
+        var staying = toBeCopied.Keys.Except(_taken.Ids("Names")).ToList();
         foreach (var name in (await NameDescriptorCopy.NotCopiedAsync(db, order.JurisdictionId, staying, cancellationToken)).Order())
-            Refuse(names[name], DescriptionsNotCopied);
+            Refuse(toBeCopied[name], DescriptionsNotCopied);
 
         var rows = await _tables.SelectAsync(list, list.Column("SubjectId"), names.Keys, [list.Column("SubjectId")], cancellationToken);
         await _walk.FollowAsync(_taken, rows.Select(row => (list.Name, CourtOrderTables.ToGuid(row[0]), names[CourtOrderTables.ToGuid(row[^1])])), null, Follows, cancellationToken);
