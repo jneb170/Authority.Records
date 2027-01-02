@@ -62,6 +62,15 @@ public sealed partial class ReleaseCopyFlowTests
             await PrintedNarrativeAsync(await CopyAsync(report)));
     }
 
+    /// <summary>A record typed first name for surname, and put right since: "Surname, First" is the name they have, and reads as it does for anybody.</summary>
+    [Fact]
+    public async Task A_name_once_typed_the_wrong_way_round_still_gives_the_pseudonym()
+    {
+        var report = await FormerlyAsync(("Alma", "Pseudovictim", Adult), "Alma Pseudovictim ran. Pseudovictim, Alma signed.");
+
+        Assert.Equal("[A.B.] ran. [A.B.], [A.B.] signed.", await PrintedNarrativeAsync(await CopyAsync(report)));
+    }
+
     [Fact]
     public async Task A_report_at_a_former_home_does_not_say_where_it_was()
     {

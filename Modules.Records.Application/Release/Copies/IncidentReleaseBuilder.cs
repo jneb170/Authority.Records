@@ -1296,7 +1296,7 @@ internal sealed partial class ReleaseProtections
             if (NameOf(nameId) is { } name)
             {
                 result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
-                result.AddFormerNames(name.NameType, earlier.GetValueOrDefault(Person(nameId!.Value), EarlierDetails.None).Names, [.. guardedWords.Select(g => g.Words)]);
+                result.AddFormerNames(name.NameType, earlier.GetValueOrDefault(Person(nameId!.Value), EarlierDetails.None).Names, [.. guardedWords.Select(g => g.Words)], now: name);
             }
         }
         void ProtectCopy(Guid person, ReleaseDecideReads.SnapshotFacts copy, bool isNamed)
@@ -1339,7 +1339,7 @@ internal sealed partial class ReleaseProtections
                 result.AddBirth(birth, under);
             // And what their records said before, a name that was typed wrong too: the text has it as it was typed.
             var before = earlier.GetValueOrDefault(person, EarlierDetails.None);
-            result.AddFormerNames(names.GetValueOrDefault(person)?.NameType, before.Names, [.. guardedWords.Where(g => g.Person != person).Select(g => g.Words)], under);
+            result.AddFormerNames(names.GetValueOrDefault(person)?.NameType, before.Names, [.. guardedWords.Where(g => g.Person != person).Select(g => g.Words)], under, names.GetValueOrDefault(person));
             foreach (var birth in before.Births)
                 result.AddBirth(birth, under);
             foreach (var phone in before.Phones)
@@ -1693,10 +1693,17 @@ internal sealed partial class ReleaseProtections
     /// the victim is and that they did it. What is a part of a name they have too gives the pseudonym, as it did (<see cref="ReleaseNameFinds.Settled"/>).
     /// </summary>
     /// <param name="beside">The words of the names that each of the others who are withheld has now: a text can mean them by one, so it gives no pseudonym of theirs either.</param>
-    private void AddFormerNames(string? nameType, IEnumerable<EarlierName> names, IReadOnlyCollection<HashSet<string>> beside, string? under = null)
+    /// <param name="now">The name record as it reads now, where its names are looked for too.</param>
+    private void AddFormerNames(
+        string? nameType, IEnumerable<EarlierName> names, IReadOnlyCollection<HashSet<string>> beside, string? under = null, ReleaseDecideReads.NameFacts? now = null)
     {
         foreach (var former in names)
         {
+            // One with the very parts of the name of now in another order, as typed first name for surname, adds nothing: each is looked for as one they have.
+            // Looked for as a former one, "Surname, First" would lose the pseudonym that it has under anybody's name.
+            if (now is not null && nameType != NameTypes.Business
+                    && InAnyOrder(former.Last, former.First, former.Middle).SequenceEqual(InAnyOrder(now.LastOrBusinessName, now.FirstName, now.MiddleName)))
+                continue;
             var (last, first, middle) = former.Parts;
             AddPersonTerms(nameType, last, first, middle, pseudonym: null, under, Former);
             if (former.Parts == (former.Last, former.First, former.Middle))
@@ -1711,6 +1718,9 @@ internal sealed partial class ReleaseProtections
 
         ProtectedTerm Former(ProtectedTerm term) => AsFormer(term, beside);
     }
+
+    private static IEnumerable<string> InAnyOrder(params string?[] parts) =>
+        parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal);
 
     /// <inheritdoc cref="AddFormerNames"/>
     private static ProtectedTerm AsFormer(ProtectedTerm term, IReadOnlyCollection<HashSet<string>> beside) =>

@@ -589,12 +589,7 @@ internal sealed class PrintPseudonyms
                     AddParts(formerTerms, former.Parts, replacement: null, shared);
                 }
                 terms.AddRange(formerTerms.Select(term => term with { IsFormer = true }));
-                foreach (var phone in before.Phones)
-                    Phone(phone);
                 locations.UnionWith(before.LocationIds);
-                // Where they lived, as the record of the place reads now and as it read when their own was changed.
-                foreach (var street in before.LocationIds.SelectMany(location => streetOf[location]).Concat(before.Addresses.SelectMany(AddressLines.Of)))
-                    Street(street);
                 if (names.GetValueOrDefault(person) is { } name)
                 {
                     foreach (var phone in name.Phones)
@@ -617,9 +612,22 @@ internal sealed class PrintPseudonyms
                 foreach (var phone in ofRecords.Where(r => r.Of == person).SelectMany(r => r.Copy.Phones))
                     Phone(phone);
                 // Each date of birth recorded for the victim, in the forms a narrative writes it (figures or words), matched whole.
-                foreach (var birth in births.Concat(earlierBirths))
-                    terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                        IsPhone: false, Replacement: null, IsDate: true));
+                void Birth(DateTime birth) => terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    IsPhone: false, Replacement: null, IsDate: true));
+                foreach (var birth in births)
+                    Birth(birth);
+                // The former phones, addresses and dates come after the present ones, so one that is both is looked for as present (PseudonymText looks for each once).
+                // They can be of whoever was typed on the victim's record, as the former names can, so a holder's correction leaves them too.
+                var present = terms.Count;
+                foreach (var phone in before.Phones)
+                    Phone(phone);
+                // Where they lived, as the record of the place reads now and as it read when their own was changed.
+                foreach (var street in before.LocationIds.SelectMany(location => streetOf[location]).Concat(before.Addresses.SelectMany(AddressLines.Of)))
+                    Street(street);
+                foreach (var birth in earlierBirths)
+                    Birth(birth);
+                for (var i = present; i < terms.Count; i++)
+                    terms[i] = terms[i] with { IsFormer = true };
                 var vehicles = vehiclesOf.GetValueOrDefault(person, VictimVehicles.None);
                 terms.AddRange(vehicles.Terms);
                 victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, WithoutFormerOfNow(terms),
@@ -1385,9 +1393,9 @@ internal sealed class PseudonymSubstitution
     }
 
     /// <summary>
-    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too, and a name the victim had before (<see
+    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too, and a name, phone, address or date of birth the victim had before (<see
     /// cref="ProtectedTerm.CanBeAnothers"/>), stays as written: the correction a holder saves into the record (roadmap 1.27), which
-    /// must not delete another person's name. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
+    /// must not delete another person's details. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
     /// withholding from a user who may not see the victim's name.
     /// </summary>
     public string? Corrected(string? text) =>

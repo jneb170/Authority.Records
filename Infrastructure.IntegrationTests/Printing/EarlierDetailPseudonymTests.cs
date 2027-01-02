@@ -315,6 +315,21 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         Assert.Equal("Berta Formerlast was followed; [A.B.] calls.", (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
     }
 
+    /// <summary>Nor a former phone, date of birth or address: they can be of whoever was typed on the victim's record, or say where it happened.</summary>
+    [Fact]
+    public async Task The_correction_of_a_text_leaves_a_former_phone_birth_date_and_address()
+    {
+        var victim = await CreateNameAsync("Suspectson", "Dale", SuspectBorn, phone: "512-555-0147");
+        var home = await CreateLocationAsync("Marigold St");
+        await EditNameAsync(victim, c => c with { PrimaryLocationId = home });
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Pseudovictim", FirstName = "Alma", DateOfBirth = Born, PrimaryPhone = "512-555-0199", PrimaryLocationId = null });
+        var (incident, _) = await ReportAsync(victim, "Born 1/9/1985, of 100 Marigold St, 512-555-0147, followed Alma Pseudovictim, born 6/1/1980, 512-555-0199.");
+
+        Assert.Equal("Born 1/9/1985, of 100 Marigold St, 512-555-0147, followed [A.B.], born [Withheld], [Withheld].",
+            (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
+        Assert.Equal("Born [Withheld], of [Withheld], [Withheld], followed [A.B.], born [Withheld], [Withheld].", await ShownAsync(incident));
+    }
+
     /// <summary>
     /// A second record nobody merged, under the name the victim had: it can be them, and is withheld, but where it was born another day. It can be somebody else who was typed
     /// on their record by mistake too, so the pseudonym does not stand for it.

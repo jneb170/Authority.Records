@@ -41,7 +41,7 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// letters and digits, whatever stands between them. Roadmap 1.27, the owner's ruling of 23 December 2026.
 /// </param>
 /// <param name="IsFormer">
-/// A name, or a part of one, that only the history of the victim's records has (roadmap 1.29, D17). It can be somebody else's who was typed on the
+/// A name, or a part of one, a phone, a street line or a date of birth that only the history of the victim's records has (roadmap 1.29, D17). It can be somebody else's who was typed on the
 /// victim's record by mistake, whether the report knows of them or not, so it is replaced as <paramref name="IsShared"/> is, never by the pseudonym.
 /// But nobody else is known to have it, so a text that gives it does tell of the victim.
 /// </param>
