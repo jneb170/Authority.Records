@@ -172,8 +172,9 @@ answers the specification's question 1 the other way, the same resources are a T
 
 Once, after 1.6I PR 5 merges. Nothing here is done by a session.
 
-1. **The account.** In the account that holds the demo, create an AWS Organization and a member account for
-   development; sign in to the new account (D2). An Organization and member accounts cost nothing **[unverified]**.
+1. **The accounts.** In a new, empty account (not the one that holds the demo), create an AWS Organization, and in it a
+   member account for development; sign in to the development account (D2; owner, 2 January 2027). The account that
+   owns the Organization runs nothing. An Organization and member accounts cost nothing **[unverified]**.
 2. **The stack.** CloudFormation, region `us-east-2`, "Create stack", upload `infra/bootstrap/foundation.yml`, fill
    the parameters. The email address is a parameter: it is never in a tracked file. Confirm the budget's
    subscription email when it arrives.
