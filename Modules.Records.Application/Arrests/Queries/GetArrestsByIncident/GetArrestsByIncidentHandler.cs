@@ -61,9 +61,9 @@ public sealed class GetArrestsByIncidentHandler
                 ? a with
                 {
                     NameId = null, SuspectName = shown.NameCell, NameRecordNumber = null, AtTimeOfName = null, PrimaryMugshotUrl = null,
-                    Pseudonym = shown.Pseudonym, NameWithheld = true,
+                    Pseudonym = shown.PseudonymShown, NameWithheld = true,
                 }
-                : a with { Pseudonym = shown.Pseudonym };
+                : a with { Pseudonym = shown.PseudonymShown };
         }).ToList();
     }
 }

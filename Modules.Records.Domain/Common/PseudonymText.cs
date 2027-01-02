@@ -21,7 +21,7 @@ public static class PseudonymText
     public const string Withheld = "[Withheld]";
 
     /// <param name="kept">
-    /// Other people's full names, as recorded: a find of a shared word (<see cref="ProtectedTerm.IsShared"/>) inside one of
+    /// Other people's full names, as recorded: a find of a shared word or of a former name (<see cref="ProtectedTerm.CanBeAnothers"/>) inside one of
     /// them is left as written ("John Smith" stays when the victim, Mary, shares his surname).
     /// </param>
     /// <param name="leaves">Whether the find of a term from one place in the text to another is left as written.</param>
@@ -77,14 +77,14 @@ public static class PseudonymText
 
         var search = ReleaseSpanFinder.FoldApostrophes(text);
         List<(int Start, int End)>? keptSpans = null;
-        if (kept is { Count: > 0 } && terms.Any(t => t.IsShared))
+        if (kept is { Count: > 0 } && terms.Any(t => t.CanBeAnothers))
             keptSpans = kept.Distinct(StringComparer.OrdinalIgnoreCase)
                 .SelectMany(k => ReleaseSpanFinder.ExactPattern(ReleaseSpanFinder.FoldApostrophes(k), isKept: true))
                 .SelectMany(p => p.Matches(search).Select(m => (m.Index, m.Index + m.Length)))
                 .ToList();
 
         var found = new List<(int Start, int End, string? Replacement, bool Shared)>();
-        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.IsVehicleNumber, t.Replacement)))
+        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.IsVehicleNumber, t.Replacement, t.CanBeAnothers)))
             foreach (var pattern in ReleaseSpanFinder.TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
                 {
@@ -92,18 +92,18 @@ public static class PseudonymText
                     var end = m.Index + m.Length;
                     if (!term.IsPhone && m.Length > 1 && text[end - 1] == '.')
                         end--;
-                    if (term.IsShared && keptSpans is not null && keptSpans.Any(k => k.Start <= m.Index && end <= k.End))
+                    if (term.CanBeAnothers && keptSpans is not null && keptSpans.Any(k => k.Start <= m.Index && end <= k.End))
                         continue;
                     if (leaves?.Invoke(term, m.Index, end) == true)
                         continue;
-                    found.Add((m.Index, end, term.IsPhone || term.IsShared ? null : term.Replacement, term.IsShared));
+                    found.Add((m.Index, end, term.IsPhone || term.CanBeAnothers ? null : term.Replacement, term.CanBeAnothers));
                 }
         if (found.Count == 0)
             return [];
 
         // Overlapping or touching finds become one, which keeps the pseudonym only when every find in it carried the same
         // one. A shared word inside a find of the victim's full name ("Smith" in "Mary Smith") is part of it, not a
-        // reason to withhold the whole name.
+        // reason to withhold the whole name; nor is a surname they had that is a part of the one they have.
         var merged = new List<(int Start, int End, string? Replacement)>();
         // Of two finds of one stretch, the shared one comes first, so the stretch is withheld rather than given a pseudonym.
         foreach (var span in found.OrderBy(f => f.Start).ThenByDescending(f => f.End).ThenByDescending(f => f.Shared))

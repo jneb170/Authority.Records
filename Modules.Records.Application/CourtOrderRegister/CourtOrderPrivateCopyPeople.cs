@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -352,7 +353,11 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         var pseudonymOf = standings.Where(s => s.Value == PrivateCopyStanding.Pseudonym).ToDictionary(s => s.Key, s => pseudonymsOf[s.Key].First());
 
         // ---- What the texts are looked through for ----
-        var withheld = standings.Where(s => s.Value is not (PrivateCopyStanding.Subject or PrivateCopyStanding.Named)).Select(s => facts[s.Key] with
+        // What their records said before too (roadmap 1.29, D17), for the texts alone: whose a record is and how old anybody was is decided above without it.
+        var earlier = await EarlierDetails.ReadAsync(
+            db, await EarlierDetails.RecordsOfAsync(db, facts.Keys.Where(person => person != subject), cancellationToken), cancellationToken);
+        ReleaseProtections.PersonFacts WithBefore(Guid person) => facts[person] with { Before = earlier.GetValueOrDefault(person, EarlierDetails.None) };
+        var withheld = standings.Where(s => s.Value is not (PrivateCopyStanding.Subject or PrivateCopyStanding.Named)).Select(s => WithBefore(s.Key) with
         {
             Shown = s.Value == PrivateCopyStanding.Victim ? VictimLabel : pseudonymOf.GetValueOrDefault(s.Key),
         }).ToList();
@@ -360,7 +365,7 @@ internal sealed partial class CourtOrderPrivateCopyPeople
         // The copy of a report lists its people, and no other kind of record's does.
         var given = entries.Where(x => x.IsOn && lines.Any(l => l.RecordType == CourtOrders.IncidentRecord && l.RecordId == x.OwnerId)).Select(x => Person(x.NameId)).ToHashSet();
         var protections = await ReleaseProtections.ForPersonAsync(
-            db, withheld, standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => (facts[s.Key], given.Contains(s.Key))).ToList(), facts[subject],
+            db, withheld, standings.Where(s => s.Value == PrivateCopyStanding.Named).Select(s => (WithBefore(s.Key), given.Contains(s.Key))).ToList(), facts[subject],
             await records.OfficersAsync(db, cancellationToken),
             await records.NumbersAsync(db, access, order.Id, names.Values.SelectMany(n => n.Numbers.Append(n.DriversLicenseNumber).Append(n.SocialSecurityNumber).Concat(n.Identifiers))
                 .Concat(waiting.SelectMany(x => x).SelectMany(x => new[] { x.Values.DriversLicenseNumber, x.Values.SocialSecurityNumber, x.Values.LocalNumber }))

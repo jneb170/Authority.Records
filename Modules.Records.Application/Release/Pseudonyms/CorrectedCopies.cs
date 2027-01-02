@@ -260,7 +260,7 @@ internal sealed class CorrectedCopies
                 .Where(w => !PrintPseudonyms.PlaceholderWords.Contains(w) && !NotGiven.Contains(w));
 
     /// <summary>What police write for a first, middle or last name that is not known or that there is none of.</summary>
-    private static readonly IReadOnlySet<string> NotGiven = new HashSet<string>(StringComparer.Ordinal) { "FNU", "MNU", "LNU", "UNK", "UNKN", "NFN", "NMN", "NMI", "NLN", "NONE" };
+    internal static readonly IReadOnlySet<string> NotGiven = new HashSet<string>(StringComparer.Ordinal) { "FNU", "MNU", "LNU", "UNK", "UNKN", "NFN", "NMN", "NMI", "NLN", "NONE" };
 
     /// <summary>Each word that has a letter, without accents or apostrophes; one with a letter that has no form in A to Z as it is written.</summary>
     private static IEnumerable<string> Words(string? value) =>

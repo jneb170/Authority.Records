@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -186,6 +187,13 @@ public sealed class RecordVictimPseudonymHandler(
         names.AddRange(recorded?.Aliases.SelectMany(a => new[] { a.LastOrBusinessName, a.FirstName, a.MiddleName }) ?? []);
         names.Add(string.Join(' ', new[] { snapshot?.FirstName, snapshot?.MiddleName, snapshot?.LastOrBusinessName }.Where(x => !string.IsNullOrWhiteSpace(x))));
         names.Add(string.Join(' ', new[] { recorded?.FirstName, recorded?.MiddleName, recorded?.LastOrBusinessName }.Where(x => !string.IsNullOrWhiteSpace(x))));
+        // And every name their records had before (roadmap 1.29, D17), which an old narrative can still name them by; the record theirs was merged into counts too.
+        var (known, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, [involvement.NameId], cancellationToken);
+        var person = survivorOf.GetValueOrDefault(involvement.NameId, involvement.NameId);
+        var earlier = await EarlierDetails.ReadAsync(db, await EarlierDetails.RecordsOfAsync(db, [person], cancellationToken), cancellationToken);
+        foreach (var (last, first, middle) in earlier.GetValueOrDefault(person, EarlierDetails.None).Names.Select(n => n.Parts)
+                     .Concat(known.Values.Select(n => ((string?)n.LastOrBusinessName, n.FirstName, n.MiddleName))))
+            names.AddRange([last, first, middle, string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)))]);
 
         var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
         var now = DateTime.UtcNow;

@@ -84,6 +84,7 @@ internal sealed class PrintPseudonyms
     /// A victim with a pseudonym in force: what a row prints for their name (the pseudonym, or <see cref="NameWithheld"/>
     /// when the caller cannot see the incident it is recorded on), and what the record knows of their name, phone and street.
     /// </summary>
+    /// <param name="FullNames">Each whole name they have, as <see cref="NameKey"/> writes it.</param>
     /// <param name="Kept">Everyone else's full names on the record: a word the victim shares with them stays inside them.</param>
     /// <param name="Pseudonym">The pseudonym in force, as recorded.</param>
     /// <param name="PseudonymIds">Every pseudonym record it stands for, on each of its incidents: for the audit trail, and to tell whether any stays.</param>
@@ -91,7 +92,51 @@ internal sealed class PrintPseudonyms
     internal sealed record Victim(
         Guid Person, string NameCell, bool ShowsPseudonym, IReadOnlyList<ProtectedTerm> Terms,
         IReadOnlySet<Guid> LocationIds, IReadOnlySet<string> Streets, IReadOnlySet<string> Phones, IReadOnlySet<string> FullNames,
-        IReadOnlySet<DateTime> Births, IReadOnlySet<string> Kept, string Pseudonym, IReadOnlyList<Guid> PseudonymIds, VictimVehicles Vehicles);
+        IReadOnlySet<DateTime> Births, IReadOnlySet<string> Kept, string Pseudonym, IReadOnlyList<Guid> PseudonymIds, VictimVehicles Vehicles)
+    {
+        /// <summary>The whole names that only their records' history has (roadmap 1.29, D17): one since changed, or one that was typed wrong. None is among <see cref="FullNames"/>.</summary>
+        public IReadOnlySet<string> EarlierNames { get; init; } = new HashSet<string>();
+
+        /// <summary>The dates of birth that only the history has; none is among <see cref="Births"/>.</summary>
+        public IReadOnlySet<DateTime> EarlierBirths { get; init; } = new HashSet<DateTime>();
+
+        /// <summary>A whole name of somebody here born on one of <see cref="EarlierBirths"/>, which is the victim's but for a middle name.</summary>
+        public IReadOnlySet<string> NamesBesideEarlierBirths { get; init; } = new HashSet<string>();
+
+        /// <summary>Every whole name they have or had: what a text is looked through for.</summary>
+        public IEnumerable<string> AllNames => FullNames.Concat(EarlierNames);
+
+        /// <summary>
+        /// Somebody who can be the victim by what the victim's records said before, and by nothing else (<see cref="PerhapsCalled"/>). What a row shows of them is withheld, and
+        /// nothing says that they are the victim: no pseudonym stands for them, and nothing that is kept from a reader is shown because they are named.
+        /// </summary>
+        public bool IsPerhaps { get; private init; }
+
+        /// <summary>This victim as a row shows somebody who can be them (<see cref="IsPerhaps"/>).</summary>
+        public Victim Perhaps() => this with { NameCell = NameWithheld, ShowsPseudonym = false, IsPerhaps = true };
+
+        /// <summary>Whether somebody by this whole name (<see cref="NameKey"/>) is the victim, by what their records say now.</summary>
+        public bool IsCalled(string key, DateTime? born) => IsNamed(key, born, FullNames, Births);
+
+        /// <summary>Whether they can be, by what the records said before.</summary>
+        public bool PerhapsCalled(string key, DateTime? born) =>
+            IsPerhapsNamed(key, born, name => FullNames.Contains(name) || NamesBesideEarlierBirths.Contains(name), EarlierNames, Births, EarlierBirths);
+    }
+
+    /// <summary>A name the victim has, and no date of birth that shows somebody else.</summary>
+    private static bool IsNamed(string key, DateTime? born, IReadOnlySet<string> names, IReadOnlySet<DateTime> births) =>
+        names.Contains(key) && (born is not { } day || births.Count == 0 || births.Contains(day.Date));
+
+    /// <summary>
+    /// A name the victim had, and no date of birth but one they have; or a name they have, and a date of birth they had. It can be a second record of theirs that nobody merged.
+    /// It can also be somebody else who was typed on the victim's record by mistake, the suspect of the same report or a parent of the same name: in place of his name the
+    /// pseudonym would say that the victim did it. With a name and a date of birth that are both of before, it is the other.
+    /// </summary>
+    private static bool IsPerhapsNamed(
+        string key, DateTime? born, Func<string, bool> isNameOfNow, IReadOnlySet<string> earlierNames, IReadOnlySet<DateTime> births, IReadOnlySet<DateTime> earlierBirths) =>
+        born is not { } day
+            ? earlierNames.Contains(key)
+            : (earlierNames.Contains(key) && births.Contains(day.Date)) || (earlierBirths.Contains(day.Date) && isNameOfNow(key));
 
     /// <summary>
     /// What replaces a pseudonym victim's name for a caller who cannot see the incident the pseudonym is recorded on: the
@@ -277,6 +322,11 @@ internal sealed class PrintPseudonyms
             }
         }
 
+        // What the victims' records said of them before, for what follows alone: nobody else's name is looked for by what it once was.
+        var earlier = await EarlierDetails.ReadAsync(db,
+            survivorOf.Where(x => victimPeople.Contains(x.Value)).Concat(victimPeople.Select(p => KeyValuePair.Create(p, p)))
+                .DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value), cancellationToken);
+
         // Those asked about who are not on the incidents, read apart from everybody who is: nothing they say may change what is replaced in a text.
         var asked = (asking ?? []).OfType<Guid>().Distinct().ToList();
         var (askedNames, askedForward) = await ReleaseDecideReads.NamesAsync(db, access, asked.Except(allNames).ToList(), cancellationToken);
@@ -308,9 +358,9 @@ internal sealed class PrintPseudonyms
                 .Where(m => ((RecordRestrictions)m.Value).HasFlag(RecordRestrictions.Sealed)).Select(m => m.Key));
         }
 
-        // The streets the name index records for each victim (their addresses), withheld from free text as the report's copy is.
+        // The streets the name index records for each victim (their addresses, the former ones too), withheld from free text as the report's copy is.
         var victimLocations = victimPeople.Select(p => names.GetValueOrDefault(p)).OfType<ReleaseDecideReads.NameFacts>()
-            .SelectMany(n => n.AddressLocationIds).Distinct().ToList();
+            .SelectMany(n => n.AddressLocationIds).Concat(earlier.Values.SelectMany(e => e.LocationIds)).Distinct().ToList();
         var streetOf = (await ReleaseDecideReads.StreetLinesAsync(db, access, victimLocations, cancellationToken))
             .ToLookup(x => x.Id, x => x.StreetLine);
 
@@ -325,6 +375,9 @@ internal sealed class PrintPseudonyms
             (names.GetValueOrDefault(p) is { } facts ? facts.OtherDatesOfBirth.Select(d => (DateTime?)d).Append(facts.DateOfBirth) : [])
                 .Concat(copiesOf[p].Select(c => c.Born)).OfType<DateTime>().Select(d => d.Date).ToHashSet()))
             .ToList();
+        // And those that can be by what the records said before (IsPerhapsNamed).
+        knownAs.AddRange(knownAs.ToList().SelectMany(k => earlier.GetValueOrDefault(k.Person) is not { } before ? []
+            : new[] { k with { Names = [.. before.Names.Select(n => (n.Last, n.First))], IsFormer = true }, k with { Births = before.Births.ToHashSet(), IsFormer = true } }));
         foreach (var (duplicate, person) in await VictimVehicles.DuplicatesAsync(db, knownAs, cancellationToken))
             recordsOf.TryAdd(duplicate, person);
         // One corrected in the index since is still the victim's by what the report copied from it, and is shown there by the pseudonym.
@@ -349,7 +402,7 @@ internal sealed class PrintPseudonyms
             // both stand for them. First what identifies them (their names as recorded anywhere, and their dates of birth),
             // then, knowing who they are, what is replaced.
             var found = new List<(Guid Person, string Pseudonym, List<Guid> PseudonymIds, List<(string? Last, string? First, string? Middle)> Names, HashSet<DateTime> Births, HashSet<string> FullNames,
-                List<Spelling> AlsoWritten)>();
+                List<Spelling> AlsoWritten, HashSet<string> EarlierNames, HashSet<DateTime> EarlierBirths, HashSet<string> BesideEarlierBirths, List<Spelling> PerhapsWritten)>();
             foreach (var pseudonym in incident)
             {
                 var people = new HashSet<Guid> { Person(pseudonym.NameId) };
@@ -379,7 +432,8 @@ internal sealed class PrintPseudonyms
                         spelled.Add((copy.Last, copy.First, copy.Middle));
                         births.Add(copy.Born);
                     }
-                    found.Add((person, pseudonym.Pseudonym, [pseudonym.Id], spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), [], []));
+                    found.Add((person, pseudonym.Pseudonym, [pseudonym.Id], spelled, births.OfType<DateTime>().Select(b => b.Date).ToHashSet(), [], [], [],
+                        earlier.GetValueOrDefault(person, EarlierDetails.None).Births.ToHashSet(), [], []));
                 }
             }
 
@@ -411,7 +465,7 @@ internal sealed class PrintPseudonyms
                 .Concat(copies.Where(x => x.IncidentId == incident.Key).Select(x => x.NameId).Concat(onRecords[incident.Key].Select(r => r.NameId)).OfType<Guid>()
                     .Concat(theirs.Select(x => x.NameId)).Select(Person).Distinct().Select(Indexed)));
             var askedAbout = ByName(asked.Select(Person).Distinct().Select(Indexed));
-            foreach (var (person, _, _, spelled, births, fullNames, alsoWritten) in found)
+            foreach (var (person, _, _, spelled, births, fullNames, _, _, earlierBirths, _, _) in found)
             {
                 // The victim as a linked arrest or citation copied them (a dual arrest).
                 foreach (var (_, copy, isNamed, _) in ofRecords.Where(r => r.Of == person))
@@ -424,21 +478,33 @@ internal sealed class PrintPseudonyms
                 foreach (var (last, first, middle) in spelled)
                     foreach (var value in FullForms(last, first, middle))
                         fullNames.Add(NameKey(value));
+                earlierBirths.ExceptWith(births);
             }
             // A middle name that only one of the two gives, or gives as an initial, does not tell them apart: with the same first and last name, and no date of
             // birth that shows somebody else, it is the victim, and that is one of their full names too. Not where it is the recorded name of another victim here.
             var recordedNames = found.Select(v => (v.Person, Names: v.FullNames.ToHashSet())).ToList();
-            foreach (var (person, _, _, spelled, births, fullNames, alsoWritten) in found)
+            foreach (var (person, _, _, spelled, births, fullNames, alsoWritten, earlierNames, earlierBirths, besideEarlierBirths, perhapsWritten) in found)
             {
-                var known = spelled.Select(n => new Spelling(n.Last, n.First, n.Middle, null)).Where(n => n.Key is not null).GroupBy(n => n.Key!.Value).ToList();
-                IEnumerable<Spelling> AlsoTheirs(ILookup<(string First, string Last), Spelling> people) => known.SelectMany(name => people[name.Key]
-                    .Where(x => !string.IsNullOrWhiteSpace(x.Middle) && AgreesOnMiddle(name, x.Middle)
-                        && (x.Born is not { } day || births.Count == 0 || births.Contains(day.Date))
-                        && !recordedNames.Any(v => v.Person != person && v.Names.Contains(NameKey(Full(x.First, x.Middle, x.Last)!)))));
-                alsoWritten.AddRange(AlsoTheirs(written));
-                foreach (var also in alsoWritten.Concat(AlsoTheirs(askedAbout)))
-                    foreach (var value in FullForms(also.Last, also.First, also.Middle))
-                        fullNames.Add(NameKey(value));
+                bool IsAnothers(string name) => recordedNames.Any(v => v.Person != person && v.Names.Contains(NameKey(name)));
+                IEnumerable<Spelling> AlsoTheirs(
+                    ILookup<(string First, string Last), Spelling> people, IEnumerable<(string? Last, string? First, string? Middle)> names, Func<DateTime?, bool> isBorn) => names
+                    .Select(n => new Spelling(n.Last, n.First, n.Middle, null)).Where(n => n.Key is not null).GroupBy(n => n.Key!.Value).SelectMany(name => people[name.Key]
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Middle) && AgreesOnMiddle(name, x.Middle) && isBorn(x.Born) && !IsAnothers(Full(x.First, x.Middle, x.Last)!)));
+                static IEnumerable<string> KeysOf(IEnumerable<Spelling> also) => also.SelectMany(x => FullForms(x.Last, x.First, x.Middle)).Select(NameKey);
+                bool IsBorn(DateTime? born) => born is not { } day || births.Count == 0 || births.Contains(day.Date);
+                alsoWritten.AddRange(AlsoTheirs(written, spelled, IsBorn));
+                fullNames.UnionWith(KeysOf(alsoWritten.Concat(AlsoTheirs(askedAbout, spelled, IsBorn))));
+
+                // And whoever can be the victim by what their records said before (IsPerhapsNamed), which another victim here can be called now.
+                bool WasBorn(DateTime? born) => born is { } day && earlierBirths.Contains(day.Date);
+                bool IsBornOrUnknown(DateTime? born) => born is not { } day || births.Contains(day.Date);
+                var before = earlier.GetValueOrDefault(person, EarlierDetails.None).Names.Select(n => (n.Last, n.First, n.Middle)).ToList();
+                var (besideBirths, besideNames) = (AlsoTheirs(written, spelled, WasBorn).ToList(), AlsoTheirs(written, before, IsBornOrUnknown).ToList());
+                perhapsWritten.AddRange(besideBirths.Concat(besideNames));
+                besideEarlierBirths.UnionWith(KeysOf(besideBirths.Concat(AlsoTheirs(askedAbout, spelled, WasBorn))));
+                earlierNames.UnionWith(before.SelectMany(n => FullForms(n.Last, n.First, n.Middle)).Where(value => !IsAnothers(value)).Select(NameKey));
+                earlierNames.UnionWith(KeysOf(besideNames.Concat(AlsoTheirs(askedAbout, before, IsBornOrUnknown))));
+                earlierNames.ExceptWith(fullNames);
             }
 
             static bool AgreesOnMiddle(IEnumerable<Spelling> known, string middle)
@@ -448,30 +514,27 @@ internal sealed class PrintPseudonyms
                     || (Math.Min(pair.First.Length, pair.Second.Length) == 1 && pair.First[0] == pair.Second[0])));
             }
 
-            // Someone printed with a victim's full name is that victim unless a date of birth shows otherwise (a duplicate
-            // name record, a person typed on an arrest); a namesake with another date of birth is someone else.
-            bool LooksLikeVictim(string? last, string? first, string? middle, DateTime? born)
-            {
-                var keys = new[] { Full(first, middle, last), Full(first, null, last) }.OfType<string>().Select(NameKey).ToList();
-                return found.Any(v => keys.Any(v.FullNames.Contains)
-                    && (born is null || v.Births.Count == 0 || v.Births.Contains(born.Value.Date)));
-            }
-
             // Every word of everyone else's names on the incident and its linked records and contacts, as they stand (not unlinked or
             // deleted), and their full names: a victim's surname or first name alone that someone else carries too is
             // withheld, not replaced by the pseudonym, and stays inside that person's full name ("John Smith struck Mary
             // Smith. Ms. Smith called." gives "John Smith struck [A.B.]. Ms. [Withheld] called."; roadmap 1.27, the
-            // owner's ruling on #508). The victim's full names are always replaced.
+            // owner's ruling on #508). The victim's full names are always replaced. Someone printed with one of them is that victim unless a date of birth
+            // shows otherwise (a duplicate name record, a person typed on an arrest); a namesake with another date of birth is someone else. The name of
+            // somebody who can be the victim by what their records said before stays nowhere.
             var victimsHere = found.Select(v => v.Person).ToHashSet();
             var shared = new HashSet<string>(StringComparer.Ordinal);
             var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             void Share(string? last, string? first, string? middle, DateTime? born)
             {
-                if (LooksLikeVictim(last, first, middle, born))
+                var keys = new[] { Full(first, middle, last), Full(first, null, last) }.OfType<string>().Select(NameKey).ToList();
+                if (found.Any(v => keys.Any(key => IsNamed(key, born, v.FullNames, v.Births))))
                     return;
                 foreach (var part in new[] { last, first, middle })
                     foreach (var word in Words(part))
                         shared.Add(word);
+                if (keys.Count > 0 && found.Any(v => IsPerhapsNamed(keys[0], born, key => v.FullNames.Contains(key) || v.BesideEarlierBirths.Contains(key),
+                        v.EarlierNames, v.Births, v.EarlierBirths)))
+                    return;
                 foreach (var value in FullForms(last, first, middle))
                     kept.Add(value);
             }
@@ -492,7 +555,7 @@ internal sealed class PrintPseudonyms
                     Share(facts.LastOrBusinessName, facts.FirstName, facts.MiddleName, facts.DateOfBirth);
 
             var victims = new Dictionary<Guid, Victim>();
-            foreach (var (person, pseudonym, pseudonymIds, spelled, births, fullNames, alsoWritten) in found)
+            foreach (var (person, pseudonym, pseudonymIds, spelled, births, fullNames, alsoWritten, earlierNames, earlierBirths, besideEarlierBirths, perhapsWritten) in found)
             {
                 var replacement = shows ? pseudonym : NameWithheld;
                 var terms = new List<ProtectedTerm>();
@@ -514,6 +577,21 @@ internal sealed class PrintPseudonyms
                     AddName(terms, last, first, middle, replacement, shared);
                 foreach (var also in alsoWritten)
                     AddFullNames(terms, also.Last, also.First, also.Middle, replacement);
+                foreach (var perhaps in perhapsWritten)
+                    AddFullNames(terms, perhaps.Last, perhaps.First, perhaps.Middle, replacement: null);
+                var before = earlier.GetValueOrDefault(person, EarlierDetails.None);
+                // One can be somebody else's who was typed on the victim's record by mistake, and who the report may know nowhere but in the text: "[A.B.] struck [A.B.]" would say
+                // that the victim did it. So it gives no pseudonym, in any part, and stays in the whole name of somebody else whom the report does list.
+                var formerTerms = new List<ProtectedTerm>();
+                foreach (var former in before.Names)
+                {
+                    var isOfNowButMiddle = Full(former.First, null, former.Last) is { } bare && fullNames.Contains(NameKey(bare));
+                    formerTerms.AddRange(FullForms(former.Last, former.First, former.Middle)
+                        .Select(value => new ProtectedTerm(value, IsPhone: false, Replacement: null, IsExact: true, IsOfNowButMiddle: isOfNowButMiddle)));
+                    AddParts(formerTerms, former.Parts, replacement: null, shared);
+                }
+                terms.AddRange(formerTerms.Select(term => term with { IsFormer = true }));
+                locations.UnionWith(before.LocationIds);
                 if (names.GetValueOrDefault(person) is { } name)
                 {
                     foreach (var phone in name.Phones)
@@ -536,13 +614,29 @@ internal sealed class PrintPseudonyms
                 foreach (var phone in ofRecords.Where(r => r.Of == person).SelectMany(r => r.Copy.Phones))
                     Phone(phone);
                 // Each date of birth recorded for the victim, in the forms a narrative writes it (figures or words), matched whole.
+                void Birth(DateTime birth) => terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    IsPhone: false, Replacement: null, IsDate: true));
                 foreach (var birth in births)
-                    terms.Add(new ProtectedTerm(birth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                        IsPhone: false, Replacement: null, IsDate: true));
+                    Birth(birth);
+                // The former phones, addresses and dates can be of whoever was typed on the victim's record, as the former names can, so a holder's correction leaves them too. One that
+                // the victim has now as well is among the present ones above and is replaced as that.
+                var present = terms.Count;
+                foreach (var phone in before.Phones)
+                    Phone(phone);
+                // Where they lived, as the record of the place reads now and as it read when their own was changed.
+                foreach (var street in before.LocationIds.SelectMany(location => streetOf[location]).Concat(before.Addresses.SelectMany(AddressLines.Of)))
+                    Street(street);
+                foreach (var birth in earlierBirths)
+                    Birth(birth);
+                for (var i = present; i < terms.Count; i++)
+                    terms[i] = terms[i] with { IsFormer = true };
                 var vehicles = vehiclesOf.GetValueOrDefault(person, VictimVehicles.None);
                 terms.AddRange(vehicles.Terms);
-                victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, terms,
-                    locations, streets, phones, fullNames, births, kept, pseudonym, pseudonymIds, vehicles));
+                victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym) : NameWithheld, shows, WithoutFormerOfNow(terms),
+                    locations, streets, phones, fullNames, births, kept, pseudonym, pseudonymIds, vehicles)
+                {
+                    EarlierNames = earlierNames, EarlierBirths = earlierBirths, NamesBesideEarlierBirths = besideEarlierBirths,
+                });
             }
             byIncident[incident.Key] = victims;
         }
@@ -702,13 +796,17 @@ internal sealed class PrintPseudonyms
                     if (victims.TryGetValue(person, out var earlier))
                         victims[person] = earlier with
                         {
-                            Terms = [.. earlier.Terms, .. victim.Terms],
+                            Terms = WithoutFormerOfNow([.. earlier.Terms, .. victim.Terms]),
                             PseudonymIds = [.. earlier.PseudonymIds, .. victim.PseudonymIds],
                             LocationIds = earlier.LocationIds.Union(victim.LocationIds).ToHashSet(),
                             Streets = earlier.Streets.Union(victim.Streets, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
                             Phones = earlier.Phones.Union(victim.Phones, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
                             FullNames = earlier.FullNames.Union(victim.FullNames, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
                             Births = earlier.Births.Union(victim.Births).ToHashSet(),
+                            // What one of the incidents has of them now is no earlier name: its copy can keep what their record does not.
+                            EarlierNames = earlier.EarlierNames.Union(victim.EarlierNames).Except(earlier.FullNames).Except(victim.FullNames).ToHashSet(StringComparer.Ordinal),
+                            NamesBesideEarlierBirths = earlier.NamesBesideEarlierBirths.Union(victim.NamesBesideEarlierBirths).ToHashSet(StringComparer.Ordinal),
+                            EarlierBirths = earlier.EarlierBirths.Union(victim.EarlierBirths).Except(earlier.Births).Except(victim.Births).ToHashSet(),
                             Kept = earlier.Kept.Union(victim.Kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
                         };
                     else
@@ -750,7 +848,7 @@ internal sealed class PrintPseudonyms
         Guid Person(Guid nameId) => _survivorOf.GetValueOrDefault(nameId, nameId);
         // The filings of a case can have been read together, and another's defendant is not named in this one's packet.
         var named = onCaseIncident.Append(defendantNameId).Select(Person).ToHashSet();
-        return others.Without(ownVictims.Append(defendantNameId).Select(id => others.VictimOf(id)?.Person).OfType<Guid>().ToHashSet())
+        return others.Without(ownVictims.Append(defendantNameId).Select(others.VictimNamedBy).OfType<Guid>().ToHashSet())
             .Beside(_asked.Where(a => named.Contains(a.Person)), Person(defendantNameId));
     }
 
@@ -775,7 +873,14 @@ internal sealed class PrintPseudonyms
     private static void AddName(List<ProtectedTerm> terms, string? last, string? first, string? middle, string replacement, IReadOnlySet<string> shared)
     {
         AddFullNames(terms, last, first, middle, replacement);
-        foreach (var part in new[] { last, first, middle })
+        AddParts(terms, (last, first, middle), replacement, shared);
+    }
+
+    /// <summary>Each part of the name alone, and the words of a compound one.</summary>
+    private static void AddParts(
+        List<ProtectedTerm> terms, (string? Last, string? First, string? Middle) name, string? replacement, IReadOnlySet<string> shared)
+    {
+        foreach (var part in new[] { name.Last, name.First, name.Middle })
         {
             var words = Words(part).ToList();
             if (string.IsNullOrWhiteSpace(part) || part.Trim().Trim('.').Length < 2)
@@ -789,10 +894,25 @@ internal sealed class PrintPseudonyms
     }
 
     /// <summary>The full name alone, first name first and surname first, with the middle name and without.</summary>
-    private static void AddFullNames(List<ProtectedTerm> terms, string? last, string? first, string? middle, string replacement) =>
-        terms.AddRange(FullForms(last, first, middle).Select(value => new ProtectedTerm(value, IsPhone: false, replacement, IsExact: true)));
+    private static void AddFullNames(List<ProtectedTerm> terms, string? last, string? first, string? middle, string? replacement) =>
+        terms.AddRange(FullForms(last, first, middle).Select(value => new ProtectedTerm(value, IsPhone: false, replacement, IsExact: true, IsShared: replacement is null)));
 
-    private static IEnumerable<string> FullForms(string? last, string? first, string? middle) =>
+    /// <summary>
+    /// The terms, where a former name or a part of one (<see cref="ProtectedTerm.IsFormer"/>) that is also one of now is looked for as that: a first name that stayed when the
+    /// surname changed is the victim's.
+    /// </summary>
+    private static List<ProtectedTerm> WithoutFormerOfNow(IReadOnlyCollection<ProtectedTerm> terms)
+    {
+        if (!terms.Any(t => t.IsFormer))
+            return [.. terms];
+        var ofNow = terms.Where(t => t is { IsExact: true, IsFormer: false, IsVehicleNumber: false }).GroupBy(t => NameKey(t.Text), StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => same.First(), StringComparer.Ordinal);
+        // A name of now that is somebody else's too, as one of whoever only can be the victim is, says nothing of whether the victim has it: a correction still leaves the former one.
+        return terms.Select(t => t is { IsFormer: true, IsShared: false } && ofNow.TryGetValue(NameKey(t.Text), out var now) ? now with { Text = t.Text, IsFormer = now.IsShared } : t).ToList();
+    }
+
+    /// <summary>A whole name as a text writes it: first name first and surname first, with the middle name and without.</summary>
+    internal static IEnumerable<string> FullForms(string? last, string? first, string? middle) =>
         new[] { Full(first, middle, last), Full(first, null, last), Reversed(last, first, middle), Reversed(last, first, null) }.OfType<string>();
 
     /// <summary>
@@ -838,7 +958,7 @@ internal sealed class PrintPseudonyms
     };
 
     /// <summary>Words that only describe somebody beside one of those ("White Female", "Missing Person"); alone they can be a name ("White Eagle").</summary>
-    private static readonly IReadOnlySet<string> DescribingWords = new HashSet<string>(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> DescribingWords = new HashSet<string>(StringComparer.Ordinal)
     {
         "WHITE", "BLACK", "HISPANIC", "LATINO", "LATINA", "ASIAN", "MISSING", "WANTED", "DECEASED",
     };
@@ -937,14 +1057,17 @@ internal sealed class PseudonymSubstitution
     private readonly Func<Guid, IEnumerable<(string Name, DateTime? Born, DateTime? BornByCopy)>>? _called;
     private readonly IReadOnlyList<ProtectedTerm> _terms;
     private readonly IReadOnlyList<string> _kept;
+    private readonly IReadOnlySet<Guid> _named;
 
     /// <param name="called">What a person is called, by the record their others were merged into (<see cref="VictimOf"/>).</param>
+    /// <param name="named">Whom the output names whoever they can be (<see cref="Beside"/>).</param>
     internal PseudonymSubstitution(IReadOnlyDictionary<Guid, PrintPseudonyms.Victim> victims, IReadOnlyDictionary<Guid, Guid> survivorOf,
-        Func<Guid, IEnumerable<(string Name, DateTime? Born, DateTime? BornByCopy)>>? called = null)
+        Func<Guid, IEnumerable<(string Name, DateTime? Born, DateTime? BornByCopy)>>? called = null, IReadOnlySet<Guid>? named = null)
     {
         _victims = victims;
         _survivorOf = survivorOf;
         _called = called;
+        _named = named ?? new HashSet<Guid>();
         _terms = victims.Values.SelectMany(v => v.Terms).ToList();
         _kept = victims.Values.SelectMany(v => v.Kept).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -1013,7 +1136,8 @@ internal sealed class PseudonymSubstitution
     private static bool Says(string? text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlySet<string> kept) =>
         !string.IsNullOrEmpty(text) && PseudonymText.Substitute(text, terms, kept) != text;
 
-    private PseudonymSubstitution With(IEnumerable<PrintPseudonyms.Victim> victims) => new(victims.ToDictionary(v => v.Person), _survivorOf, _called);
+    private PseudonymSubstitution With(IEnumerable<PrintPseudonyms.Victim> victims, IReadOnlySet<Guid>? named = null) =>
+        new(victims.ToDictionary(v => v.Person), _survivorOf, _called, named ?? _named);
 
     /// <summary>What a row prints for a pseudonym victim's date of birth, address or telephone number.</summary>
     public const string WithheldCell = "Withheld";
@@ -1042,6 +1166,10 @@ internal sealed class PseudonymSubstitution
     /// which keeps an earlier copy of the person says no more than one which keeps none. The copy an entry keeps does not go where the record has another
     /// name and another date of birth: an entry that was moved from the victim to somebody else keeps the victim's (but see <see cref="VictimListedAs"/>).
     /// A record that is not on these reports is known only where the pseudonyms were loaded to be asked about it (<see cref="PrintPseudonyms.LoadAsync"/>).
+    /// <para>
+    /// Whoever can be the victim only by what the victim's records said before (roadmap 1.29, D17) is given as <see cref="PrintPseudonyms.Victim.IsPerhaps"/>: withheld, and never
+    /// as the victim. Who asks whether a name may be told because it is the victim's asks <see cref="VictimNamedBy"/>.
+    /// </para>
     /// </summary>
     public PrintPseudonyms.Victim? VictimOf(Guid? nameId, string? printedName = null, DateTime? dateOfBirth = null)
     {
@@ -1050,25 +1178,52 @@ internal sealed class PseudonymSubstitution
         Guid? person = nameId is { } id ? _survivorOf.GetValueOrDefault(id, id) : null;
         if (person is { } own && _victims.TryGetValue(own, out var victim))
             return victim;
+        var called = CalledBy(person);
         if (!string.IsNullOrWhiteSpace(printedName) && Called(printedName, dateOfBirth) is { } printed)
             return printed;
-        return person is { } record && _called is not null ? _called(record).Select(c => Called(c.Name, c.Born)).FirstOrDefault(v => v is not null) : null;
+        if (called.Select(c => Called(c.Name, c.Born)).FirstOrDefault(v => v is not null) is { } recorded)
+            return recorded;
+        if (person is { } known && _named.Contains(known))
+            return null;
+        // A row that gives no date of birth says nothing for a former name where the person's record does say when they were born.
+        var born = dateOfBirth ?? called.Select(c => c.Born).FirstOrDefault(b => b is not null);
+        return (string.IsNullOrWhiteSpace(printedName) ? null : PerhapsCalled(printedName, born))
+            ?? called.Select(c => PerhapsCalled(c.Name, c.Born ?? born)).FirstOrDefault(v => v is not null);
     }
+
+    /// <summary>The victim that somebody is by what is recorded of both now: whoever names them names the victim. Null for one who only can be the victim.</summary>
+    public Guid? VictimNamedBy(Guid nameId) => VictimOf(nameId) is { IsPerhaps: false } victim ? victim.Person : null;
 
     /// <summary>
     /// As <see cref="VictimOf"/> of the record alone, for what the record's own page tells of these reports: also the victim by whose name an entry here lists
     /// the record, whoever its own name and date of birth say that it is. That entry shows the pseudonym, so naming the report beside the record's name would
     /// say whom it stands for.
     /// </summary>
-    public PrintPseudonyms.Victim? VictimListedAs(Guid nameId) => VictimOf(nameId)
-        ?? _called?.Invoke(_survivorOf.GetValueOrDefault(nameId, nameId)).Select(c => Called(c.Name, c.BornByCopy)).FirstOrDefault(v => v is not null);
+    public PrintPseudonyms.Victim? VictimListedAs(Guid nameId)
+    {
+        var known = VictimOf(nameId);
+        if (known is { IsPerhaps: false })
+            return known;
+        var called = CalledBy(_survivorOf.GetValueOrDefault(nameId, nameId));
+        return called.Select(c => Called(c.Name, c.BornByCopy)).FirstOrDefault(v => v is not null)
+            ?? known ?? called.Select(c => PerhapsCalled(c.Name, c.BornByCopy ?? c.Born)).FirstOrDefault(v => v is not null);
+    }
+
+    private List<(string Name, DateTime? Born, DateTime? BornByCopy)> CalledBy(Guid? person) =>
+        person is { } record && _called is not null ? _called(record).ToList() : [];
 
     /// <summary>The victim one of whose full names it is, where the date of birth beside it does not show another person.</summary>
     private PrintPseudonyms.Victim? Called(string name, DateTime? born)
     {
         var key = PrintPseudonyms.NameKey(name);
-        return _victims.Values.FirstOrDefault(v => v.FullNames.Contains(key)
-            && (born is null || v.Births.Count == 0 || v.Births.Contains(born.Value.Date)));
+        return _victims.Values.FirstOrDefault(v => v.IsCalled(key, born));
+    }
+
+    /// <summary>The victim whom somebody by this name can be by what the victim's records said before, as a row shows them.</summary>
+    private PrintPseudonyms.Victim? PerhapsCalled(string name, DateTime? born)
+    {
+        var key = PrintPseudonyms.NameKey(name);
+        return _victims.Values.FirstOrDefault(v => v.PerhapsCalled(key, born))?.Perhaps();
     }
 
     /// <summary>No victim here.</summary>
@@ -1076,7 +1231,7 @@ internal sealed class PseudonymSubstitution
 
     /// <summary>The same for everybody here but <paramref name="people"/>, by <see cref="PrintPseudonyms.Victim.Person"/>.</summary>
     internal PseudonymSubstitution Without(IReadOnlySet<Guid> people) =>
-        people.Count == 0 ? this : new(_victims.Where(v => !people.Contains(v.Key)).ToDictionary(v => v.Key, v => v.Value), _survivorOf, _called);
+        people.Count == 0 ? this : With(_victims.Values.Where(v => !people.Contains(v.Person)));
 
     /// <summary>
     /// The same for a text in a packet that names other people itself, <paramref name="named"/>, and is about one of them, <paramref name="subject"/>. Their
@@ -1087,32 +1242,33 @@ internal sealed class PseudonymSubstitution
     /// <item>the subject's surname and first name stay by themselves too. The text is about them, so a mark where the reader expects their name would say
     /// that a victim is called that, as in a case's name (<see cref="TextWithCodes"/>).</item>
     /// </list>
-    /// A victim's whole name never stays, nor does anything for one of <paramref name="named"/> who is the victim.
+    /// A victim's whole name never stays, but for one they had before that is now one of these people's (roadmap 1.29, D17), nor does anything for one of
+    /// <paramref name="named"/> who is the victim. Who only can be the victim is named by the packet all the same, and no row of theirs is withheld.
     /// </summary>
     internal PseudonymSubstitution Beside(IEnumerable<PrintPseudonyms.AskedAbout> named, Guid subject)
     {
-        var others = IsNothing ? [] : named.Where(n => VictimOf(n.Person) is null).ToList();
+        var others = IsNothing ? [] : named.Where(n => VictimNamedBy(n.Person) is null).ToList();
         if (others.Count == 0)
             return this;
         var words = others.SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(PrintPseudonyms.Words).ToHashSet(StringComparer.Ordinal);
         var kept = others.SelectMany(n => n.WholeNames).ToList();
         var called = others.Where(n => n.Person == subject).Select(n => $"{n.First} {n.Last}").FirstOrDefault();
-        return new(_victims.ToDictionary(v => v.Key, v => v.Value with
+        return With(_victims.Values.Select(v => v with
         {
-            Terms = TermsBeside(v.Value.Terms, v.Value.FullNames, called)
-                .Select(t => t.IsExact && !v.Value.FullNames.Contains(PrintPseudonyms.NameKey(t.Text)) && PrintPseudonyms.Words(t.Text).All(words.Contains)
+            Terms = TermsBeside(v.Terms, v.FullNames, called)
+                .Select(t => t.IsExact && !v.FullNames.Contains(PrintPseudonyms.NameKey(t.Text)) && PrintPseudonyms.Words(t.Text).All(words.Contains)
                     ? t with { Replacement = null, IsShared = true } : t).ToList(),
-            Kept = v.Value.Kept.Union(kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
-        }), _survivorOf, _called);
+            Kept = v.Kept.Union(kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
+        }), others.Select(n => n.Person).ToHashSet());
     }
 
     /// <summary>The same with <see cref="PseudonymText.Withheld"/> in a text wherever a pseudonym, or that a name is withheld, would stand.</summary>
-    internal PseudonymSubstitution WithoutPseudonyms() => new(_victims.ToDictionary(v => v.Key, v => v.Value with
+    internal PseudonymSubstitution WithoutPseudonyms() => With(_victims.Values.Select(v => v with
     {
         NameCell = PrintPseudonyms.NameWithheld,
         ShowsPseudonym = false,
-        Terms = v.Value.Terms.Select(t => t with { Replacement = null }).ToList(),
-    }), _survivorOf, _called);
+        Terms = v.Terms.Select(t => t with { Replacement = null }).ToList(),
+    }));
 
     /// <summary>The victims here.</summary>
     public IEnumerable<PrintPseudonyms.Victim> Victims => _victims.Values;
@@ -1135,7 +1291,7 @@ internal sealed class PseudonymSubstitution
             : place is { Typed: { } typed, Text: var text } && _terms.Count > 0 ? TypedPlace(text, typed) : place?.Text;
 
     private string? TypedPlace(string text, string typed) => text.StartsWith(typed, StringComparison.Ordinal)
-        ? Text(typed) + AddressWithout(text[typed.Length..], _terms, _kept, FullNames(), plain: [(0, text.Length - typed.Length)])
+        ? Text(typed) + AddressWithout(text[typed.Length..], _terms, _kept, AllNames(), plain: [(0, text.Length - typed.Length)])
         : Text(text);
 
     /// <summary>
@@ -1151,11 +1307,11 @@ internal sealed class PseudonymSubstitution
     /// place would say that the victim is called Oak.
     /// </summary>
     public string? Address(string? address) =>
-        address is null || _terms.Count == 0 ? address : AddressWithout(address, _terms, _kept, FullNames(), AddressLines.PlainStretches(address));
+        address is null || _terms.Count == 0 ? address : AddressWithout(address, _terms, _kept, AllNames(), AddressLines.PlainStretches(address));
 
     /// <summary>As <see cref="Address"/>, for the terms of one victim.</summary>
     internal static string AddressWithout(PrintPseudonyms.Victim victim, string address) =>
-        AddressWithout(address, victim.Terms, victim.Kept, victim.FullNames, AddressLines.PlainStretches(address));
+        AddressWithout(address, victim.Terms, victim.Kept, victim.AllNames.ToHashSet(), AddressLines.PlainStretches(address));
 
     private static string AddressWithout(string address, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string> kept,
         IReadOnlySet<string> fullNames, IReadOnlyList<(int Start, int End)> plain) =>
@@ -1167,7 +1323,7 @@ internal sealed class PseudonymSubstitution
                 ? !fullNames.Contains(PrintPseudonyms.NameKey(term.Text))
                 : start != stretch.Start && !char.IsAsciiDigit(term.Text.TrimStart().FirstOrDefault())));
 
-    private HashSet<string> FullNames() => _victims.Values.SelectMany(v => v.FullNames).ToHashSet();
+    private HashSet<string> AllNames() => _victims.Values.SelectMany(v => v.AllNames).ToHashSet();
 
     /// <summary>The phone number is one recorded for a victim here (by its last seven digits).</summary>
     public bool IsVictimPhone(string? phone) => VictimsWithPhone(phone).Count > 0;
@@ -1211,7 +1367,7 @@ internal sealed class PseudonymSubstitution
     {
         if (text is null || _terms.Count == 0)
             return text;
-        var terms = TermsBeside(_terms, FullNames(), calledAfter);
+        var terms = TermsBeside(_terms, AllNames(), calledAfter);
         return PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, (IReadOnlyCollection<string>)_kept);
     }
 
@@ -1240,15 +1396,23 @@ internal sealed class PseudonymSubstitution
     }
 
     /// <summary>
-    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too (<see
-    /// cref="ProtectedTerm.IsShared"/>) stays as written: the correction a holder saves into the record (roadmap 1.27), which
-    /// must not delete another person's name. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
+    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too, and a name, phone, address or date of birth the victim had before (<see
+    /// cref="ProtectedTerm.CanBeAnothers"/>), stays as written: the correction a holder saves into the record (roadmap 1.27), which
+    /// must not delete another person's details. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
     /// withholding from a user who may not see the victim's name.
     /// </summary>
-    public string? Corrected(string? text) =>
-        text is null || _terms.Count == 0
-            ? text
-            : PseudonymText.Substitute(text, _terms.Where(t => t is { IsShared: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept);
+    public string? Corrected(string? text)
+    {
+        if (text is null || _terms.Count == 0)
+            return text;
+        // Within a former name, a part that the victim has now too stays with the rest of it: "[A.B.] Formerlast" would put the pseudonym beside a name of theirs, and
+        // "Dale [A.B.] struck [A.B.]" say that the victim did it where the suspect was once typed on their record by mistake.
+        var search = ReleaseSpanFinder.FoldApostrophes(text);
+        var former = _terms.Where(t => t is { IsFormer: true, IsExact: true, IsOfNowButMiddle: false }).DistinctBy(t => t.Text, StringComparer.OrdinalIgnoreCase).SelectMany(ReleaseSpanFinder.TermPatterns)
+            .SelectMany(pattern => pattern.Matches(search)).Select(m => (Start: m.Index, End: m.Index + m.Length)).ToList();
+        return PseudonymText.Substitute(text, _terms.Where(t => t is { CanBeAnothers: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept,
+            (term, start, end) => term.IsExact && former.Any(f => f.Start <= start && end <= f.End && end - start < f.End - f.Start));
+    }
 
     /// <summary>
     /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so

@@ -109,6 +109,9 @@ public sealed class ReadToDecideCoverageTests
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
                 + "and a match profile (Snapshot) for the order's subject; nothing of them is shown. And the reports whose crime data names the "
                 + "person, reduced in the join's own result (SelectMany) to the report's id and the name's."),
+            ["Release/Pseudonyms/EarlierDetails.cs"] = (["whole rows: ToList", "whole rows: ToList", "whole rows: ToList"],
+                "The detail rows of a protected person's records, reduced in the join's own result (SelectMany) to the row's id, the record's and the one value that is "
+                + "looked for in texts (roadmap 1.29, D17); nothing of them is shown."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open, Open],
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
@@ -438,6 +441,9 @@ public sealed class ReadToDecideCoverageTests
             ["Release/Pseudonyms/CorrectedCopies.cs"] = (5,
                 "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
                 + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),
+            ["Release/Pseudonyms/EarlierDetails.cs"] = (6,
+                "What a protected person's records said of them before (1.29, D17): merge links, the names, phones, dates of birth and addresses of the records merged into "
+                + "theirs, and their detail rows, removed ones too. Looked for in texts and withheld there; no value goes out."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (10, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts and the warrants linked to an incident, to its arrests or citations or to its case, whose versions move with its pseudonyms."),
             ["Release/Pseudonyms/ScreenPseudonyms.Naming.cs"] = (1, "The number of a report that a warrant or a protection order does not say it goes with: withheld where somebody typed it on either (1.27)."),

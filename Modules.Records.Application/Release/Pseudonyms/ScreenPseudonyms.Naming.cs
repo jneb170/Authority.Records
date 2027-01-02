@@ -80,11 +80,14 @@ internal sealed partial class ScreenPseudonyms
                     shown.Text(words);
                 continue;
             }
-            var here = people.Select(p => on.VictimOf(p.NameId, p.AsWritten, p.Born)).OfType<PrintPseudonyms.Victim>()
+            var found = people.Select(p => on.VictimOf(p.NameId, p.AsWritten, p.Born)).OfType<PrintPseudonyms.Victim>().ToList();
+            var here = found.Where(v => !v.IsPerhaps)
                 .Concat(on.Victims.Where(v => courtWords.Any(w => PseudonymSubstitution.Names(v, w))))
                 .Select(v => v.Person).ToHashSet();
-            // The court's words can tell who somebody is without the name, by where they live. A word somebody else on the incident has too tells nobody by itself.
-            if (here.Count == 0 && !on.Victims.Any(v => courtWords.Any(w => PseudonymSubstitution.Tells(v, w))))
+            // Somebody who only can be the victim, by a name the victim had before, is withheld on the incident, so it is hidden here; but the record does not name the victim,
+            // and everything of theirs stays replaced. The court's words can tell who somebody is without the name, by where they live. A word somebody else on the incident
+            // has too tells nobody by itself.
+            if (found.Count == 0 && here.Count == 0 && !on.Victims.Any(v => courtWords.Any(w => PseudonymSubstitution.Tells(v, w))))
                 continue;
             hidden.Add(id);
             named.UnionWith(here);

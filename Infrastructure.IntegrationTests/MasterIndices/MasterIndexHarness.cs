@@ -13,7 +13,9 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Organization;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
@@ -445,6 +447,20 @@ public abstract class MasterIndexHarness : IDisposable
 
         await using var db = CreateDb();
         return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
+    /// <summary>Edits a name record as the page does, by what it reads now, past the duplicate check.</summary>
+    protected async Task EditNameAsync(Guid nameId, Func<UpdateNameDetailsCommand, UpdateNameDetailsCommand> change)
+    {
+        Name n;
+        await using (var db = CreateDb())
+            n = await db.Names.AsNoTracking().SingleAsync(x => x.Id == nameId);
+        await Send(new AcquireNameLockCommand(nameId));
+        await SendPastDuplicateCheckAsync(Versioned(change(new UpdateNameDetailsCommand(
+                nameId, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.SexId, n.RaceId, n.DateOfBirth, n.DriversLicenseNumber,
+                n.DriversLicenseStateId, n.HeightInches, n.WeightLbs, n.HairColorId, n.EyeColorId, n.SuffixId, n.PlaceOfBirth, n.FbiNumber, n.LocalNumber,
+                n.SocialSecurityNumber, n.IsCitizen, n.DeceasedDate, PrimaryPhone: n.PrimaryPhone, PrimaryLocationId: n.PrimaryLocationId))),
+            (cmd, ids, reason) => cmd with { ReviewedMatchNameIds = ids, NotDuplicateReason = reason });
     }
 
     /// <summary>
