@@ -586,7 +586,7 @@ Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/productio
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` |  | nothing unmerged |
+| [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` | 2a, 2b | nothing unmerged |
 | [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6I-pr4](1.6I-pr4.md) | the AWS stores | L | Opus `xhigh` | proposed | 4a: nothing. 4b: 1.8 PR 2 and 1.6I PR 2 |
 | [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` |  | nothing unmerged |
