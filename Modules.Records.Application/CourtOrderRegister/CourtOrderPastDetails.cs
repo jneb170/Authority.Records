@@ -36,6 +36,12 @@ internal sealed record CourtOrderPastDetail(IndexFact Fact, IndexFactField Field
 
     public bool IsFrom(Guid record) => Fact.SourceOwnerId == record || Fact.AlsoSourceOwnerId == record;
 
+    /// <summary>A height, a weight, or a color of hair, eyes or skin.</summary>
+    private bool IsDescription => Fact.ItemId is null && NameDescriptorFacts.Fields.Contains(Field);
+
+    /// <summary>One that a report itself gave, and not a merge or somebody's edit beside it: of the report's person, whoever that is.</summary>
+    public bool IsDescriptionGiven => IsDescription && Fact is { Origin: IndexFactOrigins.Report, UndoneAtUtc: null };
+
     private IReadOnlyDictionary<string, string> Said => Field.PartsOf(Fact.Value, Fact.Text);
 
     /// <summary>What of it is compared with the wrongly named person, and what else it names.</summary>
@@ -62,6 +68,11 @@ internal sealed record CourtOrderPastDetail(IndexFact Fact, IndexFactField Field
         }
     }
 
+    /// <summary>It in words with the field it is of, for a row of its own. A description says the day it was true: the record can show it still.</summary>
+    public string Named(CourtOrderRowWords words) => IsDescription
+        ? $"{Field.Label}: {CourtOrderDetailWords.Join(Text(words), CourtOrderDetailWords.On(IndexFactDate.Of(Fact).CountsFrom))}"
+        : $"{Field.Label}, before: {Text(words)}";
+
     /// <summary>
     /// It in words, as the detail it is of is put in words: its codes and its address read as they did when it was recorded. A Social Security number is masked, as its history
     /// shows it.
@@ -81,6 +92,8 @@ internal sealed record CourtOrderPastDetail(IndexFact Fact, IndexFactField Field
             "address" => CourtOrderDetailWords.Address(Place(nameof(NameAddress.LocationId)), Label(nameof(NameAddress.AddressTypeId)), from, to),
             "employer" => CourtOrderDetailWords.Employer(Part(nameof(NameEmployer.EmployerName)), Part(nameof(NameEmployer.Occupation)), from, to),
             "contact" => CourtOrderDetailWords.Contact(words, OtherNameId, Part(nameof(NameOrganizationContact.RoleCode)), Part(nameof(NameOrganizationContact.Phone)), from, to),
+            "height" => CourtOrderDetailWords.Height(Fact.Value),
+            "weight" => $"{Fact.Value} lb",
             _ => Field.Masked ? PrintNameReportHandler.MaskedSsn(Fact.Value) ?? string.Empty
                 : CourtOrderDetailWords.List([.. Field.Parts.Select(p => p.Kind switch
                 {
@@ -276,6 +289,12 @@ internal static class CourtOrderDetailWords
     /// <param name="person">One whose name record the reader may open (<see cref="CourtOrderSourcedRows.ShownAsync"/>).</param>
     public static string Contact(CourtOrderRowWords words, Guid? person, string? role, string? phone, string? from, string? to) =>
         Join(List(person is { } id ? words.Names[id].Name ?? "somebody on a deleted name record" : null, role is null ? null : OrganizationContactRoles.Label(role), phone), Dates(from, to));
+
+    /// <param name="inches">As a fact writes it.</param>
+    public static string Height(string? inches) =>
+        int.TryParse(inches, NumberStyles.None, CultureInfo.InvariantCulture, out var all) ? $"{all / 12} ft {all % 12} in" : inches ?? string.Empty;
+
+    public static string? On(DateOnly? day) => day is { } on ? $"on {on.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}" : null;
 
     public static string? Dates(string? from, string? to) =>
         from is null && to is null ? null : Join(from is null ? null : $"from {from}", to is null ? null : $"to {to}");

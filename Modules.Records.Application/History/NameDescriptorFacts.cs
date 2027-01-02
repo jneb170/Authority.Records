@@ -114,6 +114,49 @@ public static class NameDescriptorFacts
         return list;
     }
 
+    /// <summary>
+    /// What a name shows of one of the five, as the first fact of it (D5): for whoever writes a fact beside it past the save, where the name has none of that field
+    /// yet. Null where the name shows nothing.
+    /// </summary>
+    public static async Task<IndexFact?> FirstAsync(IApplicationDbContext db, Name name, IndexFactField field, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(field);
+
+        var shown = field.ValueOf(property => IndexFactField.Read(name, property));
+        if (shown.IsBlank)
+            return null;
+        var origins = await NameValueOrigins.ReadAsync(db, [name.JurisdictionId], [name.Id], [], cancellationToken);
+        var words = await WordsAsync(db, [name.JurisdictionId], [(field, shown.Value)], cancellationToken);
+        return First(name, field, shown.Value!, words, origins.Of(name.Id, field.PartsOf(shown), before: false), await IndexFactDays.ReadAsync(db, [name.AgencyId], cancellationToken));
+    }
+
+    /// <param name="said">The merge or the proposal that gave it, where one did.</param>
+    /// <param name="id">To find it again where it is copied; null for one of its own.</param>
+    internal static IndexFact First(
+        Name name, IndexFactField field, string value, IReadOnlyDictionary<Guid, string> words, NameValueOrigin said, IndexFactDays days, Guid? id = null)
+    {
+        var made = IndexFactMaking.Of(name, field, DateTime.MinValue); // a field whose past was kept before the store began
+        return new IndexFact(
+            SubjectOf(name), field.Key, new IndexFactValue(value, Label: LabelOf(field, value, words), RefersToNameId: said.FirstOnNameId), made.DateIn(days),
+            IndexFactKinds.First, IndexFactSaidBy.Default, new IndexFactRecording(made.AtUtc, made.ByUserId, made.ByAgencyId, ShownFromUtc: made.AtUtc),
+            IndexFactOrigin.Edit.Repeating(said.MergeId, said.ProposalId), source: null, id: id);
+    }
+
+    internal static IndexFactSubject SubjectOf(Name name) => new(name.JurisdictionId, MasterIndexTypes.Name, name.Id);
+
+    /// <summary>How a color in it reads; null for a height or a weight.</summary>
+    internal static string? LabelOf(IndexFactField field, string? value, IReadOnlyDictionary<Guid, string> words) =>
+        field.LabelOf(_ => Guid.TryParse(value, out var id) ? id : null, words);
+
+    /// <summary>The words of the colors among these values.</summary>
+    internal static Task<Dictionary<Guid, string>> WordsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> jurisdictions, IEnumerable<(IndexFactField Field, string? Value)> values, CancellationToken cancellationToken) =>
+        IndexFactWords.ReadAsync(
+            db, jurisdictions, values.Where(v => v.Value is not null && v.Field.Parts[0].Kind == IndexFactPartKind.Picklist).Select(v => Guid.Parse(v.Value!)).Distinct().ToList(), [],
+            cancellationToken);
+
     private static readonly IReadOnlySet<Guid> NoReports = new HashSet<Guid>();
 
     // The sealed ones are set beside the others and not among them: what the record shows is decided without them.

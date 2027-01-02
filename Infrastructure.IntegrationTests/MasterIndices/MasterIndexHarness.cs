@@ -18,6 +18,7 @@ using Modules.Records.Application.Organization;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
@@ -643,6 +644,13 @@ public abstract class MasterIndexHarness : IDisposable
         }
         return id;
     }
+
+    /// <summary>A row of the list of descriptions that the release before roadmap 1.29 PR 2b-1 kept: all five values, which nothing writes any more.</summary>
+    protected Task<Guid> PlantOldDescriptionAsync(Guid nameId, DateTime day, DateTime recordedAtUtc, NameDescriptors said, SourceReport? source = null, Guid? by = null) =>
+        PlantAsync("NameDescriptorHistory",
+            ("SubjectId", nameId), ("EffectiveDate", day.Date), ("RecordedAtUtc", recordedAtUtc), ("RecordedByUserId", by ?? UserA),
+            ("SourceOwnerType", source?.OwnerType), ("SourceOwnerId", source?.OwnerId), ("HeightInches", said.HeightInches), ("WeightLbs", said.WeightLbs),
+            ("HairColorId", said.HairColorId), ("EyeColorId", said.EyeColorId), ("SkinToneId", said.SkinToneId));
 
     /// <summary>
     /// The least a column can hold. An enum's first member can be the stand-in for a name a later release stored, which its column

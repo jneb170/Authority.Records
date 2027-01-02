@@ -48,7 +48,7 @@ public sealed record CourtOrderLineRowDto(
 /// <summary>The kinds of detail that say which record they were learned from.</summary>
 public static class CourtOrderLineRowKinds
 {
-    /// <summary>A dated height, weight, hair, eyes and skin.</summary>
+    /// <summary>A height, a weight, or a color of hair, eyes or skin that the record gave, each by itself (roadmap 1.29, PR 2b-1).</summary>
     public const string Descriptor = "Descriptor";
 
     /// <summary>A person linked to a vehicle.</summary>
@@ -70,9 +70,8 @@ public static class CourtOrderLineRowKinds
         NameProfileItemKinds.Email => "NameEmails",
         NameProfileItemKinds.Employer => "NameEmployers",
         NameProfileItemKinds.OrganizationContact => "NameOrganizationContacts",
-        Descriptor => "NameDescriptorHistory",
         VehicleLink => "VehiclePersonLinks",
-        PastValue => "IndexFacts",
+        Descriptor or PastValue => "IndexFacts",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a kind of detail."),
     };
 }
@@ -151,7 +150,7 @@ public sealed class GetCourtOrderLineRowsHandler(IApplicationDbContext db, ITena
         return new CourtOrderLineRowsDto(
             order.ContentVersion.ToString(), read.OnTheirRecords, hidden.Count, hidden.Count(r => CourtOrderSourcedRows.DecisionOn(line, r, read.People) is null),
             read.Shown.Select(r => (Row: r, OnName: read.Words.Names[r.NameId]))
-                .OrderBy(x => x.OnName.Number).ThenBy(x => CourtOrderLineRowKinds.All.ToList().IndexOf(x.Row.Kind)).ThenBy(x => x.Row.RecordedAtUtc).ThenBy(x => x.Row.RowId)
+                .OrderBy(x => x.OnName.Number).ThenBy(x => CourtOrderLineRowKinds.All.ToList().IndexOf(x.Row.Kind)).ThenBy(x => x.Row.RecordedAtUtc).ThenBy(x => x.Row.Field, StringComparer.Ordinal).ThenBy(x => x.Row.RowId)
                 .Select(x => new CourtOrderLineRowDto(
                     x.Row.RowId, x.Row.Kind, x.Row.NameId, x.OnName.Number, x.OnName.Name, x.OnName.IsDeleted, x.Row.Text(read.Words), x.Row.IsRemoved, x.Row.RecordedAtUtc, x.Row.Digest,
                     CourtOrderSourcedRows.Allowed(line, x.Row, read.People), x.Row.Past.Select(p => p.Value).Append(x.Row.Value).Any(person.AreIn) ? CourtOrders.DeleteRow : null,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -201,7 +202,7 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
 
         Assert.Equal((1, 0, 0), (details.GoWithThePerson, details.Hidden, details.HiddenUndecided));
         // What a detail said before is in CourtOrderPastDetailTests.
-        var kinds = CourtOrderLineRowKinds.All.Where(k => k != CourtOrderLineRowKinds.PastValue).ToList();
+        List<string> kinds = [.. CourtOrderLineRowKinds.All.Where(k => k != CourtOrderLineRowKinds.PastValue), CourtOrderLineRowKinds.Descriptor]; // a height and a weight
         Assert.Equal(kinds.Order(StringComparer.Ordinal), details.Rows.Select(d => d.Kind).Order(StringComparer.Ordinal));
         Assert.Equal(kinds.Count, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
         string TextOf(string kind) => details.Rows.Single(d => d.Kind == kind).Text;
@@ -212,7 +213,8 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         Assert.Contains("Larkspur Ln", TextOf(NameProfileItemKinds.Address), StringComparison.Ordinal);
         Assert.Equal("orson@example.test", TextOf(NameProfileItemKinds.Email));
         Assert.Contains("Example Freight", TextOf(NameProfileItemKinds.Employer), StringComparison.Ordinal);
-        Assert.Contains("5 ft 11 in", TextOf(CourtOrderLineRowKinds.Descriptor), StringComparison.Ordinal);
+        var on = DateTime.UtcNow.Date.AddDays(-30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Assert.Equal([$"Height: 5 ft 11 in on {on}", $"Weight: 180 lb on {on}"], details.Rows.Where(d => d.Kind == CourtOrderLineRowKinds.Descriptor).Select(d => d.Text));
         Assert.Contains("FORD", TextOf(CourtOrderLineRowKinds.VehicleLink), StringComparison.Ordinal);
         // On an organization, whose contact is the wrongly named person: it says who, and stays the organization's.
         var contact = details.Rows.Single(d => d.Kind == NameProfileItemKinds.OrganizationContact);
@@ -846,8 +848,6 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         await ChangesAsync(db => db.Names.SelectMany(n => n.Emails), ("Address", "tamsin@example.test"));
         await ChangesAsync(db => db.Names.SelectMany(n => n.Employers), [("EmployerName", "Example Bakery"), ("EmployerNameId", third), ("Occupation", "Baker"), .. dates]);
         await ChangesAsync(db => db.Names.SelectMany(n => n.OrganizationContacts), [("ContactNameId", real), ("RoleCode", OrganizationContactRoles.Owner), ("Phone", "5551234567"), .. dates]);
-        await ChangesAsync(db => db.Names.SelectMany(n => n.DescriptorHistory),
-            ("EffectiveDate", day), ("HeightInches", 60), ("WeightLbs", 120), ("HairColorId", label), ("EyeColorId", label), ("SkinToneId", label));
         await ChangesAsync(db => db.VehiclePersonLinks,
             [("VehicleId", otherVehicle), ("Role", VehiclePersonRoles.RegisteredOwner), ("Basis", VehiclePersonBases.OwnerStatement), .. dates]);
     }

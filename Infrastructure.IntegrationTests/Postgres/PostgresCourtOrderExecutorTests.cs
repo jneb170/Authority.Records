@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -522,9 +523,9 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
             var learned = await db.Names.Where(n => n.Id == real).Select(n => new
             {
                 Names = n.Aliases.Count, Dates = n.AdditionalDatesOfBirth.Count, Numbers = n.Identifiers.Count, Marks = n.ScarsMarksTattoos.Count,
-                Addresses = n.Addresses.Count, Emails = n.Emails.Count, Employers = n.Employers.Count, Descriptions = n.DescriptorHistory.Count,
+                Addresses = n.Addresses.Count, Emails = n.Emails.Count, Employers = n.Employers.Count, Descriptions = db.IndexFacts.OfDescriptions().Count(f => f.SubjectId == real && f.SourceOwnerId == r.ArrestId),
             }).SingleAsync();
-            Assert.Equal(new { Names = 1, Dates = 1, Numbers = 1, Marks = 1, Addresses = 1, Emails = 1, Employers = 1, Descriptions = 1 }, learned);
+            Assert.Equal(new { Names = 1, Dates = 1, Numbers = 1, Marks = 1, Addresses = 1, Emails = 1, Employers = 1, Descriptions = 2 }, learned);
             Assert.Equal([real], await db.VehiclePersonLinks.Select(l => l.NameId).ToListAsync());
             Assert.Equal("[redacted] hid. Orson Vexley ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
         }

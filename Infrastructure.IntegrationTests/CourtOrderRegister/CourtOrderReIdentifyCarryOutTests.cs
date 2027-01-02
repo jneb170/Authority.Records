@@ -10,6 +10,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
@@ -231,7 +232,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await using var db = CreateDb();
         Assert.Null((await db.Arrests.SingleAsync(a => a.Id == r.ArrestId)).NameId);
         Assert.Equal(0, await db.ArrestNameSnapshots.IgnoreQueryFilters().CountAsync());
-        Assert.Empty(await db.Names.Where(n => n.Id == r.NameId).SelectMany(n => n.DescriptorHistory).AsNoTracking().ToListAsync());
+        Assert.Empty(await db.IndexFacts.AsNoTracking().Where(f => f.SubjectId == r.NameId).OfDescriptions().ToListAsync());
         // The photograph that no arrest brought is theirs still, in the index and on disk.
         Assert.Equal([r.KeptPhotoId], await db.Mugshots.IgnoreQueryFilters().Select(m => m.Id).ToListAsync());
         Assert.Contains(r.KeptPhotoId.ToString("N"), Assert.Single(StoredFiles.Files.Keys), StringComparison.OrdinalIgnoreCase);
@@ -468,12 +469,17 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal([], await TracesAsync([gone, "Wexcombe", "Quillfeather"], OwnRecord));
         await using var db = CreateDb();
         var names = await db.Names.AsNoTracking().Include(n => n.Aliases).Include(n => n.AdditionalDatesOfBirth).Include(n => n.Identifiers).Include(n => n.ScarsMarksTattoos)
-            .Include(n => n.Addresses).Include(n => n.Emails).Include(n => n.Employers).Include(n => n.DescriptorHistory).AsSplitQuery().ToDictionaryAsync(n => n.Id);
+            .Include(n => n.Addresses).Include(n => n.Emails).Include(n => n.Employers).AsSplitQuery().ToDictionaryAsync(n => n.Id);
         Assert.Empty(names[r.NameId].Aliases);
         Assert.Equal(["Harbour"], names[third].Aliases.Select(a => a.LastOrBusinessName));
         Assert.Equal(["vexen"], names[real].Aliases.Select(a => a.LastOrBusinessName)); // said once
-        Assert.Equal((0, 0, 0, 0, 0, 0, 0), CountsOf(names[third]));
-        Assert.Equal((1, 1, 1, 1, 1, 1, 2), CountsOf(names[real]));
+        Assert.Equal((0, 0, 0, 0, 0, 0), CountsOf(names[third]));
+        Assert.Equal((1, 1, 1, 1, 1, 1), CountsOf(names[real]));
+        // A height and a weight, each a past value of its own, beside those that were typed of them.
+        var described = await db.IndexFacts.AsNoTracking().OfDescriptions().OrderBy(f => f.Field).ThenBy(f => f.RecordedAtUtc).ToListAsync();
+        Assert.Equal([("height", "71", r.ArrestId), ("height", "70", null), ("weight", "180", r.ArrestId), ("weight", "175", null)],
+            described.Where(f => f.SubjectId == real).Select(f => (f.Field, f.Value!, f.SourceOwnerId)));
+        Assert.DoesNotContain(described, f => f.SubjectId == third);
         // Under them it is a row of its own, learned from the same arrest.
         var number = Assert.Single(names[real].Identifiers);
         Assert.Equal(("TX7654321", (Guid?)r.ArrestId), (number.Value, number.SourceOwnerId));
@@ -487,8 +493,8 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal([real], keys.Where(k => k.KeySource == NameMatchKeyReadModel.AdditionalDateOfBirthKeySource).Select(k => k.NameId));
         await NobodyIsSaidToBeAnotherAsync(r.NameId, real);
 
-        static (int, int, int, int, int, int, int) CountsOf(Name n) => (n.AdditionalDatesOfBirth.Count, n.Identifiers.Count, n.ScarsMarksTattoos.Count, n.Addresses.Count,
-            n.Emails.Count, n.Employers.Count, n.DescriptorHistory.Count);
+        static (int, int, int, int, int, int) CountsOf(Name n) => (n.AdditionalDatesOfBirth.Count, n.Identifiers.Count, n.ScarsMarksTattoos.Count, n.Addresses.Count,
+            n.Emails.Count, n.Employers.Count);
     }
 
     /// <summary>Whoever takes the place is said to use the vehicle already, since another day: they are not on it twice.</summary>
@@ -533,7 +539,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         var orderId = await MistakenAsync();
         var lineId = await LineAsync(orderId, r.ArrestId, r.NameId, real);
         var decided = (await RowsAsync(orderId, lineId)).Rows.Where(d => d.Kind != NameProfileItemKinds.OrganizationContact).ToList();
-        Assert.Equal(survivor == "the wrongly named person" ? 0 : 9, decided.Count);
+        Assert.Equal(survivor == "the wrongly named person" ? 0 : 10, decided.Count); // a height and a weight are two
         await DecideAllAsync(orderId, lineId, CourtOrders.KeepRow);
         if (decided.Count > 0)
             await DecideAsync(orderId, lineId, [.. decided.Select(d => (d.RowId, survivor == "somebody else" ? CourtOrders.MoveRow : CourtOrders.DeleteRow))]);
