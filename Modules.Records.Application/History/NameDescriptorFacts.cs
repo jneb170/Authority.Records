@@ -54,6 +54,10 @@ public static class NameDescriptorFacts
     /// The descriptions that the name's own page and print list, the oldest first; none while the name says what it said when it was made. What was recorded
     /// together is one of them. What came from a report closed to the reader is left out before anything is worked out (D15), and no merge is told of: what
     /// one brought reads as an edit, as what it took from another record is that record's history.
+    /// <para>
+    /// The current row says what the name shows. The release before chose by the day of the whole description: what a report gave late, for a day before the newest
+    /// row, it left off the name, though no other fact says anything of that field since. That value stands in its own row alone, until the name shows it or a newer one.
+    /// </para>
     /// </summary>
     /// <param name="name">One that the reader may open.</param>
     public static async Task<IReadOnlyList<NameDescription>> ReadListAsync(IApplicationDbContext db, Name name, CancellationToken cancellationToken)
@@ -71,7 +75,7 @@ public static class NameDescriptorFacts
         var histories = new IndexHistoryEntries(
             days, await IndexFactOrder.SealedReportsAsync(db, reports, cancellationToken), NoReports, new Dictionary<Guid, Guid>(), tellsErrors: false);
 
-        var all = new List<(DateOnly Day, DateTime Then, IndexFactField Field, IndexHistoryEntry Entry)>();
+        var all = new List<(DateOnly Day, DateTime Then, IndexFactField Field, IndexHistoryEntry Entry, bool IsOnRecord)>();
         foreach (var field in Fields)
         {
             var of = facts.Where(f => f.Field == field.Key).ToLookup(f => f.ClosedByOrderLineId is not null || IsClosed(f.SourceOwnerId) || IsClosed(f.AlsoSourceOwnerId));
@@ -79,6 +83,7 @@ public static class NameDescriptorFacts
                 name.Id, ItemId: null, field, field.ValueOf(p => IndexFactField.Read(name, p)), IndexFactMaking.Of(name, field, DateTime.MinValue), Source: null);
             // The order within the field stands where the days and the times would say another: last is what the name shows.
             (DateOnly Day, DateTime Then) last = default;
+            var told = new List<(DateOnly Day, DateTime Then, IndexHistoryEntry Entry)>();
             foreach (var entry in histories.Of(held, [.. of[false]], [.. of[true]], asShown: false))
             {
                 // Of a value that no fact explains, nobody knows when or by whom. And one that a closed report gave, and the name still shows, is left out of the list whole.
@@ -87,24 +92,34 @@ public static class NameDescriptorFacts
                     continue;
                 var day = entry.Date.CountsFrom ?? days.Of(name.JurisdictionId, entry.RecordedByAgencyId ?? name.AgencyId, recordedAt);
                 last = day > last.Day ? (day, recordedAt) : (last.Day, recordedAt > last.Then ? recordedAt : last.Then);
-                all.Add((last.Day, last.Then, field, entry));
+                told.Add((last.Day, last.Then, entry));
             }
+            var onRecord = OnRecord([.. told.Select(x => x.Entry)], held.Value.Value);
+            all.AddRange(told.Select((x, at) => (x.Day, x.Then, field, x.Entry, IsOnRecord: at < onRecord)));
         }
         if (all.TrueForAll(x => x.Entry.Kind == IndexFactKinds.First))
             return [];
 
         var list = new List<NameDescription>();
-        var shown = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // What the row before says, and the same without what the name never showed.
+        var (shown, recorded) = (new Dictionary<string, string?>(StringComparer.Ordinal), new Dictionary<string, string?>(StringComparer.Ordinal));
         var current = -1;
         foreach (var row in all.GroupBy(x => (x.Day, x.Then, x.Entry.RecordedAtUtc, x.Entry.RecordedByUserId, x.Entry.Source)).OrderBy(g => g.Key.Day).ThenBy(g => g.Key.Then))
         {
             var (field, first) = (row.First().Field, row.First().Entry);
-            var said = new Dictionary<string, string?>(shown, StringComparer.Ordinal);
-            foreach (var (_, _, of, entry) in row)
-                said[of.Parts[0].Property] = entry.Value;
+            var isOnRecord = row.Any(x => x.IsOnRecord);
+            var said = new Dictionary<string, string?>(isOnRecord ? recorded : shown, StringComparer.Ordinal);
+            foreach (var x in row)
+                said[x.Field.Parts[0].Property] = x.Entry.Value;
             // What a sealed report said, which a custodian reads, is never what the name shows, nor built on.
             if (!first.SealedSince)
-                (shown, current) = (said, list.Count);
+            {
+                shown = said;
+                foreach (var x in row.Where(x => x.IsOnRecord))
+                    recorded[x.Field.Parts[0].Property] = x.Entry.Value;
+                if (isOnRecord)
+                    current = list.Count;
+            }
             list.Add(new NameDescription(
                 facts.Find(f => f.Field == field.Key && f.RecordedAtUtc == first.RecordedAtUtc && f.Value == first.Value)?.Id ?? name.Id,
                 row.Key.Day, IsCurrent: false, NameDescriptors.Of(p => said.GetValueOrDefault(p)), first.RecordedAtUtc!.Value, first.RecordedByUserId ?? Guid.Empty, first.Source));
@@ -112,6 +127,18 @@ public static class NameDescriptorFacts
         if (current >= 0)
             list[current] = list[current] with { IsCurrent = true };
         return list;
+    }
+
+    /// <summary>
+    /// How many of the entries of a field, the oldest first, lead to what the name shows. All of them, but where the newest say something else, the name never showed
+    /// those, and it shows what the one before them says, or nothing where there is none.
+    /// </summary>
+    private static int OnRecord(List<IndexHistoryEntry> told, string? shows)
+    {
+        if (told.FindLast(e => !e.SealedSince) is not { } newest || newest.Value == shows)
+            return told.Count;
+        var last = told.FindLastIndex(e => !e.SealedSince && e.ShownFromUtc is not null);
+        return (last < 0 ? null : told[last].Value) == shows ? last + 1 : told.Count;
     }
 
     /// <summary>

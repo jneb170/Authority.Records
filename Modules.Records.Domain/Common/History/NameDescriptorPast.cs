@@ -27,7 +27,8 @@ public sealed class NameDescriptorPast
 
     /// <summary>
     /// The value as it joins the history; null where that says so already: somebody typed from no report what was in effect that day, or the report gave the
-    /// same for that day before. What another report gives again is kept, so that it stands when the first report goes.
+    /// same for that day before. What another report gives again is kept, so that it stands when the first report goes. And what somebody typed is kept where the
+    /// record shows something else than its history says, so that it does show what was typed.
     /// </summary>
     /// <param name="shown">What the record shows now.</param>
     internal IndexFactGiven? Adds(string property, string value, DateOnly day, SourceReport? source, string? shown)
@@ -35,8 +36,9 @@ public sealed class NameDescriptorPast
         var said = _said.GetValueOrDefault(property) ?? [];
         var open = said.Count > 0 ? said.Where(s => s.IsOpen).ToList() : shown is null ? [] : [new Said(_madeOn, shown, Source: null, IsOpen: true)];
         var inEffect = open.LastOrDefault(s => !(s.Day > day))?.Value;
-        if (source is null ? inEffect == value : said.Any(s => s.Source == source && s.Day == day && s.Value == value))
+        var isShown = !_fromSealed && !(open.LastOrDefault()?.Day > day);
+        if (source is null ? inEffect == value && !(isShown && shown != value) : said.Any(s => s.Source == source && s.Day == day && s.Value == value))
             return null;
-        return new IndexFactGiven(Guid.NewGuid(), property, value, day, source, IsShown: !_fromSealed && !(open.LastOrDefault()?.Day > day), inEffect);
+        return new IndexFactGiven(Guid.NewGuid(), property, value, day, source, isShown, inEffect);
     }
 }

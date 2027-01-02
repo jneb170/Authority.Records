@@ -188,6 +188,22 @@ public sealed class NameProfileTests
     }
 
     [Fact]
+    public void WhatSomebodyTypes_IsShown_WhereTheHistorySaysItAndTheNameDoesNot()
+    {
+        // A late report's weight, which the release before left off the name: its day was before the newest description's.
+        var late = Past(nameof(Name.WeightLbs), Said(Today.AddYears(-2), "170", Report()));
+        var typed = new NameDescriptors(null, 170, null, null, null);
+        var name = Person(height: 72);
+
+        Assert.True(Assert.Single(Describe(name, typed, source: null, late)).IsShown);
+        Assert.Equal(170, name.WeightLbs);
+        // Now the name says it too, and so it is nothing new; nor is it for a day that a newer one comes after.
+        Assert.Empty(Describe(name, typed, source: null, late));
+        var since = Past(nameof(Name.WeightLbs), Said(Today.AddYears(-2), "170", Report()), Said(Today, "190"));
+        Assert.Empty(Describe(Person(height: 72), typed, source: null, since, Today.AddDays(-5)));
+    }
+
+    [Fact]
     public void WhatASealedReportGave_IsNotShown_AndNotComparedWith()
     {
         var arrest = Report();

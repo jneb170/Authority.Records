@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
@@ -23,6 +24,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -247,6 +249,36 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
 
         // Recording what is already in effect changes nothing.
         Assert.Null(await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday, null, 180, null, null, null)));
+    }
+
+    /// <summary>
+    /// The current row says what the record shows everybody, also to a reader who may not know of the report that said it last (roadmap 1.29, D15). Where no row they may
+    /// read says that, the newest of those is the current one, and nothing tells that something was left out.
+    /// </summary>
+    [Theory]
+    [InlineData(170, "-10: 190, -20 current: 170")]
+    [InlineData(200, "-10 current: 190, -20: 170")]
+    public async Task WhereAReportIsClosedToTheReader_TheCurrentRowIsOneTheyMayRead(int closedSays, string told)
+    {
+        var nameId = await CreateNameAsync("Reyes", "Anthony");
+        var (late, closed) = (await CreateIncidentAsync(), await CreateIncidentAsync());
+        await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday.AddDays(-20), null, 170, null, null, null));
+        await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday.AddDays(-5), null, closedSays, null, null, null, InvolvementOwnerTypes.Incident, closed));
+        await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday.AddDays(-10), null, 190, null, null, null, InvolvementOwnerTypes.Incident, late));
+        Assert.Equal($"-5 current: {closedSays}, -10: 190, -20: 170", await WeightsAsync());
+
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(closed, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedSealed, Permissions.RestrictedSensitive]).ToHashSet());
+        Assert.Equal(closedSays, (await Send(new GetNameByIdQuery(nameId)))!.WeightLbs);
+        Assert.Equal(told, await WeightsAsync());
+
+        async Task<string> WeightsAsync() => string.Join(", ", (await Send(new GetNameProfileQuery(nameId)))!.DescriptorHistory
+            .Select(d => $"{(d.EffectiveDate - AgencyToday).Days}{(d.IsCurrent ? " current" : "")}: {d.WeightLbs}"));
     }
 
     /// <summary>A report that gives only a weight says nothing of the hair, which keeps the day it was last said on (roadmap 1.29).</summary>

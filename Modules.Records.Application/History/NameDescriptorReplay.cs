@@ -25,13 +25,19 @@ public static class NameDescriptorReplay
     public static Guid IdOf(Guid entryId, string field) => new(SHA256.HashData(Encoding.UTF8.GetBytes($"{entryId:N}|{field}")).AsSpan(0, 16));
 
     /// <summary>
+    /// The names of the jurisdiction, also deleted ones, those merged into another, and those closed to whoever asks: the list of each has to be copied, and an order
+    /// has to find each that its report described. What is read becomes facts, and who may see a fact is asked where it is read.
+    /// </summary>
+    private static IQueryable<Name> Whoever(IApplicationDbContext db) => db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking();
+
+    /// <summary>
     /// The names whose old list says that one of these reports described them, and those that a merge gave something of one: a merge's row names no report. The facts
     /// say it of every name whose list is copied; this finds the one that the last start could not copy.
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> DescribedByAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> reports, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var names = await db.Names.IgnoreQueryFilters().AsNoTracking().SelectMany(n => n.DescriptorHistory)
+        var names = await Whoever(db).SelectMany(n => n.DescriptorHistory)
             .Where(e => e.SourceOwnerId != null && reports.Contains(e.SourceOwnerId.Value)).Select(e => e.SubjectId).Distinct().ToListAsync(cancellationToken);
         return [.. names, .. (await MergedIntoAsync(db, names, cancellationToken)).Keys];
     }
@@ -43,7 +49,7 @@ public static class NameDescriptorReplay
         ArgumentNullException.ThrowIfNull(nameIds);
         var from = nameIds.Distinct().ToDictionary(id => id);
         for (var ids = from.Keys.ToList(); ids.Count > 0;)
-            ids = [.. (await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.RetiredNameId))
+            ids = [.. (await db.NameMerges.AsNoTracking().Where(m => ids.Contains(m.RetiredNameId))
                 .Select(m => new { m.SurvivorNameId, m.RetiredNameId }).ToListAsync(cancellationToken))
                 .Where(m => from.TryAdd(m.SurvivorNameId, from[m.RetiredNameId])).Select(m => m.SurvivorNameId)];
         return from.Where(f => f.Key != f.Value).ToDictionary();
@@ -58,25 +64,25 @@ public static class NameDescriptorReplay
         ArgumentNullException.ThrowIfNull(nameIds);
 
         var ids = nameIds.ToList();
-        var names = await db.Names.IgnoreQueryFilters().AsNoTracking().Include(n => n.DescriptorHistory)
+        var names = await Whoever(db).Include(n => n.DescriptorHistory)
             .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id)).ToListAsync(cancellationToken);
         var entries = names.SelectMany(n => n.DescriptorHistory).ToList();
         if (entries.Count == 0)
             return [];
 
         var properties = NameDescriptors.Properties.ToList();
-        var merges = await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Include(m => m.Entries)
+        var merges = await db.NameMerges.AsNoTracking().Include(m => m.Entries)
             .Where(m => m.JurisdictionId == jurisdictionId && ids.Contains(m.SurvivorNameId)
                 && m.Entries.Any(e => e.Kind == NameMergeEntryKinds.Field && e.FieldKey != null && properties.Contains(e.FieldKey))).ToListAsync(cancellationToken);
         var retired = merges.Select(m => m.RetiredNameId).Except(ids).ToList();
         if (retired.Count > 0)
-            names.AddRange(await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.JurisdictionId == jurisdictionId && retired.Contains(n.Id)).ToListAsync(cancellationToken));
+            names.AddRange(await Whoever(db).Where(n => n.JurisdictionId == jurisdictionId && retired.Contains(n.Id)).ToListAsync(cancellationToken));
 
         var all = ids.Concat(retired).ToList();
-        var facts = await db.IndexFacts.IgnoreQueryFilters().AsNoTracking().OfDescriptions().Where(f => all.Contains(f.SubjectId)).ToListAsync(cancellationToken);
+        var facts = await db.IndexFacts.AsNoTracking().OfDescriptions().Where(f => all.Contains(f.SubjectId)).ToListAsync(cancellationToken);
         // By their ids alone: one that an order has moved since is on another name, and was copied all the same.
         var made = entries.SelectMany(e => NameDescriptorFacts.Fields.Select(f => IdOf(e.Id, f.Key))).ToList();
-        var copied = await db.IndexFacts.IgnoreQueryFilters().Where(f => made.Contains(f.Id)).Select(f => f.Id).ToHashSetAsync(cancellationToken);
+        var copied = await db.IndexFacts.Where(f => made.Contains(f.Id)).Select(f => f.Id).ToHashSetAsync(cancellationToken);
 
         var replay = new Replay(
             names, merges, facts, copied,
@@ -256,7 +262,8 @@ public static class NameDescriptorReplay
         {
             var reports = reportIds.OfType<Guid>().Distinct().ToList();
             var now = await IndexFactOrder.SealedReportsAsync(db, reports.Select(id => (Guid?)id), cancellationToken);
-            var orders = reports.Count == 0 ? [] : await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
+            // Any agency's: a report of another one can have described the name too.
+            var orders = reports.Count == 0 ? [] : await db.CourtOrders.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
                 .Where(o => o.CarriedOutAtUtc != null && o.ScopeLines.Any(l => reports.Contains(l.RecordId) && (l.Disposition == CourtOrders.Seal || l.RetainClosed == true)))
                 .Select(o => new
                 {

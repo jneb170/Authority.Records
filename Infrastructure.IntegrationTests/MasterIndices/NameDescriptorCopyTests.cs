@@ -117,6 +117,56 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         Assert.Equal([50, 30, 20, 10, 0], page.Select(d => (d.EffectiveDate - Made.Date).Days));
     }
 
+    private async Task<List<string>> PageAsync(Guid nameId) =>
+        [.. (await Send(new GetNameProfileQuery(nameId)))!.DescriptorHistory.Select(d =>
+            $"{(d.EffectiveDate - Made.Date).Days}{(d.IsCurrent ? " current" : "")}: {d.HeightInches} {d.WeightLbs?.ToString() ?? "-"} {(d.HairColorId == _brown ? "brown" : d.HairColorId == _red ? "red" : "-")}")];
+
+    private async Task<NameDescriptors> ShownAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return (await db.Names.AsNoTracking().SingleAsync(n => n.Id == nameId)).CurrentDescriptors;
+    }
+
+    [Fact]
+    public async Task A_description_of_a_day_before_the_record_was_made_is_not_current_where_the_record_never_showed_it()
+    {
+        await ColorsAsync();
+        var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
+        await list.ReportAsync(On(-10), On(1), Says(weight: 170), Incident(await CreateIncidentAsync()));
+        Assert.Null(list.Shown.WeightLbs); // the day alone decided, in the release before
+        await ShowAsync(name, list.Shown);
+        Assert.Equal(3, await CopyOldDescriptionsAsync());
+
+        Assert.Equal(["0 current: 70 - brown", "-10:  170 -"], await PageAsync(name));
+        Assert.Equal(list.Shown, await ShownAsync(name));
+
+        // Typed on the record, it is what the record shows, though the history knew it.
+        Assert.NotNull(await Send(new RecordNameDescriptorsCommand(name, On(60), null, 170, null, null, null)));
+        Assert.Equal(170, (await ShownAsync(name)).WeightLbs);
+        Assert.Equal(["60 current: 70 170 brown", "0: 70 170 brown", "-10:  170 -"], await PageAsync(name));
+        // And once more says nothing new.
+        Assert.Null(await Send(new RecordNameDescriptorsCommand(name, On(61), null, 170, null, null, null)));
+    }
+
+    [Fact]
+    public async Task A_late_report_for_a_day_before_the_newest_row_is_not_current_where_the_record_shows_what_was_said_before_it()
+    {
+        await ColorsAsync();
+        var (name, list) = await OldNameAsync(first: Says(70, hair: _brown));
+        await list.ReportAsync(On(20), On(21), Says(weight: 170), Incident(await CreateIncidentAsync()));
+        await list.ReportAsync(On(10), On(40), Says(hair: _red), Incident(await CreateIncidentAsync()));
+        await ShowAsync(name, list.Shown);
+        Assert.Equal(4, await CopyOldDescriptionsAsync());
+
+        Assert.Equal(["20 current: 70 170 brown", "10: 70 - red", "0: 70 - brown"], await PageAsync(name));
+
+        // A report after both that says nothing of the hair changes nothing of it.
+        var later = Incident(await CreateIncidentAsync());
+        await Send(new RecordNameDescriptorsCommand(name, On(60), null, 180, null, null, null, later.OwnerType, later.OwnerId));
+        Assert.Equal(["60 current: 70 180 brown", "20: 70 170 brown", "10: 70 - red", "0: 70 - brown"], await PageAsync(name));
+        Assert.Equal((180, (Guid?)_brown), ((await ShownAsync(name)).WeightLbs!.Value, (await ShownAsync(name)).HairColorId));
+    }
+
     [Fact]
     public async Task What_the_release_before_wrote_after_a_rollback_is_copied_at_the_next_start_without_what_the_facts_say_already()
     {
