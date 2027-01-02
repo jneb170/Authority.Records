@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.History;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 using Shared.Infrastructure.Persistence.Migrations;
 
@@ -306,14 +308,22 @@ internal sealed class CourtOrderTables
         var here = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var property in type.GetProperties().Where(p => !p.IsShadowProperty() && !(navigation is not null && p.IsPrimaryKey())))
-        {
-            var value = property.GetGetter().GetClrValue(entity);
-            values[property.GetColumnName(here)!] = value is not null && property.GetTypeMapping().Converter is { } converter ? converter.ConvertToProvider(value) : value;
-        }
+            values[property.GetColumnName(here)!] = Stored(property, property.GetGetter().GetClrValue(entity));
         if (navigation is null && table.Columns("RowVersion").Count > 0)
             values[table.Column("RowVersion")] = Guid.NewGuid().ToByteArray();
         return values;
     }
+
+    /// <summary>The columns of a name that say <paramref name="values"/>, each by its property and as a fact writes it (<see cref="NameFieldsShown"/>).</summary>
+    public Dictionary<string, object?> ColumnsSaying(IReadOnlyDictionary<string, string?> values)
+    {
+        var type = _db.Model.FindEntityType(typeof(Name))!;
+        return values.ToDictionary(v => this["Names"].Column(v.Key),
+            v => Stored(type.FindProperty(v.Key)!, NameFieldsShown.FieldOf(v.Key).Typed(v.Key, v.Value)), StringComparer.Ordinal);
+    }
+
+    private static object? Stored(IProperty property, object? value) =>
+        value is not null && property.GetTypeMapping().Converter is { } converter ? converter.ConvertToProvider(value) : value;
 
     /// <summary>An id as either database gives it: PostgreSQL its own type, SQLite text.</summary>
     public static Guid ToGuid(object? value) => value switch

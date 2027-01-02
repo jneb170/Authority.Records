@@ -159,10 +159,11 @@ internal sealed partial class CourtOrderRemoval(
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
             await TakeAffidavitPrintsAsync(cancellationToken);
+            await ShowNameFieldsAgainAsync(cancellationToken);
             // The narratives of a cleared report with them: an event of theirs that was not delivered yet goes below.
             _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
                 .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line)))
-                .Concat(NamesOfIdentities()).ToList()), cancellationToken);
+                .Concat(NamesOfIdentities()).Concat(_namesShownAgain.Select(n => ("Names", n.Key, n.Value))).ToList()), cancellationToken);
             _survivors = _survivors with { NamesThatLostADetail = await NamesThatLostADetailAsync(cancellationToken) };
             await ForgetStartDigestsAsync(cancellationToken);
             await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
@@ -621,11 +622,11 @@ internal sealed partial class CourtOrderRemoval(
 
     /// <summary>
     /// The names that stay and had one of the removed details that the duplicate scan matches on, and those that had it before a merge moved
-    /// it, or after one that was undone.
+    /// it, or after one that was undone; and those that show something else of what it matches on.
     /// </summary>
     private async Task<IReadOnlyCollection<Guid>> NamesThatLostADetailAsync(CancellationToken cancellationToken)
     {
-        var names = new HashSet<Guid>();
+        var names = _namesMatchedOtherwise.ToHashSet();
         var details = new List<Guid>();
         foreach (var table in new[] { "NameAliases", "NameAdditionalDatesOfBirth", "NameIdentifiers", "NameAddresses" })
         {

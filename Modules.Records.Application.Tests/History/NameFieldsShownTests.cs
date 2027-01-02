@@ -5,7 +5,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Tests.History;
 
-/// <summary>What a name shows once an order has taken some of its facts (roadmap 1.29, D12).</summary>
+/// <summary>What a name shows once an order has taken, given, closed or opened some of its facts (roadmap 1.29, D12).</summary>
 public sealed class NameFieldsShownTests
 {
     private static readonly Guid Jurisdiction = Guid.NewGuid(), Record = Guid.NewGuid(), Merge = Guid.NewGuid();
@@ -91,12 +91,65 @@ public sealed class NameFieldsShownTests
             Shows, [of], new HashSet<Guid> { of.Id }, new HashSet<Guid>(), new HashSet<Guid>(), IndexFactDays.OfNobody));
     }
 
+    [Fact]
+    public void A_value_that_the_record_was_given_is_shown_where_it_is_the_newest_and_the_record_showed_the_newest_before_it()
+    {
+        var (given, older) = (Given("180", 2026, Arrest, shown: false), Given("180", 2019, Arrest, shown: false));
+        Assert.Equal([("WeightLbs", "180")], Given("150", [Own("150"), given], given));
+        Assert.Equal([("WeightLbs", "180")], Given(null, [given], given));
+        Assert.Empty(Given("150", [Own("150"), older], older)); // theirs is newer
+        Assert.Empty(Given("180", [Own("180"), given], given)); // it shows that
+        Assert.Empty(Given("150", [Own("150"), Given("170", 2025, Citation, shown: false), given], given)); // it shows less than it could already
+        Assert.Empty(Given("150", [Own("150"), given], given, sealedReport: Arrest.OwnerId));
+    }
+
+    [Fact]
+    public void A_seal_takes_what_its_report_gave_and_the_lift_gives_it_back()
+    {
+        var facts = new[] { Own("150"), Given("160", 2024, Citation), Given("180", 2026, Arrest) };
+        var (none, arrest) = (new HashSet<Guid>(), new HashSet<Guid> { Arrest.OwnerId });
+        Assert.Equal([("WeightLbs", "160")], Seals("180", facts, none, arrest));
+        Assert.Equal([("WeightLbs", "180")], Seals("160", facts, arrest, none));
+        Assert.Equal([("WeightLbs", null)], Seals("180", [facts[2]], none, arrest));
+    }
+
+    [Fact]
+    public void A_seal_of_another_report_leaves_what_the_record_shows()
+    {
+        var facts = new[] { Own("150"), Given("160", 2024, Citation), Given("180", 2026, Arrest) };
+        Assert.Empty(Seals("180", facts, [], [Citation.OwnerId]));
+        Assert.Empty(Seals("175", facts, [], [Citation.OwnerId])); // by nothing the history knows
+        // What only the sealed report says goes, also where the record never showed what is newer.
+        Assert.Equal([("WeightLbs", "180")], Seals("160", facts, [], [Citation.OwnerId]));
+    }
+
+    [Theory]
+    [InlineData("fbi-number", nameof(Name.FbiNumber))]
+    [InlineData("local-number", nameof(Name.LocalNumber))]
+    [InlineData("fingerprint-class", nameof(Name.FingerprintClassification))]
+    [InlineData("modus-operandi", nameof(Name.ModusOperandi))]
+    public void A_seal_leaves_the_four_fields_that_a_custodian_decides(string field, string property)
+    {
+        var of = Given("730114KB6", 2026, Arrest, field: field);
+        Assert.Empty(NameFieldsShown.AfterSeals(p => p == property ? "730114KB6" : null, [of], new HashSet<Guid>(), new HashSet<Guid> { Arrest.OwnerId }, IndexFactDays.OfNobody));
+        Assert.Empty(new[] { of }.AsQueryable().OfSeals());
+    }
+
+    private static List<(string, string?)> Given(string? weight, IndexFact[] facts, IndexFact given, Guid? sealedReport = null) =>
+        [.. NameFieldsShown.AfterGiven(Weighing(weight), facts, new HashSet<Guid> { given.Id }, sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
+            .Select(x => (x.Key, x.Value))];
+
+    private static List<(string, string?)> Seals(string? weight, IndexFact[] facts, HashSet<Guid> before, HashSet<Guid> now) =>
+        [.. NameFieldsShown.AfterSeals(Weighing(weight), facts, before, now, IndexFactDays.OfNobody).Select(x => (x.Key, x.Value))];
+
+    private static Func<string, object?> Weighing(string? weight) =>
+        p => p == nameof(Name.WeightLbs) && weight is not null ? int.Parse(weight, System.Globalization.CultureInfo.InvariantCulture) : null;
+
     private static List<(string, string?)> After(string? weight, IndexFact[] facts, IndexFact taken, bool onlyForItsMerge = false, Guid? sealedReport = null)
     {
         var gone = new HashSet<Guid> { taken.Id };
         return [.. NameFieldsShown.AfterRemoval(
-            p => p == nameof(Name.WeightLbs) && weight is not null ? int.Parse(weight, System.Globalization.CultureInfo.InvariantCulture) : null, facts, gone,
-            onlyForItsMerge ? gone : new HashSet<Guid>(), sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
+            Weighing(weight), facts, gone, onlyForItsMerge ? gone : new HashSet<Guid>(), sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
             .Select(x => (x.Key, x.Value))];
     }
 

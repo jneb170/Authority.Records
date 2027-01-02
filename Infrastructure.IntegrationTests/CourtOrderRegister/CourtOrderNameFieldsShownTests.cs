@@ -1,0 +1,360 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.History;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// What the own fields of a name record show once an order has taken, closed or opened what their history says (roadmap 1.29, D12; PR 2b-2a): the newest of what is
+/// left, for every field of the catalog and not only the five descriptors (<see cref="CourtOrderDescriptionTests"/>).
+/// </summary>
+public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHarness
+{
+    private const string OwnPhone = "806-555-0142", GivenPhone = "806-555-0177";
+
+    private static SourceReport Arrest(Guid id) => new(InvolvementOwnerTypes.Arrest, id);
+    private static SourceReport Incident(Guid id) => new(InvolvementOwnerTypes.Incident, id);
+
+    /// <summary>
+    /// Writes values on a name as a save does, which keeps what was there before, and has the report give them. Until an edit can name its report (PR 2b-3) only a merge
+    /// gives most of these fields one.
+    /// </summary>
+    private async Task GiveAsync(Guid nameId, SourceReport? report, params (string Property, object? Value)[] values)
+    {
+        List<Guid> before;
+        await using (var db = CreateDb())
+        {
+            before = await db.IndexFacts.Select(f => f.Id).ToListAsync();
+            var entry = db.Entry(await db.Names.SingleAsync(n => n.Id == nameId));
+            foreach (var (property, value) in values)
+                entry.Property(property).CurrentValue = value;
+            await db.SaveChangesAsync();
+        }
+        if (report is null)
+            return;
+        await using var after = CreateDb();
+        Assert.Equal(values.Select(v => NameFieldsShown.FieldOf(v.Property)).Distinct().Count(), await after.IndexFacts
+            .Where(f => !before.Contains(f.Id) && f.Kind != IndexFactKinds.First)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceOwnerType, report.OwnerType).SetProperty(f => f.SourceOwnerId, report.OwnerId).SetProperty(f => f.Origin, IndexFactOrigins.Report)));
+    }
+
+    private async Task<List<IndexFact>> FactsOfAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return await db.IndexFacts.AsNoTracking().Where(f => f.SubjectId == nameId).OrderBy(f => f.RecordedAtUtc).ToListAsync();
+    }
+
+    private async Task<string?> PhoneOfAsync(Guid nameId) => (await NameAsync(nameId)).PrimaryPhone;
+
+    private async Task<int> PairsOfAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return await db.NameDuplicateCandidates.CountAsync(c => c.FirstNameId == nameId || c.SecondNameId == nameId);
+    }
+
+    /// <summary>An arrest of somebody, and another person whom it told of.</summary>
+    private async Task<(Record Arrest, Guid Third)> ToldOfAsync()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        return (r, await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3)));
+    }
+
+    /// <summary>Two values for every property of a name that keeps a history, but what kind of name it is.</summary>
+    private async Task<(string Property, object? Own, object? Given)[]> EveryFieldAsync() =>
+    [
+        (nameof(Name.LastOrBusinessName), "Harbinger", "Harbour"), (nameof(Name.FirstName), "Odalys", "Odette"), (nameof(Name.MiddleName), null, "Quill"),
+        (nameof(Name.SuffixId), Guid.NewGuid(), null), (nameof(Name.SexId), Guid.NewGuid(), Guid.NewGuid()), (nameof(Name.RaceId), null, Guid.NewGuid()),
+        (nameof(Name.EthnicityId), Guid.NewGuid(), Guid.NewGuid()), (nameof(Name.DateOfBirth), new DateTime(1971, 2, 3), new DateTime(1972, 3, 4)),
+        (nameof(Name.PlaceOfBirth), "Lubbock", "Amarillo"), (nameof(Name.IsCitizen), true, false), (nameof(Name.DeceasedDate), null, new DateTime(2026, 1, 2)),
+        (nameof(Name.IsUnidentified), false, true), (nameof(Name.DriversLicenseNumber), "12345678", "87654321"), (nameof(Name.DriversLicenseStateId), Guid.NewGuid(), null),
+        (nameof(Name.SocialSecurityNumber), "123-45-6789", "987-65-4321"), (nameof(Name.FbiNumber), "730114KB6", "730114KB7"), (nameof(Name.LocalNumber), null, "L-17"),
+        (nameof(Name.FingerprintClassification), "12 M 9", "13 M 9"), (nameof(Name.ModusOperandi), "Pries the rear door.", "Breaks the front window."),
+        (nameof(Name.PrimaryPhone), OwnPhone, GivenPhone), (nameof(Name.PrimaryPhoneExtension), "12", null), (nameof(Name.WorkPhone), null, "806-555-0101"),
+        (nameof(Name.WorkPhoneExtension), null, "7"), (nameof(Name.OtherPhone), "806-555-0102", null), (nameof(Name.OtherPhoneExtension), "3", null),
+        (nameof(Name.PrimaryLocationId), await CreateLocationAsync("Main St"), await CreateLocationAsync("Oak St")), (nameof(Name.SecondaryLocationId), null, await CreateLocationAsync("Elm St")),
+        (nameof(Name.OrganizationTypeCode), "BANK", "CHURCH"), (nameof(Name.ClosedOn), new DateOnly(2025, 5, 6), new DateOnly(2026, 5, 6)),
+        (nameof(Name.HeightInches), 70, 71), (nameof(Name.WeightLbs), 160, 185), (nameof(Name.HairColorId), Guid.NewGuid(), Guid.NewGuid()),
+        (nameof(Name.EyeColorId), null, Guid.NewGuid()), (nameof(Name.SkinToneId), Guid.NewGuid(), Guid.NewGuid()),
+    ];
+
+    private static void AssertShows(IEnumerable<(string Property, object? Value)> values, Name name) =>
+        Assert.Equal(values, values.Select(v => (v.Property, IndexFactField.Read(name, v.Property))));
+
+    [Fact]
+    public async Task Every_field_goes_back_to_what_it_said_before_the_removed_arrest_gave_another_value()
+    {
+        var (r, third) = await ToldOfAsync();
+        var fields = await EveryFieldAsync();
+        Assert.Equal(IndexFactCatalog.Of(typeof(Name)).SelectMany(f => f.Parts).Select(p => p.Property).Where(p => p != nameof(Name.NameType)).Order(StringComparer.Ordinal),
+            fields.Select(f => f.Property).Order(StringComparer.Ordinal));
+        await GiveAsync(third, null, [.. fields.Select(f => (f.Property, f.Own))]);
+        await GiveAsync(third, Arrest(r.ArrestId), [.. fields.Select(f => (f.Property, f.Given))]);
+        var own = (await FactsOfAsync(third)).Where(f => f.SourceOwnerId is null).Select(f => f.Id).ToList();
+        AssertShows(fields.Select(f => (f.Property, f.Given)), await NameAsync(third));
+        await Send(new AcquireNameLockCommand(third));
+        var was = await NameAsync(third);
+        BackUp();
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await ShowsItsOwnAsync();
+
+        // And so after a restore, with nobody signed in.
+        await RestoreAsync();
+        AssertShows(fields.Select(f => (f.Property, f.Given)), await NameAsync(third));
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        await ShowsItsOwnAsync();
+
+        async Task ShowsItsOwnAsync()
+        {
+            var name = await NameAsync(third);
+            AssertShows(fields.Select(f => (f.Property, f.Own)), name);
+            Assert.NotEqual(was.ContentVersion, name.ContentVersion); // a form that was open shows what went
+            Assert.Equal((null, null), (name.LockedByUserId, name.LockedAtUtc));
+            Assert.Equal(own.Order(), (await FactsOfAsync(third)).Select(f => f.Id).Order()); // the history says nothing of the change (D15)
+            await using var db = CreateDb();
+            var row = await db.NameReadModels.IgnoreQueryFilters().SingleAsync(n => n.Id == third);
+            Assert.Equal(("Harbinger", OwnPhone, "123-45-6789", 160), (row.LastOrBusinessName, row.PrimaryPhone, row.SocialSecurityNumber, row.WeightLbs));
+        }
+    }
+
+    /// <summary>Nothing says that the field was emptied (D15), and an edit that fills it again does not say that the record was made with what went.</summary>
+    [Fact]
+    public async Task What_the_removed_arrest_alone_gave_is_blank_and_comes_back_with_no_later_edit()
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.PrimaryPhone), GivenPhone), (nameof(Name.IsUnidentified), true));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        var name = await NameAsync(third);
+        Assert.Equal((null, false), (name.PrimaryPhone, name.IsUnidentified));
+        Assert.Empty(await FactsOfAsync(third));
+        await GiveAsync(third, null, (nameof(Name.PrimaryPhone), OwnPhone));
+        Assert.Equal((IndexFactKinds.Filled, $$"""{"number":"{{OwnPhone}}"}"""), Assert.Single((await FactsOfAsync(third)).Select(f => (f.Kind, f.Value!))));
+        Assert.Empty(await TracesAsync([GivenPhone]));
+    }
+
+    [Fact]
+    public async Task What_somebody_typed_since_stays_and_so_does_the_version_of_the_record()
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.PrimaryPhone), GivenPhone), (nameof(Name.PlaceOfBirth), "Amarillo"));
+        await GiveAsync(third, null, (nameof(Name.PrimaryPhone), OwnPhone), (nameof(Name.PlaceOfBirth), "Lubbock"));
+        var was = await NameAsync(third);
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        var name = await NameAsync(third);
+        Assert.Equal((OwnPhone, "Lubbock", was.ContentVersion), (name.PrimaryPhone, name.PlaceOfBirth, name.ContentVersion));
+    }
+
+    [Fact]
+    public async Task Somebody_taken_out_of_a_report_no_longer_shows_what_it_gave_them_and_the_others_on_it_do()
+    {
+        var (incident, person, other) = await SuspectOnlyAsync();
+        foreach (var name in new[] { person, other })
+        {
+            await GiveAsync(name, null, (nameof(Name.PrimaryPhone), OwnPhone));
+            await GiveAsync(name, Incident(incident), (nameof(Name.PrimaryPhone), GivenPhone));
+        }
+
+        var order = await TakingOutAsync(incident, person);
+        await ReadTextsAsync(order);
+        await CarryOutAsync(order);
+
+        Assert.Equal((OwnPhone, GivenPhone), (await PhoneOfAsync(person), await PhoneOfAsync(other)));
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.DeleteRow, OwnPhone)]
+    [InlineData(CourtOrders.KeepRow, GivenPhone)]
+    public async Task In_a_mistaken_identity_somebody_else_keeps_or_loses_what_the_arrest_gave_them_as_the_clerk_decides(string decision, string shown)
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(third, null, (nameof(Name.PrimaryPhone), OwnPhone));
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.PrimaryPhone), GivenPhone));
+        var order = await MistakenAsync();
+        var line = await LineAsync(order, r.ArrestId, r.NameId, await RealAsync());
+        await DecideAsync(order, line, (Assert.Single((await RowsAsync(order, line)).Rows).RowId, decision));
+        await ConfirmAsync(order);
+
+        await CarryOutAsync(order);
+
+        Assert.Equal(shown, await PhoneOfAsync(third));
+    }
+
+    /// <summary>
+    /// A record from before the history began, of which only the undone merge says what it went back to: the merge goes with the person who was merged into it by mistake,
+    /// and the value is its own. Where the removed arrest had given it, it goes all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false, OwnPhone)]
+    [InlineData(true, null)]
+    public async Task What_an_undone_merge_gave_back_stays_when_the_merge_goes_unless_the_removed_arrest_gave_it(bool ofArrest, string? shown)
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(r.NameId, null, (nameof(Name.PrimaryPhone), GivenPhone));
+        await GiveAsync(third, ofArrest ? Arrest(r.ArrestId) : null, (nameof(Name.PrimaryPhone), OwnPhone));
+        var merge = (await Send(new MergeNamesCommand(third, r.NameId, [NameMergeFields.PrimaryPhone], "Same person: fingerprints match"))).MergeId;
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+        await using (var db = CreateDb())
+            await db.IndexFacts.Where(f => f.SubjectId == third && f.Kind != IndexFactKinds.Unmerged).ExecuteDeleteAsync();
+        Assert.Equal((IndexFactKinds.Unmerged, ofArrest ? r.ArrestId : null), Assert.Single((await FactsOfAsync(third)).Select(f => (f.Kind, f.SourceOwnerId))));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId)));
+
+        Assert.Empty(await FactsOfAsync(third));
+        Assert.Equal(shown, await PhoneOfAsync(third));
+    }
+
+    /// <summary>Two records of a pair that only the number of a removed arrest made one: that they were matched would say that they had it.</summary>
+    [Fact]
+    public async Task Records_that_were_matched_on_what_the_removed_arrest_gave_are_matched_no_longer()
+    {
+        var (r, third) = await ToldOfAsync();
+        var fourth = await CreateNameAsync("Wexcombe", "Tamsin", new DateTime(1988, 7, 6), ssn: "123-45-6789");
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.SocialSecurityNumber), "123-45-6789"));
+        await DeliverOutboxAsync();
+        await RunNameDuplicateScanAsync();
+        Assert.Equal(1, await PairsOfAsync(fourth));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Equal((0, null), (await PairsOfAsync(fourth), (await NameAsync(third)).SocialSecurityNumber));
+    }
+
+    // ---- Whoever takes a wrongly named person's place ----
+
+    /// <summary>
+    /// What the arrest told of somebody else is moved to whoever was arrested: their name shows it where it is the newest, and the arrest's own copy of them, and the
+    /// report's, say what their name does.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_was_arrested_shows_the_description_they_are_given_where_it_is_the_newest()
+    {
+        var (r, third) = await ToldOfAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, r.ArrestId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        var real = await RealAsync();
+        await DescribeAsync(real, -400, 69, 160, null);
+        await DescribeAsync(real, -10, 70, null, null);
+        await DescribeAsync(third, -30, 71, 185, Arrest(r.ArrestId));
+        var order = await MistakenAsync();
+        var line = await LineAsync(order, r.ArrestId, r.NameId, real);
+        await DecideAsync(order, line, [.. (await RowsAsync(order, line)).Rows.Select(d => (d.RowId, CourtOrders.MoveRow))]);
+        await ConfirmAsync(order);
+        BackUp();
+        var was = await NameAsync(real);
+
+        await CarryOutAsync(order);
+        await ShowsAsync();
+
+        await RestoreAsync();
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        await ShowsAsync();
+
+        async Task ShowsAsync()
+        {
+            var name = await NameAsync(real);
+            Assert.Equal((70, 185), (name.HeightInches, name.WeightLbs)); // of the height they have a newer one
+            Assert.NotEqual(was.ContentVersion, name.ContentVersion);
+            Assert.Equal((null, null), ((await NameAsync(third)).HeightInches, (await NameAsync(third)).WeightLbs));
+            await using var db = CreateDb();
+            Assert.Equal(185, (await db.NameReadModels.IgnoreQueryFilters().SingleAsync(n => n.Id == real)).WeightLbs);
+            Assert.Equal([(real, 185)], await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == r.ArrestId).Select(s => ValueTuple.Create(s.SourceNameId!.Value, s.WeightLbs!.Value)).ToListAsync());
+            Assert.Equal([(real, 185)], await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == r.ArrestId).Select(i => ValueTuple.Create(i.NameId, i.Snapshot!.WeightLbs!.Value)).ToListAsync());
+        }
+    }
+
+    private Task DescribeAsync(Guid nameId, int day, int? height, int? weight, SourceReport? source) =>
+        Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date.AddDays(day), height, weight, null, null, null, source?.OwnerType, source?.OwnerId));
+
+    // ---- A seal, its lift and the check after a restore ----
+
+    /// <summary>The four that a custodian decides of are left to that decision (1.20, B7): here nobody is asked of them, as the name is not on the sealed arrest.</summary>
+    private static bool IsDecided(string property) => CourtOrders.NameFields.Contains(property);
+
+    [Fact]
+    public async Task Every_field_but_the_four_a_custodian_decides_goes_back_at_a_seal_returns_at_its_lift_and_goes_back_again_after_a_restore()
+    {
+        var (r, third) = await ToldOfAsync();
+        var fields = await EveryFieldAsync();
+        var (open, shut) = (fields.Select(f => (f.Property, f.Given)).ToList(), fields.Select(f => (f.Property, IsDecided(f.Property) ? f.Given : f.Own)).ToList());
+        await GiveAsync(third, null, [.. fields.Select(f => (f.Property, f.Own))]);
+        await GiveAsync(third, Arrest(r.ArrestId), [.. open]);
+        var facts = (await FactsOfAsync(third)).Select(f => f.Id).ToList();
+        await Send(new AcquireNameLockCommand(third));
+        var was = await NameAsync(third);
+        var order = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+
+        await CarryOutAsync(order);
+        await ShowsAsync(shut);
+
+        await RestoreAsync();
+        AssertShows(open, await NameAsync(third));
+        Assert.False((await CheckAsync()).NeedsAttention);
+        await ShowsAsync(shut);
+
+        await LiftSealAsync(order);
+        await ShowsAsync(open);
+
+        async Task ShowsAsync(List<(string Property, object? Value)> values)
+        {
+            var name = await NameAsync(third);
+            AssertShows(values, name);
+            Assert.NotEqual(was.ContentVersion, name.ContentVersion);
+            Assert.Equal((null, null), (name.LockedByUserId, name.LockedAtUtc));
+            Assert.Equal(facts.Order(), (await FactsOfAsync(third)).Select(f => f.Id).Order()); // each stays, closed with its report, and none tells of the seal
+            await using var db = CreateDb();
+            var row = await db.NameReadModels.IgnoreQueryFilters().SingleAsync(n => n.Id == third);
+            Assert.Equal((name.LastOrBusinessName, name.PrimaryPhone, name.SocialSecurityNumber), (row.LastOrBusinessName, row.PrimaryPhone, row.SocialSecurityNumber));
+        }
+    }
+
+    [Fact]
+    public async Task Records_that_were_matched_on_what_the_sealed_arrest_gave_are_matched_no_longer()
+    {
+        var (r, third) = await ToldOfAsync();
+        var fourth = await CreateNameAsync("Wexcombe", "Tamsin", new DateTime(1988, 7, 6), ssn: "123-45-6789");
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.SocialSecurityNumber), "123-45-6789"));
+        await DeliverOutboxAsync();
+        await RunNameDuplicateScanAsync();
+        Assert.Equal(1, await PairsOfAsync(fourth));
+
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal((0, null), (await PairsOfAsync(fourth), (await NameAsync(third)).SocialSecurityNumber));
+    }
+
+    /// <summary>The name went back at the seal, so the later removal of the arrest has nothing to choose, and another sealed report's value never takes the place.</summary>
+    [Fact]
+    public async Task What_a_sealed_arrest_gave_goes_with_it_later_and_the_name_shows_what_it_did_since_the_seal()
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(third, null, (nameof(Name.PrimaryPhone), OwnPhone));
+        await GiveAsync(third, Incident(r.IncidentId), (nameof(Name.PrimaryPhone), "806-555-0199"));
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.PrimaryPhone), GivenPhone));
+        await SealedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+        Assert.Equal(GivenPhone, await PhoneOfAsync(third));
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal(OwnPhone, await PhoneOfAsync(third));
+        var was = await NameAsync(third);
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Equal((OwnPhone, was.ContentVersion), (await PhoneOfAsync(third), (await NameAsync(third)).ContentVersion));
+        Assert.DoesNotContain(await FactsOfAsync(third), f => f.SourceOwnerId == r.ArrestId);
+    }
+}

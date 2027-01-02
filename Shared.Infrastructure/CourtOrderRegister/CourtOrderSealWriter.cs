@@ -11,8 +11,8 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 
 /// <summary>
 /// What a seal writes beside the mark (roadmap 1.20 PR 7b-1b; 3.3 D18, B7, B15 d), each directly, so that no event, no audit change row and no review
-/// freeze of a record tells of it (D31, B15 c): the own fields of the names on the record that a custodian decided to empty, the description of a name that
-/// a sealed record gave, and the locks. The caller holds the records and the names, writes the read models again, and saves.
+/// freeze of a record tells of it (D31, B15 c): the own fields of the names on the record that a custodian decided to empty, what else a sealed record
+/// gave a name, and the locks. The caller holds the records and the names, writes the read models again, and saves.
 /// </summary>
 internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tables)
 {
@@ -72,19 +72,18 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
     }
 
     /// <summary>
-    /// What a name shows of each of the five descriptors, chosen again where seals were put on or came off (roadmap 1.29, D12): the newest value of that field that
-    /// no sealed record gave, or nothing where none is left. Where the same fact is the newest as before, the name keeps what it shows, unless only sealed records
-    /// say it: a value that somebody typed stands, also where it is what the sealed record had said. The facts stay, each closed with the record it came from, and nothing is written of the
-    /// change, which is none of the person (D15).
+    /// What a name shows of its own fields, but the four that a custodian decides, chosen again where seals were put on or came off
+    /// (<see cref="NameFieldsShown.AfterSeals"/>; roadmap 1.29, D12). The facts stay, each closed with the record it came from, and nothing is written of the change,
+    /// which is none of the person (D15).
     /// </summary>
-    /// <param name="names">The names on those records, and those the records described that are not on them any more.</param>
+    /// <param name="names">The names on those records, and those the records told of that are not on them any more.</param>
     /// <param name="sealedNow">The records that carry a seal as of this transaction. Their marks need not be saved yet, and neither need those that came off.</param>
     /// <param name="unsealedNow">The records whose seal came off in this transaction. One that another order still seals is not among them (B11).</param>
-    /// <returns>The names whose own fields changed.</returns>
-    public async Task<List<Guid>> ShowDescriptionsAgainAsync(
+    /// <returns>The names whose own fields changed, and whether it was one that the duplicate scan matches on.</returns>
+    public async Task<List<(Guid NameId, bool IsMatchedOn)>> ShowFieldsAgainAsync(
         IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> sealedNow, IReadOnlySet<Guid> unsealedNow, CancellationToken cancellationToken)
     {
-        var changed = new List<Guid>();
+        var changed = new List<(Guid NameId, bool IsMatchedOn)>();
         if (names.Count == 0 || sealedNow.Count + unsealedNow.Count == 0)
             return changed;
         var ids = names.ToList();
@@ -93,7 +92,7 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
         foreach (var of in held.Values.GroupBy(n => n.JurisdictionId, n => n.Id))
             foreach (var fact in await NameDescriptorCopy.MissingAsync(db, of.Key, of.ToList(), cancellationToken))
                 await tables.InsertAsync(tables["IndexFacts"], tables.ColumnsOf(tables["IndexFacts"], fact), cancellationToken);
-        var facts = await db.IndexFacts.IgnoreQueryFilters().AsNoTracking().Where(f => ids.Contains(f.SubjectId)).OfDescriptions().ToListAsync(cancellationToken);
+        var facts = await db.IndexFacts.IgnoreQueryFilters().AsNoTracking().Where(f => ids.Contains(f.SubjectId)).OfSeals().ToListAsync(cancellationToken);
         if (facts.Count == 0)
             return changed;
         var marked = await IndexFactOrder.SealedReportsAsync(db, facts, cancellationToken);
@@ -104,38 +103,15 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
         var table = tables["Names"];
         foreach (var of in facts.GroupBy(f => f.SubjectId).Where(g => held.ContainsKey(g.Key)).OrderBy(g => g.Key))
         {
-            var shows = held[of.Key].CurrentDescriptors;
-            var again = NameDescriptors.Of(property =>
-            {
-                var said = of.Where(f => f.Field == NameDescriptorFacts.FieldOf(property).Key).ToList();
-                var (newest, kept) = (Newest(said, after), shows.Find(property));
-                return Newest(said, before)?.Id == newest?.Id && !IsOnlyOfSealed(said, kept, after) ? kept : newest?.Value;
-            });
-            if (again == shows)
+            var again = NameFieldsShown.AfterSeals(property => IndexFactField.Read(held[of.Key], property), of, before, after, days);
+            if (again.Count == 0)
                 continue;
-            await tables.UpdateAsync(table, of.Key, new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                [table.Column(nameof(Name.HeightInches))] = again.HeightInches,
-                [table.Column(nameof(Name.WeightLbs))] = again.WeightLbs,
-                [table.Column(nameof(Name.HairColorId))] = again.HairColorId,
-                [table.Column(nameof(Name.EyeColorId))] = again.EyeColorId,
-                [table.Column(nameof(Name.SkinToneId))] = again.SkinToneId,
-                [table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid(),
-            }, cancellationToken);
-            changed.Add(of.Key);
+            var set = tables.ColumnsSaying(again);
+            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            await tables.UpdateAsync(table, of.Key, set, cancellationToken);
+            changed.Add((of.Key, again.Keys.Any(NameFieldsShown.MatchedOn.Contains)));
         }
         return changed;
-
-        IndexFact? Newest(IEnumerable<IndexFact> said, IReadOnlySet<Guid> closed) =>
-            IndexFactOrder.ByWhatTheRecordShows(said.Where(f => IndexFactOrder.IsOpen(f, closed)), days).LastOrDefault();
-
-        // The name can show a value of an older day than its newest fact, which it never showed (a late report, or one that a clerk moved here): a seal of the
-        // report that gave it takes it off all the same.
-        static bool IsOnlyOfSealed(List<IndexFact> said, string? value, IReadOnlySet<Guid> closed) =>
-            value is not null && said.Any(f => f.Value == value && (IsOf(f.SourceOwnerId, closed) || IsOf(f.AlsoSourceOwnerId, closed)))
-            && !said.Any(f => f.Value == value && IndexFactOrder.IsOpen(f, closed));
-
-        static bool IsOf(Guid? report, IReadOnlySet<Guid> reports) => report is { } id && reports.Contains(id);
     }
 
     /// <summary>

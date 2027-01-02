@@ -70,9 +70,12 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
     public static object? Read(object entity, string property)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return Properties.GetOrAdd((entity.GetType(), property), key => key.Entity.GetProperty(key.Property)
-            ?? throw new InvalidOperationException($"{key.Entity.Name} has no {key.Property}.")).GetValue(entity);
+        return PropertyOf(entity.GetType(), property).GetValue(entity);
     }
+
+    private static PropertyInfo PropertyOf(Type entity, string property) =>
+        Properties.GetOrAdd((entity, property), key => key.Entity.GetProperty(key.Property)
+            ?? throw new InvalidOperationException($"{key.Entity.Name} has no {key.Property}."));
 
     private static readonly ConcurrentDictionary<(Type Entity, string Property), PropertyInfo> Properties = new();
 
@@ -117,6 +120,24 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
             if (held?[part.Key]?.GetValue<string>() is { } words)
                 parts[part.Property] = words;
         return parts;
+    }
+
+    /// <summary>What a property holds where a fact says <paramref name="words"/> of it, the other way round from <see cref="ValueOf"/>: null, or a mark that is off, for nothing.</summary>
+    /// <param name="property">The property of one of the parts.</param>
+    public object? Typed(string property, string? words)
+    {
+        if (Parts.First(p => p.Property == property).Kind == IndexFactPartKind.Mark)
+            return words is not null;
+        if (words is null)
+            return null;
+        var type = PropertyOf(Entity, property).PropertyType;
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(string) ? words
+            : type == typeof(Guid) ? Guid.Parse(words)
+            : type == typeof(int) ? int.Parse(words, CultureInfo.InvariantCulture)
+            : type == typeof(DateTime) ? DateTime.ParseExact(words, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : type == typeof(DateOnly) ? DateOnly.ParseExact(words, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : throw new InvalidOperationException($"Say how {type.Name} is read from a fact.");
     }
 
     /// <summary>How the picklist items and the location among the parts read, in the form of the value; null where there is none or none is known.</summary>
