@@ -48,9 +48,6 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
         await SetPhoneAsync(r.NameId, null);
         ActAs(UserA, AgencyA);
         Assert.Contains(await FactsAsync(), f => f.RecordedByAgencyId == AgencyB);
-        // Their line of "My recent work" is theirs, and refuses the order before this store and after it alike (CheckOwnersAsync). It is not what is asked here.
-        await using (var db = CreateDb())
-            Assert.Equal(1, await db.Set<UserRecordChange>().IgnoreQueryFilters().Where(c => c.AgencyId == AgencyB).ExecuteDeleteAsync());
 
         await CarryOutAsync(await ConfirmedAsync(
             (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId)));
@@ -214,6 +211,112 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
     }
 
     /// <summary>
+    /// A detail of the person's own that was put right while their record was merged, by mistake, into another's: what it said before was written down on that one. The
+    /// undoing gave them the detail back, so their history shows it, and an order that takes them out of the report takes it, whether the report gave the detail before the
+    /// merge or while it stood.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_report_gave_of_a_person_goes_with_them_where_it_was_put_right_while_they_were_merged_by_mistake(bool gaveItMeanwhile)
+    {
+        var (incident, person, _) = await SuspectOnlyAsync();
+        var witness = await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3));
+        var later = await CreateIncidentAsync();
+        var email = await Send(new SaveNameEmailCommand(
+            person, null, gaveItMeanwhile ? "first@example.test" : WasEmail, InvolvementOwnerTypes.Incident, gaveItMeanwhile ? later : incident));
+        var merge = await MergedAsync(witness, person);
+        if (gaveItMeanwhile)
+            await Send(new SaveNameEmailCommand(witness, email, WasEmail, InvolvementOwnerTypes.Incident, incident));
+        await Send(new SaveNameEmailCommand(witness, email, "marlowe@example.test", InvolvementOwnerTypes.Incident, later));
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+        Assert.Contains(await FactsAsync(), f => f.SubjectId == witness && f.Value?.Contains(WasEmail, StringComparison.Ordinal) == true);
+
+        var order = await TakingOutAsync(incident, person);
+        await ReadTextsAsync(order);
+        await CarryOutAsync(order);
+
+        var left = await FactsAsync();
+        Assert.DoesNotContain(left, f => f.SourceOwnerId == incident || f.AlsoSourceOwnerId == incident);
+        Assert.DoesNotContain(left, f => f.Value?.Contains(WasEmail, StringComparison.Ordinal) == true);
+        // The detail is theirs still, as the other report has it.
+        await using var db = CreateDb();
+        var now = await db.Names.AsNoTracking().SelectMany(n => n.Emails).SingleAsync(e => e.Id == email);
+        Assert.Equal((person, "marlowe@example.test"), (now.NameId, now.Address));
+    }
+
+    /// <summary>
+    /// After a restore the check takes the person out of the report again, with nobody signed in: what the report said of them as a contact goes again too, also where it
+    /// names the record that theirs was merged into by mistake.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_report_gave_of_a_person_as_a_contact_goes_again_after_a_restore(bool whileMerged)
+    {
+        var (incident, person, _) = await SuspectOnlyAsync();
+        var witness = await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3));
+        var later = await CreateIncidentAsync();
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        var row = await Send(new SaveNameOrganizationContactCommand(bakery, null, person, OrganizationContactRoles.KeyHolder, null, null, null));
+        var merge = whileMerged ? await MergedAsync(witness, person) : Guid.Empty;
+        foreach (var (phone, report) in new[] { (WasPhone, incident), ("806-555-0188", later) })
+            await Send(new SaveNameOrganizationContactCommand(
+                bakery, row, whileMerged ? witness : person, OrganizationContactRoles.KeyHolder, null, null, phone, InvolvementOwnerTypes.Incident, report));
+        if (whileMerged)
+            await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await DeliverOutboxAsync();
+        var order = await TakingOutAsync(incident, person);
+        await ReadTextsAsync(order);
+        BackUp();
+        await CarryOutAsync(order);
+        await RestoreAsync();
+        Assert.Contains(await FactsAsync(), f => f.SourceOwnerId == incident);
+
+        var checkedAgain = await CheckAsync();
+
+        Assert.Equal((0, 0, 0), (checkedAgain.Unresolved, checkedAgain.Held, checkedAgain.Damaged));
+        Assert.DoesNotContain(await FactsAsync(), f => f.SourceOwnerId == incident || f.Value?.Contains(WasPhone, StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
+    /// An order that removes the person's name record, and a phone typed of them as a contact meanwhile from a report that is not on it. Somebody else is the contact now. The value
+    /// names the record that theirs was merged into, and once their record and its merge are gone, it would be read as that one's for good.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_removed_person_is_not_left_in_what_was_typed_of_them_as_a_contact_while_they_were_merged_by_mistake(bool throughAnother)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (witness, later) = (await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3)), await CreateIncidentAsync());
+        var bakery = await CreateNameAsync("Larkspur Bakery", null, nameType: NameTypes.Business);
+        var row = await Send(new SaveNameOrganizationContactCommand(bakery, null, r.NameId, OrganizationContactRoles.KeyHolder, null, null, null));
+        var (merges, last) = (new List<Guid> { await MergedAsync(witness, r.NameId) }, witness);
+        if (throughAnother)
+            merges.Add(await MergedAsync(last = await CreateNameAsync("Harbor", "Odette", new DateTime(1971, 2, 3)), witness));
+        await Send(new SaveNameOrganizationContactCommand(bakery, row, last, OrganizationContactRoles.KeyHolder, null, null, WasPhone, InvolvementOwnerTypes.Incident, later));
+        foreach (var merge in merges.AsEnumerable().Reverse())
+            await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        // Of the witness in their own right, and then of the keeper there is now.
+        await Send(new SaveNameOrganizationContactCommand(bakery, row, witness, OrganizationContactRoles.KeyHolder, null, null, "806-555-0177", InvolvementOwnerTypes.Incident, later));
+        await Send(new SaveNameOrganizationContactCommand(
+            bakery, row, await CreateNameAsync("Sample", "Jordan"), OrganizationContactRoles.KeyHolder, null, null, "806-555-0188", InvolvementOwnerTypes.Incident, later));
+        await DeliverOutboxAsync();
+        Assert.Contains(await FactsAsync(), f => f.RefersToNameId == last && f.Value?.Contains(WasPhone, StringComparison.Ordinal) == true);
+
+        var order = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.NameRecord, r.NameId));
+        await ReadTextsAsync(order);
+        await CarryOutAsync(order);
+
+        var left = await FactsAsync();
+        Assert.DoesNotContain(left, f => f.Value?.Contains(WasPhone, StringComparison.Ordinal) == true);
+        Assert.Contains(left, f => f.Value?.Contains("806-555-0177", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
     /// The same person's name and birth date, which the merge kept on the other record as an alias and a further birth date. Undoing it took both off and left the rows; and where
     /// the other record went by that name when it was merged into a third, the third has a row of its own that says it.
     /// </summary>
@@ -368,4 +471,7 @@ public sealed class CourtOrderIndexFactTests : CourtOrderPersonForgottenHarness
             Assert.Equal(1, review.HiddenUnread);
         }
     }
+
+    private async Task<Guid> MergedAsync(Guid survivor, Guid retired) =>
+        (await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"))).MergeId;
 }

@@ -37,6 +37,12 @@ internal sealed partial class CourtOrderRemoval(
     private readonly Dictionary<Guid, List<CourtOrderJournalFile>> _filesOf = [];
     private readonly Dictionary<(Guid Line, string Table), int> _notCleared = [];
 
+    /// <summary>What goes with a name record and is of another agency's work with it: neither counted nor journaled (<see cref="SetApartRowsOfOthersAsync"/>).</summary>
+    private readonly CourtOrderRows _ofOthers = new();
+
+    /// <summary>The incidents of other agencies that a detail was learned from (<see cref="ReportsOfOthersAsync"/>).</summary>
+    private readonly HashSet<Guid> _incidentsOfOthers = [];
+
     /// <summary>Narratives that stay because a surviving record links to them too: their text is read.</summary>
     private readonly Dictionary<Guid, Guid> _keptNarratives = [];
 
@@ -117,7 +123,7 @@ internal sealed partial class CourtOrderRemoval(
             _sealed = await SealedAsync(db, _lines, cancellationToken);
             await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
             await TakeJournaledAsync(cancellationToken);
-            await CourtOrderGather.TakeKeptByMergesAsync(db, _walk, _taken, cancellationToken);
+            await CourtOrderGather.TakeKeptByMergesAsync(db, RecordAccess.AllOf(order.AgencyId), _walk, _taken, cancellationToken);
             await TakeEvidenceRequestsAsync(cancellationToken);
             await AskIdentitiesAsync(cancellationToken);
             personNames = await TakePersonAsync(personNames, cancellationToken);
@@ -139,6 +145,7 @@ internal sealed partial class CourtOrderRemoval(
             CheckOtherLines();
             CheckOnlyJournaledRecords();
             await ReadCasesOpenedSinceAsync(cancellationToken);
+            await SetApartRowsOfOthersAsync(cancellationToken);
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
@@ -380,17 +387,47 @@ internal sealed partial class CourtOrderRemoval(
     }
 
     /// <summary>
+    /// Another agency's people open, pin and change the name records that the agencies share, and each has a list of them (<see cref="CourtOrderStoreRules.ListsOfPeople"/>).
+    /// Such a row goes with its record like those of this agency's people, or it would say for good that somebody worked with a record that is gone. So does the mention of
+    /// the person beside a message that another agency sent of a record of its own, which they are not on any more. Neither is this agency's to know of, so nothing says that
+    /// it went: not the order's counts, which its certificate prints, nor the journal, which has no need of it, since the record leads to it again.
+    /// </summary>
+    private async Task SetApartRowsOfOthersAsync(CancellationToken cancellationToken)
+    {
+        foreach (var name in CourtOrderStoreRules.ListsOfPeople)
+            SetApart(name, await _tables.SelectAsync(_tables[name], _tables[name].KeyColumns[0], _taken.Ids(name), [_tables[name].Column("AgencyId")], cancellationToken), a => a);
+
+        // The mention has no agency of its own: the line of the ledger that it is beside has. One without its line is nobody else's, and does not stop the order.
+        const string people = "InterfaceLedgerPeople";
+        var beside = await _tables.SelectAsync(_tables[people], _tables[people].KeyColumns[0], _taken.Ids(people), [_tables[people].Column("EntryId")], cancellationToken);
+        var entries = _tables["InterfaceLedgerEntries"];
+        var agencyOf = (await _tables.SelectAsync(
+                entries, entries.KeyColumns[0], beside.Select(row => CourtOrderTables.ToGuid(row[^1])).ToHashSet(), [entries.Column("AgencyId")], cancellationToken))
+            .ToDictionary(row => CourtOrderTables.ToGuid(row[0]), row => CourtOrderTables.ToGuid(row[^1]));
+        SetApart(people, beside, entry => agencyOf.GetValueOrDefault(entry, order.AgencyId));
+
+        void SetApart(string name, List<object?[]> rows, Func<Guid, Guid> agency)
+        {
+            foreach (var row in rows.Where(row => agency(CourtOrderTables.ToGuid(row[^1])) != order.AgencyId))
+            {
+                var id = CourtOrderTables.ToGuid(row[0]);
+                _ofOthers.Add(name, id, _taken.LineOf(name, id));
+                _taken.Remove(name, id.ToString("D"));
+            }
+        }
+    }
+
+    /// <summary>
     /// Nothing of another agency goes with this one's order. A name record is the jurisdiction's, so another agency can keep a
-    /// file, a photograph or a print of its own with one that no report names. A message about the record is not anybody's: it
-    /// would only bring back what is gone.
+    /// file, a photograph or a print of its own with one that no report names. That it entered the record, or that a record of its own closed it once, keeps
+    /// nothing (<see cref="CourtOrderStoreRules.SaysWhoseRowItIs"/>). A message about the record is not anybody's: it would only bring back what is gone.
     /// </summary>
     private async Task CheckOwnersAsync(CancellationToken cancellationToken)
     {
         foreach (var name in _taken.Tables.ToList())
         {
             var table = _tables[name];
-            // A past value of a name record is the record's, whichever agency's entry ended it (roadmap 1.29): that one typed over it makes nothing theirs.
-            var owners = OwnerColumns.Where(c => name != "IndexFacts" || c != "RecordedByAgencyId").SelectMany(c => table.Columns(c).Take(1)).ToList();
+            var owners = OwnerColumns.Where(c => CourtOrderStoreRules.SaysWhoseRowItIs(name, c)).SelectMany(c => table.Columns(c).Take(1)).ToList();
             if (owners.Count == 0 || CourtOrderStoreCatalog.Find(name) is not { } store
                 || CourtOrderStoreRules.For(store, CourtOrders.Remove) == CourtOrderStoreEffect.Searched)
                 continue;
@@ -520,7 +557,25 @@ internal sealed partial class CourtOrderRemoval(
             found.AddRange(await _walk.NamedByAsync(group.Key, group.Select(e => e.Row).ToList(), cancellationToken));
         }
         found.AddRange(_keptNarratives.Select(n => ("Narratives", n.Key, n.Value)));
-        return found.Where(n => !_taken.Has(n.Table, n.Id)).DistinctBy(n => (n.Table, n.Id)).ToList();
+        var ofOthers = await ReportsOfOthersAsync(found, cancellationToken);
+        return found.Where(n => !_taken.Has(n.Table, n.Id) && !ofOthers.Contains((n.Table, n.Id))).DistinctBy(n => (n.Table, n.Id)).ToList();
+    }
+
+    /// <summary>
+    /// The reports of other agencies that a detail of a name record was learned from, which the record itself is not on, or it would stay. They are left to their
+    /// agency. Nobody here may open one, so its text would wait for a reader for good, and the review would say how many texts another agency has.
+    /// </summary>
+    private async Task<HashSet<(string Table, Guid Id)>> ReportsOfOthersAsync(List<(string Table, Guid Id, Guid Line)> found, CancellationToken cancellationToken)
+    {
+        var ofOthers = new HashSet<(string, Guid)>();
+        foreach (var name in new[] { "Incidents", "Arrests", "Citations" })
+        {
+            var ids = found.Where(n => n.Table == name).Select(n => n.Id).Distinct().ToList();
+            ofOthers.UnionWith((await _tables.SelectAsync(_tables[name], "Id", ids, [_tables[name].Column("AgencyId")], cancellationToken))
+                .Where(r => CourtOrderTables.ToGuid(r[^1]) != order.AgencyId).Select(r => (name, CourtOrderTables.ToGuid(r[0]))));
+        }
+        _incidentsOfOthers.UnionWith(ofOthers.Where(r => r.Item1 == "Incidents").Select(r => r.Item2));
+        return ofOthers;
     }
 
     /// <summary>
@@ -529,10 +584,11 @@ internal sealed partial class CourtOrderRemoval(
     /// held against it, by whoever sends the request again or reads the database. The start key stays. It is a number the page made
     /// up and says nothing, and with it a page that sends its request again is told that the report is saved
     /// (<c>report.already-started</c>), where without it the request would make a second report with the person on it.
+    /// A report of another agency that a detail was learned from had the person on it, and can have had them from the start: of it, this alone is touched.
     /// </summary>
     private async Task ForgetStartDigestsAsync(CancellationToken cancellationToken)
     {
-        var staying = _survivors.Incidents.ToHashSet();
+        var staying = _survivors.Incidents.Concat(_incidentsOfOthers).ToHashSet();
         foreach (var incident in await db.Incidents.IgnoreQueryFilters().AsNoTracking()
                      .Where(i => staying.Contains(i.Id) && i.StartDigest != null).Select(i => i.Id).ToListAsync(cancellationToken))
             // Like a version that moves: neither journaled nor counted, so the line it is put under says nothing.
@@ -709,13 +765,16 @@ internal sealed partial class CourtOrderRemoval(
         }
         if (TakesEvidence)
             await _tables.SayRemovalAsync(null, cancellationToken);
+        // One that its owner took off their list meanwhile is gone as it should be, and one that came is found before the commit.
+        foreach (var name in _ofOthers.Tables)
+            await _tables.DeleteAsync(_tables[name], _tables[name].KeyColumns[0], _ofOthers.Ids(name), cancellationToken);
         await WriteMovedAsync(moved, cancellationToken);
         await ForgetReviewsAsync(cancellationToken);
         var emptied = await EmptyAuditAsync(cancellationToken);
 
         var names = _lines.Where(l => l.RecordType == CourtOrders.NameRecord).Select(l => l.Id).ToHashSet();
         var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
-            .Where(r => !(names.Contains(r.Line) && CourtOrderStoreRules.SaysForWhomANameIsClosed(r.Table)))
+            .Where(r => !(names.Contains(r.Line) && CourtOrderStoreRules.SaysForWhomANameIsClosed(r.Table)) && !CourtOrderStoreRules.SaysThereIsAnotherOrder(r.Table))
             .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))
             .GroupBy(x => x).ToDictionary(g => g.Key, g => (Found: g.Count(), Cleared: g.Count()));
         foreach (var (at, found) in _notCleared)

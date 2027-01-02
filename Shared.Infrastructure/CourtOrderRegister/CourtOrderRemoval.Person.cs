@@ -447,22 +447,55 @@ internal sealed partial class CourtOrderRemoval
                         found.Edits.Add((name, CourtOrderTables.ToGuid(row[0]), new Dictionary<string, object?> { [column] = null }));
     }
 
+    /// <summary>Which report a detail was learned from. A past value can have a second one: a merge kept one of two rows, with what either was learned from.</summary>
+    private static readonly string[] SourceColumns = ["SourceOwnerId", "AlsoSourceOwnerId"];
+
+    /// <summary>The name record that a detail or a past value stands on.</summary>
+    private static readonly string[] NameRecordColumns = ["NameId", "SubjectId"];
+
     /// <summary>What the person's name records learned from a record.</summary>
     private async Task FindSourcedAsync(Guid record, IReadOnlySet<Guid> people, bool withContacts, OfPerson found, CancellationToken cancellationToken)
     {
-        // A past value of somebody else's record that names them (roadmap 1.29) is in no list of details to decide: it goes, whoever the detail names now.
-        string[] columns = withContacts ? ["NameId", "SubjectId", "RefersToNameId", "ContactNameId"] : ["NameId", "SubjectId", "RefersToNameId"];
+        // One typed of them as a contact while their record was merged into somebody else's names that one (roadmap 1.29): no column says whose it is.
+        found.Rows.AddRange((await CourtOrderPastValues.TypedAsContactAsync(db, RecordAccess.AllOf(order.AgencyId), record, people, cancellationToken)).Select(id => ("IndexFacts", id)));
+        found.Rows.AddRange((await PastOfTheirDetailsAsync(record, people, cancellationToken)).Select(id => ("IndexFacts", id)));
+        // A past value of somebody else's record that names them (roadmap 1.29) is theirs, and nobody is asked about it: it goes, whoever the detail names now.
+        string[] columns = withContacts ? [.. NameRecordColumns, "RefersToNameId", "ContactNameId"] : [.. NameRecordColumns, "RefersToNameId"];
         foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
         {
             var table = _tables[store.Table];
-            // A past value can have a second report: a merge kept one of two rows, with what either was learned from.
-            foreach (var source in new[] { "SourceOwnerId", "AlsoSourceOwnerId" }.SelectMany(table.Columns))
+            foreach (var source in SourceColumns.SelectMany(table.Columns))
             {
                 foreach (var row in await _tables.SelectAsync(table, source, [record], columns.SelectMany(table.Columns).Distinct().ToList(), cancellationToken))
                     if (row.Skip(table.KeyColumns.Count).Any(value => IsOneOf(people, value)))
                         found.Rows.Add((store.Table, CourtOrderTables.ToGuid(row[0])));
             }
         }
+    }
+
+    /// <summary>
+    /// What a detail of the person's said before by a record, where it was written down while their name record was merged, by mistake, into somebody else's (roadmap 1.29):
+    /// the value stands on that one's record for good, and the undoing gave them the detail back. So whose it is, is told by the detail.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> PastOfTheirDetailsAsync(Guid record, IReadOnlySet<Guid> people, CancellationToken cancellationToken)
+    {
+        var facts = _tables["IndexFacts"];
+        var said = new List<(Guid Id, Guid Detail)>();
+        foreach (var source in SourceColumns)
+            said.AddRange((await _tables.SelectAsync(facts, facts.Column(source), [record], [facts.Column("ItemId")], cancellationToken))
+                .Where(row => row[1] is not null).Select(row => (CourtOrderTables.ToGuid(row[0]), CourtOrderTables.ToGuid(row[1]))));
+        if (said.Count == 0)
+            return [];
+        var details = said.Select(f => f.Detail).Distinct().ToList();
+        var theirs = new HashSet<Guid>();
+        foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail && s.Table != facts.Name))
+        {
+            var table = _tables[store.Table];
+            if (NameRecordColumns.SelectMany(table.Columns).ToList() is { Count: > 0 } owners)
+                theirs.UnionWith((await _tables.SelectAsync(table, table.KeyColumns[0], details, owners, cancellationToken))
+                    .Where(row => row.Skip(table.KeyColumns.Count).Any(value => IsOneOf(people, value))).Select(row => CourtOrderTables.ToGuid(row[0])));
+        }
+        return [.. said.Where(f => theirs.Contains(f.Detail)).Select(f => f.Id)];
     }
 
     private static bool IsOneOf(IReadOnlySet<Guid> people, object? value) => value is not null && people.Contains(CourtOrderTables.ToGuid(value));

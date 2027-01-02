@@ -1207,7 +1207,12 @@ internal sealed partial class ReleaseProtections
             new CorrectedCopies.ProtectedPerson(person, pseudonymOf.ContainsKey(person), ofVictims[person].Select(r => (r.Id, r.Copy!)).ToList())).ToList(), present);
         var copiesOfOthers = ofOthers.Keys.ToHashSet();
 
-        var guarded = guardedPeople.Select(person => NamedWithout(person, copiesOfOthers)).ToList();
+        // What the records of whoever is withheld said of them before (roadmap 1.29, D17). It is read behind every age and every order decided above, and only finds and
+        // withholds: a date of birth once typed as a child's would make an adult a juvenile for good.
+        var earlier = await EarlierDetails.ReadAsync(db, await EarlierDetails.RecordsOfAsync(db, guardedPeople.Concat(ofHeld), cancellationToken), cancellationToken);
+
+        var guarded = guardedPeople.Select(person => (Now: NamedWithout(person, copiesOfOthers), Before: earlier.GetValueOrDefault(person, EarlierDetails.None))).ToList();
+        var guardedWords = guardedPeople.Zip(guarded, (person, known) => (Person: person, Words: WordsOf(known.Now))).ToList();
         IEnumerable<NamedPerson> Others(IEnumerable<Guid> entries, Func<Guid, bool> counts) =>
             entries.Concat(onRecords.Where(x => counts(x.OwnerId)).Select(x => x.NameId))
                 .Concat(ofRecords.Where(r => counts(r.Id)).Select(r => r.NameId).OfType<Guid>())
@@ -1216,15 +1221,17 @@ internal sealed partial class ReleaseProtections
                 .Concat(unnamed.Where(a => counts(a.Id) && !unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
                 .Concat(citations.Where(c => c.DefendantNameId is null && counts(c.Id) && !nondisclosedRecords.Contains(c.Id))
                     .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
-                .Where(other => !guarded.Any(other.CanBe));
+                .Where(other => !guarded.Any(known => other.CanBe(known.Now)));
         // Whoever else is withheld by name: the person of a held record, and of one under an order that points at no name record.
         var alsoWithheld = ofHeld.Select(Named)
             .Concat(unnamed.Where(a => held.Contains(a.Id) || unnamedNondisclosed.Contains(a.Id)).Select(a => a.Person))
             .Concat(citations.Where(c => c.DefendantNameId is null && (held.Contains(c.Id) || nondisclosedRecords.Contains(c.Id)))
                 .Select(c => citationSnapshots.GetValueOrDefault(c.Id)).OfType<ReleaseDecideReads.SnapshotFacts>().Select(Copy))
             .ToList();
-        result.AddOthers(Others(involvements.Select(x => x.NameId), standing.Contains).ToList(), result._wordsOfOthers, alsoWithheld);
-        result.AddOthers(Others([], IsFormer).ToList(), result._wordsOfFormer, alsoWithheld);
+        // The name of whoever can be one of those withheld, by what their records said before, can be either's, and stays nowhere.
+        bool IsPerhapsGuarded(NamedPerson other) => guarded.Any(known => known.Now.IsPerhaps(other, known.Before));
+        result.AddOthers(Others(involvements.Select(x => x.NameId), standing.Contains).ToList(), result._wordsOfOthers, alsoWithheld, IsPerhapsGuarded);
+        result.AddOthers(Others([], IsFormer).ToList(), result._wordsOfFormer, alsoWithheld, IsPerhapsGuarded);
         if (writers is not null)
         {
             var officers = await db.OfficersOfRecord.AsNoTracking().Where(o => o.OwnerId == incidentId || recordIds.Contains(o.OwnerId))
@@ -1287,7 +1294,10 @@ internal sealed partial class ReleaseProtections
             if ((arrestSnapshots.GetValueOrDefault(recordId) ?? citationSnapshots.GetValueOrDefault(recordId)) is { } snapshot)
                 result.AddPersonTerms(snapshot.NameType, snapshot.LastOrBusinessName, snapshot.FirstName, snapshot.MiddleName, null);
             if (NameOf(nameId) is { } name)
+            {
                 result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, null);
+                result.AddFormerNames(name.NameType, earlier.GetValueOrDefault(Person(nameId!.Value), EarlierDetails.None).Names, [.. guardedWords.Select(g => g.Words)], now: name);
+            }
         }
         void ProtectCopy(Guid person, ReleaseDecideReads.SnapshotFacts copy, bool isNamed)
         {
@@ -1327,6 +1337,17 @@ internal sealed partial class ReleaseProtections
             // text writes one (roadmap 1.27 PR 3, the owner's ruling of 7 December 2026 on #569, question 3; D15).
             foreach (var birth in NamedWithout(person, copiesOfOthers).Births)
                 result.AddBirth(birth, under);
+            // And what their records said before, a name that was typed wrong too: the text has it as it was typed.
+            var before = earlier.GetValueOrDefault(person, EarlierDetails.None);
+            result.AddFormerNames(names.GetValueOrDefault(person)?.NameType, before.Names, [.. guardedWords.Where(g => g.Person != person).Select(g => g.Words)], under, names.GetValueOrDefault(person));
+            foreach (var birth in before.Births)
+                result.AddBirth(birth, under);
+            foreach (var phone in before.Phones)
+                result.AddPhone(phone, under);
+            foreach (var location in before.LocationIds)
+                Protect(addresses, location, under);
+            foreach (var address in before.Addresses)
+                ProtectAddress(address, under);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
             result.AddPersonTerms(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym, under);
@@ -1571,13 +1592,15 @@ internal sealed partial class ReleaseProtections
         return Age.Unknown;
     }
 
-    private void AddOthers(IReadOnlyList<NamedPerson> others, HashSet<string> words, IReadOnlyList<NamedPerson> alsoWithheld)
+    /// <param name="isPerhapsWithheld">Whether one of them can be somebody withheld, by what is recorded of that person's past: their name stays nowhere then either.</param>
+    private void AddOthers(
+        IReadOnlyList<NamedPerson> others, HashSet<string> words, IReadOnlyList<NamedPerson> alsoWithheld, Func<NamedPerson, bool>? isPerhapsWithheld = null)
     {
         foreach (var other in others)
         {
             words.UnionWith(other.Names.SelectMany(n => new[] { n.Last, n.First, n.Middle }).SelectMany(Printing.PrintPseudonyms.Words));
             _otherNames.UnionWith(other.Names.Select(n => Printing.PrintPseudonyms.NameKey($"{n.First} {n.Middle} {n.Last}")));
-            if (!alsoWithheld.Any(other.CanBe))
+            if (!alsoWithheld.Any(other.CanBe) && isPerhapsWithheld?.Invoke(other) is not true)
                 _others.Add((other.Names.Select(n => WordsOf($"{n.First} {n.Middle} {n.Last}")).ToList(),
                     other.Names.SelectMany(n => AsWritten(n.Last, n.First, n.Middle)).ToList()));
         }
@@ -1612,6 +1635,10 @@ internal sealed partial class ReleaseProtections
 
     private static HashSet<string> WordsOf(string name) => Printing.PrintPseudonyms.Words(name).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>Every word of every name that somebody has.</summary>
+    private static HashSet<string> WordsOf(NamedPerson person) =>
+        person.Names.SelectMany(n => Printing.PrintPseudonyms.Words($"{n.Last} {n.First} {n.Middle}")).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Somebody's whole name as a text writes it, first name first: "John Garcia", "John Edward Garcia", "John E. Garcia"; by one of two surnames too.</summary>
     private static IEnumerable<string> AsWritten(string? last, string? first, string? middle)
     {
@@ -1631,7 +1658,9 @@ internal sealed partial class ReleaseProtections
     /// part that somebody else has too is withheld without the pseudonym (<see cref="PartTerms"/>).
     /// </summary>
     /// <param name="nameType">A business is only its whole name: "house" does not say that it is Harbor House.</param>
-    private void AddPersonTerms(string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null)
+    /// <param name="former">How a term of a name that they had before is looked for (<see cref="AddFormerNames"/>); null for a name they have.</param>
+    private void AddPersonTerms(
+        string? nameType, string? last, string? first, string? middle, string? pseudonym, string? under = null, Func<ProtectedTerm, ProtectedTerm>? former = null)
     {
         string?[] parts = [last, first, middle];
         _protectedWords.UnionWith(parts.SelectMany(Printing.PrintPseudonyms.Words).Where(w => w.Length > 1));
@@ -1649,11 +1678,53 @@ internal sealed partial class ReleaseProtections
         // "Garcia-Lopez" of Garcia Lopez; exact, since its parts are not looked for by themselves.
         if (isPerson && Printing.PrintPseudonyms.WordsWithin(last).Any())
             whole.AddRange(TermsOf([string.Join('-', Printing.PrintPseudonyms.Words(last))], pseudonym, under).Select(joined => MarkShared(joined with { IsExact = true })));
+        // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
+        var reversed = TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under).ToList();
+        if (former is not null)
+            (words, whole, reversed) = ([.. words.Select(former)], [.. whole.Select(former)], [.. reversed.Select(former)]);
         Names.AddRange(words.Concat(whole));
         NameWords.AddRange(words);
-        // Surname first too ("Ventana Marisol"): in any other text its two words are found by themselves.
-        WholeNames.AddRange(whole.Concat(TermsOf([Full(last, first, middle), Full(last, null, first)], pseudonym, under)));
+        WholeNames.AddRange(whole.Concat(reversed));
     }
+
+    /// <summary>
+    /// The names that somebody withheld had before (roadmap 1.29, D17), looked for as the ones they have but withheld without the pseudonym. One can be there only because
+    /// somebody else was typed on their record by mistake, the suspect of the same report, whom it may list nowhere, and "[A.B.] struck her" for his own name would tell who
+    /// the victim is and that they did it. What is a part of a name they have too gives the pseudonym, as it did (<see cref="ReleaseNameFinds.Settled"/>).
+    /// </summary>
+    /// <param name="beside">The words of the names that each of the others who are withheld has now: a text can mean them by one, so it gives no pseudonym of theirs either.</param>
+    /// <param name="now">The name record as it reads now, where its names are looked for too.</param>
+    private void AddFormerNames(
+        string? nameType, IEnumerable<EarlierName> names, IReadOnlyCollection<HashSet<string>> beside, string? under = null, ReleaseDecideReads.NameFacts? now = null)
+    {
+        foreach (var former in names)
+        {
+            // One with the very parts of the name of now in another order, as typed first name for surname, adds nothing: each is looked for as one they have.
+            // Looked for as a former one, "Surname, First" would lose the pseudonym that it has under anybody's name.
+            if (now is not null && nameType != NameTypes.Business
+                    && InAnyOrder(former.Last, former.First, former.Middle).SequenceEqual(InAnyOrder(now.LastOrBusinessName, now.FirstName, now.MiddleName)))
+                continue;
+            var (last, first, middle) = former.Parts;
+            AddPersonTerms(nameType, last, first, middle, pseudonym: null, under, Former);
+            if (former.Parts == (former.Last, former.First, former.Middle))
+                continue;
+            // A word that says of nobody who they are ("Child") is found in the whole name alone.
+            List<ProtectedTerm> Whole(IEnumerable<string?> values) => TermsOf(values, pseudonym: null, under).Select(name => Former(name with { IsExact = true })).ToList();
+            var whole = Whole(Printing.PrintPseudonyms.FullForms(former.Last, former.First, former.Middle));
+            Names.AddRange(whole);
+            // Without the comma too, where a place is called after them.
+            WholeNames.AddRange(whole.Concat(Whole([Full(former.Last, former.First, former.Middle), Full(former.Last, null, former.First)])));
+        }
+
+        ProtectedTerm Former(ProtectedTerm term) => AsFormer(term, beside);
+    }
+
+    private static IEnumerable<string> InAnyOrder(params string?[] parts) =>
+        parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim().ToUpperInvariant()).Order(StringComparer.Ordinal);
+
+    /// <inheritdoc cref="AddFormerNames"/>
+    private static ProtectedTerm AsFormer(ProtectedTerm term, IReadOnlyCollection<HashSet<string>> beside) =>
+        term with { Replacement = null, IsShared = !beside.Any(words => Printing.PrintPseudonyms.Words(term.Text).All(words.Contains)) };
 
     /// <summary>
     /// How a surname, first or middle name is looked for. One that somebody else has too, or a part of a hyphenated one that they have, can be about
@@ -1742,10 +1813,26 @@ internal sealed partial class ReleaseProtections
                 return false;
             return Names.Any(a => other.Names.Any(b => Key(a.Last) is { Length: > 0 } last && last == Key(b.Last)
                 && (Key(a.First), Key(b.First)) is var (first, otherFirst) && (first == otherFirst || first.Length == 0 || otherFirst.Length == 0)));
-
-            static HashSet<DateTime> Dates(NamedPerson person) => person.Births.OfType<DateTime>().Select(d => d.Date).ToHashSet();
-            static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
         }
+
+        /// <summary>
+        /// Whether <paramref name="other"/> can be this person by what their records said <paramref name="before"/> (roadmap 1.29, D17), as a print tells it
+        /// (<see cref="Printing.PrintPseudonyms.Victim.PerhapsCalled"/>): by a name they had, and a date of birth they have, or none; or by a name they have and a date of
+        /// birth they had. It can be somebody else too, who was typed on this record by mistake, so the pseudonym never stands for a name of the other's.
+        /// </summary>
+        public bool IsPerhaps(NamedPerson other, EarlierDetails before)
+        {
+            var (births, others) = (Dates(this), Dates(other));
+            return ((others.Count == 0 || births.Overlaps(others)) && HasOneOf(before.Names.Select(n => (n.Last, n.First, n.Middle))))
+                || (before.Births.Any(others.Contains) && HasOneOf(Names));
+
+            bool HasOneOf(IEnumerable<(string? Last, string? First, string? Middle)> names) => names.Any(a => other.Names.Any(b =>
+                Key(a.Last) is { Length: > 0 } last && last == Key(b.Last) && Key(a.First) is { Length: > 0 } first && first == Key(b.First)));
+        }
+
+        private static HashSet<DateTime> Dates(NamedPerson person) => person.Births.OfType<DateTime>().Select(d => d.Date).ToHashSet();
+
+        private static string Key(string? value) => Printing.PrintPseudonyms.NameKey(value ?? "");
     }
 }
 

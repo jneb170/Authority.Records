@@ -974,6 +974,53 @@ public sealed class CourtOrderPrivateCopyTests : CourtOrderPrivateCopyHarness
         Assert.Equal($"Found at {CourtOrderTexts.Mark} in the yard.", texts.Single(t => t.Lines.Contains(1) && t.Field == "Content").AsPrinted);
     }
 
+    // ---- What a name record said before (roadmap 1.29, D17) ----
+
+    [Fact]
+    public async Task What_the_record_of_somebody_withheld_said_before_is_withheld_as_what_it_says_now()
+    {
+        var r = await SceneAsync();
+        var (first, second) = (await CreateLocationAsync("Juniper", "Austin"), await CreateLocationAsync("Larkspur", "Austin"));
+        var child = await ChildAsync("Tamsworth", "Birdie", "5125550147");
+        await EditNameAsync(child, c => c with { PrimaryLocationId = first });
+        await EditNameAsync(child, c => c with
+        {
+            LastOrBusinessName = "Hollowbrook", FirstName = "Wrenna", PrimaryPhone = "5125550148", PrimaryLocationId = second, DateOfBirth = Born.AddDays(91),
+        });
+        await PutOnReportAsync(r.IncidentId, child, "Witness");
+        await TellArrestAsync(r.ArrestId, $"Birdie Tamsworth, born {Born.AddDays(90):MM/dd/yyyy}, called from 512-555-0147 and ran to 100 Juniper with Ms. Tamsworth; Wrenna sat.");
+
+        const string mark = CourtOrderTexts.Mark;
+        Assert.Equal($"{mark}, born {mark}, called from {mark} and ran to {mark} with Ms. {mark}; {mark} sat.", await PrintedAsync(r));
+    }
+
+    /// <summary>A victim whose record once had the name of the person the copy is about, typed by mistake: they can read their own name in it.</summary>
+    [Fact]
+    public async Task The_persons_own_name_stays_where_somebody_withheld_once_had_it()
+    {
+        var r = await SceneAsync("13B");
+        var victim = await AdultAsync("Quillfeather", "Marlowe");
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Harbinger", FirstName = "Odalys" });
+        await PutOnReportAsync(r.IncidentId, victim, "Victim");
+        await TellArrestAsync(r.ArrestId, "Marlowe Quillfeather struck Odalys Harbinger there. Quillfeather left.");
+
+        Assert.Equal("Marlowe Quillfeather struck [Victim] there. Quillfeather left.", await PrintedAsync(r));
+    }
+
+    /// <summary>Somebody whom the copy names is an adult by what is on file now, and named by a name they had too; the rest of what was on file stays out of it.</summary>
+    [Fact]
+    public async Task Somebody_named_was_no_juvenile_because_their_record_once_said_so_and_their_earlier_details_are_withheld()
+    {
+        var r = await SceneAsync();
+        var witness = await ChildAsync("Ambervale", "Orson", "5125550162");
+        await EditNameAsync(witness, c => c with { LastOrBusinessName = "Vexley", DateOfBirth = new DateTime(1979, 9, 1), PrimaryPhone = "5125550163" });
+        await PutOnReportAsync(r.IncidentId, witness, "Witness");
+        await TellArrestAsync(r.ArrestId, $"Orson Ambervale, born {Born.AddDays(90):MM/dd/yyyy}, called Orson Vexley from 512-555-0162.");
+
+        Assert.Equal([new PrivateCopyPerson("Witness", "Vexley, Orson")], await PeopleAsync(r));
+        Assert.Equal($"Orson Ambervale, born {CourtOrderTexts.Mark}, called Orson Vexley from {CourtOrderTexts.Mark}.", await PrintedAsync(r));
+    }
+
     // ---- The answers ----
 
     [Fact]

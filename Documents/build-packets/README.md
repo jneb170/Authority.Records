@@ -408,7 +408,6 @@ Spec `Documents/specs/1.29-index-history.md`; rulings `Documents/rulings/1.29.md
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.29-pr2a](1.29-pr2a.md) | the store, and people and organizations saved into it | L | Opus `xhigh` | 2a-1 (built), 2a-2, 2a-3, 2a-4 | 1.20 PRs 7c-2, 10d and 10e |
 | [1.29-pr2b](1.29-pr2b.md) | facts with a report behind them | L | Opus `xhigh` |  | 1.29 PR 2a |
 | [1.29-pr3](1.29-pr3.md) | vehicles, property and locations saved | M | Opus `xhigh` |  | 1.29 PR 2a |
 | [1.29-pr4](1.29-pr4.md) | a report keeps the place it named | M to L | Opus `xhigh` | 4a, 4b if needed | nothing of 1.29; one records migration at a time |

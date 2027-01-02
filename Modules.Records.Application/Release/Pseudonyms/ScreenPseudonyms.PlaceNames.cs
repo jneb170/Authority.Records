@@ -235,8 +235,9 @@ internal sealed partial class ScreenPseudonyms
             from a in n.Addresses
             where nameIds.Contains(n.Id)
             select new { NameId = n.Id, a.LocationId }).ToListAsync(cancellationToken);
+        var former = await EarlierDetails.HomesAsync(db, nameIds, cancellationToken);
         return current.SelectMany(n => new[] { n.PrimaryLocationId, n.SecondaryLocationId }.OfType<Guid>().Select(at => new { NameId = n.Id, LocationId = at }))
-            .Concat(addresses).Distinct().ToLookup(h => h.NameId, h => h.LocationId);
+            .Concat(addresses).Concat(former.Select(h => new { h.NameId, h.LocationId })).Distinct().ToLookup(h => h.NameId, h => h.LocationId);
     }
 
     /// <summary>
@@ -291,11 +292,16 @@ internal sealed partial class ScreenPseudonyms
         var persons = places.Select(p => Survivor(p.NameId)).ToHashSet();
         var (facts, survivorOf) = await ReleaseDecideReads.NamesAsync(
             db, db.Access, mergedInto.Keys.Where(id => persons.Contains(Survivor(id))).ToList(), cancellationToken);
+        // A home can be known by a name that they had before, or that was typed wrong (roadmap 1.29, D17).
+        var earlier = await EarlierDetails.ReadAsync(
+            db, mergedInto.Keys.Select(id => (Id: id, Person: Survivor(id))).Where(x => persons.Contains(x.Person)).ToDictionary(x => x.Id, x => x.Person), cancellationToken);
         // The surviving record answers for the names of every one merged into it.
         return places.SelectMany(x => new[] { x.NameId, survivorOf.GetValueOrDefault(x.NameId, x.NameId) }.Distinct()
                 .Where(facts.ContainsKey).Select(id => (x.Location, NameId: id, x.IsAddress)))
             .GroupBy(x => (x.Location, x.NameId), x => x.IsAddress)
-            .ToLookup(g => g.Key.Location, g => (g.Key.NameId, new NamesAtPlace(NamesOf(facts[g.Key.NameId]), IsAddress: g.Any(isAddress => isAddress))));
+            .ToLookup(g => g.Key.Location, g => (g.Key.NameId, new NamesAtPlace(
+                [.. NamesOf(facts[g.Key.NameId]).Union(WordsOf(earlier.GetValueOrDefault(g.Key.NameId, EarlierDetails.None).Names.Select(n => n.Parts)))],
+                IsAddress: g.Any(isAddress => isAddress))));
 
         Guid Survivor(Guid id)
         {
@@ -332,7 +338,7 @@ internal sealed partial class ScreenPseudonyms
     }
 
     /// <summary>
-    /// Where the agency's records put these people. Their addresses: those on their name records, removed ones too, and those their arrests
+    /// Where the agency's records put these people. Their addresses: those on their name records, removed and changed ones too, and those their arrests
     /// and citations were made with, which stay when the name's own is changed. And where their records are: the incidents that protect them
     /// (by the name the pseudonym was given for, which a relink leaves behind) or that they are a person on, the arrests, citations and field
     /// contacts linked to an incident that protects them, whose screens name them by the pseudonym, their own arrests and citations, and the
@@ -413,7 +419,17 @@ internal sealed partial class ScreenPseudonyms
             ? places.Where(x => db.LocationReadModels.Any(l => l.Id == x.LocationId && l.CommonPlaceName != null)
                                 || db.LocationPlaceNames.Any(n => n.LocationId == x.LocationId))
             : places.Where(x => x.LocationId != null && among.Contains(x.LocationId.Value));
-        return (await places.Distinct().ToListAsync(cancellationToken)).Select(x => (x.LocationId!.Value, x.NameId, x.IsAddress)).ToList();
+        var found = (await places.Distinct().ToListAsync(cancellationToken)).Select(x => (Location: x.LocationId!.Value, x.NameId, x.IsAddress)).ToList();
+
+        // And the homes that only a past value of their records names (roadmap 1.29, D17).
+        var former = (await EarlierDetails.HomesAsync(db, nameIds, cancellationToken)).Where(h => among is null || among.Contains(h.LocationId)).ToList();
+        if (former.Count == 0)
+            return found;
+        var homes = former.Select(h => h.LocationId).Distinct().ToList();
+        var withNames = among is not null ? homes.ToHashSet()
+            : (await db.LocationReadModels.AsNoTracking().Where(l => homes.Contains(l.Id) && l.CommonPlaceName != null).Select(l => l.Id)
+                .Union(db.LocationPlaceNames.Where(n => homes.Contains(n.LocationId)).Select(n => n.LocationId)).ToListAsync(cancellationToken)).ToHashSet();
+        return found.Union(former.Where(h => withNames.Contains(h.LocationId)).Select(h => (Location: h.LocationId, h.NameId, IsAddress: true))).ToList();
     }
 
     /// <summary>The first of the East Asian scripts (Unicode's CJK radicals), whose names stand in a text without spaces.</summary>
@@ -425,8 +441,10 @@ internal sealed partial class ScreenPseudonyms
 
     /// <summary>The person's names and aliases and each word of a compound one ("Kim" of "Kim-Nguyen"), in capitals and without the spaces.</summary>
     internal static IReadOnlyList<string> NamesOf(ReleaseDecideReads.NameFacts person) =>
-        person.Aliases.Append((Last: person.LastOrBusinessName, First: person.FirstName, Middle: person.MiddleName))
-            .SelectMany(n => new[] { n.Last, n.First, n.Middle })
+        WordsOf(person.Aliases.Select(a => ((string?)a.Last, a.First, a.Middle)).Append((person.LastOrBusinessName, person.FirstName, person.MiddleName)));
+
+    private static IReadOnlyList<string> WordsOf(IEnumerable<(string? Last, string? First, string? Middle)> names) =>
+        names.SelectMany(n => new[] { n.Last, n.First, n.Middle })
             .SelectMany(part => PrintPseudonyms.AllWordsWithin(part).Prepend(part))
             .Select(name => string.Concat(LocationMatchKeyBuilder.Words(name)))
             // An initial names nobody; a surname of one character does.
@@ -434,7 +452,7 @@ internal sealed partial class ScreenPseudonyms
             .Distinct().ToList();
 
     /// <summary>A protected person's names at a place of theirs: the one rule for what names them there, in its names and in its other words.</summary>
-    /// <param name="Names"><see cref="NamesOf"/>.</param>
+    /// <param name="Names"><see cref="NamesOf"/>, and the same of the names they had before (<see cref="EarlierDetails"/>).</param>
     /// <param name="IsAddress">The place is an address of theirs, and not only where a record of theirs is.</param>
     internal sealed record NamesAtPlace(IReadOnlyList<string> Names, bool IsAddress)
     {

@@ -324,7 +324,8 @@ public static class CourtOrderStoreCatalog
         Row("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description").GoesWith("NameId").GoesWith("SourceOwnerId", Reports),
         Row("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names).GoesWith("SubjectId").GoesWith("SourceOwnerId", Reports),
         // What a name record and its details said before (roadmap 1.29, D15): a fact goes with its record, with either report that gave it, with the detail
-        // row, the merge or the proposal it came from, and with the name it refers to. Nobody is asked about one alone: what it says is the record's.
+        // row, the merge or the proposal it came from, and with the name it refers to. A clerk is asked about one alone only in a mistaken identity, where a
+        // detail of somebody else's has another source since (CourtOrderPastDetails).
         Row("IndexFacts", CourtOrderStoreClass.SourcedDetail, Names, "Text", "Label", "DateAsWritten", "InErrorReason")
             .GoesWith("SubjectId").GoesWith("SourceOwnerId", Reports).GoesWith("AlsoSourceOwnerId", Reports).GoesWith("ItemId", NameDetails)
             .GoesWith("MergeId", "NameMerges").GoesWith("ProposalId", "NameProposedUpdates").GoesWith("RefersToNameId", Names)

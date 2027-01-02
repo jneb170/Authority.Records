@@ -75,6 +75,35 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("Quellinger residence, 4512 Harborview, Plano 75074", packet.Defendant.Address);
     }
 
+    /// <summary>The place is called after a name that the victim had, and no longer has (roadmap 1.29, D17).</summary>
+    [Fact]
+    public async Task The_filing_packet_withholds_a_place_called_after_a_name_that_the_victim_had()
+    {
+        var s = await FilingSetupAsync();
+        var victim = await VictimAsync(s, new LocationContent
+        {
+            Kind = LocationKinds.Address, StreetNumber = "4512", StreetAddress = "Harborview", City = "Plano", Zip = "75074", PlaceNames = ["Formerlast residence"],
+        });
+        foreach (var surname in new[] { "FORMERLAST", "QUELLINGER" })
+            await using (var db = CreateDb())
+            {
+                db.Entry(await db.Names.SingleAsync(n => n.Id == victim)).Property(n => n.LastOrBusinessName).CurrentValue = surname;
+                await db.SaveChangesAsync();
+            }
+        await ProtectAsync(victim, (await CreateOpenIncidentAsync()).Id);
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+
+        var packet = await Send(new ExportFilingPacketCommand(filingId, null));
+
+        Assert.Equal($"4512 Harborview, Plano 75074 ({PlaceNameWithheld})", packet.Defendant.Address);
+        Assert.DoesNotContain("Formerlast", packet.Serialize(), StringComparison.OrdinalIgnoreCase);
+
+        // In her own case its prosecutor is told.
+        await ProtectAsync(victim, s.Incident.Id);
+        Assert.Equal("Formerlast residence, 4512 Harborview, Plano 75074", (await Send(new ExportFilingPacketCommand(filingId, null))).Defendant.Address);
+    }
+
     /// <summary>What the packet says of a place whose name is withheld, by what is recorded of it.</summary>
     [Theory]
     // The address from the map, with its state, as any other place's.

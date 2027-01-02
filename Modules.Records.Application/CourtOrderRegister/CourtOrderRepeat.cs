@@ -242,8 +242,8 @@ public sealed class CourtOrderRepeat
 
     /// <summary>
     /// What the check emptied of names, by the line that had emptied it, where no line of the register holds it and another order removed the sealed record since: each
-    /// value goes to a line that still seals a record of that name, as when its own ended (<see cref="CourtOrderRecordsRemoved"/>), and is gone where there is none (B7).
-    /// The caller saves.
+    /// value, the past ones it closed again too (1.29, D16), goes to a line that still seals a record of that name, as when its own ended
+    /// (<see cref="CourtOrderRecordsRemoved"/>), and is gone where there is none (B7). The caller saves, in the transaction this is done in.
     /// </summary>
     public static async Task HandOnNameFieldsAsync(
         IApplicationDbContext db, (Guid Id, Guid JurisdictionId, DateTime? CarriedOutAtUtc) order, ILookup<Guid, CourtOrderClearedNameField> cleared,
@@ -251,9 +251,8 @@ public sealed class CourtOrderRepeat
     {
         foreach (var line in cleared)
         {
-            var kept = line.Select(c => new CourtOrderKeptNameField(c.NameId, c.Field, c.Value)).Distinct().ToList();
-            foreach (var (other, lineId, field) in (await CourtOrderNameFieldReading.KeptAsync(db, order, kept, cancellationToken, line.Key)).TakenOver)
-                other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+            var kept = line.Where(c => c.Value is not null).Select(c => new CourtOrderKeptNameField(c.NameId, c.Field, c.Value!)).Distinct().ToList();
+            await (await CourtOrderNameFieldReading.KeptAsync(db, order, [line.Key], kept, cancellationToken, line.Key)).HandOnAsync(db, putsBack: false, cancellationToken);
         }
     }
 

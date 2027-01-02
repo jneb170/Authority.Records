@@ -105,7 +105,8 @@ public sealed partial class CourtOrderRestoreCheck
         var cleared = await sealer.ClearNameFieldsAsync(fields, cancellationToken);
         if (cleared.Count > 0)
         {
-            var names = cleared.Select(c => c.NameId).Distinct().ToList();
+            // Where only past values were closed again, the name itself is as it was.
+            var names = cleared.Where(c => c.Value is not null).Select(c => c.NameId).Distinct().ToList();
             await sealer.EndNameLocksAsync(names, cancellationToken);
             await CourtOrderRepeat.ResyncAsync(
                 db, of.JurisdictionId, of.AgencyId, CourtOrderSurvivors.None with { Names = names, NamesThatLostADetail = names }, cancellationToken);

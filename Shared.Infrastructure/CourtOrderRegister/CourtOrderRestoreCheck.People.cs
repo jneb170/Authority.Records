@@ -84,8 +84,12 @@ public sealed partial class CourtOrderRestoreCheck
                 await using var scope = scopes.CreateAsyncScope();
                 scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(by.JurisdictionId);
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                if (await CourtOrderPeopleOut.GiveUpNameFieldsAsync(db, by.AgencyId, by.OrderId, people, cancellationToken))
-                    await db.SaveChangesAsync(cancellationToken);
+                // What a line closed of a name's history is given up past the save: together with the line, or not at all.
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                if (!await CourtOrderPeopleOut.GiveUpNameFieldsAsync(db, by.AgencyId, by.OrderId, people, cancellationToken))
+                    continue;
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

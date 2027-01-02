@@ -12,7 +12,8 @@ public sealed record CourtOrderLineRemoval(
 
 /// <summary>One field of a name record that a seal emptied, and what it held (B7).</summary>
 /// <param name="Field">One of <see cref="CourtOrders.NameFields"/>.</param>
-public sealed record CourtOrderClearedNameField(Guid NameId, string Field, string Value);
+/// <param name="Value">What it held; null where it was empty and only past values of it were closed (roadmap 1.29, D16).</param>
+public sealed record CourtOrderClearedNameField(Guid NameId, string Field, string? Value);
 
 /// <summary>
 /// What carrying out a scope line did to one table (roadmap 1.20, D27): the rows found there that the line reached, and the

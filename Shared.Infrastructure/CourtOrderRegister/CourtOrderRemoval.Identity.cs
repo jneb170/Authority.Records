@@ -120,14 +120,14 @@ internal sealed partial class CourtOrderRemoval
         await _walk.FollowAsync(_taken, going, null, Follows, cancellationToken); // with what a merge of two name records says of one it moved
     }
 
-    /// <summary>The details whose source is one of the records, on anybody's name record.</summary>
+    /// <summary>The details whose source is one of the records, on anybody's name record, and what one of the records said of a detail before.</summary>
     private async Task<HashSet<Guid>> DetailsOfIdentitiesAsync(bool hold, CancellationToken cancellationToken)
     {
         var records = _lines.Where(l => l.Identity is not null).Select(l => l.RecordId).ToList();
         var details = new HashSet<Guid>();
-        foreach (var store in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail))
-            details.UnionWith((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column("SourceOwnerId"), records, [], cancellationToken, forUpdate: hold))
-                .Select(row => CourtOrderTables.ToGuid(row[0])));
+        foreach (var table in CourtOrderStoreCatalog.All.Where(s => s.Class == CourtOrderStoreClass.SourcedDetail).Select(s => _tables[s.Table]))
+            foreach (var source in SourceColumns.SelectMany(table.Columns))
+                details.UnionWith((await _tables.SelectAsync(table, source, records, [], cancellationToken, forUpdate: hold)).Select(row => CourtOrderTables.ToGuid(row[0])));
         return details;
     }
 

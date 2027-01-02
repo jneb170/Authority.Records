@@ -24,7 +24,7 @@ namespace Modules.Records.Application.History;
 internal sealed class NameHistoryReader
 {
     /// <summary>A longer chain of merges is a fault in the data, as <see cref="ScreenPseudonyms"/> takes it.</summary>
-    private const int MaxMerges = 10;
+    internal const int MaxMerges = 10;
 
     private sealed record Merge(Guid Id, Guid Survivor, Guid Retired, DateTime MergedAtUtc, DateTime? UndoneAtUtc)
     {
@@ -75,7 +75,7 @@ internal sealed class NameHistoryReader
     private readonly Dictionary<Guid, Guid> _namesMeant = [];
 
     /// <summary>For such a fact, the records that its row named then instead: the ones that the one it means had been merged into.</summary>
-    private readonly Dictionary<Guid, HashSet<Guid>> _namedThen = [];
+    private readonly Dictionary<Guid, IReadOnlySet<Guid>> _namedThen = [];
 
     private DateTime _beganAtUtc;
 
@@ -280,7 +280,7 @@ internal sealed class NameHistoryReader
         var contacts = _rows.OfType<NameOrganizationContact>().ToDictionary(c => c.Id);
         var ofContacts = _facts.Where(f => f.ItemId is { } row && contacts.ContainsKey(row)).ToList();
         var people = contacts.Values.Select(c => c.ContactNameId).Concat(ofContacts.Select(OtherNameOf).OfType<Guid>())
-            .Concat(ofContacts.SelectMany(f => _namedThen.GetValueOrDefault(f.Id) ?? [])).Distinct().ToList();
+            .Concat(ofContacts.SelectMany(f => _namedThen.GetValueOrDefault(f.Id)?.ToArray() ?? [])).Distinct().ToList();
         if (people.Count > 0)
         {
             var seen = await OrganizationPeopleRules.NamesNowAsync(_db, _names.Values.First().JurisdictionId, people, _cancellationToken);
@@ -320,47 +320,20 @@ internal sealed class NameHistoryReader
             .Select(f => f.Id));
     }
 
-    /// <summary>
-    /// A merge points every employer and contact row at the record that stays, and its undoing points them back: the same one all along, so neither wrote a fact (D13). What was
-    /// typed on such a row between the two names the record it was never about.
-    /// </summary>
+    /// <inheritdoc cref="IndexFactNames.MeantAsync" />
     private async Task ReadNamesMeantAsync()
     {
-        var now = _rows.ToDictionary(r => r.Id, OtherNameOf);
-        // One that still names the record which stayed was not pointed back.
-        var others = _facts.Where(f => f.ItemId is { } row && f.RefersToNameId is not null && f.RefersToNameId != now.GetValueOrDefault(row)).ToList();
-        var (rows, survivors) = (others.Select(f => f.ItemId!.Value).Distinct().ToList(), others.Select(f => f.RefersToNameId!.Value).ToHashSet());
-        string[] kinds = [NameMergeEntryKinds.EmployerReference, NameMergeEntryKinds.OrganizationContactReference];
-        var back = new List<(Guid Row, IndexMergeSpan Span)>();
-        var asked = survivors.ToList();
-        for (var hop = 0; hop < MaxMerges && asked.Count > 0; hop++)
+        var now = _rows.ToDictionary(r => r.Id, IndexFactNames.OtherNameOf);
+        foreach (var (fact, meant) in await IndexFactNames.MeantAsync(_db, _facts, now, _cancellationToken))
         {
-            var found = await _db.NameMerges.AsNoTracking().Where(m => asked.Contains(m.SurvivorNameId) && m.UnmergedAtUtc != null)
-                .SelectMany(m => m.Entries.Where(e => e.ItemId != null && rows.Contains(e.ItemId.Value) && kinds.Contains(e.Kind)),
-                    (m, e) => new { Row = e.ItemId!.Value, m.MergedAtUtc, m.UnmergedAtUtc, m.RetiredNameId, m.SurvivorNameId }).ToListAsync(_cancellationToken);
-            back.AddRange(found.Select(x => (x.Row, new IndexMergeSpan(x.MergedAtUtc, x.UnmergedAtUtc, x.RetiredNameId, x.SurvivorNameId))));
-            asked = [.. found.Select(x => x.RetiredNameId).Where(survivors.Add)];
-        }
-        foreach (var fact in others)
-        {
-            var (row, meant) = (fact.ItemId!.Value, fact.RefersToNameId!.Value);
-            // What the row said first was written down with the first change of it, whatever moment it is of.
-            var writtenAtUtc = fact.Kind != IndexFactKinds.First ? fact.RecordedAtUtc
-                : _facts.Where(f => f.ItemId == row && f.Kind != IndexFactKinds.First).Select(f => f.RecordedAtUtc).DefaultIfEmpty(fact.RecordedAtUtc).Min();
-            var through = new HashSet<Guid> { meant };
-            while (back.Find(b => b.Row == row && b.Span.To == meant && b.Span.Holds(writtenAtUtc)) is { Span: { } span } && through.Add(span.From))
-                meant = span.From;
-            if (meant == fact.RefersToNameId)
-                continue;
-            _namesMeant[fact.Id] = meant;
-            through.Remove(meant);
-            _namedThen[fact.Id] = through;
+            _namesMeant[fact] = meant.NameId;
+            _namedThen[fact] = meant.NamedThen;
         }
     }
 
     private async Task ReadNamesNowAsync()
     {
-        var asked = _rows.Select(OtherNameOf).Concat(_facts.Where(f => f.ItemId is not null).Select(OtherNameOf)).OfType<Guid>().Distinct().ToDictionary(id => id, id => id);
+        var asked = _rows.Select(IndexFactNames.OtherNameOf).Concat(_facts.Where(f => f.ItemId is not null).Select(OtherNameOf)).OfType<Guid>().Distinct().ToDictionary(id => id, id => id);
         for (var hop = 0; hop < MaxMerges; hop++)
         {
             var ids = asked.Values.Distinct().ToList();
@@ -374,13 +347,6 @@ internal sealed class NameHistoryReader
         }
         _namesNow = asked.Where(x => x.Key != x.Value).ToDictionary();
     }
-
-    private static Guid? OtherNameOf(NameProfileItem row) => row switch
-    {
-        NameEmployer employer => employer.EmployerNameId,
-        NameOrganizationContact contact => contact.ContactNameId,
-        _ => null,
-    };
 
     /// <summary>The employer or the contact that a fact of such a row means.</summary>
     private Guid? OtherNameOf(IndexFact fact) => _namesMeant.TryGetValue(fact.Id, out var meant) ? meant : fact.RefersToNameId;
@@ -403,7 +369,7 @@ internal sealed class NameHistoryReader
             _db, _names.Values.Select(n => n.JurisdictionId).Distinct().ToList(), Named(IndexFactPartKind.Picklist), Named(IndexFactPartKind.Place), _cancellationToken);
         return [.. all.Select(x =>
         {
-            object? Read(string property) => IndexFactField.Read(x.Of, property) is var value && value is Guid id && x.Row is { } row && OtherNameOf(row) == id
+            object? Read(string property) => IndexFactField.Read(x.Of, property) is var value && value is Guid id && x.Row is { } row && IndexFactNames.OtherNameOf(row) == id
                 ? _namesNow.GetValueOrDefault(id, id) : value;
             return new IndexHeld(
                 x.RecordId, x.Row?.Id, x.Field, x.Field.ValueOf(Read) with { Label = x.Field.LabelOf(Read, words) },

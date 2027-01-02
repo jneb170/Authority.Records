@@ -48,6 +48,39 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         return (incidentId, withPseudonym ? await PseudonymOnAsync(involvement) : involvement);
     }
 
+    /// <summary>
+    /// The defendant was once typed by mistake on the record of somebody protected on another report of the arrest (roadmap 1.29, D17), and their date of birth may still be there.
+    /// The packet names the defendant as ever, and still not the other.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_defendant_who_was_typed_on_the_record_of_somebody_protected_elsewhere_keeps_their_name_and_the_other_does_not(bool isBornLeft)
+    {
+        var s = await CaseAsync();
+        var (other, involvement) = await ReportWithVictimAsync("Hiddenvale");
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, other, s.ArrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+        Guid victim;
+        await using (var db = CreateDb())
+            victim = await db.NameInvolvements.Where(x => x.Id == involvement).Select(x => x.NameId).SingleAsync();
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Suspectson", FirstName = "Dale", DateOfBirth = new DateTime(1980, 6, 1) });
+        await EditNameAsync(victim, c => c with { LastOrBusinessName = "Hiddenvale", FirstName = "Vera", DateOfBirth = isBornLeft ? c.DateOfBirth : null });
+        await PseudonymOnAsync(involvement);
+        await NarrativeAsync(s.ArrestId, "Probable cause", "Dale Suspectson hit Vera Hiddenvale twice. Suspectson ran.");
+        var filingId = await DraftAsync(s);
+        await FileAsync(filingId);
+
+        var packet = await PacketAsync(filingId);
+
+        Assert.Contains("Dale Suspectson hit [Withheld] twice. Suspectson ran.", packet.Serialize(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Hiddenvale", packet.Serialize(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SUSPECTSON", packet.Defendant.Name, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task The_arrests_narratives_and_files_go_with_the_filing_and_the_cover_and_the_statement_say_what_does_not()
     {

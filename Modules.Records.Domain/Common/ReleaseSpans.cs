@@ -40,9 +40,22 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// The plate, VIN or owner-applied number of a victim's vehicle (<see cref="ReleaseSpanFinder.VehicleNumberPatterns"/>): matched by its
 /// letters and digits, whatever stands between them. Roadmap 1.27, the owner's ruling of 23 December 2026.
 /// </param>
+/// <param name="IsFormer">
+/// A name, or a part of one, a phone, a street line or a date of birth that only the history of the victim's records has (roadmap 1.29, D17). It can be somebody else's who was typed on the
+/// victim's record by mistake, whether the report knows of them or not, so it is replaced as <paramref name="IsShared"/> is, never by the pseudonym.
+/// But nobody else is known to have it, so a text that gives it does tell of the victim.
+/// </param>
+/// <param name="IsOfNowButMiddle">
+/// A former whole name whose first and last name they have now, so that only a middle name sets it apart, which does not tell two people apart: a holder's correction replaces the
+/// parts of now in it, as where their record never had that middle name.
+/// </param>
 public sealed record ProtectedTerm(
     string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false, string? WithheldUnder = null,
-    bool IsVehicleNumber = false);
+    bool IsVehicleNumber = false, bool IsFormer = false, bool IsOfNowButMiddle = false)
+{
+    /// <summary>In a text it can be about somebody else.</summary>
+    public bool CanBeAnothers => IsShared || IsFormer;
+}
 
 /// <summary>Somebody's whole name in a text, and the name as it was looked for.</summary>
 public sealed record ReleaseWholeName(int Start, int End, string Name);

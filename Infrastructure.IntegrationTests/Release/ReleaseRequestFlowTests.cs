@@ -339,6 +339,16 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         Assert.Equal("pseudonym.same-as-name", (await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
             Send(new RecordVictimPseudonymCommand(victim, "pseudovictim", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))))).Code);
 
+        // Nor a name that the record had before, under which an old narrative still names them (roadmap 1.29, D17).
+        Guid name;
+        await using (var db = CreateDb())
+            name = await db.NameInvolvements.Where(x => x.Id == victim).Select(x => x.NameId).SingleAsync();
+        await EditNameAsync(name, c => c with { LastOrBusinessName = "Formerlast" });
+        await EditNameAsync(name, c => c with { LastOrBusinessName = "Pseudovictim" });
+        foreach (var former in new[] { "formerlast", "Jordan Formerlast" })
+            Assert.Equal("pseudonym.same-as-name", (await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
+                Send(new RecordVictimPseudonymCommand(victim, former, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))))).Code);
+
         ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new RecordVictimPseudonymCommand(victim, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));

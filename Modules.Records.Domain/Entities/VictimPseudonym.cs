@@ -108,7 +108,7 @@ public sealed class VictimPseudonym : AggregateRoot, IMultiTenant, IAgencyOwned,
         if (names.Count == 0)
             throw new DomainException("pseudonym.no-name", "The victim's recorded name could not be read, so the pseudonym cannot be checked against it.");
         if (VictimPseudonyms.RevealsName(name, names))
-            throw new DomainException("pseudonym.same-as-name", "The pseudonym cannot be or contain the victim's own name, middle name or alias.");
+            throw new DomainException("pseudonym.same-as-name", "The pseudonym cannot be or contain a name, middle name or alias that the victim has or had.");
         if (!allowedBases.Contains(basis))
             throw new DomainException("pseudonym.basis", $"'{basis}' is not a law a pseudonym rests on for this agency.");
 

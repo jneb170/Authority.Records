@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 
@@ -10,6 +11,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderPersonForgottenRestoreBesideTests : CourtOrderPersonForgottenHarness
 {
     private const string Others = "881200PA4";
+    private const string WasFbi = "551209HC3", WasOthers = "660012DD8";
 
     [Theory]
     [InlineData("listed", false)]
@@ -74,8 +76,9 @@ public sealed class CourtOrderPersonForgottenRestoreBesideTests : CourtOrderPers
     public async Task A_seal_about_somebody_else_does_not_keep_the_persons_numbers_again(string backUpAt)
     {
         var r = await SharedReportAsync();
-        await SetNameFieldsAsync(r.PersonId, Fbi);
-        await SetNameFieldsAsync(r.OtherId, Others);
+        // And what each was before (roadmap 1.29, D16).
+        await TypeAsync(r.PersonId, CourtOrders.NameFbiNumber, WasFbi, Fbi);
+        await TypeAsync(r.OtherId, CourtOrders.NameFbiNumber, WasOthers, Others);
         var sealing = await SealingForAsync(Other, OtherBorn, (CourtOrders.IncidentRecord, r.IncidentId));
         await ClearEveryNameFieldAsync(sealing);
         if (backUpAt == "before the seal")
@@ -97,6 +100,9 @@ public sealed class CourtOrderPersonForgottenRestoreBesideTests : CourtOrderPers
             await EndAsync(sealing);
         await LiftSealAsync(sealing);
         Assert.Equal(((string?)null, Others), ((await NameAsync(r.PersonId)).FbiNumber, (await NameAsync(r.OtherId)).FbiNumber));
+        await using var db = CreateDb();
+        Assert.Equal(new[] { (Others, (Guid?)null), (WasOthers, null) }.Order(),
+            (await db.IndexFacts.AsNoTracking().Where(f => f.Field == "fbi-number").Select(f => new { f.Value, f.ClosedByOrderLineId }).ToListAsync()).Select(f => (f.Value!, f.ClosedByOrderLineId)).Order());
 
         async Task<List<string?>> KeptAsync() =>
             Assert.Single((await OrderInDbAsync(sealing)).ScopeLines).NameFields.Select(f => f.Kept).Order(StringComparer.Ordinal).ToList();

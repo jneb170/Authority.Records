@@ -10,7 +10,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// <summary>
 /// What a line of a mistaken identity (<see cref="CourtOrders.ReIdentify"/>, D17) is held to: the person it takes off the record is the one on it,
 /// whoever takes their place is a standing name record of somebody else, and every detail learned from the record that is on
-/// another's name record was decided.
+/// another's name record was decided, with what it said before (roadmap 1.29).
 /// </summary>
 internal static class CourtOrderIdentities
 {
@@ -50,7 +50,7 @@ internal static class CourtOrderIdentities
         if (lines.Count == 0)
             return CourtOrderIdentitiesOpen.None;
         var people = await CourtOrderInvolvements.PeopleAsync(db, access, lines.Select(l => l.PersonNameId!.Value).ToList(), cancellationToken);
-        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, lines.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        var rows = await CourtOrderSourcedRows.ReadAsync(db, access, CourtOrderSourcedRows.PeopleOn(lines, id => people[id]), cancellationToken);
         var open = new Dictionary<Guid, CourtOrderIdentityOpen>();
         foreach (var line in lines)
         {

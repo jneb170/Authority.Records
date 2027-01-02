@@ -11,6 +11,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Commands.SaveNameEmail;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.CourtOrderRegister;
@@ -123,6 +124,42 @@ public sealed class CourtOrderReIdentifyRestoreTests : CourtOrderRestoreHarness
         Assert.Equal([r.KeptPhotoId], await db.Mugshots.IgnoreQueryFilters().Select(m => m.Id).ToListAsync());
         Assert.Contains(r.KeptPhotoId.ToString("N"), Assert.Single(StoredFiles.Files.Keys), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, await db.CaseFilings.IgnoreQueryFilters().CountAsync());
+    }
+
+    /// <summary>What the arrest said of a detail that another report had put right (roadmap 1.29): a clerk decided that it goes, and the journal says so.</summary>
+    [Fact]
+    public async Task A_past_value_that_a_clerk_had_deleted_is_deleted_again_and_one_to_be_kept_stays()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (witness, later) = (await CreateNameAsync("Harbour", "Odette", new DateTime(1971, 2, 3)), await CreateIncidentAsync());
+        foreach (var address in new[] { "quill", "harbour" })
+        {
+            var email = await Send(new SaveNameEmailCommand(witness, null, $"{address}@example.test", InvolvementOwnerTypes.Arrest, r.ArrestId));
+            await Send(new SaveNameEmailCommand(witness, email, $"{address}.now@example.test", InvolvementOwnerTypes.Incident, later));
+        }
+        var orderId = await MistakenAsync();
+        var lineId = await LineAsync(orderId, r.ArrestId, r.NameId);
+        await DecideAsync(orderId, lineId, [.. (await RowsAsync(orderId, lineId)).Rows
+            .Select(d => (d.RowId, d.Text.Contains("quill", StringComparison.Ordinal) ? CourtOrders.DeleteRow : CourtOrders.KeepRow))]);
+        await ConfirmAsync(orderId);
+        await DeliverOutboxAsync();
+        BackUp();
+        await CarryOutAsync(orderId);
+        string[] left = ["harbour.now@example.test", "harbour@example.test", "quill.now@example.test"];
+        Assert.Equal(left, await SaidAsync());
+        await RestoreAsync();
+        Assert.Equal(4, (await SaidAsync()).Count);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal(left, await SaidAsync());
+
+        async Task<List<string?>> SaidAsync()
+        {
+            await using var db = CreateDb();
+            return [.. (await db.IndexFacts.Select(f => f.Value).ToListAsync()).Order(StringComparer.Ordinal)];
+        }
     }
 
     /// <summary>The backup is from before anybody entered who was really arrested: the arrest is nobody's, and the prosecutor's filing waits for a person.</summary>

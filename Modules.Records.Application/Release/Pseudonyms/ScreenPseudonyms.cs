@@ -644,9 +644,18 @@ internal sealed class ScreenSubstitution
     {
         if (_substitution.VictimOf(nameId, printedName, dateOfBirth) is not { } victim)
             return null;
-        if (SeesTrueName)
+        return Told(victim, isTold: true);
+    }
+
+    /// <summary>
+    /// The victim as the row shows them, recorded for a user who sees the true name. That user is told of nobody who only can be one
+    /// (<see cref="PrintPseudonyms.Victim.IsPerhaps"/>): the name is there, and a pseudonym beside it would say whose it is.
+    /// </summary>
+    private Shown? Told(PrintPseudonyms.Victim victim, bool isTold)
+    {
+        if (SeesTrueName && isTold)
             Record(victim);
-        return ShownAs(victim);
+        return SeesTrueName && victim.IsPerhaps ? null : ShownAs(victim);
     }
 
     /// <summary>
@@ -658,9 +667,7 @@ internal sealed class ScreenSubstitution
     {
         if (_substitution.VictimListedAs(nameId) is not { } victim)
             return null;
-        if (SeesTrueName && isTold)
-            Record(victim);
-        return ShownAs(victim);
+        return Told(victim, isTold);
     }
 
     /// <summary>
@@ -750,7 +757,8 @@ internal sealed class ScreenSubstitution
     /// For a user who sees the true name, the text with the victims' names replaced by the pseudonym and their phones, street
     /// lines and dates of birth withheld: what a holder of <see cref="Permissions.RecordsPseudonym"/> saves to correct text
     /// that names a victim (roadmap 1.27, the correction of free text). A word of the victim's name that someone else on the
-    /// record carries too (a shared surname) stays as written, since it may be theirs: the screens still withhold it from a
+    /// record carries too (a shared surname) stays as written, and so does a name the victim had before (<see
+    /// cref="PseudonymSubstitution.Corrected"/>), since it may be theirs: the screens still withhold it from a
     /// user who may not see the victim's name, and the holder decides it. Null when nothing would change, and always for
     /// anyone else. Nothing is recorded: it reveals nothing.
     /// </summary>
@@ -787,7 +795,7 @@ internal sealed class ScreenSubstitution
         }
         foreach (var victim in _substitution.Victims)
         {
-            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.FullNames, calledAfter);
+            var terms = PseudonymSubstitution.TermsBeside(victim.Terms, victim.AllNames.ToHashSet(), calledAfter);
             if (!string.Equals(PseudonymText.Substitute(PseudonymCodes.Substitute(text, terms), terms, victim.Kept), text, StringComparison.Ordinal))
                 Record(victim);
         }
