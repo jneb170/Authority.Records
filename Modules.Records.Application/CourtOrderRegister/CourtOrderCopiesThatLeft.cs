@@ -10,6 +10,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Lookups;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -425,7 +426,7 @@ internal static partial class CourtOrderCopies
     }
 
     /// <summary>
-    /// The lists exported with a record in them, and the prints of the interface engine's ledger (roadmap 1G.0 PR 14b). The output log's row says
+    /// The lists exported with a record in them, and the prints of the interface engine's ledger (roadmap 1G.0 PR 14b) and of the lookup log (1G.1). The output log's row says
     /// a list was handed out, not what was in it; the audit trail's access row names the records in the file, and the two were written by one request.
     /// </summary>
     private static async Task ListsAsync(
@@ -434,7 +435,8 @@ internal static partial class CourtOrderCopies
         var ids = reach.Ids;
         var exports = db.AuditLogReadModels.AsNoTracking()
             .Where(a => a.AgencyId == access.AgencyId
-                        && (a.Category == nameof(AuditKind.Export) || a.RequestName == nameof(PrintInterfaceLedgerCommand))
+                        && (a.Category == nameof(AuditKind.Export) || a.RequestName == nameof(PrintInterfaceLedgerCommand)
+                            || a.RequestName == nameof(PrintLookupLogCommand))
                         && a.Outcome == AuditOutcomes.Succeeded && a.CorrelationId != null);
         var listed = await exports
             // What was in the file, and not that a part of it was sealed then: the file held no more of the record for that.
@@ -454,7 +456,8 @@ internal static partial class CourtOrderCopies
             .Join(db.RecordOutputs.AsNoTracking(), a => a.AggregateId, o => o.Id, (a, o) => new { Request = a.CorrelationId!.Value, Output = o })
             // A file download is an export too, found by its record above.
             .Where(x => x.Output.AgencyId == access.AgencyId && x.Output.Outcome == RecordOutputs.Completed
-                        && ((x.Output.Kind == RecordOutputs.Export && x.Output.SubjectId == null) || x.Output.OutputType == RecordOutputs.InterfaceLedger))
+                        && ((x.Output.Kind == RecordOutputs.Export && x.Output.SubjectId == null) || x.Output.OutputType == RecordOutputs.InterfaceLedger
+                            || x.Output.OutputType == RecordOutputs.LookupLog))
             .Select(x => new { x.Request, x.Output.Id, x.Output.Kind, x.Output.Recipient, x.Output.Format, x.Output.Year, x.Output.Number, x.Output.ByUserId, x.Output.AtUtc })
             .Distinct().ToListAsync(cancellationToken);
         var records = listed.ToLookup(l => l.Request, l => l.RecordId);

@@ -97,6 +97,9 @@ public static class RecordOutputs
     /// </summary>
     public const string InterfaceLedger = "InterfaceLedger";
 
+    /// <summary>The log of state and national lookups (roadmap 1G.1, D18): who asked, when and why. Its subject is the agency.</summary>
+    public const string LookupLog = "LookupLog";
+
     /// <summary>
     /// A letter to the requester of a public records request, made final (roadmap 3.4). Its subject is the request, never a
     /// report: the letter names none.
@@ -114,7 +117,7 @@ public static class RecordOutputs
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
         EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
-        ProbableCauseAffidavit, InspectionCopy, CourtOrderLetter, CourtOrderCertificate,
+        ProbableCauseAffidavit, InspectionCopy, CourtOrderLetter, CourtOrderCertificate, LookupLog,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -154,10 +157,13 @@ public static class RecordOutputs
     /// </summary>
     public const string ReleasePaymentList = "ReleasePaymentList";
 
+    /// <summary>The log of state and national lookups as a file (roadmap 1G.1, D18): one row a lookup.</summary>
+    public const string LookupLogList = "LookupLogList";
+
     public static readonly IReadOnlyList<string> ExportTypes =
     [
         IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords,
-        DailyActivity, ReleasePaymentList,
+        DailyActivity, ReleasePaymentList, LookupLogList,
     ];
 
     // ---- Output types: files handed out ----
@@ -232,6 +238,8 @@ public static class RecordOutputs
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
         ReleasePaymentList => "Records request payments",
+        LookupLog => "Log of state and national lookups",
+        LookupLogList => "List of state and national lookups",
         Attachment => "Attachment",
         _ => outputType,
     };
