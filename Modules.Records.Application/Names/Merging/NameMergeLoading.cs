@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Names.Merging;
 /// <summary>Loading shared by the merge and unmerge commands.</summary>
 internal static class NameMergeLoading
 {
-    /// <summary>A name with every kind of detail row and its descriptor history, as merge and unmerge need.</summary>
+    /// <summary>A name with every kind of detail row, as merge and unmerge need.</summary>
     public static IQueryable<Name> WithAllDetail(this IQueryable<Name> names) =>
         names
             .Include(n => n.Aliases)
@@ -21,8 +21,7 @@ internal static class NameMergeLoading
             .Include(n => n.Addresses)
             .Include(n => n.Emails)
             .Include(n => n.Employers)
-            .Include(n => n.OrganizationContacts)
-            .Include(n => n.DescriptorHistory);
+            .Include(n => n.OrganizationContacts);
 
     /// <summary>A tracked name in the user's jurisdiction with all of its detail.</summary>
     public static async Task<Name> LoadAsync(
@@ -32,13 +31,11 @@ internal static class NameMergeLoading
         CancellationToken cancellationToken)
     {
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        var name = await db.Names
+        return await db.Names
             .Where(n => n.Id == nameId && n.JurisdictionId == jurisdictionId)
             .WithAllDetail()
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new DomainException("name.merge.not-found", "One of the names was not found. It may have been deleted.");
-        await NameProfileRules.SetSealedSourcesAsync(db, name, newSource: null, cancellationToken);
-        return name;
     }
 
     /// <summary>Evidence catalogue entries from stored codes; a code no longer in the catalogue is left out.</summary>

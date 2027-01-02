@@ -34,9 +34,9 @@ public sealed class NameValueOrigins
     private static readonly FrozenDictionary<string, (IndexFactField Field, IndexFactPart Part)> ByProperty = IndexFactCatalog.Of(typeof(Name))
         .SelectMany(f => f.Parts.Select(p => (Field: f, Part: p))).ToFrozenDictionary(x => x.Part.Property, StringComparer.Ordinal);
 
-    /// <summary>The field of the catalog that a merge's entry is about, while the store keeps it; null for a description, which has a table of its own.</summary>
+    /// <summary>The field of the catalog that a merge's entry is about.</summary>
     internal static IndexFactField? FieldOf(string? property) =>
-        property is not null && ByProperty.TryGetValue(property, out var x) && x.Field.KeptIn is null ? x.Field : null;
+        property is not null && ByProperty.TryGetValue(property, out var x) ? x.Field : null;
 
     /// <summary>A value as a merge writes it down (<see cref="Name.MergeValue"/>), the way a fact writes it; null where it is blank.</summary>
     internal static string? AsFact(string property, string? merged) =>

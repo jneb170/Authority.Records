@@ -17,7 +17,11 @@ public static class IndexFactOrder
     /// <summary>The facts of one field, the oldest first and last the one the record shows.</summary>
     /// <param name="facts">All of one field of one record, or of one of its detail rows.</param>
     /// <param name="days">Of the agencies that recorded them.</param>
-    public static IReadOnlyList<IndexFact> ByWhatTheRecordShows(IEnumerable<IndexFact> facts, IndexFactDays days)
+    public static IReadOnlyList<IndexFact> ByWhatTheRecordShows(IEnumerable<IndexFact> facts, IndexFactDays days) =>
+        Counted(facts, days).Select(x => x.Fact).ToList();
+
+    /// <summary>The same, each with the day it counts from among the others; null where nothing is known of when it was.</summary>
+    public static IReadOnlyList<(IndexFact Fact, DateOnly? Day)> Counted(IEnumerable<IndexFact> facts, IndexFactDays days)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(days);
@@ -37,7 +41,7 @@ public static class IndexFactOrder
                 newest = day ?? newest;
         }
         // By when it was recorded where the days are the same: the order they are in, which the sort keeps.
-        return counted.OrderBy(x => x.Day ?? DateOnly.MinValue).Select(x => x.Fact).ToList();
+        return counted.OrderBy(x => x.Day ?? DateOnly.MinValue).ToList();
     }
 
     /// <summary>A record can show it: not in error, undone, closed, ended, kept beside a record of somebody else, or from a sealed report.</summary>

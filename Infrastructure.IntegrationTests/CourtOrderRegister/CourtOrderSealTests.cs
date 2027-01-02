@@ -483,7 +483,8 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         var name = await NameAsync(r.NameId);
         Assert.Equal((70, 160), (name.HeightInches, name.WeightLbs));
         await using var db = CreateDb();
-        Assert.Equal(2, await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).SelectMany(n => n.DescriptorHistory).CountAsync());
+        // Each value stays in the history, closed with the record it came from, and no fact tells of the seal.
+        Assert.Equal(["160", "185", "70", "71"], (await db.IndexFacts.IgnoreQueryFilters().Where(f => f.SubjectId == r.NameId).Select(f => f.Value!).ToListAsync()).Order());
     }
 
     /// <summary>
@@ -510,11 +511,12 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Equal((69, 170), await ShownAsync());
         // What the sealed record said, of the days after it: recorded as anything else is, where "nothing changed" would tell of it.
         Assert.NotNull(await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-25), 71, 185, null, null, null)));
-        Assert.Equal((69, 170), await ShownAsync());
+        // The weight is the newest that somebody typed. The height is not: one of five days later is there.
+        Assert.Equal((69, 185), await ShownAsync());
 
         AsCustodian();
         Assert.NotNull(await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-1), 75, 200, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId)));
-        Assert.Equal((69, 170), await ShownAsync());
+        Assert.Equal((69, 185), await ShownAsync());
     }
 
     /// <summary>

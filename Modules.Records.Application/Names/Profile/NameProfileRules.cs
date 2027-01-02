@@ -32,8 +32,8 @@ internal static class NameProfileRules
 
     /// <summary>
     /// Loads a name in the user's jurisdiction, tracked, with the rows of <paramref name="kind"/>
-    /// (and descriptor history when <paramref name="kind"/> is null). Names are a shared index,
-    /// so any agency in the jurisdiction may add detail to them.
+    /// (none when <paramref name="kind"/> is null). Names are a shared index, so any agency in the
+    /// jurisdiction may add detail to them.
     /// </summary>
     public static async Task<Name> LoadAsync(
         IApplicationDbContext db,
@@ -47,7 +47,7 @@ internal static class NameProfileRules
 
         query = kind switch
         {
-            null => query.Include(n => n.DescriptorHistory),
+            null => query,
             NameProfileItemKinds.Alias => query.Include(n => n.Aliases),
             NameProfileItemKinds.AdditionalDateOfBirth => query.Include(n => n.AdditionalDatesOfBirth),
             NameProfileItemKinds.Identifier => query.Include(n => n.Identifiers),
@@ -61,17 +61,6 @@ internal static class NameProfileRules
 
         return await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
-    }
-
-    /// <summary>
-    /// Tells a name loaded with its descriptions which of the records they came from, or a new one comes from, a court sealed
-    /// (<see cref="Name.SetSealedSources"/>; roadmap 1.20, 3.3 D18). Asked before a description is added, by whatever way: recorded, by an edit, or by a merge.
-    /// </summary>
-    public static async Task SetSealedSourcesAsync(IApplicationDbContext db, Name name, Guid? newSource, CancellationToken cancellationToken)
-    {
-        var sources = name.DescriptorHistory.Select(e => e.SourceOwnerId).Append(newSource).OfType<Guid>().Distinct().ToList();
-        if (sources.Count > 0)
-            name.SetSealedSources(await SealedRecords.Ids(db).Where(id => sources.Contains(id)).ToHashSetAsync(cancellationToken));
     }
 
     /// <summary>

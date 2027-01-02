@@ -40,11 +40,10 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _dbContext.Names.Where(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId);
 
-        // Descriptor history is loaded so a changed description is kept as history, and the
-        // other dates of birth so the primary one cannot repeat one of them.
+        // The other dates of birth are loaded so that the primary one cannot repeat one of them.
         var currentType = await query.Select(n => n.NameType).FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
-        query = query.Include(n => n.DescriptorHistory).Include(n => n.AdditionalDatesOfBirth);
+        query = query.Include(n => n.AdditionalDatesOfBirth);
 
         // A person becoming a business must hold no detail only a person can have, and an organization becoming a person no
         // organization identifier or contact (roadmap 1.13, D2, D8, D11); the NIBRS links are checked after the lock (D17).
@@ -59,7 +58,6 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
 
         var name = await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
-        await NameProfileRules.SetSealedSourcesAsync(_dbContext, name, newSource: null, cancellationToken);
 
         var organizationIdentifierTypeIds = becomesPerson
             ? await NameProfileRules.OrganizationIdentifierTypeIdsAsync(

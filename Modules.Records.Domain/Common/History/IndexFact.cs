@@ -143,9 +143,10 @@ public sealed class IndexFact : Entity, IMultiTenant
 
     private IndexFact() { } // EF Core materialization
 
+    /// <param name="id">Where whoever said it has named it already, or to find it again when it is copied once more; null for one of its own.</param>
     public IndexFact(
         IndexFactSubject subject, string field, IndexFactValue value, IndexFactDate date, string kind, string kindSaidBy,
-        IndexFactRecording recording, IndexFactOrigin origin, SourceReport? source, SourceReport? alsoSource = null)
+        IndexFactRecording recording, IndexFactOrigin origin, SourceReport? source, SourceReport? alsoSource = null, Guid? id = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(value);
@@ -167,7 +168,7 @@ public sealed class IndexFact : Entity, IMultiTenant
         if (value.Value is not null && value.Text is not null)
             throw new ArgumentException("A fact is a value or a text, not both.", nameof(value));
 
-        Id = Guid.NewGuid();
+        Id = id ?? Guid.NewGuid();
         JurisdictionId = subject.JurisdictionId;
         SubjectType = subject.Type;
         SubjectId = subject.Id;

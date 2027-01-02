@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.History;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
@@ -70,50 +72,58 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
     }
 
     /// <summary>
-    /// A name shows the height, weight, hair, eyes and skin tone of the newest description that no sealed record gave. Where a record sealed now gave the one
-    /// it shows, also under a newer one of a record that was sealed before, the name shows the newest that is left, or nothing where there is none. The
-    /// descriptions themselves stay, each closed with the record it came from, so a lift can set the name from them again.
+    /// What a name shows of each of the five descriptors, chosen again where seals were put on or came off (roadmap 1.29, D12): the newest value of that field that
+    /// no sealed record gave, or nothing where none is left. Where the same fact is the newest as before, the name keeps what it shows: a value that somebody
+    /// typed stands, also where it is what the sealed record had said. The facts stay, each closed with the record it came from, and nothing is written of the
+    /// change, which is none of the person (D15).
     /// </summary>
-    /// <param name="names">The names on the records that are sealed, and those the records described that are not on them any more.</param>
-    /// <param name="sealedNow">The records that carry the seal as of this transaction: their marks are not saved yet.</param>
+    /// <param name="names">The names on those records, and those the records described that are not on them any more.</param>
+    /// <param name="sealedNow">The records that carry a seal as of this transaction. Their marks need not be saved yet, and neither need those that came off.</param>
+    /// <param name="unsealedNow">The records whose seal came off in this transaction. One that another order still seals is not among them (B11).</param>
     /// <returns>The names whose own fields changed.</returns>
-    public async Task<List<Guid>> SetDescriptionsAsync(IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> sealedNow, CancellationToken cancellationToken)
+    public async Task<List<Guid>> ShowDescriptionsAgainAsync(
+        IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> sealedNow, IReadOnlySet<Guid> unsealedNow, CancellationToken cancellationToken)
     {
         var changed = new List<Guid>();
-        if (names.Count == 0 || sealedNow.Count == 0)
+        if (names.Count == 0 || sealedNow.Count + unsealedNow.Count == 0)
             return changed;
         var ids = names.ToList();
-        var history = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).SelectMany(n => n.DescriptorHistory)
-            .ToListAsync(cancellationToken);
-        var sources = history.Select(e => e.SourceOwnerId).OfType<Guid>().Distinct().ToList();
-        var closed = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => sources.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
-        // What was closed before this order: the name shows nothing of it already.
-        closed.ExceptWith(sealedNow);
+        var facts = await db.IndexFacts.IgnoreQueryFilters().AsNoTracking().Where(f => ids.Contains(f.SubjectId)).OfDescriptions().ToListAsync(cancellationToken);
+        if (facts.Count == 0)
+            return changed;
+        var marked = await IndexFactOrder.SealedReportsAsync(db, facts, cancellationToken);
+        var before = marked.Except(sealedNow).Union(unsealedNow).ToHashSet();
+        var after = marked.Union(sealedNow).Except(unsealedNow).ToHashSet();
+        var days = await IndexFactDays.ReadAsync(db, facts.Select(f => f.RecordedByAgencyId), cancellationToken);
+        var held = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, cancellationToken);
 
         var table = tables["Names"];
-        foreach (var of in history.GroupBy(e => e.SubjectId).OrderBy(g => g.Key))
+        foreach (var of in facts.GroupBy(f => f.SubjectId).Where(g => held.ContainsKey(g.Key)).OrderBy(g => g.Key))
         {
-            var entries = of.Where(e => !From(e, closed)).OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).ToList();
-            // The last of these is what the name shows: only where a record sealed now gave it does the name show something of one.
-            if (entries.Count == 0 || !From(entries[^1], sealedNow))
-                continue;
-            var open = entries.LastOrDefault(e => !From(e, sealedNow))?.Descriptors;
-            var set = new Dictionary<string, object?>(StringComparer.Ordinal)
+            var shows = held[of.Key].CurrentDescriptors;
+            var again = NameDescriptors.Of(property =>
             {
-                [table.Column(nameof(Name.HeightInches))] = open?.HeightInches,
-                [table.Column(nameof(Name.WeightLbs))] = open?.WeightLbs,
-                [table.Column(nameof(Name.HairColorId))] = open?.HairColorId,
-                [table.Column(nameof(Name.EyeColorId))] = open?.EyeColorId,
-                [table.Column(nameof(Name.SkinToneId))] = open?.SkinToneId,
+                var said = of.Where(f => f.Field == NameDescriptorFacts.FieldOf(property).Key).ToList();
+                var newest = Newest(said, after);
+                return Newest(said, before)?.Id == newest?.Id ? shows.Find(property) : newest?.Value;
+            });
+            if (again == shows)
+                continue;
+            await tables.UpdateAsync(table, of.Key, new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [table.Column(nameof(Name.HeightInches))] = again.HeightInches,
+                [table.Column(nameof(Name.WeightLbs))] = again.WeightLbs,
+                [table.Column(nameof(Name.HairColorId))] = again.HairColorId,
+                [table.Column(nameof(Name.EyeColorId))] = again.EyeColorId,
+                [table.Column(nameof(Name.SkinToneId))] = again.SkinToneId,
                 [table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid(),
-            };
-            await tables.UpdateAsync(table, of.Key, set, cancellationToken);
+            }, cancellationToken);
             changed.Add(of.Key);
         }
         return changed;
 
-        static bool From(NameDescriptorEntry entry, IReadOnlySet<Guid> records) => entry.SourceOwnerId is { } source && records.Contains(source);
+        IndexFact? Newest(IEnumerable<IndexFact> said, IReadOnlySet<Guid> closed) =>
+            IndexFactOrder.ByWhatTheRecordShows(said.Where(f => IndexFactOrder.IsOpen(f, closed)), days).LastOrDefault();
     }
 
     /// <summary>
@@ -144,53 +154,6 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             changed.Add(id);
         }
         return changed;
-    }
-
-    /// <summary>
-    /// After a lift, a name shows the newest description that no record still sealed gave: where a record whose seal came off now gave that one, the name
-    /// takes it, and otherwise it is left as it is. A record that another order still seals gives the name nothing (B11), and neither does one that was
-    /// sealed by another order all along.
-    /// </summary>
-    /// <param name="names">The names on the records of the lifted order, and those the records described that are not on them any more.</param>
-    /// <param name="unsealedNow">The records whose seal came off in this transaction: their marks are not saved yet.</param>
-    /// <returns>The names whose own fields changed.</returns>
-    public async Task<List<Guid>> SetDescriptionsAfterLiftAsync(IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> unsealedNow, CancellationToken cancellationToken)
-    {
-        var changed = new List<Guid>();
-        if (names.Count == 0 || unsealedNow.Count == 0)
-            return changed;
-        var ids = names.ToList();
-        var history = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).SelectMany(n => n.DescriptorHistory)
-            .ToListAsync(cancellationToken);
-        var sources = history.Select(e => e.SourceOwnerId).OfType<Guid>().Distinct().ToList();
-        var closed = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => sources.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
-        // What the database still says is sealed, less what this lift opens.
-        closed.ExceptWith(unsealedNow);
-
-        var table = tables["Names"];
-        foreach (var of in history.GroupBy(e => e.SubjectId).OrderBy(g => g.Key))
-        {
-            var newest = of.Where(e => !From(e, closed)).OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).LastOrDefault();
-            // Only where a record opened now gave the newest there is: anything else the name shows already.
-            if (newest is null || !From(newest, unsealedNow))
-                continue;
-            var open = newest.Descriptors;
-            var set = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                [table.Column(nameof(Name.HeightInches))] = open.HeightInches,
-                [table.Column(nameof(Name.WeightLbs))] = open.WeightLbs,
-                [table.Column(nameof(Name.HairColorId))] = open.HairColorId,
-                [table.Column(nameof(Name.EyeColorId))] = open.EyeColorId,
-                [table.Column(nameof(Name.SkinToneId))] = open.SkinToneId,
-                [table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid(),
-            };
-            await tables.UpdateAsync(table, of.Key, set, cancellationToken);
-            changed.Add(of.Key);
-        }
-        return changed;
-
-        static bool From(NameDescriptorEntry entry, IReadOnlySet<Guid> records) => entry.SourceOwnerId is { } source && records.Contains(source);
     }
 
     /// <summary>

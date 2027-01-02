@@ -12,7 +12,7 @@ public static class NameMergeFacts
     /// <summary>
     /// The survivor's facts that hold something the merge gave: its own; and since the merge, any that holds one of the values in a field the merge took,
     /// so an edit that typed something beside it, and another merge that took the other part, are found as well. Asked before the undoing has written what
-    /// it puts back, which names the merge too.
+    /// it puts back, which names the merge too. Not what a report gave the survivor itself since: that is the report's, whatever the merge had said before.
     /// </summary>
     /// <param name="given">What the merge gave, by property (<see cref="NameValueOrigins.GivenBy"/>).</param>
     public static bool Holds(IndexFact fact, NameMerge merge, IReadOnlyDictionary<string, string> given)
@@ -21,6 +21,7 @@ public static class NameMergeFacts
         ArgumentNullException.ThrowIfNull(merge);
         ArgumentNullException.ThrowIfNull(given);
         return fact.MergeId == merge.Id || fact.SubjectId == merge.SurvivorNameId && fact.ItemId is null && fact.RecordedAtUtc >= merge.MergedAtUtc
+            && fact.Origin != IndexFactOrigins.Report
             && IndexFactCatalog.Find(fact.SubjectType, fact.Field) is { } field
             && field.PartsOf(fact.Value, fact.Text).Any(p => given.GetValueOrDefault(p.Key) == p.Value);
     }

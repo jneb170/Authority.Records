@@ -200,7 +200,7 @@ public sealed partial class CourtOrderRestoreCheck
                 tables["Names"], "Id", names.Concat(toWrite ? emptied.Select(c => c.NameId) : []).Distinct().ToList(), [], cancellationToken, forUpdate: true);
             if (toWrite)
                 cleared = await sealer.ClearNameFieldsAsync(emptied, cancellationToken);
-            var described = await sealer.SetDescriptionsAsync(names, added, cancellationToken);
+            var described = await sealer.ShowDescriptionsAgainAsync(names, sealedNow: added, unsealedNow: new HashSet<Guid>(), cancellationToken);
             // A custodian's lock on a sealed record stands, and anybody else's ends: they could not open it any more (B15 d).
             var custodians = await scope.ServiceProvider.GetRequiredService<IRecordsCustodians>().IdsAsync(of.JurisdictionId, of.AgencyId, cancellationToken);
             var unlocked = await sealer.EndLocksAsync(there.Where(l => added.Contains(l.RecordId)).Select(l => (l.RecordType, l.RecordId)).ToList(), custodians, cancellationToken);

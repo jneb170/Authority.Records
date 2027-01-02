@@ -1,12 +1,11 @@
+using System.Globalization;
 using Modules.Records.Domain.Common.History;
 
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// A person's physical description as of a date: height, weight, hair, eyes and skin tone.
-/// Descriptions change (hair is dyed, weight changes), so each change is kept with the date it
-/// took effect, who recorded it and the report that gave it. The newest entry is what the
-/// name's own descriptor fields show.
+/// A person's physical description as of a date, as it was kept until roadmap 1.29: all five values in one row, those that the report had not given carried on
+/// from the row before. Nothing writes one any more but the release before, and nothing reads them but the copy into the facts.
 /// </summary>
 public sealed class NameDescriptorEntry : DatedHistoryEntry
 {
@@ -17,23 +16,6 @@ public sealed class NameDescriptorEntry : DatedHistoryEntry
     public Guid? SkinToneId { get; private set; }
 
     private NameDescriptorEntry() { } // EF Core materialization
-
-    internal NameDescriptorEntry(
-        Guid jurisdictionId,
-        Guid nameId,
-        DateTime effectiveDate,
-        Guid recordedByUserId,
-        SourceReport? source,
-        NameDescriptors descriptors,
-        DateTime? recordedAtUtc = null)
-        : base(jurisdictionId, nameId, effectiveDate, recordedByUserId, source, recordedAtUtc)
-    {
-        HeightInches = descriptors.HeightInches;
-        WeightLbs = descriptors.WeightLbs;
-        HairColorId = descriptors.HairColorId;
-        EyeColorId = descriptors.EyeColorId;
-        SkinToneId = descriptors.SkinToneId;
-    }
 
     public NameDescriptors Descriptors => new(HeightInches, WeightLbs, HairColorId, EyeColorId, SkinToneId);
 
@@ -53,13 +35,31 @@ public sealed record NameDescriptors(
 
     public bool IsEmpty => this == None;
 
-    /// <summary>These values, with any not given filled from <paramref name="fallback"/>.</summary>
-    public NameDescriptors Over(NameDescriptors? fallback) => fallback is null
-        ? this
-        : new(
-            HeightInches ?? fallback.HeightInches,
-            WeightLbs ?? fallback.WeightLbs,
-            HairColorId ?? fallback.HairColorId,
-            EyeColorId ?? fallback.EyeColorId,
-            SkinToneId ?? fallback.SkinToneId);
+    /// <summary>The name's properties that make up a description, in the order they are read.</summary>
+    public static readonly IReadOnlyList<string> Properties =
+        [nameof(HeightInches), nameof(WeightLbs), nameof(HairColorId), nameof(EyeColorId), nameof(SkinToneId)];
+
+    /// <summary>The values there are, by their property, as a fact writes them (roadmap 1.29).</summary>
+    public IReadOnlyList<(string Property, string Value)> Values => Properties.Select(p => (Property: p, Value: Find(p)!)).Where(x => x.Value is not null).ToList();
+
+    /// <param name="find">A value by its property, as a fact writes it; null where it is not known.</param>
+    public static NameDescriptors Of(Func<string, string?> find)
+    {
+        ArgumentNullException.ThrowIfNull(find);
+        return new(Number(nameof(HeightInches)), Number(nameof(WeightLbs)), Id(nameof(HairColorId)), Id(nameof(EyeColorId)), Id(nameof(SkinToneId)));
+
+        int? Number(string property) => find(property) is { } value ? int.Parse(value, CultureInfo.InvariantCulture) : null;
+        Guid? Id(string property) => find(property) is { } value ? Guid.Parse(value) : null;
+    }
+
+    /// <summary>One of <see cref="Properties"/> as a fact writes it; null where it is not known.</summary>
+    public string? Find(string property) => property switch
+    {
+        nameof(HeightInches) => HeightInches?.ToString(CultureInfo.InvariantCulture),
+        nameof(WeightLbs) => WeightLbs?.ToString(CultureInfo.InvariantCulture),
+        nameof(HairColorId) => HairColorId?.ToString("D"),
+        nameof(EyeColorId) => EyeColorId?.ToString("D"),
+        nameof(SkinToneId) => SkinToneId?.ToString("D"),
+        _ => throw new ArgumentException($"'{property}' is no part of a description.", nameof(property)),
+    };
 }

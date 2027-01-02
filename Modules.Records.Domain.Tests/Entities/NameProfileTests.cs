@@ -90,112 +90,120 @@ public sealed class NameProfileTests
         Assert.Equal("record.lock.ownership", ex.Code);
     }
 
-    // ── Descriptor history ──────────────────────────────────────────────────
+    // ── Descriptions ────────────────────────────────────────────────────────
+
+    private static readonly DateTime Today = DateTime.UtcNow.Date;
+    private static readonly DateOnly MadeOn = DateOnly.FromDateTime(Today.AddYears(-1));
+
+    /// <summary>What the history says of one descriptor, the oldest first; of the others nothing, so that they stand since the name was made.</summary>
+    private static NameDescriptorPast Past(string? property = null, params NameDescriptorPast.Said[] said) => PastOf(fromSealed: false, property, said);
+
+    private static NameDescriptorPast PastOf(bool fromSealed, string? property = null, params NameDescriptorPast.Said[] said) =>
+        new(MadeOn, property is null ? [] : new Dictionary<string, IReadOnlyList<NameDescriptorPast.Said>> { [property] = said }, fromSealed);
+
+    private static NameDescriptorPast.Said Said(DateTime day, string? value, SourceReport? source = null, bool isOpen = true) =>
+        new(DateOnly.FromDateTime(day), value, source, isOpen);
+
+    private static SourceReport Report() => new(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
+
+    private static IReadOnlyList<IndexFactGiven> Describe(Name name, NameDescriptors reported, SourceReport? source, NameDescriptorPast past, DateTime? day = null) =>
+        name.RecordDescriptors(day ?? Today, reported, source, past, TestCalendar.Utc, Context);
 
     [Fact]
-    public void UpdateDetails_WithUnchangedDescriptors_RecordsNoHistory()
+    public void AnEdit_SaysThatTheDescriptionChanged_OnlyWhereItDid()
     {
         var hair = Guid.NewGuid();
         var name = Person(height: 70, hair: hair);
 
         UpdateDescriptors(name, 70, hair);
-
-        Assert.Empty(name.DescriptorHistory);
         Assert.Empty(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
-    }
-
-    [Fact]
-    public void UpdateDetails_ChangingADescriptor_KeepsTheOldDescriptionAsABaseline()
-    {
-        var oldHair = Guid.NewGuid();
-        var newHair = Guid.NewGuid();
-        var name = Person(height: 70, hair: oldHair);
-
-        UpdateDescriptors(name, 70, newHair);
-
-        Assert.Equal(newHair, name.HairColorId);
-        var timeline = name.DescriptorTimeline;
-        Assert.Equal(2, timeline.Entries.Count);
-        Assert.Equal(oldHair, timeline.Entries[0].HairColorId);
-        Assert.Equal(newHair, timeline.Current!.HairColorId);
-        Assert.Same(timeline.Entries[0], timeline.PreviousOf(timeline.Current));
-
-        var recorded = Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
-        Assert.True(recorded.BecameCurrent);
-        Assert.Equal(timeline.Current.Id, recorded.EntryId);
-    }
-
-    [Fact]
-    public void UpdateDetails_FromAnEmptyDescription_RecordsNoBaseline()
-    {
-        var name = Person();
-
-        UpdateDescriptors(name, 72, null);
-
-        var entry = Assert.Single(name.DescriptorHistory);
-        Assert.Equal(72, entry.HeightInches);
-        Assert.Equal(UserId, entry.RecordedByUserId);
-    }
-
-    [Fact]
-    public void UpdateDetails_CanClearADescriptor()
-    {
-        var hair = Guid.NewGuid();
-        var name = Person(height: 70, hair: hair);
 
         UpdateDescriptors(name, 70, null);
 
         Assert.Null(name.HairColorId);
-        Assert.Null(name.DescriptorTimeline.Current!.HairColorId);
+        Assert.True(Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>()).BecameCurrent);
+        // The save writes the facts of an edit: nothing was given for a day.
+        Assert.Empty(name.HistoryOrigins.Given);
     }
 
     [Fact]
-    public void RecordDescriptors_FillsValuesNotGiven_FromTheDescriptionInEffect()
+    public void AReportThatGivesAWeight_SaysNothingOfTheHair()
     {
         var hair = Guid.NewGuid();
         var name = Person(height: 70, hair: hair);
-        var source = new SourceReport(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
+        var arrest = Report();
 
-        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, 210, null, null, null), source, TestCalendar.Utc, Context);
+        var given = Assert.Single(Describe(name, new NameDescriptors(null, 210, null, null, null), arrest, Past()));
 
-        Assert.NotNull(entry);
-        Assert.Equal(70, entry!.HeightInches);
-        Assert.Equal(210, entry.WeightLbs);
-        Assert.Equal(hair, entry.HairColorId);
-        Assert.Equal(source, entry.Source);
-        Assert.Equal(210, name.WeightLbs);
-        Assert.Equal(hair, name.HairColorId);
-
+        Assert.Equal((nameof(Name.WeightLbs), "210", DateOnly.FromDateTime(Today), arrest, true, (string?)null),
+            (given.Property, given.Value, given.Day, given.Source, given.IsShown, given.InEffect));
+        Assert.Same(given, Assert.Single(name.HistoryOrigins.Given));
+        Assert.Equal((70, 210, hair), (name.HeightInches, name.WeightLbs, name.HairColorId));
         var recorded = Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
-        Assert.Equal(InvolvementOwnerTypes.Arrest, recorded.SourceOwnerType);
+        Assert.Equal((given.FactId, true, InvolvementOwnerTypes.Arrest), (recorded.EntryId, recorded.BecameCurrent, recorded.SourceOwnerType));
     }
 
     [Fact]
-    public void RecordDescriptors_Backdated_DoesNotReplaceTheNewerDescription()
+    public void AValue_IsShown_WhereTheHistoryHasNoNewerOneOfTheSameField()
     {
-        var name = Person();
-        UpdateDescriptors(name, 72, null);
+        var name = Person(height: 72);
 
-        var old = name.RecordDescriptors(DateTime.UtcNow.Date.AddYears(-3), new NameDescriptors(68, null, null, null, null), null, TestCalendar.Utc, Context);
+        // The height is from the day the name was made, and of the weight nothing is known: one day, and each field decides for itself.
+        var given = Describe(name, new NameDescriptors(68, 150, null, null, null), Report(), Past(), Today.AddYears(-3));
 
-        Assert.NotNull(old);
-        Assert.Equal(72, name.HeightInches);
-        Assert.Equal(68, name.DescriptorTimeline.Entries[0].HeightInches);
-        var recorded = Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>(), e => e.EntryId == old!.Id);
-        Assert.False(recorded.BecameCurrent);
+        Assert.Equal([false, true], given.Select(g => g.IsShown));
+        Assert.Equal((72, 150), (name.HeightInches, name.WeightLbs));
+        Assert.True(Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>()).BecameCurrent);
+
+        var said = Past(nameof(Name.HeightInches), Said(Today.AddYears(-1), "72"), Said(Today.AddDays(-2), "73"));
+        Assert.False(Describe(name, new NameDescriptors(74, null, null, null, null), Report(), said, Today.AddDays(-3))[0].IsShown);
+        Assert.True(Describe(name, new NameDescriptors(74, null, null, null, null), Report(), said, Today.AddDays(-2))[0].IsShown);
+        Assert.Equal(74, name.HeightInches);
     }
 
     [Fact]
-    public void RecordDescriptors_SameAsInEffect_RecordsNothing()
+    public void AValue_IsComparedWithTheOneInEffectOnItsDay()
     {
-        var name = Person();
-        UpdateDescriptors(name, 72, null);
-        name.ClearDomainEvents();
+        var said = Past(nameof(Name.HeightInches), Said(Today.AddYears(-1), "72"), Said(Today.AddDays(-2), "73"));
 
-        var entry = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(72, null, null, null, null), null, TestCalendar.Utc, Context);
+        string? InEffect(int daysAgo) => Describe(Person(height: 73), new NameDescriptors(60, null, null, null, null), null, said, Today.AddDays(-daysAgo))[0].InEffect;
 
-        Assert.Null(entry);
-        Assert.Empty(name.DomainEvents);
+        Assert.Equal(("73", "73", "72", null), (InEffect(0), InEffect(2), InEffect(3), InEffect(900)));
+    }
+
+    [Fact]
+    public void TheSameValueAgain_IsKept_OnlyFromAnotherReport()
+    {
+        var (arrest, other) = (Report(), Report());
+        var name = Person(height: 72);
+        var said = Past(nameof(Name.HeightInches), Said(Today.AddYears(-1), "70"), Said(Today, "72", arrest));
+        var same = new NameDescriptors(72, null, null, null, null);
+
+        Assert.Empty(Describe(name, same, source: null, said));
+        Assert.Empty(Describe(name, same, arrest, said));
+        Assert.Empty(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
+
+        var again = Assert.Single(Describe(name, same, other, said));
+        Assert.Equal(("72", "72", true), (again.InEffect, again.Value, again.IsShown));
+    }
+
+    [Fact]
+    public void WhatASealedReportGave_IsNotShown_AndNotComparedWith()
+    {
+        var arrest = Report();
+        var name = Person(height: 70);
+
+        Assert.All(Describe(name, new NameDescriptors(71, 185, null, null, null), arrest, PastOf(fromSealed: true)), g => Assert.False(g.IsShown));
+        Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
+        Assert.False(Assert.Single(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>()).BecameCurrent);
+
+        // Somebody types, on the same day, what the sealed report says: to the history that is new.
+        var said = Past(nameof(Name.HeightInches), Said(Today, "71", arrest, isOpen: false), Said(Today.AddYears(-1), "70"));
+        var typed = Assert.Single(Describe(name, new NameDescriptors(71, null, null, null, null), source: null, said));
+        Assert.Equal(("70", true), (typed.InEffect, typed.IsShown));
+        // The report itself, twice, is once.
+        var twice = PastOf(fromSealed: true, nameof(Name.HeightInches), Said(Today, "71", arrest, isOpen: false));
+        Assert.Empty(Describe(name, new NameDescriptors(71, null, null, null, null), arrest, twice));
     }
 
     [Fact]
@@ -203,11 +211,11 @@ public sealed class NameProfileTests
     {
         var name = Person();
         Assert.Equal("name.descriptors.empty", Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date, NameDescriptors.None, null, TestCalendar.Utc, Context)).Code);
+            name.RecordDescriptors(DateTime.UtcNow.Date, NameDescriptors.None, null, Past(), TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.descriptors.future", Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date.AddDays(2), new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context)).Code);
+            name.RecordDescriptors(DateTime.UtcNow.Date.AddDays(2), new NameDescriptors(70, null, null, null, null), null, Past(), TestCalendar.Utc, Context)).Code);
         Assert.Equal("name.profile.person-only", Assert.Throws<DomainException>(() =>
-            Business().RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context)).Code);
+            Business().RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, Past(), TestCalendar.Utc, Context)).Code);
     }
 
     // ── Repeating detail ────────────────────────────────────────────────────
@@ -359,7 +367,7 @@ public sealed class NameProfileTests
 
         Assert.Throws<DomainException>(() => name.AddAlias(null, "Smyth", null, null, null, TestCalendar.Utc, Context));
         Assert.Throws<DomainException>(() =>
-            name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, TestCalendar.Utc, Context));
+            name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(70, null, null, null, null), null, Past(), TestCalendar.Utc, Context));
     }
 
     [Fact]
@@ -380,39 +388,16 @@ public sealed class NameProfileTests
             null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, TestCalendar.Utc, Context,
             organizationIdentifierTypeIds: organizationIdentifierTypeIds);
 
-    /// <summary>What a record that a court sealed said of the person (3.3 D18) stays in the history, and the name shows nothing of it.</summary>
     [Fact]
-    public void WhatASealedRecordGave_IsNotShown_NotBuiltOn_AndNotComparedWith()
-    {
-        var name = Person(height: 70);
-        var arrest = new SourceReport(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
-        name.SetSealedSources(new HashSet<Guid> { arrest.OwnerId });
-
-        var given = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(71, 185, null, null, null), arrest, TestCalendar.Utc, Context);
-
-        Assert.NotNull(given);
-        Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
-        Assert.False(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>().Last().BecameCurrent);
-
-        name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, null, null, null, Guid.NewGuid()), source: null, TestCalendar.Utc, Context);
-        Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
-
-        var kept = name.DescriptorHistory.Count;
-        UpdateDescriptors(name, 71, name.HairColorId, name.SkinToneId);
-        Assert.Equal((71, kept + 1), (name.HeightInches, name.DescriptorHistory.Count));
-    }
-
-    [Fact]
-    public void Business_GetsNoDescriptorHistory_AndASwitchToBusinessRecordsNone()
+    public void ABusiness_IsNotDescribed_AndNeitherIsAPersonWhoBecomesOne()
     {
         var business = Business();
         ChangeType(business, NameTypes.Business, height: 70);
-        Assert.Empty(business.DescriptorHistory);
         Assert.Empty(business.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
 
         var person = Person(height: 70);
         ChangeType(person, NameTypes.Business);
-        Assert.Empty(person.DescriptorHistory);
+        Assert.Empty(person.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>());
         Assert.Equal(NameTypes.Business, person.NameType);
     }
 

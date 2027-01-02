@@ -19,14 +19,19 @@ namespace Shared.Infrastructure.Persistence;
 /// What a merge brought names the merge in every fact that holds it, and has the date and the reports of the fact it was taken from; undoing the merge marks
 /// them all (D13, <see cref="NameMergeFacts"/>).
 /// </para>
+/// <para>
+/// What a report gives for a day of its own is written whether or not the record shows it (<see cref="IndexFactOriginsSaid.Given"/>), and is that report's
+/// alone: no merge or proposal that said the same is named in it, so it stays when they go.
+/// </para>
 /// </summary>
 internal static class IndexFactCapture
 {
     /// <param name="Before">What the field held when it was read.</param>
     /// <param name="Source">The report a detail row says it came from, before and now.</param>
+    /// <param name="Given">What was given for a day, which the record need not show; <paramref name="Before"/> is what the record held all the same.</param>
     private sealed record Change(
         EntityEntry Entry, IndexFactField Field, Name? Owner, IndexFactSubject Subject, IndexFactValue Before, IndexFactValue After,
-        IndexFactOrigin Origin, SourceReport? SourceBefore, SourceReport? Source)
+        IndexFactOrigin Origin, SourceReport? SourceBefore, SourceReport? Source, IndexFactGiven? Given = null)
     {
         /// <summary>The record or the detail row, and the field of it.</summary>
         public (Guid Of, string Field) Key => (Subject.ItemId ?? Subject.Id, Field.Key);
@@ -82,7 +87,19 @@ internal static class IndexFactCapture
                 if (change.Origin.Undoes)
                     first.MarkUndone(merges.First(m => m.Id == change.Origin.MergeId).UnmergedAtUtc ?? now);
                 written.Add(first);
-                newest = first.LatestOn;
+                held[change.Key] = newest = first.LatestOn;
+            }
+            if (change.Given is { } given)
+            {
+                // Its own, unless somebody typed it from no report: an edit for a day that may be past.
+                var repeats = given.Source is null ? Said(change, change.After, before: false) : null;
+                written.Add(new IndexFact(
+                    subject, field.Key,
+                    change.After with { Label = field.LabelOf(_ => Guid.TryParse(given.Value, out var id) ? id : null, words), RefersToNameId = repeats?.FirstOnNameId },
+                    IndexFactDate.SeenOn(given.Day), KindOf(change), IndexFactSaidBy.Default,
+                    new IndexFactRecording(now, userId, agencyId, ShownFromUtc: given.IsShown ? now : null),
+                    change.Origin.Repeating(repeats?.MergeId, repeats?.ProposalId), given.Source, id: given.FactId));
+                continue;
             }
             // Agencies in two zones share the record: a change dated before what it replaces would leave the history saying that the old value is the current one.
             var today = days.Of(subject.JurisdictionId, agencyId ?? owner?.AgencyId, now);
@@ -93,7 +110,8 @@ internal static class IndexFactCapture
                 Label = field.LabelOf(name => entry.Property(name).CurrentValue, words),
                 RefersToNameId = change.After.RefersToNameId ?? said?.FirstOnNameId,
             };
-            var told = IsByMerge(change) ? taken.Of(change.Key, field, change.Before, change.After, first, change.Origin.Undoes ? change.Origin.MergeId : null, MadeOn, days, today) : null;
+            var told = IsByMerge(change)
+                ? taken.Of(change.Key, field, change.Before, change.After, first, change.Origin.Undoes ? change.Origin.MergeId : null, of => MadeOn(of, field), days, today) : null;
             List<SourceReport> sources = [.. new[] { change.Source }.OfType<SourceReport>().Concat(told?.Sources ?? []).Distinct()];
             var kind = KindOf(change);
             written.Add(new IndexFact(
@@ -104,8 +122,8 @@ internal static class IndexFactCapture
         }
         db.AddRange(written);
 
-        IndexFactDate MadeOn(object of) =>
-            Made(of, of as Name ?? changes.Find(c => ReferenceEquals(c.Entry.Entity, of))?.Owner, beganAtUtc).DateIn(days);
+        IndexFactDate MadeOn(object of, IndexFactField field) =>
+            Made(of, of as Name ?? changes.Find(c => ReferenceEquals(c.Entry.Entity, of))?.Owner, field, beganAtUtc).DateIn(days);
     }
 
     private static bool IsByMerge(Change change) => change.Origin is { Code: IndexFactOrigins.Merge, IsSameLink: false };
@@ -156,11 +174,12 @@ internal static class IndexFactCapture
     {
         var changed = db.ChangeTracker.Entries()
             .Where(e => e.State == EntityState.Modified && IndexFactCatalog.Of(e.Metadata.ClrType).Count > 0).ToList();
+        var changes = GivenFor(db);
         if (changed.Count == 0)
-            return [];
+            return changes;
 
+        var shown = changes.Where(c => c.Given!.IsShown).Select(c => c.Key).ToHashSet();
         var names = db.ChangeTracker.Entries<Name>().ToDictionary(e => e.Entity.Id, e => e.Entity);
-        var changes = new List<Change>();
         foreach (var entry in changed)
         {
             var item = entry.Entity as NameProfileItem;
@@ -171,7 +190,8 @@ internal static class IndexFactCapture
             var (sourceBefore, source) = item is null ? (null, null) : (SourceOf(entry, e => e.OriginalValue), item.Source);
             foreach (var field in IndexFactCatalog.Of(entry.Metadata.ClrType))
             {
-                if (field.KeptIn is not null)
+                // What changed the field was given for a day, and is written as that.
+                if (item is null && shown.Contains((subject.Id, field.Key)))
                     continue;
                 var origin = (item is null
                         ? owner!.HistoryOrigins.ForProperties(field.Parts.Select(p => p.Property).Where(p => !Equals(entry.Property(p).OriginalValue, entry.Property(p).CurrentValue)))
@@ -200,12 +220,25 @@ internal static class IndexFactCapture
         return changes;
     }
 
+    /// <summary>What was given for a day, also where the record goes on showing something else, and so is not changed by this save.</summary>
+    private static List<Change> GivenFor(AppDbContext db) =>
+        db.ChangeTracker.Entries<Name>().Where(e => e.State is EntityState.Modified or EntityState.Unchanged)
+            .SelectMany(entry => entry.Entity.HistoryOrigins.Given.Select(given =>
+            {
+                var field = IndexFactCatalog.Of(typeof(Name)).First(f => f.Parts is [var part] && part.Property == given.Property);
+                return new Change(
+                    entry, field, entry.Entity, new IndexFactSubject(entry.Entity.JurisdictionId, MasterIndexTypes.Name, entry.Entity.Id),
+                    field.ValueOf(p => entry.Property(p).OriginalValue), new IndexFactValue(given.Value),
+                    given.Source is null ? IndexFactOrigin.Edit : IndexFactOrigin.Report, SourceBefore: null, given.Source, given);
+            })).ToList();
+
     private static SourceReport? SourceOf(EntityEntry item, Func<PropertyEntry, object?> read) =>
         read(item.Property(nameof(NameProfileItem.SourceOwnerType))) is string type && read(item.Property(nameof(NameProfileItem.SourceOwnerId))) is Guid id
             ? new SourceReport(type, id) : null;
 
     private static string KindOf(Change change) =>
-        change.After.IsBlank ? IndexFactKinds.Emptied
+        change.Given is { } given ? given.InEffect is not { } inEffect ? IndexFactKinds.Filled : inEffect == given.Value ? IndexFactKinds.SeenAgain : IndexFactKinds.Changed
+        : change.After.IsBlank ? IndexFactKinds.Emptied
         : change.Before == change.After ? IndexFactKinds.SeenAgain
         : change.Origin is { Code: IndexFactOrigins.Merge, Undoes: true } ? IndexFactKinds.Unmerged
         : change.Origin.Code == IndexFactOrigins.Merge ? IndexFactKinds.Merged
@@ -218,7 +251,7 @@ internal static class IndexFactCapture
     /// </summary>
     private static IndexFact First(Change change, DateTime beganAtUtc, IndexFactDays days, string? label, NameValueOrigin? said)
     {
-        var made = Made(change.Entry.Entity, change.Owner, beganAtUtc);
+        var made = Made(change.Entry.Entity, change.Owner, change.Field, beganAtUtc);
         return new IndexFact(
             change.Subject, change.Field.Key, change.Before with { Label = label, RefersToNameId = change.Before.RefersToNameId ?? said?.FirstOnNameId },
             made.DateIn(days), IndexFactKinds.First, IndexFactSaidBy.Default,
@@ -227,8 +260,8 @@ internal static class IndexFactCapture
                 .Repeating(change.Origin.Undoes ? change.Origin.MergeId : said?.MergeId, said?.ProposalId), change.SourceBefore);
     }
 
-    private static IndexFactMaking Made(object of, Name? owner, DateTime beganAtUtc) =>
-        of is NameProfileItem item ? IndexFactMaking.Of(item, owner, beganAtUtc) : IndexFactMaking.Of(owner!, beganAtUtc);
+    private static IndexFactMaking Made(object of, Name? owner, IndexFactField field, DateTime beganAtUtc) =>
+        of is NameProfileItem item ? IndexFactMaking.Of(item, owner, beganAtUtc) : IndexFactMaking.Of(owner!, field, beganAtUtc);
 
     /// <summary>Which fields of the changed records and detail rows have a fact already, and the newest day one has.</summary>
     private static async Task<Dictionary<(Guid Of, string Field), DateOnly?>> HeldAsync(
@@ -254,7 +287,8 @@ internal static class IndexFactCapture
     {
         List<Guid> Named(IndexFactPartKind kind) => changes
             .SelectMany(c => c.Field.Parts.Where(p => p.Kind == kind).Select(p => c.Entry.Property(p.Property)))
-            .SelectMany(p => new[] { p.OriginalValue, p.CurrentValue }).OfType<Guid>().Distinct().ToList();
+            .SelectMany(p => new[] { p.OriginalValue, p.CurrentValue }).OfType<Guid>()
+            .Concat(changes.Where(c => c.Given is not null && c.Field.Parts[0].Kind == kind).Select(c => Guid.Parse(c.Given!.Value))).Distinct().ToList();
 
         // A location this save makes, or changes, is read from here: it is not stored yet.
         var atHand = db.ChangeTracker.Entries<Location>().ToDictionary(e => e.Entity.Id, e => e.Entity);

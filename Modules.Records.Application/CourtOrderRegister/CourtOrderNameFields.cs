@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -349,8 +350,11 @@ internal static class CourtOrderNameFieldReading
     public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, List<Guid> records, CancellationToken cancellationToken)
     {
         var names = (await NamesOnAsync(db, records, cancellationToken)).Values.SelectMany(n => n).ToHashSet();
-        names.UnionWith(await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
-            .Where(n => n.DescriptorHistory.Any(e => e.SourceOwnerId != null && records.Contains(e.SourceOwnerId.Value))).Select(n => n.Id).ToListAsync(cancellationToken));
+        // Each by its own index.
+        names.UnionWith(await db.IndexFacts.AsNoTracking().OfDescriptions()
+            .Where(f => f.SourceOwnerId != null && records.Contains(f.SourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
+        names.UnionWith(await db.IndexFacts.AsNoTracking().OfDescriptions()
+            .Where(f => f.AlsoSourceOwnerId != null && records.Contains(f.AlsoSourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
         return names;
     }
 

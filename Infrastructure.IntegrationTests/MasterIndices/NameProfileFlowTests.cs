@@ -21,6 +21,7 @@ using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -227,11 +228,17 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         Assert.Equal("Gray or partially gray", history[0].HairColorLabel);
         Assert.Equal("Brown", history[1].HairColorLabel);
         Assert.Equal((160, backdated), (history[2].WeightLbs, (Guid?)history[2].Id));
+        Assert.Equal((null, (int?)null), (history[2].HairColorLabel, history[2].HeightInches));
         Assert.NotNull(history[2].Provenance.SourceNumber);
 
-        // The backdated description did not replace the current one.
+        // Nothing newer is known of the weight, so the name shows it, and nothing else of it changed.
         var dto = await Send(new GetNameByIdQuery(nameId));
-        Assert.Equal((gray, (int?)null, (int?)69), (dto!.HairColorId, dto.WeightLbs, dto.HeightInches));
+        Assert.Equal((gray, (int?)160, (int?)69), (dto!.HairColorId, dto.WeightLbs, dto.HeightInches));
+        Assert.Equal((160, 69), (history[0].WeightLbs, history[0].HeightInches));
+
+        // A height from before the one there is takes its place in the list, and does not replace it.
+        Assert.NotNull(await Send(new RecordNameDescriptorsCommand(nameId, DateTime.UtcNow.Date.AddYears(-3), 66, null, null, null, null)));
+        Assert.Equal(69, (await Send(new GetNameByIdQuery(nameId)))!.HeightInches);
 
         var current = await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday, null, 180, null, null, null));
         Assert.NotNull(current);
@@ -240,6 +247,34 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
 
         // Recording what is already in effect changes nothing.
         Assert.Null(await Send(new RecordNameDescriptorsCommand(nameId, AgencyToday, null, 180, null, null, null)));
+    }
+
+    /// <summary>A report that gives only a weight says nothing of the hair, which keeps the day it was last said on (roadmap 1.29).</summary>
+    [Fact]
+    public async Task EachValueKeepsItsOwnDayAndReport()
+    {
+        var brown = await RoleAsync(PicklistTypes.HairColor, "BRO");
+        var nameId = await CreateNameAsync("Reyes", "Anthony");
+        var (first, second) = (await CreateIncidentAsync(), await CreateIncidentAsync());
+        var (then, later) = (AgencyToday.AddDays(-20), AgencyToday.AddDays(-5));
+        await Send(new RecordNameDescriptorsCommand(nameId, then, null, 170, brown, null, null, InvolvementOwnerTypes.Incident, first));
+        await Send(new RecordNameDescriptorsCommand(nameId, later, null, 190, null, null, null, InvolvementOwnerTypes.Incident, second));
+
+        await using (var db = CreateDb())
+            Assert.Equal(
+                [("hair", brown.ToString("D"), then, first, "Filled"), ("weight", "170", then, first, "Filled"), ("weight", "190", later, second, "Changed")],
+                (await db.IndexFacts.AsNoTracking().Where(f => f.SubjectId == nameId).ToListAsync())
+                    .Select(f => (f.Field, f.Value!, f.EarliestOn!.Value.ToDateTime(default), f.SourceOwnerId!.Value, f.Kind)).Order());
+
+        // The same color from the second report is kept as that report's, and the list says nothing new.
+        await Send(new RecordNameDescriptorsCommand(nameId, later, null, null, brown, null, null, InvolvementOwnerTypes.Incident, second));
+        await using (var db = CreateDb())
+        {
+            var again = await db.IndexFacts.AsNoTracking().SingleAsync(f => f.Field == "hair" && f.SourceOwnerId == second);
+            Assert.Equal((IndexFactKinds.SeenAgain, IndexFactOrigins.Report, IndexFactDateBases.Seen), (again.Kind, again.Origin, again.DateBasis));
+            Assert.Empty(await db.Names.SelectMany(n => n.DescriptorHistory).ToListAsync());
+        }
+        Assert.Null(await Send(new RecordNameDescriptorsCommand(nameId, later, null, null, brown, null, null, InvolvementOwnerTypes.Incident, second)));
     }
 
     [Fact]

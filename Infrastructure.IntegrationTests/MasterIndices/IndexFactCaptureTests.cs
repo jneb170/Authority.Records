@@ -110,17 +110,24 @@ public sealed class IndexFactCaptureTests : MasterIndexHarness
         Assert.All(facts.Where(f => f.Kind == IndexFactKinds.Changed), f => Assert.Equal(IndexFactSaidBy.Nobody, f.KindSaidBy));
     }
 
+    /// <summary>The past of the five descriptors was kept before the store began: what a name says of one stands since it was made.</summary>
     [Fact]
-    public async Task A_description_stays_in_its_own_history_until_it_moves_here()
+    public async Task An_edited_description_is_kept_value_by_value_and_dated_from_the_day_the_record_was_made()
     {
         var name = await CreateNameAsync("Carter", "Marcus", Dob);
-
         await EditAsync(name, c => c with { HeightInches = 70, WeightLbs = 180 });
-        await EditAsync(name, c => c with { WeightLbs = 190 });
+        await PlantAsync("IndexFactState", ("Id", IndexFactState.OnlyId), ("BeganAtUtc", DateTime.UtcNow));
 
-        Assert.Empty(await FactsAsync());
+        await EditAsync(name, c => c with { WeightLbs = 190 });
+        await EditAsync(name, c => c with { WeightLbs = null });
+
+        var facts = await FactsAsync();
+        Assert.Equal(["70"], facts.Where(f => f.Field == "height").Select(f => f.Value));
+        Assert.Equal(
+            [("180", IndexFactKinds.Filled), ("190", IndexFactKinds.Changed), (null, IndexFactKinds.Emptied)],
+            facts.Where(f => f.Field == "weight").OrderBy(f => f.RecordedAtUtc).Select(f => (f.Value, f.Kind)));
         await using var db = CreateDb();
-        Assert.Equal(2, await db.Names.SelectMany(n => n.DescriptorHistory).CountAsync());
+        Assert.Equal(0, await db.Names.SelectMany(n => n.DescriptorHistory).CountAsync());
     }
 
     [Fact]
