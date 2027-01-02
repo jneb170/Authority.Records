@@ -3,7 +3,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Domain.Retention;
 
 /// <summary>
-/// Values for <see cref="ConfigurationKeys.RetentionOffenseBands"/> (roadmap 1.20R, D4): the band of each NIBRS Group A offense code, as
+/// Values for <see cref="ConfigurationKeys.RetentionOffenseBands"/> (roadmap 1.20R, D4): the band of each NIBRS offense code, as
 /// <c>D=13B 13C,E=23C</c>, or <c>None</c>. An incident's offense has a code and no level, so without a band every incident would be in the
 /// gravest. A code in no band is.
 /// </summary>
@@ -11,8 +11,8 @@ public static class RetentionOffenseBands
 {
     public const string None = "None";
 
-    private static readonly IReadOnlyList<string> Codes =
-        [.. NibrsOffenses.All.Where(o => o.Group == NibrsOffenseGroup.GroupA).Select(o => o.Code).Order(StringComparer.Ordinal)];
+    /// <summary>Every code. An incident takes no Group B one today (error 264), but one that came with it is graded by it all the same.</summary>
+    private static readonly IReadOnlyList<string> Codes = [.. NibrsOffenses.All.Select(o => o.Code).Order(StringComparer.Ordinal)];
 
     /// <summary>The stored form: the bands from the gravest, each with its codes in order; none for a code in no band.</summary>
     public static string Write(IReadOnlyDictionary<string, RetentionBand> bands)
@@ -54,7 +54,7 @@ public static class RetentionOffenseBands
             {
                 if (Codes.FirstOrDefault(c => string.Equals(c, typed, StringComparison.OrdinalIgnoreCase)) is not { } code)
                 {
-                    error = $"'{typed}' is not a NIBRS Group A offense code.";
+                    error = $"'{typed}' is not a NIBRS offense code.";
                     return false;
                 }
                 if (!parsed.TryAdd(code, band))

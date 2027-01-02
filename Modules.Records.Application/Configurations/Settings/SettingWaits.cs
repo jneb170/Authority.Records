@@ -56,7 +56,10 @@ public sealed record FormerState(string Code, DateTime UntilUtc)
         var former = before.Where(s => s.Code != settings.State.Code && s.Code != to.Code);
         if (leftHasRules)
             former = former.Append(new FormerState(settings.State.Code, settings.ReadAtUtc + SettingWaits.Wait));
-        return Write(former);
+        return Write(former) is { Length: > ConfigurationKeys.MaxValueLength }
+            ? throw new ValidationException([new ValidationFailure("Value",
+                $"The agency's state has changed too many times in {SettingWaits.Wait.Days} days, and the rules of each state it left still apply. Change it once the first of them has run out.")])
+            : Write(former);
     }
 
     /// <summary>Writes <paramref name="states"/> under <paramref name="key"/>, for the caller to save with the state itself.</summary>

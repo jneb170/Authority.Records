@@ -7,9 +7,10 @@ namespace Modules.Records.Application.Retention;
 
 /// <summary>
 /// What a change of the agency's state means for its records schedule (roadmap 1.20R, D6; the owner's ruling of 9 December 2026 for
-/// evidence, applied here). Leaving a state takes its floors away, which could let records go the same day, so it takes
-/// <c>retention.approve</c> and the former state's schedule stays for 30 days. An agency that keeps every record changes its state as
-/// before: it lets nothing go, and starting to waits 30 days by itself.
+/// evidence, applied here). Leaving a state takes its floors away, and coming to one that tells offenses apart more finely puts some in a lesser
+/// band: either could let records go the same day, so it takes <c>retention.approve</c>, and for 30 days the former state's schedule stays and
+/// an offense is as grave as the graver of the two states has it. An agency that keeps every record changes its state as before: it lets
+/// nothing go, and starting to waits 30 days by itself.
 /// </summary>
 internal static class RetentionStateChange
 {
@@ -33,5 +34,5 @@ internal static class RetentionStateChange
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, AgencySettings settings, StateProfile to, bool imported,
         CancellationToken cancellationToken) =>
         FormerState.KeepAsync(db, jurisdictionId, agencyId, userId, ConfigurationKeys.RetentionFormerStates,
-            FormerState.After(settings.RetentionFormerStates, settings, settings.State.RecordsSchedule.IsIssued, to), imported, cancellationToken);
+            FormerState.After(settings.RetentionFormerStates, settings, leftHasRules: true, to), imported, cancellationToken);
 }

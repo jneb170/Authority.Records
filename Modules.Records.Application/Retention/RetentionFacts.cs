@@ -63,10 +63,13 @@ internal sealed class RetentionFacts
         var links = _links.Where(l => family.Contains(l.IncidentId) && family.Contains(l.OtherId)).ToList();
         var members = _members.Where(m => family.Contains(m.Id)).ToList();
         var clearing = members.Where(m => m.ClearsIncidents).Select(m => m.Id).ToHashSet();
-        var series = members.Any(m => m.Type == RetentionClockRecord.Incident) ? RetentionSeries.IncidentFamily
-            : _startType == RetentionClockRecord.Arrest ? RetentionSeries.ArrestAlone
-            : RetentionSeries.CitationAlone;
+        var series = members.Any(m => m.Type == RetentionClockRecord.Incident) ? RetentionSeries.IncidentFamily : SeriesOf(_startType);
         var band = RetentionBands.Gravest(members.Select(m => m.Band));
+        // An incident with no offense or charge of its own counts by itself too: it may be a missing person's, whatever an arrest, a citation or
+        // another report beside it is for. An arrest or a citation with no charge that was voided or deleted is no report of anybody's offense,
+        // and goes with the rest.
+        var reports = members.Where(m => m.Type == RetentionClockRecord.Incident || m.Band != RetentionBand.N)
+            .Select(m => new RetentionRuleSlot(SeriesOf(m.Type), m.Band)).Distinct();
         var unit = new RetentionUnit(series, band,
             [
                 .. members.Select(m => m.Clock),
@@ -74,11 +77,24 @@ internal sealed class RetentionFacts
                 .. _conclusions.Where(c => family.Contains(c.OwnerId) && (everyCaseAndConclusion || c.Seen)).Select(c => c.Clock),
             ],
             _prosecutionPending,
-            HasUnclearedOffense: members.Any(m => m.HasGroupAOffense && !m.IsClearedExceptionally
+            HasUnclearedOffense: members.Any(m => MayBeUncleared(m)
                 && !links.Any(l => l.IncidentId == m.Id && l.IsArrestee && clearing.Contains(l.OtherId))),
             _hasEvidence);
-        return RetentionEligibility.Of(unit, _schedule.Rule(series, band), _schedule.Today);
+        return RetentionEligibility.Of(unit, _schedule.Rule(series, band, reports), _schedule.Today);
     }
+
+    /// <summary>Whether an incident has an offense that only an arrest or a citation would clear.</summary>
+    private bool MayBeUncleared(Member member) => _schedule.CountsEveryUnclearedReport
+        ? member.Type == RetentionClockRecord.Incident && member.Band != RetentionBand.N
+        : member.HasGroupAOffense && !member.IsClearedExceptionally;
+
+    /// <summary>The series a report of the type is of by itself.</summary>
+    private static string SeriesOf(RetentionClockRecord type) => type switch
+    {
+        RetentionClockRecord.Incident => RetentionSeries.IncidentFamily,
+        RetentionClockRecord.Arrest => RetentionSeries.ArrestAlone,
+        _ => RetentionSeries.CitationAlone,
+    };
 
     private HashSet<Guid> Reach(Func<Guid, bool> counts)
     {
@@ -141,7 +157,7 @@ internal sealed class RetentionFacts
                 RetentionClock.OfReport(RetentionClockRecord.Citation, c.Status, c.IsDeleted, c.ClosedAtUtc, null, c.ModifiedAt, schedule.Zone),
                 BandOfOne(bands[c.Id], isInUse: !c.IsDeleted && c.Status != RecordStatus.Voided),
                 HasGroupAOffense: false, IsClearedExceptionally: false,
-                ClearsIncidents: !c.IsDeleted && c.IsIssued);
+                ClearsIncidents: !c.IsDeleted && c.IsIssued && c.Status != RecordStatus.Voided);
         Member MemberOf(RetentionClockRecord of, Guid member) =>
             found.GetValueOrDefault(member) ?? new Member(of, member, null, RetentionBand.A, HasGroupAOffense: false, IsClearedExceptionally: false, ClearsIncidents: false);
         List<Member> members =

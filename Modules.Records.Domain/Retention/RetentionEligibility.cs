@@ -67,7 +67,7 @@ public sealed record RetentionClock(DateOnly On, RetentionClockRecord Record, Re
 /// <param name="Band">The gravest offense's band; null for a series that is not a report's.</param>
 /// <param name="Clocks">When each member, its case and each prosecution of it ended; null for one that has not, or whose day nobody knows.</param>
 /// <param name="ProsecutionPending">An arrest, a citation or a filing of it has no prosecution recorded as concluded.</param>
-/// <param name="HasUnclearedOffense">A Group A offense of it is not cleared.</param>
+/// <param name="HasUnclearedOffense">An offense of it is not cleared, as the schedule in force counts one (<see cref="RetentionRule.UnclearedKeeps"/>).</param>
 /// <param name="HasEvidence">An evidence item is on it: kept until the owner decides how evidence custody ends with its report (D31).</param>
 public sealed record RetentionUnit(
     string Series, RetentionBand? Band, IReadOnlyList<RetentionClock?> Clocks,
