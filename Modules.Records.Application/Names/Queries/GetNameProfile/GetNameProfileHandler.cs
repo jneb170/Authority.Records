@@ -6,10 +6,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Queries.GetNameProfile;
@@ -44,7 +44,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         var nameQuery = _dbContext.Names.AsNoTracking()
             .Where(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId);
 
-        if (!await nameQuery.AnyAsync(cancellationToken))
+        if (await nameQuery.FirstOrDefaultAsync(cancellationToken) is not { } name)
             return null;
 
         // A row learned from a report closed to the reader (sealed, or marked otherwise) is not theirs to see, value or source (3.3 D18).
@@ -100,8 +100,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.OrganizationTypeCode, n.ClosedOn })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
         contactRows = contactRows.Where(c => contactOrganizations.ContainsKey(c.NameId)).ToList();
-        var timeline = new DatedHistory<NameDescriptorEntry>(
-            await nameQuery.SelectMany(n => n.DescriptorHistory).WhereSourceAllows(access, e => e.SourceOwnerId).ToListAsync(cancellationToken));
+        var descriptions = await NameDescriptorFacts.ReadListAsync(_dbContext, name, cancellationToken);
 
         var items = new List<NameProfileItem>();
         items.AddRange(aliases);
@@ -113,10 +112,10 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         items.AddRange(employersList);
         items.AddRange(contactRows);
 
-        var labels = await PicklistLabelsAsync(items, timeline.Entries, cancellationToken);
+        var labels = await PicklistLabelsAsync(items, descriptions.Select(d => d.Values), cancellationToken);
         var sources = await SourceNumbersAsync(
             items.Select(i => (i.SourceOwnerType, i.SourceOwnerId))
-                .Concat(timeline.Entries.Select(e => (e.SourceOwnerType, e.SourceOwnerId))),
+                .Concat(descriptions.Select(d => (d.Source?.OwnerType, d.Source?.OwnerId))),
             cancellationToken);
 
         var locationIds = addresses.Select(a => a.LocationId).Distinct().ToList();
@@ -140,7 +139,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         // Victim pseudonyms (roadmap 1.27): a detail that came from a report on which this person is a victim with one in
         // force does not name that report to a reader who may not see the true name, as an unreadable source is not named.
         var sourceOwners = items.Select(i => (i.SourceOwnerType, i.SourceOwnerId))
-            .Concat(timeline.Entries.Select(e => (e.SourceOwnerType, e.SourceOwnerId)))
+            .Concat(descriptions.Select(d => (SourceOwnerType: d.Source?.OwnerType, SourceOwnerId: d.Source?.OwnerId)))
             .Where(x => x.SourceOwnerType is not null && x.SourceOwnerId is not null)
             .Select(x => (Type: x.SourceOwnerType!, Id: x.SourceOwnerId!.Value)).Distinct().ToList();
         var incidentsOf = new Dictionary<Guid, IReadOnlyList<Guid?>>();
@@ -177,7 +176,6 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                 p.SourceOwnerType, p.SourceOwnerId, p.SourceRecordNumber, p.SourceNumber);
         }
 
-        var current = timeline.Current;
         return new NameProfileDto(
             request.NameId,
             aliases
@@ -221,15 +219,14 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                     e.EmployerNameId is { } eid && employers.TryGetValue(eid, out var rn) ? rn : null,
                     e.Occupation, e.FromDate, e.ToDate, Of(e)))
                 .ToList(),
-            timeline.Entries
-                .AsEnumerable()
+            descriptions
                 .Reverse()
-                .Select(e => new NameDescriptorEntryDto(e.Id, e.EffectiveDate, ReferenceEquals(e, current),
-                    e.HeightInches, e.WeightLbs,
-                    e.HairColorId, Label(e.HairColorId),
-                    e.EyeColorId, Label(e.EyeColorId),
-                    e.SkinToneId, Label(e.SkinToneId),
-                    Provenance(e.RecordedAtUtc, e.RecordedByUserId, e.SourceOwnerType, e.SourceOwnerId)))
+                .Select(d => new NameDescriptorEntryDto(d.Id, d.Day.ToDateTime(TimeOnly.MinValue), d.IsCurrent,
+                    d.Values.HeightInches, d.Values.WeightLbs,
+                    d.Values.HairColorId, Label(d.Values.HairColorId),
+                    d.Values.EyeColorId, Label(d.Values.EyeColorId),
+                    d.Values.SkinToneId, Label(d.Values.SkinToneId),
+                    Provenance(d.RecordedAtUtc, d.RecordedByUserId, d.Source?.OwnerType, d.Source?.OwnerId)))
                 .ToList(),
             contactRows
                 .Select(c => (Row: c, Organization: contactOrganizations[c.NameId]))
@@ -248,7 +245,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 
     private async Task<Dictionary<Guid, (string Value, string Label)>> PicklistLabelsAsync(
         IEnumerable<NameProfileItem> items,
-        IEnumerable<NameDescriptorEntry> descriptors,
+        IEnumerable<NameDescriptors> descriptors,
         CancellationToken cancellationToken)
     {
         var ids = new HashSet<Guid>();

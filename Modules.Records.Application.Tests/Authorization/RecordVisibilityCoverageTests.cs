@@ -462,6 +462,10 @@ public sealed class RecordVisibilityCoverageTests
         // (roadmap 1.20 PR 7b-1b, B7): one answer for everybody, since it decides what the seal empties. Shown to the custodian of records
         // alone, under a line of the order that they can open; otherwise compared with what was decided, and cleared.
         ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
+        // The older descriptions of every name become facts at a start, and an order finds each name its record described by them (roadmap 1.29 PR 2b-1), also a
+        // name closed to everybody: one left out would lose what reports said of it, or go on showing what a sealed one gave. It answers with ids and with facts
+        // to store, never to a reader: who may see a fact is asked where the facts are read (NameDescriptorFacts.ReadListAsync, NameHistoryReader).
+        ["History/NameDescriptorReplay.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

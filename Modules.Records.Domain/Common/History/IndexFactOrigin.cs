@@ -50,6 +50,12 @@ public sealed class IndexFactOriginsSaid
 {
     private readonly Dictionary<string, IndexFactOrigin> _properties = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, IndexFactOrigin> _items = [];
+    private readonly List<IndexFactGiven> _given = [];
+
+    /// <summary>What a report or somebody by hand said for a day, whether or not the record shows it: the save writes each.</summary>
+    public IReadOnlyList<IndexFactGiven> Given => _given;
+
+    public void Give(IndexFactGiven given) => _given.Add(given);
 
     public void OfProperties(IEnumerable<string> properties, IndexFactOrigin origin)
     {
@@ -73,6 +79,7 @@ public sealed class IndexFactOriginsSaid
     {
         _properties.Clear();
         _items.Clear();
+        _given.Clear();
     }
 }
 

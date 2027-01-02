@@ -18,7 +18,7 @@ namespace Modules.Records.Application.History;
 /// entries, kinds, dates, the clock and both answers worked out, from what is left (<see cref="IndexHistoryEntries"/>).
 /// <para>
 /// It asks for no permission of its own but to read names: the request on it does (PR 5a), which also says who recorded an entry and which report it came from only as
-/// the name's own detail rows do. The five descriptors stay in the name's list of descriptions until PR 2b and are read there.
+/// the name's own detail rows do. The five descriptors are read here as every other field is; the name's page and print also list them by report (<see cref="NameDescriptorFacts"/>).
 /// </para>
 /// </summary>
 internal sealed class NameHistoryReader
@@ -358,7 +358,7 @@ internal sealed class NameHistoryReader
     {
         var all = new List<(Guid RecordId, NameProfileItem? Row, object Of, IndexFactField Field)>();
         foreach (var name in _names.Values)
-            all.AddRange(IndexFactCatalog.Of(typeof(Name)).Where(f => f.KeptIn is null && (!withheld || !f.Protects || name.Id == nameId)).Select(f => (name.Id, (NameProfileItem?)null, (object)name, f)));
+            all.AddRange(IndexFactCatalog.Of(typeof(Name)).Where(f => !withheld || !f.Protects || name.Id == nameId).Select(f => (name.Id, (NameProfileItem?)null, (object)name, f)));
         foreach (var row in _rows)
             all.AddRange(IndexFactCatalog.Of(row.GetType())
                 // Of a protected victim only what the page shows.
@@ -373,7 +373,7 @@ internal sealed class NameHistoryReader
                 ? _namesNow.GetValueOrDefault(id, id) : value;
             return new IndexHeld(
                 x.RecordId, x.Row?.Id, x.Field, x.Field.ValueOf(Read) with { Label = x.Field.LabelOf(Read, words) },
-                x.Row is null ? IndexFactMaking.Of((Name)x.Of, _beganAtUtc) : IndexFactMaking.Of(x.Row, _names.GetValueOrDefault(x.RecordId), _beganAtUtc), x.Row?.Source,
+                x.Row is null ? IndexFactMaking.Of((Name)x.Of, x.Field, _beganAtUtc) : IndexFactMaking.Of(x.Row, _names.GetValueOrDefault(x.RecordId), _beganAtUtc), x.Row?.Source,
                 x.Row?.IsRemoved == true);
         })];
     }

@@ -371,6 +371,13 @@ public interface IApplicationDbContext
     /// </summary>
     IQueryable<IndexFact> IndexFacts => throw new NotSupportedException("This context keeps no past values.");
 
+    /// <summary>
+    /// Copies into the history what the old list of descriptions (roadmap 1.29, PR 2b-1) still holds of these names alone, because the last start could not. Asked by
+    /// every command that changes a description or merges names, before it changes anything: what a name shows is written as its own first value where its history says
+    /// nothing, and what a report gave would stay there, as nobody's, after a court sealed or removed that report. Saved by itself, and nothing where all is copied.
+    /// </summary>
+    Task CopyOldDescriptionsAsync(Guid jurisdictionId, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>The day the past values began to be kept (roadmap 1.29, D5): one row, or none where the store is as old as the database.</summary>
     IQueryable<IndexFactState> IndexFactStates => throw new NotSupportedException("This context keeps no past values.");
 

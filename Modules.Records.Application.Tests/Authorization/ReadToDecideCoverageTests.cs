@@ -331,7 +331,7 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderPastValues.cs"] = (1,
                 "Whom each contact row names now, so that a past value typed of a person while their record was merged into another's goes with them. The executor deletes "
                 + "what it finds; no value of a name goes out."),
-            ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (9,
+            ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (8,
                 "Every detail of a name record learned from a line's arrest or citation, whoever's it stands on: how many wait for a decision, "
                 + "and their digests. A detail's words go out only for a name record, an address and a contact the reader can open "
                 + "(ShownAsync), and only with name.read; the rest are counted. One on a deleted name record goes out as well, since the order reaches it, "

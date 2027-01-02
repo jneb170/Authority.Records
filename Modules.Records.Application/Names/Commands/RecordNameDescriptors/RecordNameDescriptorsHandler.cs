@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.History;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -37,16 +38,17 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.SkinTone,
             request.SkinToneId, name.SkinToneId, "skin tone", cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
-        await NameProfileRules.SetSealedSourcesAsync(_dbContext, name, source?.OwnerId, cancellationToken);
+        await _dbContext.CopyOldDescriptionsAsync(name.JurisdictionId, [name.Id], cancellationToken);
 
-        var entry = name.RecordDescriptors(
+        var given = name.RecordDescriptors(
             request.EffectiveDate,
             new NameDescriptors(request.HeightInches, request.WeightLbs, request.HairColorId, request.EyeColorId, request.SkinToneId),
             source,
+            await NameDescriptorFacts.ReadPastAsync(_dbContext, name, source, cancellationToken),
             _agencyClock.Calendar,
             _modificationContext);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return entry?.Id;
+        return given.Count == 0 ? null : given[0].FactId;
     }
 }

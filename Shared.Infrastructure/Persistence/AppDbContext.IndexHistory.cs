@@ -17,6 +17,9 @@ public partial class AppDbContext
 
     IQueryable<IndexFactState> IApplicationDbContext.IndexFactStates => IndexFactStates;
 
+    Task IApplicationDbContext.CopyOldDescriptionsAsync(Guid jurisdictionId, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken) =>
+        NameDescriptorCopy.CopyBeforeAChangeAsync(this, jurisdictionId, nameIds, cancellationToken);
+
     private readonly List<IndexFact> _factsWritten = [];
 
     private Task KeepIndexHistoryAsync(CancellationToken cancellationToken) =>

@@ -12,10 +12,12 @@ namespace Modules.Records.Application.History;
 /// <param name="Older">Older than the store.</param>
 public sealed record IndexFactMaking(DateTime AtUtc, Guid? ByUserId, Guid? ByAgencyId, Guid? AgencyId, Guid JurisdictionId, bool Older)
 {
-    public static IndexFactMaking Of(Name name, DateTime beganAtUtc)
+    /// <param name="field">One whose past was kept before the store began tells of every record since it was made (<see cref="IndexFactField.KeptBefore"/>).</param>
+    public static IndexFactMaking Of(Name name, IndexFactField field, DateTime beganAtUtc)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Of(name.CreatedAt, name.CreatedBy, name.AgencyId, name.AgencyId, name.JurisdictionId, beganAtUtc);
+        ArgumentNullException.ThrowIfNull(field);
+        return Of(name.CreatedAt, name.CreatedBy, name.AgencyId, name.AgencyId, name.JurisdictionId, field.KeptBefore ? DateTime.MinValue : beganAtUtc);
     }
 
     /// <param name="owner">The name it is on; null where that is not at hand.</param>

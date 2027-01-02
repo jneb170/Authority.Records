@@ -63,7 +63,6 @@ internal sealed class NameConfiguration : IEntityTypeConfiguration<Name>
         builder.Property(x => x.ClosedOn).IsRequired(false);
 
         builder.Ignore(x => x.CurrentDescriptors);
-        builder.Ignore(x => x.DescriptorTimeline);
         builder.Ignore(x => x.HistoryOrigins);
 
         // A name retired by a merge points at the record it was merged into (2c). A name is hard-deleted

@@ -169,13 +169,11 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     /// </summary>
     public IReadOnlyList<NameOrganizationContact> OrganizationContacts => _organizationContacts;
 
-    /// <summary>Dated descriptions, in the order recorded. Use <see cref="DescriptorTimeline"/> for date order.</summary>
+    /// <summary>
+    /// The old list of dated descriptions, which nothing is added to any more: a description is kept as facts, one for each value (roadmap 1.29). Each start
+    /// copies from it what is not there yet, and an order of a court takes it with the record. Its table stands for the release before, and goes later.
+    /// </summary>
     public IReadOnlyList<NameDescriptorEntry> DescriptorHistory => _descriptorHistory;
-
-    public DatedHistory<NameDescriptorEntry> DescriptorTimeline => new(_descriptorHistory);
-
-    // Not stored: whoever loads the descriptions to add to them says it (SetSealedSources).
-    private IReadOnlySet<Guid> _sealedSources = new HashSet<Guid>();
 
     /// <summary>The descriptor fields as they stand on the record now.</summary>
     public NameDescriptors CurrentDescriptors => new(HeightInches, WeightLbs, HairColorId, EyeColorId, SkinToneId);
@@ -326,12 +324,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
         var newModusOperandi = NormalizeText(modusOperandi);
         var modusOperandiChanged = !string.Equals(ModusOperandi, newModusOperandi, StringComparison.Ordinal);
 
-        // A changed description of a person is kept as dated history (the agency's today, no source report)
-        // before the fields take the new values. A business has no description history.
-        var descriptors = new NameDescriptors(heightInches, weightLbs, hairColorId, eyeColorId, skinToneId);
-        NameDescriptorEntry? descriptorEntry = null;
-        if (nameType == NameTypes.Person && descriptors != CurrentDescriptors)
-            descriptorEntry = AppendDescriptorEntry(DayOfDescriptorChange(calendar), descriptors, source: null, calendar, context.UserId).Recorded;
+        var describesAnew = nameType == NameTypes.Person && new NameDescriptors(heightInches, weightLbs, hairColorId, eyeColorId, skinToneId) != CurrentDescriptors;
 
         NameType              = nameType;
         LastOrBusinessName    = lastOrBusinessName;
@@ -380,10 +373,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
             ssnChanged, IsCitizen, DeceasedDate, PrimaryLocationId, SecondaryLocationId, context.UserId,
             EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, modusOperandiChanged));
 
-        if (descriptorEntry is not null)
-            AddDomainEvent(new NameDescriptorsRecordedDomainEvent(
-                Id, descriptorEntry.Id, descriptorEntry.EffectiveDate, BecameCurrent: true,
-                SourceOwnerType: null, SourceOwnerId: null, context.UserId));
+        if (describesAnew)
+            AddDomainEvent(DescribedAnew(calendar, context.UserId));
     }
 
     /// <summary>Sets or clears the primary and/or secondary address from the Master Location Index.</summary>
@@ -428,20 +419,22 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
     // ── Dated descriptors ───────────────────────────────────────────────────
 
     /// <summary>
-    /// Records a description of the person as of <paramref name="effectiveDate"/>, usually from
-    /// a report. Values not given are taken from the description in effect on that date, so a
-    /// report that only gives a weight does not clear the hair colour. A backdated description
-    /// takes its place in the history without replacing a newer one; the name's descriptor
-    /// fields change only when it becomes the newest. Returns null when nothing changed.
+    /// Records what a report, or somebody by hand, says of the person's description on <paramref name="effectiveDate"/>: each value given becomes a fact of its
+    /// own (roadmap 1.29), and what was not given is left as it is, so a report that gives a weight says nothing of the hair color. A value is what the name
+    /// shows from now on unless its history has a newer one of the same field, or the report is sealed (1.20; 3.3 D18). Returns what was added, in the order
+    /// of the fields; nothing where the history says it all already.
     /// </summary>
-    public NameDescriptorEntry? RecordDescriptors(
+    /// <param name="past">What the history says of the five, read for this.</param>
+    public IReadOnlyList<IndexFactGiven> RecordDescriptors(
         DateTime effectiveDate,
         NameDescriptors reported,
         SourceReport? source,
+        NameDescriptorPast past,
         AgencyCalendar calendar,
         IModificationContext context)
     {
         ArgumentNullException.ThrowIfNull(reported);
+        ArgumentNullException.ThrowIfNull(past);
         EnsureCanModify(context);
         EnsurePerson("a physical description");
 
@@ -450,82 +443,42 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
         if (effectiveDate.Date > calendar.Today)
             throw new DomainException("name.descriptors.future", "A description cannot take effect in the future.");
 
-        EnsureDescriptorBaseline(calendar);
-        var inEffect = TimelineFor(source).AsOf(effectiveDate)?.Descriptors;
-        var change = AppendDescriptorEntry(effectiveDate, reported.Over(inEffect), source, calendar, context.UserId);
-        if (change.Recorded is not { } entry)
-            return null;
+        var day = DateOnly.FromDateTime(effectiveDate);
+        var given = new List<IndexFactGiven>();
+        foreach (var (property, value) in reported.Values)
+        {
+            if (past.Adds(property, value, day, source, MergeValue(property)) is not { } added)
+                continue;
+            given.Add(added);
+            HistoryOrigins.Give(added);
+            if (added.IsShown)
+                SetDescriptor(property, value);
+        }
+        if (given.Count == 0)
+            return given;
 
         AddDomainEvent(new NameDescriptorsRecordedDomainEvent(
-            Id, entry.Id, entry.EffectiveDate, change.BecameCurrent,
+            Id, given[0].FactId, effectiveDate.Date, given.Exists(g => g.IsShown),
             source?.OwnerType, source?.OwnerId, context.UserId));
-        return entry;
+        return given;
     }
 
-    /// <summary>
-    /// The day an edit or a merge changes the description: the agency's today, or the day of the newest description when that is later. Agencies in two
-    /// zones share the name index, and a change dated before what it replaces would leave the history saying the old description is the current one.
-    /// </summary>
-    private DateTime DayOfDescriptorChange(AgencyCalendar calendar) =>
-        TimelineFor(source: null).Current is { } newest && newest.EffectiveDate > calendar.Today ? newest.EffectiveDate : calendar.Today;
-
-    private DatedHistoryChange<NameDescriptorEntry> AppendDescriptorEntry(
-        DateTime effectiveDate, NameDescriptors descriptors, SourceReport? source, AgencyCalendar calendar, Guid userId)
+    private void SetDescriptor(string property, string? value)
     {
-        EnsureDescriptorBaseline(calendar);
-
-        var entry = new NameDescriptorEntry(JurisdictionId, Id, effectiveDate, userId, source, descriptors, calendar.UtcNow);
-        var change = TimelineFor(source).Record(entry);
-        if (!change.WasRecorded)
-            return change;
-
-        _descriptorHistory.Add(entry);
-        if (IsSealed(source?.OwnerId))
-            change = change with { BecameCurrent = false };
-        if (change.BecameCurrent)
+        switch (property)
         {
-            HeightInches = descriptors.HeightInches;
-            WeightLbs    = descriptors.WeightLbs;
-            HairColorId  = descriptors.HairColorId;
-            EyeColorId   = descriptors.EyeColorId;
-            SkinToneId   = descriptors.SkinToneId;
+            case nameof(HeightInches): HeightInches = ParseNumber(value); break;
+            case nameof(WeightLbs): WeightLbs = ParseNumber(value); break;
+            case nameof(HairColorId): HairColorId = ParseId(value); break;
+            case nameof(EyeColorId): EyeColorId = ParseId(value); break;
+            case nameof(SkinToneId): SkinToneId = ParseId(value); break;
+            default: throw new ArgumentException($"'{property}' is no part of a description.", nameof(property));
         }
-
-        return change;
     }
 
-    /// <summary>
-    /// Says which records a court sealed, among those this name's descriptions came from, or come from now (roadmap 1.20; 3.3 D18). What such a record
-    /// gave stays in the history, closed with it, and the name shows nothing of it: a new description takes no value from it and is not compared with it,
-    /// and one that comes from such a record does not become what the name shows. One answer for everybody, a custodian of records too.
-    /// </summary>
-    public void SetSealedSources(IReadOnlySet<Guid> recordIds)
-    {
-        ArgumentNullException.ThrowIfNull(recordIds);
-        _sealedSources = recordIds;
-    }
-
-    private bool IsSealed(Guid? recordId) => recordId is { } id && _sealedSources.Contains(id);
-
-    /// <summary>What a description from <paramref name="source"/> takes its place in: without what sealed records gave, unless it comes from one itself.</summary>
-    private DatedHistory<NameDescriptorEntry> TimelineFor(SourceReport? source) =>
-        IsSealed(source?.OwnerId) ? DescriptorTimeline : new(_descriptorHistory.Where(e => !IsSealed(e.SourceOwnerId)));
-
-    /// <summary>
-    /// Names entered before descriptor history existed hold their description in the fields
-    /// only. The first time it changes, that description is written into the history as of the
-    /// day the record was created, attributed to its creator, so the history shows what it
-    /// changed from.
-    /// </summary>
-    private void EnsureDescriptorBaseline(AgencyCalendar calendar)
-    {
-        if (_descriptorHistory.Count > 0 || CurrentDescriptors.IsEmpty)
-            return;
-
-        var recordedAt = CreatedAt == default ? calendar.UtcNow : CreatedAt;
-        _descriptorHistory.Add(new NameDescriptorEntry(
-            JurisdictionId, Id, calendar.DateOf(recordedAt), CreatedBy, source: null, CurrentDescriptors, recordedAt));
-    }
+    /// <summary>An edit or a merge changed the description. The save writes the facts, as of every other field, so there is no entry to name.</summary>
+    private NameDescriptorsRecordedDomainEvent DescribedAnew(AgencyCalendar calendar, Guid userId) =>
+        new(Id, EntryId: Guid.Empty, calendar.Today, BecameCurrent: true, SourceOwnerType: null, SourceOwnerId: null, userId);
 
     // ── Repeating detail: aliases, dates of birth, identifiers, SMT, addresses, emails, employers ──
 
@@ -966,7 +919,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
 
     /// <summary>
     /// Merges <paramref name="retired"/> into this name, which survives. Load every kind of detail
-    /// row on both names, and this name's descriptor history, before calling.
+    /// row on both names before calling.
     /// <list type="bullet">
     /// <item>Each field in <paramref name="fieldsFromRetired"/> takes the retired record's value;
     /// every other field keeps this name's. A changed description is recorded as dated history.</item>
@@ -1093,7 +1046,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
 
     /// <summary>
     /// Undoes <paramref name="merge"/> of <paramref name="retired"/> into this name. Load every
-    /// kind of detail row on both names, and this name's descriptor history, before calling.
+    /// kind of detail row on both names before calling.
     /// Fields go back to what this name said before the merge unless someone has changed them since;
     /// detail rows that came from the retired record go back to it; aliases and dates of birth the
     /// merge added are removed. Detail and links added to this name after the merge stay here. The
@@ -1292,20 +1245,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
         if (values.Count == 0)
             return;
 
-        // A changed description is recorded as dated history first, as an edit would be.
-        var descriptors = new NameDescriptors(
-            values.TryGetValue(NameMergeFields.HeightInches, out var h) ? ParseNumber(h) : HeightInches,
-            values.TryGetValue(NameMergeFields.WeightLbs, out var w) ? ParseNumber(w) : WeightLbs,
-            values.TryGetValue(NameMergeFields.HairColorId, out var hair) ? ParseId(hair) : HairColorId,
-            values.TryGetValue(NameMergeFields.EyeColorId, out var eye) ? ParseId(eye) : EyeColorId,
-            values.TryGetValue(NameMergeFields.SkinToneId, out var skin) ? ParseId(skin) : SkinToneId);
-        if (NameType == NameTypes.Person && descriptors != CurrentDescriptors)
-        {
-            var entry = AppendDescriptorEntry(DayOfDescriptorChange(calendar), descriptors, source: null, calendar, userId).Recorded;
-            if (entry is not null)
-                AddDomainEvent(new NameDescriptorsRecordedDomainEvent(
-                    Id, entry.Id, entry.EffectiveDate, BecameCurrent: true, SourceOwnerType: null, SourceOwnerId: null, userId));
-        }
+        if (NameType == NameTypes.Person && NameDescriptors.Properties.Any(p => values.TryGetValue(p, out var value) && value != MergeValue(p)))
+            AddDomainEvent(DescribedAnew(calendar, userId));
 
         foreach (var (key, value) in values)
         {
@@ -1333,11 +1274,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant, IHasIndexH
                 case NameMergeFields.FbiNumber: FbiNumber = value; break;
                 case NameMergeFields.LocalNumber: LocalNumber = value; break;
                 case NameMergeFields.FingerprintClassification: FingerprintClassification = value; break;
-                case NameMergeFields.HeightInches: HeightInches = ParseNumber(value); break;
-                case NameMergeFields.WeightLbs: WeightLbs = ParseNumber(value); break;
-                case NameMergeFields.HairColorId: HairColorId = ParseId(value); break;
-                case NameMergeFields.EyeColorId: EyeColorId = ParseId(value); break;
-                case NameMergeFields.SkinToneId: SkinToneId = ParseId(value); break;
+                case NameMergeFields.HeightInches or NameMergeFields.WeightLbs or NameMergeFields.HairColorId or NameMergeFields.EyeColorId or NameMergeFields.SkinToneId:
+                    SetDescriptor(key, value);
+                    break;
                 case NameMergeFields.PrimaryPhone: PrimaryPhone = value; break;
                 case NameMergeFields.PrimaryPhoneExtension: PrimaryPhoneExtension = value; break;
                 case NameMergeFields.WorkPhone: WorkPhone = value; break;

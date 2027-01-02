@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Persistence;
@@ -21,27 +22,27 @@ public sealed class NameDescriptorDateFlowTests : MasterIndexHarness
     protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<TimeProvider>(new FixedClock());
 
     [Fact]
-    public async Task UpdatingADescriptionInTheEvening_DatesItAndTheEarlierOneByTheAgencysDay()
+    public async Task ADescriptionInTheEvening_AndTheOneTheNameWasEnteredWith_AreDatedByTheAgencysDay()
     {
         var nameId = await CreateNameAsync("Rivera", "Ana");
         await Send(Versioned(Update(nameId, weight: 140)));
-        // As a name entered before description history was kept, made earlier the same evening.
+        // As a name that was entered with its weight, earlier the same evening.
         using (var scope = Provider.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Database.ExecuteSqlRawAsync("DELETE FROM NameDescriptorHistory");
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM IndexFacts");
             var name = await db.Names.SingleAsync(n => n.Id == nameId);
             db.Entry(name).Property(n => n.CreatedAt).CurrentValue = Evening.AddHours(-1);
             await db.SaveChangesAsync();
         }
 
-        await Send(Versioned(Update(nameId, weight: 150)));
+        await Send(new RecordNameDescriptorsCommand(nameId, new DateTime(2026, 3, 10), null, 150, null, null, null));
 
         using var read = Provider.CreateScope();
-        var history = await read.ServiceProvider.GetRequiredService<AppDbContext>().Names
-            .Where(n => n.Id == nameId).SelectMany(n => n.DescriptorHistory).ToListAsync();
-        Assert.Equal(2, history.Count);
-        Assert.All(history, entry => Assert.Equal(new DateTime(2026, 3, 10), entry.EffectiveDate));
+        var facts = await read.ServiceProvider.GetRequiredService<AppDbContext>().IndexFacts.AsNoTracking()
+            .Where(f => f.SubjectId == nameId && f.Field == "weight").ToListAsync();
+        Assert.Equal(["140", "150"], facts.OrderBy(f => f.RecordedAtUtc).Select(f => f.Value));
+        Assert.All(facts, fact => Assert.Equal(new DateOnly(2026, 3, 10), fact.EarliestOn));
     }
 
     private static UpdateNameDetailsCommand Update(Guid nameId, int weight) => new(

@@ -139,6 +139,7 @@ internal sealed partial class CourtOrderRemoval(
             while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
             {
             }
+            await TakeOldDescriptionsAsync(cancellationToken);
             await ForgetSendsAsync(cancellationToken);
             await LeaveLogsOfOtherAgenciesAsync(cancellationToken);
 
@@ -548,7 +549,8 @@ internal sealed partial class CourtOrderRemoval(
         List<(string Table, CourtOrderRow Row)> emptied, CancellationToken cancellationToken)
     {
         var found = new List<(string Table, Guid Id, Guid Line)>();
-        foreach (var table in _taken.Tables.ToList())
+        // A row of the old descriptions leads to nobody: what its report gave is in the facts, and those of other reports go only because it can repeat what this one gave.
+        foreach (var table in _taken.Tables.Where(t => t != OldDescriptions).ToList())
             if (CourtOrderStoreCatalog.Find(table) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
                 found.AddRange(await _walk.NamedByAsync(table, _taken.In(table).Values.ToList(), cancellationToken));
         foreach (var group in emptied.GroupBy(e => e.Table))

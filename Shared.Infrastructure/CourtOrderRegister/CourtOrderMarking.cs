@@ -104,7 +104,7 @@ internal sealed class CourtOrderMarking(
 
         var sealing = new CourtOrderSealWriter(db, _tables);
         var cleared = await sealing.ClearNameFieldsAsync(work.Clear, cancellationToken);
-        var described = await sealing.SetDescriptionsAsync(work.Names, marked.Marked, cancellationToken);
+        var described = await sealing.ShowDescriptionsAgainAsync(work.Names, sealedNow: marked.Marked, unsealedNow: new HashSet<Guid>(), cancellationToken);
         var unlocked = await sealing.EndLocksAsync(_lines.Select(l => (l.RecordType, l.RecordId)).ToList(), work.Custodians, cancellationToken);
         // Where only past values were closed, the name itself is as it was.
         var emptied = cleared.Where(c => c.Value is not null).Select(c => c.NameId).Distinct().ToList();
@@ -168,7 +168,7 @@ internal sealed class CourtOrderMarking(
 
         var sealing = new CourtOrderSealWriter(db, _tables);
         var back = await sealing.PutBackNameFieldsAsync(work.PutBack, cancellationToken);
-        var described = await sealing.SetDescriptionsAfterLiftAsync(work.Names, unsealed, cancellationToken);
+        var described = await sealing.ShowDescriptionsAgainAsync(work.Names, sealedNow: new HashSet<Guid>(), unsealedNow: unsealed, cancellationToken);
         var names = back.Concat(described).Distinct().ToList();
         // Somebody with one of those names open has a form from before: they read it again first, as when the seal emptied it.
         await sealing.EndNameLocksAsync(names, cancellationToken);

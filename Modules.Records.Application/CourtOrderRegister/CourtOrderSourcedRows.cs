@@ -36,6 +36,9 @@ internal sealed record CourtOrderSourcedRow(
     /// <summary>The name records that a past value is of beside <see cref="NameId"/>: the one it was recorded on, and the one it refers to. It goes with the person on any of them.</summary>
     public IReadOnlyList<Guid> AlsoOf { get; init; } = [];
 
+    /// <summary>Of a past value that is decided by itself, its field: several of one moment are always in the same order.</summary>
+    public string Field => Past is [var past] ? past.Fact.Field : string.Empty;
+
     public bool IsOf(IReadOnlySet<Guid> people) => people.Contains(NameId) || AlsoOf.Any(people.Contains);
 }
 
@@ -156,16 +159,6 @@ internal static class CourtOrderSourcedRows
                 w => CourtOrderDetailWords.Contact(w, r.ContactNameId, r.RoleCode, r.Phone, Day(r.FromDate), Day(r.ToDate)),
                 r.ContactNameId, r.RoleCode, r.Phone, r.FromDate, r.ToDate);
 
-        foreach (var r in await db.Names.AsNoTracking().ReadToDecide(access).SelectMany(n => n.DescriptorHistory)
-                     .Where(r => r.SourceOwnerId != null && records.Contains(r.SourceOwnerId.Value))
-                     .Select(r => new { r.Id, r.SubjectId, r.SourceOwnerId, r.RecordedAtUtc, r.EffectiveDate, r.HeightInches, r.WeightLbs, r.HairColorId, r.EyeColorId, r.SkinToneId })
-                     .ToListAsync(cancellationToken))
-            Add(CourtOrderLineRowKinds.Descriptor, r, r.Id, r.SubjectId, r.SourceOwnerId, r.RecordedAtUtc, null,
-                new CourtOrderSourcedValue(Labels: [r.HairColorId, r.EyeColorId, r.SkinToneId]),
-                w => Join(List(r.HeightInches is { } inches ? $"{inches / 12} ft {inches % 12} in" : null, r.WeightLbs is { } pounds ? $"{pounds} lb" : null,
-                    After("hair", w.Label(r.HairColorId)), After("eyes", w.Label(r.EyeColorId)), After("skin", w.Label(r.SkinToneId))), Dates(Day(r.EffectiveDate), null)),
-                r.EffectiveDate, r.HeightInches, r.WeightLbs, r.HairColorId, r.EyeColorId, r.SkinToneId);
-
         // The jurisdiction's, like the names: a link has no rule of its own beyond the vehicle's and the person's.
         foreach (var r in await db.VehiclePersonLinks.AsNoTracking()
                      .Where(r => r.SourceOwnerId != null && records.Contains(r.SourceOwnerId.Value))
@@ -176,12 +169,16 @@ internal static class CourtOrderSourcedRows
                 w => Join(List(VehiclePersonRoles.Label(r.Role), w.Vehicles.GetValueOrDefault(r.VehicleId, "a vehicle that is not in the index")), Dates(Day(r.FromDate), Day(r.ToDate))),
                 r.VehicleId, r.Role, r.Basis, r.FromDate, r.ToDate);
 
-        // What a record gave that no detail on its list still holds: each by itself, on the name record its detail is on now.
+        // What a record gave that no detail on its list still holds: each by itself, on the name record its detail is on now. A height, a weight, and the hair, eyes and skin are
+        // in the history alone (roadmap 1.29, PR 2b-1): one that the record itself gave can be of whoever takes the person's place, like a detail.
         var sourceOf = rows.ToLookup(r => r.RowId, r => r.SourceId);
         foreach (var p in past)
             foreach (var record in records.Where(record => p.IsFrom(record) && (p.Row is null || !sourceOf[p.Row.Id].Contains(record) || IsTheirs(p, record))))
-                rows.Add(new CourtOrderSourcedRow(CourtOrderLineRowKinds.PastValue, p.Fact.Id, p.NameId, record, p.Fact.RecordedAtUtc, p.Row?.RemovedAtUtc is not null,
-                    Digest([CourtOrderLineRowKinds.PastValue, p.Fact.Id, p.NameId]), p.Value, w => $"{p.Field.Label}, before: {p.Text(w)}") { Past = [p], AlsoOf = p.AlsoOf });
+            {
+                var kind = p.IsDescriptionGiven ? CourtOrderLineRowKinds.Descriptor : CourtOrderLineRowKinds.PastValue;
+                rows.Add(new CourtOrderSourcedRow(kind, p.Fact.Id, p.NameId, record, p.Fact.RecordedAtUtc, p.Row?.RemovedAtUtc is not null,
+                    Digest([kind, p.Fact.Id, p.NameId]), p.Value, p.Named) { Past = [p], AlsoOf = p.AlsoOf });
+            }
         return rows;
 
         bool IsTheirs(CourtOrderPastDetail p, Guid record) => p.AlsoOf.Any(people[record].Contains);

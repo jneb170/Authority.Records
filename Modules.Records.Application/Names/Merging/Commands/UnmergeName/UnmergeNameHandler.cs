@@ -50,6 +50,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.SurvivorNameId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.RetiredNameId, cancellationToken);
+        await _db.CopyOldDescriptionsAsync(jurisdictionId, [survivor.Id, retired.Id], cancellationToken); // 1.29: what goes back is the newest there is
 
         var locks = new MergeLocks(_db, _tenantProvider.GetAgencyId());
         var nameLockTimeout = await locks.TimeoutForAsync(_tenantProvider.GetAgencyId(), cancellationToken);

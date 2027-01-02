@@ -78,14 +78,14 @@ public sealed class NameMergeTests
     }
 
     [Fact]
-    public void Merge_RecordsAChangedDescription_AsDatedHistory()
+    public void Merge_SaysThatTheDescriptionChanged()
     {
         var survivor = Person("Smith", "John", height: 70);
         var retired = Person("Smith", "John", height: 72);
 
         Merge(survivor, retired, NameMergeFields.HeightInches);
 
-        Assert.Equal(72, survivor.DescriptorTimeline.Current?.Descriptors.HeightInches);
+        Assert.Equal(72, survivor.HeightInches);
         Assert.Contains(survivor.DomainEvents, e => e is NameDescriptorsRecordedDomainEvent);
     }
 
@@ -337,7 +337,8 @@ public sealed class NameMergeTests
         var retired = Person("Smith", "John", height: 72);
         var merge = Merge(survivor, retired, NameMergeFields.HeightInches);
 
-        survivor.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(74, null, null, null, null), null, TestCalendar.Utc, Context);
+        survivor.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(74, null, null, null, null), null,
+            new NameDescriptorPast(DateOnly.FromDateTime(DateTime.UtcNow.Date), new Dictionary<string, IReadOnlyList<NameDescriptorPast.Said>>()), TestCalendar.Utc, Context);
         var result = survivor.Unmerge(retired, merge, "Wrong merge", TestCalendar.Utc, Context, Timeout);
 
         Assert.Equal(74, survivor.HeightInches);

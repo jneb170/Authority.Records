@@ -60,8 +60,11 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
     /// <summary>Shown masked, as the page shows the current one: a Social Security number (D18).</summary>
     public bool Masked { get; init; }
 
-    /// <summary>The table that keeps its past values instead of this store, while one does. The save writes no fact of it.</summary>
-    public string? KeptIn { get; init; }
+    /// <summary>
+    /// Its past values were kept before the store began, in a list of their own that is copied here. So a record without a fact of it has said the same since it
+    /// was made, also where it is older than the store.
+    /// </summary>
+    public bool KeptBefore { get; init; }
 
     /// <summary>What the record or the detail row holds in one of its properties, for one that is at hand and not in a save.</summary>
     public static object? Read(object entity, string property)
@@ -163,9 +166,6 @@ public sealed record IndexFactField(string SubjectType, Type Entity, string Key,
 /// </summary>
 public static class IndexFactCatalog
 {
-    /// <summary>The table of a name's dated descriptions, which keeps the five descriptors until PR 2b moves them here.</summary>
-    private const string Descriptions = "NameDescriptorHistory";
-
     public static readonly IReadOnlyList<IndexFactField> Fields =
     [
         Of<Name>("type", "Type of name", Words(nameof(Name.NameType))),
@@ -195,11 +195,11 @@ public static class IndexFactCatalog
         Of<Name>("organization-type", "Organization type", Words(nameof(Name.OrganizationTypeCode))),
         Of<Name>("closed-on", "Closed on", Day(nameof(Name.ClosedOn))) with { Timeless = true },
 
-        Of<Name>("height", "Height", Words(nameof(Name.HeightInches))) with { KeptIn = Descriptions },
-        Of<Name>("weight", "Weight", Words(nameof(Name.WeightLbs))) with { KeptIn = Descriptions },
-        Of<Name>("hair", "Hair color", Picklist(nameof(Name.HairColorId))) with { KeptIn = Descriptions },
-        Of<Name>("eyes", "Eye color", Picklist(nameof(Name.EyeColorId))) with { KeptIn = Descriptions },
-        Of<Name>("skin-tone", "Skin tone", Picklist(nameof(Name.SkinToneId))) with { KeptIn = Descriptions },
+        Of<Name>("height", "Height", Words(nameof(Name.HeightInches))) with { KeptBefore = true },
+        Of<Name>("weight", "Weight", Words(nameof(Name.WeightLbs))) with { KeptBefore = true },
+        Of<Name>("hair", "Hair color", Picklist(nameof(Name.HairColorId))) with { KeptBefore = true },
+        Of<Name>("eyes", "Eye color", Picklist(nameof(Name.EyeColorId))) with { KeptBefore = true },
+        Of<Name>("skin-tone", "Skin tone", Picklist(nameof(Name.SkinToneId))) with { KeptBefore = true },
 
         Of<NameAlias>("alias", "Alias",
             Picklist("type", nameof(NameAlias.AliasTypeId)),

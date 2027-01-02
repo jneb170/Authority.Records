@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -526,6 +527,7 @@ internal sealed partial class CourtOrderRemoval
             "IncidentOffenders" => [nameof(IncidentOffender.Age), nameof(IncidentOffender.Sex), nameof(IncidentOffender.Race), nameof(IncidentOffender.Ethnicity)],
             "IncidentVictims" =>
                 [nameof(IncidentVictim.Age), nameof(IncidentVictim.Sex), nameof(IncidentVictim.Race), nameof(IncidentVictim.Ethnicity), nameof(IncidentVictim.ResidentStatus)],
+            Facts => [nameof(IndexFact.ShownFromUtc)], // what a record showed it showed of somebody else
             _ => [],
         };
     }
@@ -577,6 +579,8 @@ internal sealed partial class CourtOrderRemoval
             var store = CourtOrderStoreCatalog.Find(table.Name)!;
             if (store.Class == CourtOrderStoreClass.SourcedDetail && await HasSameAsync(table, move.To, row, cancellationToken))
                 continue; // their name record says it already, and one row says it
+            if (table.Name == Facts)
+                await WriteFirstAsync(move.To, (string)row[table.Column(nameof(IndexFact.Field))]!, cancellationToken);
             await _tables.InsertAsync(table, row, cancellationToken);
             foreach (var column in store.FreeText.SelectMany(table.Columns))
                 if (await PlainAsync(table.Name, move.Id, move.Line, row[column], cancellationToken) is { } text && !string.IsNullOrWhiteSpace(text))
@@ -598,6 +602,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>Whether a detail is on the person's name record in the same words, or is a role on a vehicle that they have there now (<see cref="Vehicle.HasCurrentPersonLink"/>).</summary>
     private async Task<bool> HasSameAsync(CourtOrderTable table, Guid person, Dictionary<string, object?> row, CancellationToken cancellationToken)
     {
+        if (table.Name == Facts)
+            return await HasSameFactAsync(table, person, row, cancellationToken);
         var isLive = row.GetValueOrDefault("RemovedAtUtc") is null;
         var isLink = table.Name == "VehiclePersonLinks";
         return (await _tables.WholeAsync(table, table.Column(PersonColumn(table)), [person], cancellationToken)).Values
