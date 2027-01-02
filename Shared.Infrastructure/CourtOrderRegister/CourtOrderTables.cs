@@ -282,6 +282,14 @@ internal sealed class CourtOrderTables
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>Empties a column of one row of a table whose rows have no id of their own, by the whole key as it was read.</summary>
+    public async Task EmptyByKeyAsync(CourtOrderTable table, string column, IReadOnlyList<object> key, CancellationToken cancellationToken)
+    {
+        var where = string.Join(" AND ", table.KeyColumns.Select((c, i) => $"{Quote(c)} = @p{i}"));
+        await using var command = Command($"UPDATE {table.Sql} SET {Quote(column)} = NULL WHERE {where}", key.Cast<object?>().ToList());
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     /// <summary>Whole rows by id, each as column and value, as the database gives them.</summary>
     public async Task<Dictionary<Guid, Dictionary<string, object?>>> WholeAsync(
         CourtOrderTable table, string by, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)

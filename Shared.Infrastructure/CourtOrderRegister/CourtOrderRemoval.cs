@@ -747,6 +747,7 @@ internal sealed partial class CourtOrderRemoval(
             }
         if (WritesEvidence)
             await _tables.SayRemovalAsync(null, cancellationToken);
+        await ForgetKeptAsync(cancellationToken);
         var moved = await ReadMovedAsync(cancellationToken);
         // The database lets a row of evidence go only in a transaction that says it carries out an order, and only once its report is gone
         // (roadmap 1.11, D6 and D28): said for the deletes alone, and taken back before anything else is written.

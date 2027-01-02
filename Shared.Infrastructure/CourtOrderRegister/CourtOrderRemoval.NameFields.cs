@@ -24,6 +24,11 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>The properties those values are of, each with the line: the entries of the edits that wrote them, or wrote over them, hold them too (D19).</summary>
     private readonly Dictionary<(Guid Name, string Property), Guid> _pastValues = [];
 
+    private const string LineNameFields = "CourtOrderLineNameFields";
+
+    /// <summary>The key of each row of an order's line that keeps, for the lift of its seal, a value that only what goes said.</summary>
+    private readonly List<object[]> _keptThatGoes = [];
+
     /// <summary>
     /// Plans what each name that stays and loses a fact of its own fields shows from then on (<see cref="NameFieldsShown.AfterRemoval"/>), once all that goes is known.
     /// The journal says nothing of it: a removal repeated after a restore plans it again, from the facts that the same backup has. A name that changes is another
@@ -59,6 +64,8 @@ internal sealed partial class CourtOrderRemoval
             foreach (var property in onlyForItsProposal.GetValueOrDefault(fact.Id) ?? IndexFactCatalog.Find(fact.SubjectType, fact.Field)!.Parts.Select(p => p.Property))
                 _pastValues.TryAdd((fact.SubjectId, property), lines[fact.SubjectId]);
         }
+        await PlanKeptThatGoesAsync(
+            said, fact => taken.Contains(fact.Id) && !onlyForItsMerge.Contains(fact.Id), onlyForItsProposal, cancellationToken);
         foreach (var name in names)
         {
             var again = NameFieldsShown.AfterRemoval(
@@ -71,6 +78,48 @@ internal sealed partial class CourtOrderRemoval
             if (again.ContainsKey(nameof(Name.DateOfBirth)))
                 _namesOfAnotherAge.Add(name.Id);
         }
+    }
+
+    /// <summary>
+    /// A seal keeps what a custodian had it take off a name, and its lift puts that back where the field holds nothing (roadmap 1.20 B7). The field is blank then, so
+    /// nothing of it is chosen again here: where only what goes said a kept value, the line that keeps it forgets it, of whichever agency's order, or the lift would
+    /// show it again.
+    /// </summary>
+    private async Task PlanKeptThatGoesAsync(
+        ILookup<Guid, IndexFact> said, Func<IndexFact, bool> goes, IReadOnlyDictionary<Guid, IReadOnlySet<string>> onlyForItsProposal, CancellationToken cancellationToken)
+    {
+        var gone = new Dictionary<(Guid Name, string Property), HashSet<string>>();
+        foreach (var of in said)
+            foreach (var property in CourtOrders.NameFields)
+            {
+                var field = NameFieldsShown.FieldOf(property);
+                // One that took another part from a proposal, and not this one, leaves this one on the record.
+                var byGoing = of.Where(f => f.Field == field.Key)
+                    .ToLookup(f => goes(f) && onlyForItsProposal.GetValueOrDefault(f.Id)?.Contains(property) != false, f => field.PartsOf(f.Value, f.Text).GetValueOrDefault(property));
+                var only = byGoing[true].OfType<string>().ToHashSet(StringComparer.Ordinal);
+                only.ExceptWith(byGoing[false].OfType<string>());
+                if (only.Count > 0)
+                    gone.Add((of.Key, property), only);
+            }
+        if (gone.Count == 0)
+            return;
+
+        var table = _tables[LineNameFields];
+        var (name, which, kept) = (table.Column(nameof(CourtOrderLineNameField.NameId)), table.Column(nameof(CourtOrderLineNameField.Field)),
+            table.Column(nameof(CourtOrderLineNameField.Kept)));
+        var names = gone.Keys.Select(k => k.Name).Distinct().ToList();
+        foreach (var row in await _tables.SelectAsync(table, name, names, [name, which, kept], cancellationToken, forUpdate: true))
+            if (row[^1] is string value && gone.TryGetValue((CourtOrderTables.ToGuid(row[^3]), (string)row[^2]!), out var only) && only.Contains(value.Trim()))
+                _keptThatGoes.Add(table.KeyColumns.Select((_, i) => row[i]!).ToArray());
+    }
+
+    private async Task ForgetKeptAsync(CancellationToken cancellationToken)
+    {
+        if (_keptThatGoes.Count == 0)
+            return;
+        var table = _tables[LineNameFields];
+        foreach (var key in _keptThatGoes)
+            await _tables.EmptyByKeyAsync(table, table.Column(nameof(CourtOrderLineNameField.Kept)), key, cancellationToken);
     }
 
     /// <summary>

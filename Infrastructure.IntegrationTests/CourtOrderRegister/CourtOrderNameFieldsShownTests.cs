@@ -272,7 +272,7 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
             Assert.Equal((null, null), ((await NameAsync(third)).HeightInches, (await NameAsync(third)).WeightLbs));
             await using var db = CreateDb();
             Assert.Equal(185, (await db.NameReadModels.IgnoreQueryFilters().SingleAsync(n => n.Id == real)).WeightLbs);
-            Assert.Equal([(real, 185)], await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == r.ArrestId).Select(s => ValueTuple.Create(s.SourceNameId!.Value, s.WeightLbs!.Value)).ToListAsync());
+            Assert.Equal([(real, 185)], (await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == r.ArrestId).Select(s => new { s.SourceNameId, s.WeightLbs }).ToListAsync()).Select(s => (s.SourceNameId!.Value, s.WeightLbs!.Value)));
             Assert.Equal([(real, 185)], await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == r.ArrestId).Select(i => ValueTuple.Create(i.NameId, i.Snapshot!.WeightLbs!.Value)).ToListAsync());
         }
     }
@@ -449,5 +449,43 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
         Assert.Equal(160, (await NameAsync(third)).WeightLbs);
         db.Entry(read).Property(n => n.PlaceOfBirth).CurrentValue = "Amarillo";
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+    }
+
+    /// <summary>
+    /// A seal keeps what a custodian had it take off a name, and its lift puts that back. Where an order removes what gave such a value since, the seal's line
+    /// forgets it: the lift would show it again, and nothing in the history would say it. A number that somebody typed stays kept.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("after the seal")]
+    [InlineData("before the seal")]
+    public async Task A_number_that_the_removed_arrest_gave_does_not_come_back_when_the_seal_that_kept_it_is_lifted(string? restoredFrom)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var other = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await ProposeAsync(r.NameId, AgencyA, new NameProposedValues { LocalNumber = "L-9931" }, nameof(Name.LocalNumber));
+        await EditNameAsync(r.NameId, c => c with { LocalNumber = "L-9931", ModusOperandi = "Pries the rear door." });
+        if (restoredFrom == "before the seal")
+            BackUp();
+        var seal = await SealingAsync((CourtOrders.IncidentRecord, other));
+        await ClearEveryNameFieldAsync(seal);
+        await CarryOutAsync(seal);
+        var removal = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        if (restoredFrom == "after the seal")
+            BackUp();
+
+        await CarryOutAsync(removal);
+        if (restoredFrom is not null)
+        {
+            await RestoreAsync();
+            await CheckAsync();
+        }
+        await LiftSealAsync(seal);
+
+        var name = await NameAsync(r.NameId);
+        Assert.Equal((null, "Pries the rear door."), (name.LocalNumber, name.ModusOperandi));
+        Assert.Empty(await TracesAsync(["L-9931"]));
     }
 }
