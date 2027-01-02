@@ -135,6 +135,44 @@ public sealed class PostgresIndexFactTests(ITestOutputHelper output) : MasterInd
             await db.IndexFacts.OrderBy(f => f.Field).ThenBy(f => f.Kind).Select(f => f.Field + ":" + f.Kind).ToListAsync());
     }
 
+    /// <summary>The old list of descriptions, copied at a start (PR 2b-1): a row is known again by the moment it was recorded, as PostgreSQL keeps it.</summary>
+    [PostgresFact]
+    public async Task The_old_list_of_descriptions_is_copied_once_with_what_a_merge_gave_and_what_a_sealed_report_did()
+    {
+        var made = new DateTime(DateTime.UtcNow.Date.AddDays(-60).AddHours(18).Ticks + 1_234_567, DateTimeKind.Utc); // a tenth of a microsecond more than is kept
+        var (gave, closed) = (new SourceReport(InvolvementOwnerTypes.Incident, await CreateIncidentAsync()), new SourceReport(InvolvementOwnerTypes.Incident, await CreateIncidentAsync()));
+        var (survivor, retired) = (await CreateNameAsync("Harbinger", "Odalys"), await CreateNameAsync("Harbingr", "Odalys"));
+        await using (var db = CreateDb())
+            await db.Names.ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedAt, made).SetProperty(n => n.HeightInches, 70));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == retired).ExecuteUpdateAsync(s => s.SetProperty(n => n.WeightLbs, 170));
+        var merge = (await Send(new MergeNamesCommand(survivor, retired, [NameMergeFields.WeightLbs], "Same person: fingerprints match"))).MergeId;
+        DateTime mergedAt;
+        await using (var db = CreateDb())
+        {
+            mergedAt = (await db.NameMerges.SingleAsync(m => m.Id == merge)).MergedAtUtc;
+            await db.IndexFacts.ExecuteDeleteAsync();
+        }
+        OldDescriptionList ListOf(Guid name) => new((day, at, said, source) => PlantOldDescriptionAsync(name, day, at, said, source));
+        var (ours, theirs) = (ListOf(survivor), ListOf(retired));
+        await theirs.FirstAsync(made, new(70, null, null, null, null));
+        await theirs.ReportAsync(made.AddDays(5), made.AddDays(5), new(null, 170, null, null, null), gave);
+        await ours.FirstAsync(made, new(70, null, null, null, null));
+        await ours.ReportAsync(made.AddDays(7), made.AddDays(7), new(72, null, null, null, null), closed);
+        await ours.EditAsync(mergedAt.AddMilliseconds(-2), d => d with { WeightLbs = 170 });
+        await SealAsync(InvolvementOwnerTypes.Incident, closed.OwnerId);
+
+        Assert.Equal(5, await CopyOldDescriptionsAsync());
+        Assert.Equal(0, await CopyOldDescriptionsAsync());
+
+        await using var after = CreateDb();
+        Assert.Equal(
+            [("height", "70", null, null), ("height", "72", closed.OwnerId, null), ("weight", "170", (Guid?)gave.OwnerId, (Guid?)merge)],
+            (await after.IndexFacts.Where(f => f.SubjectId == survivor).OrderBy(f => f.Field).ThenBy(f => f.RecordedAtUtc).ToListAsync())
+                .Select(f => (f.Field, f.Value!, f.SourceOwnerId, f.MergeId)));
+        Assert.Equal(2, await after.IndexFacts.CountAsync(f => f.SubjectId == retired));
+    }
+
     /// <summary>Forty thousand facts of other records, or as many as AUTHORITY_TEST_INDEX_FACTS says: ten to a record, one in five of a detail row, one in ten from a report.</summary>
     private async Task<int> PlantFactsAsync()
     {

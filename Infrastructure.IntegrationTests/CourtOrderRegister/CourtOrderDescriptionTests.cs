@@ -128,10 +128,10 @@ public sealed class CourtOrderDescriptionTests : CourtOrderRestoreHarness
     {
         var (r, real, third) = await BesideAsync();
         var (report, now) = (await CreateIncidentAsync(), DateTime.UtcNow);
+        await PlantOldDescriptionAsync(third, Day, now.AddHours(-2), new(71, null, null, null, null), new SourceReport(InvolvementOwnerTypes.Arrest, r.ArrestId));
         foreach (var name in new[] { third, real })
             await PlantOldDescriptionAsync(name, Day.AddDays(1), now.AddHours(-1), new(71, 190, null, null, null), new SourceReport(InvolvementOwnerTypes.Incident, report));
-        await DescribeAsync(third, 71, null, InvolvementOwnerTypes.Arrest, r.ArrestId);
-        await DescribeAsync(third, null, 190, InvolvementOwnerTypes.Incident, report);
+        Assert.Equal(4, await CopyOldDescriptionsAsync());
 
         var order = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         Assert.Empty((await TextsAsync(order)).Texts); // the other report loses nothing of its own, so nobody has to read it
@@ -147,7 +147,7 @@ public sealed class CourtOrderDescriptionTests : CourtOrderRestoreHarness
     {
         var (r, real, third) = await BesideAsync();
         await PlantOldDescriptionAsync(third, Day, DateTime.UtcNow.AddHours(-1), new(71, null, null, null, null), new SourceReport(InvolvementOwnerTypes.Arrest, r.ArrestId));
-        await DescribeAsync(third, 71, null, InvolvementOwnerTypes.Arrest, r.ArrestId);
+        Assert.Equal(1, await CopyOldDescriptionsAsync());
         var (order, line) = await OrderAsync(r, real);
         await DecideAsync(order, line, (Assert.Single((await RowsAsync(order, line)).Rows).RowId, CourtOrders.KeepRow)); // the old row is nobody's to decide
         await ConfirmAsync(order);

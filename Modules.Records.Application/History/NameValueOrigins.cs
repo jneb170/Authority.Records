@@ -22,11 +22,20 @@ public sealed class NameValueOrigins
 {
     /// <param name="Making">This save makes it: what the record said before is not from it.</param>
     /// <param name="Undoing">This save undoes it: what the record says now is not from it any more.</param>
+    /// <param name="UndoneAtUtc">Null unless those undone since were asked for.</param>
     private sealed record Given(
-        Guid MergeId, Guid SurvivorId, Guid RetiredId, DateTime AtUtc, IReadOnlyDictionary<string, string> Values, bool Making = false, bool Undoing = false);
+        Guid MergeId, Guid SurvivorId, Guid RetiredId, DateTime AtUtc, IReadOnlyDictionary<string, string> Values, bool Making = false, bool Undoing = false,
+        DateTime? UndoneAtUtc = null)
+    {
+        /// <summary>What was recorded at that moment can be from it. A merge writes what it took down with a time read just before its own.</summary>
+        public bool StoodAt(DateTime utc) => AtUtc <= utc + BeforeItsOwnTime && !(UndoneAtUtc <= utc);
+    }
+
+    /// <summary>How much older than the merge itself what it wrote can say it is.</summary>
+    internal static readonly TimeSpan BeforeItsOwnTime = TimeSpan.FromMinutes(1);
 
     private readonly List<Given> _given = [];
-    private readonly List<(Guid Id, Guid NameId, NameProposedValues Values)> _proposed = [];
+    private readonly List<(Guid Id, Guid NameId, DateTime AtUtc, NameProposedValues Values)> _proposed = [];
 
     private NameValueOrigins() { }
 
@@ -59,9 +68,10 @@ public sealed class NameValueOrigins
     }
 
     /// <param name="underWay">The merges that the save under way makes or undoes, which the database does not say yet.</param>
+    /// <param name="undoneToo">With the merges undone since, for what was recorded while they stood: then <see cref="Of"/> is asked for the moment.</param>
     public static async Task<NameValueOrigins> ReadAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> jurisdictions, IReadOnlyCollection<Guid> names, IReadOnlyCollection<NameMerge> underWay,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool undoneToo = false)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(names);
@@ -80,14 +90,14 @@ public sealed class NameValueOrigins
         {
             var into = frontier;
             var found = await db.NameMerges.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking()
-                .Where(m => jurisdictions.Contains(m.JurisdictionId) && into.Contains(m.SurvivorNameId) && m.UnmergedAtUtc == null && !known.Contains(m.Id))
+                .Where(m => jurisdictions.Contains(m.JurisdictionId) && into.Contains(m.SurvivorNameId) && (undoneToo || m.UnmergedAtUtc == null) && !known.Contains(m.Id))
                 .Select(m => new
                 {
-                    m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc,
+                    m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.UnmergedAtUtc,
                     Fields = m.Entries.Where(e => e.Kind == NameMergeEntryKinds.Field && e.MergedValue != null).Select(e => new { e.FieldKey, e.MergedValue }).ToList(),
                 }).ToListAsync(cancellationToken);
             origins._given.AddRange(found.Select(m =>
-                new Given(m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, Written(m.Fields.Select(f => (f.FieldKey, f.MergedValue))))));
+                new Given(m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, Written(m.Fields.Select(f => (f.FieldKey, f.MergedValue))), UndoneAtUtc: m.UnmergedAtUtc)));
             frontier = origins._given.Where(g => into.Contains(g.SurvivorId)).Select(g => g.RetiredId).Where(seen.Add).ToList();
         }
 
@@ -95,8 +105,8 @@ public sealed class NameValueOrigins
         var all = seen.ToList();
         origins._proposed.AddRange((await db.NameProposedUpdates.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking()
                 .Where(p => jurisdictions.Contains(p.JurisdictionId) && all.Contains(p.NameId)).OrderBy(p => p.ProposedAtUtc).ThenBy(p => p.Id)
-                .Select(p => new { p.Id, p.NameId, p.Values }).ToListAsync(cancellationToken))
-            .Select(p => (p.Id, p.NameId, p.Values)));
+                .Select(p => new { p.Id, p.NameId, p.ProposedAtUtc, p.Values }).ToListAsync(cancellationToken))
+            .Select(p => (p.Id, p.NameId, p.ProposedAtUtc, p.Values)));
         return origins;
     }
 
@@ -107,11 +117,12 @@ public sealed class NameValueOrigins
     /// <param name="parts">The parts of the value by their property, as a fact writes them.</param>
     /// <param name="before">It is what the record said before the save under way.</param>
     /// <param name="madeBy">The merge that makes the fact, or whose undoing does.</param>
-    public NameValueOrigin Of(Guid nameId, IReadOnlyDictionary<string, string> parts, bool before, Guid? madeBy = null)
+    /// <param name="atUtc">When the value was recorded, where that is long past: only what there was by then can have given it.</param>
+    public NameValueOrigin Of(Guid nameId, IReadOnlyDictionary<string, string> parts, bool before, Guid? madeBy = null, DateTime? atUtc = null)
     {
         ArgumentNullException.ThrowIfNull(parts);
 
-        var counted = _given.Where(g => before ? !g.Making : !g.Undoing).OrderByDescending(g => g.AtUtc).ToList();
+        var counted = _given.Where(g => (before ? !g.Making : !g.Undoing) && (atUtc is not { } then || g.StoodAt(then))).OrderByDescending(g => g.AtUtc).ToList();
         var mergeId = madeBy;
         var leadsTo = _given.Find(g => g.MergeId == madeBy)?.RetiredId;
         Guid? proposalId = null, firstOn = null;
@@ -128,7 +139,7 @@ public sealed class NameValueOrigins
             }
             if (at != nameId && at != leadsTo)
                 firstOn ??= at;
-            proposalId ??= ProposalOf(nameId, property, value, counted);
+            proposalId ??= ProposalOf(nameId, property, value, counted, atUtc);
         }
         return new NameValueOrigin(mergeId, proposalId, firstOn);
     }
@@ -136,15 +147,15 @@ public sealed class NameValueOrigins
     private static int PlaceOf(string property) => ByProperty.TryGetValue(property, out var x) ? x.Field.Parts.ToList().IndexOf(x.Part) : int.MaxValue;
 
     /// <summary>The oldest proposal of the name, or of a record merged into it, that says this: whose value it was first.</summary>
-    private Guid? ProposalOf(Guid nameId, string property, string value, List<Given> counted)
+    private Guid? ProposalOf(Guid nameId, string property, string value, List<Given> counted, DateTime? atUtc)
     {
         if (_proposed.Count == 0 || !ByProperty.TryGetValue(property, out var field))
             return null;
         var names = new HashSet<Guid> { nameId };
         for (var more = true; more;)
             more = counted.Count(g => names.Contains(g.SurvivorId) && names.Add(g.RetiredId)) > 0;
-        foreach (var (id, of, values) in _proposed)
-            if (names.Contains(of) && IndexFactCatalog.Write(field.Part.Kind, NameProposalOrigins.ProposedFor(values, property)) == value)
+        foreach (var (id, of, proposedAtUtc, values) in _proposed)
+            if (names.Contains(of) && !(proposedAtUtc > atUtc) && IndexFactCatalog.Write(field.Part.Kind, NameProposalOrigins.ProposedFor(values, property)) == value)
                 return id;
         return null;
     }

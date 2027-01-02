@@ -88,6 +88,11 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
         if (names.Count == 0 || sealedNow.Count + unsealedNow.Count == 0)
             return changed;
         var ids = names.ToList();
+        var held = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, cancellationToken);
+        // Where the last start could not copy a name's older descriptions, they are copied here: without them the name would go on showing what the sealed record gave.
+        foreach (var of in held.Values.GroupBy(n => n.JurisdictionId, n => n.Id))
+            foreach (var fact in await NameDescriptorCopy.MissingAsync(db, of.Key, of.ToList(), cancellationToken))
+                await tables.InsertAsync(tables["IndexFacts"], tables.ColumnsOf(tables["IndexFacts"], fact), cancellationToken);
         var facts = await db.IndexFacts.IgnoreQueryFilters().AsNoTracking().Where(f => ids.Contains(f.SubjectId)).OfDescriptions().ToListAsync(cancellationToken);
         if (facts.Count == 0)
             return changed;
@@ -95,7 +100,6 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
         var before = marked.Except(sealedNow).Union(unsealedNow).ToHashSet();
         var after = marked.Union(sealedNow).Except(unsealedNow).ToHashSet();
         var days = await IndexFactDays.ReadAsync(db, facts.Select(f => f.RecordedByAgencyId), cancellationToken);
-        var held = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, cancellationToken);
 
         var table = tables["Names"];
         foreach (var of in facts.GroupBy(f => f.SubjectId).Where(g => held.ContainsKey(g.Key)).OrderBy(g => g.Key))

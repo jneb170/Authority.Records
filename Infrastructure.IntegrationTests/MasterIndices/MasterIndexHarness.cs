@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application;
@@ -667,6 +668,34 @@ public abstract class MasterIndexHarness : IDisposable
             ("SubjectId", nameId), ("EffectiveDate", day.Date), ("RecordedAtUtc", recordedAtUtc), ("RecordedByUserId", by ?? UserA),
             ("SourceOwnerType", source?.OwnerType), ("SourceOwnerId", source?.OwnerId), ("HeightInches", said.HeightInches), ("WeightLbs", said.WeightLbs),
             ("HairColorId", said.HairColorId), ("EyeColorId", said.EyeColorId), ("SkinToneId", said.SkinToneId));
+
+    /// <summary>The step of a start that copies those rows into the facts (<see cref="NameDescriptorCopy"/>), with nobody signed in. Returns how many facts it wrote.</summary>
+    protected async Task<int> CopyOldDescriptionsAsync(ILogger? logger = null)
+    {
+        var (user, agency, _) = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            return await NameDescriptorCopy.RunAsync(Provider, logger ?? new FailsOnError());
+        }
+        finally
+        {
+            ActAs(user, agency);
+        }
+    }
+
+    /// <summary>The step goes on after an error, and a test that expects none has to hear of it.</summary>
+    private sealed class FailsOnError : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not null)
+                throw new InvalidOperationException(formatter(state, exception), exception);
+        }
+    }
 
     /// <summary>
     /// The least a column can hold. An enum's first member can be the stand-in for a name a later release stored, which its column

@@ -420,6 +420,11 @@ await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RecordRestrictionBackfill)));
 
+// At every start, for as long as the old list of descriptions stands (roadmap 1.29 PR 2b-1): what it holds and the history of names does not yet.
+await Shared.Infrastructure.Persistence.NameDescriptorCopy.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.NameDescriptorCopy)));
+
 // Once (roadmap 1.4, the PR 5c follow-up, the owner's ruling of 6 December): audit.manage for each Admin role an agency
 // edited before PR 5c, whose change rows the application writes and MACs, so after the audit key ring above.
 await Shared.Infrastructure.Persistence.EditedAdminAuditManageGrant.RunAsync(

@@ -3,6 +3,7 @@ using Modules.Records.Application.History;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -14,11 +15,19 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>Descriptions as they were kept until the facts, all five values in one row.</summary>
     private const string OldDescriptions = "NameDescriptorHistory";
 
+    internal const string DescriptionsNotCopied =
+        "The older descriptions (height, weight, hair, eyes, skin tone) of a person on this record are not in the person's history yet, and the order would destroy what "
+        + "other reports said. They are copied when the system starts. Ask whoever runs it to restart it, and if this stays, to look in its log.";
+
     /// <summary>
     /// The whole old list of every name record that loses a description, or a row of that list, by the order. A row of another report holds as well what the report on
     /// the order gave, carried over from the row before it: with that one gone, the copy at the next start would take it for the other report's own. Nothing is lost
     /// with the list: what each row gave itself is a fact by now.
     /// <para>In a mistaken identity a clerk decides the facts, and nobody is shown the old rows, so those of the record go whatever was decided.</para>
+    /// <para>
+    /// Where the last start could not copy the list of such a name, what other reports said of the person is in no fact yet, and would be lost: the order waits
+    /// for the next start, and nothing is removed.
+    /// </para>
     /// </summary>
     private async Task TakeOldDescriptionsAsync(CancellationToken cancellationToken)
     {
@@ -34,6 +43,10 @@ internal sealed partial class CourtOrderRemoval
         foreach (var row in await _tables.SelectAsync(
                      list, list.Column("SourceOwnerId"), mistaken.Keys, [list.Column("SourceOwnerId"), list.Column("SubjectId")], cancellationToken))
             names.TryAdd(CourtOrderTables.ToGuid(row[^1]), mistaken[CourtOrderTables.ToGuid(row[^2])]);
+
+        var staying = names.Keys.Except(_taken.Ids("Names")).ToList();
+        foreach (var name in (await NameDescriptorCopy.NotCopiedAsync(db, order.JurisdictionId, staying, cancellationToken)).Order())
+            Refuse(names[name], DescriptionsNotCopied);
 
         var rows = await _tables.SelectAsync(list, list.Column("SubjectId"), names.Keys, [list.Column("SubjectId")], cancellationToken);
         await _walk.FollowAsync(_taken, rows.Select(row => (list.Name, CourtOrderTables.ToGuid(row[0]), names[CourtOrderTables.ToGuid(row[^1])])), null, Follows, cancellationToken);
