@@ -106,6 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Seven more, the classic administration pages (`classic-admin-ports`, the steps they share, and `classic-B15a` to `classic-B7`), were written at `bc82faf` (2 January 2027).
+Six more, `1.5-one-sign-in` and the audit log, custodian and legacy import packets beside it in the tables below, were written at `a6116fe` (2 January 2027).
 Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 6 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4, `4.13-pr6` with PR 5). Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026), the first part of that PR replaced it with `4.13-pr10a2`, and the last part (30 December 2026) deleted that and wrote `4.13-pr10b`, which PR 10b deleted when it wrote `4.13-pr11`. Six more, `4.13-pr13a1` to `4.13-pr14`, were written at `d1ad853` (1 January 2027), which also rewrote `1.23-pr7` in two halves.
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); each item's first PR wrote its specification from its packet. Items 11, 14 and 17 are built, which deleted their packets and wrote `Documents/specs/charge-search.md`, `Documents/specs/records-review.md` and `Documents/specs/3.4-letters-and-fees.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
@@ -361,6 +362,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
+| [1.5-one-sign-in](1.5-one-sign-in.md) | one sign-in when a password is too old or leaked; no unlocking yourself | S to M | Opus `xhigh` |  | nothing unmerged; before PR 8 |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
