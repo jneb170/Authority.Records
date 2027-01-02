@@ -382,7 +382,10 @@ public sealed class SettingWaitsTests
             var offered = basis[start..basis.IndexOf("N=Keep", start, StringComparison.Ordinal)] + "N=Keep";
             Assert.Null(definition.Validate(offered, texas));
             Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("a report with an arrest in bands A to D is kept 75 years (PS4125-02(2), ", StringComparison.Ordinal));
-            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("no arrest or citation has cleared is kept (PS4125-05a, ", StringComparison.Ordinal));
+            // It says plainly what is never destroyed, a report whose only offense is on its arrest or citation included.
+            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("no arrest or citation has cleared is kept for good (PS4125-05a, ", StringComparison.Ordinal));
+            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("no offense or charge of its own", StringComparison.Ordinal));
+            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("driving while intoxicated", StringComparison.Ordinal));
         }
     }
 
@@ -395,10 +398,50 @@ public sealed class SettingWaitsTests
         Assert.Contains(",B=35B 36A 90F 90J,C=39D 90D,D=39A 39B 39C 90B", definition.Resolve(null, StateProfile.Texas));
         Assert.Contains("gravest offense the state's own code table", definition.LegalBasis(StateProfile.Texas));
 
-        Assert.Contains("39A, 90D can't be in a lesser band", definition.Validate("E=39A 90D 90G", texas));
+        Assert.Contains("39A, 90D, 90G can't be in a lesser band", definition.Validate("E=39A 90D 90G", texas));
         Assert.Null(definition.Validate("A=90D,C=90G", texas)); // one raised, and one the state's table does not settle
         var bands = RetentionOffenseBands.FromSetting(definition.Resolve("A=90D,C=90G", StateProfile.Texas));
         Assert.Equal((RetentionBand.A, RetentionBand.C, RetentionBand.D), (bands["90D"], bands["90G"], bands["39A"]));
+    }
+
+    /// <summary>
+    /// 720 and 90G have offenses DPS gives no degree, so the table puts neither in a band. The ones it does give are a second degree felony and a
+    /// state jail felony, and an agency places neither code under them.
+    /// </summary>
+    [Fact]
+    public void In_Texas_a_code_the_table_does_not_settle_is_placed_no_lower_than_its_gravest_known_offense()
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.RetentionOffenseBands);
+        var texas = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new NoRoles());
+        Assert.Contains("720, 90G can't be in a lesser band", definition.Validate("D=90G,E=720", texas));
+        Assert.Contains("720 can't be in a lesser band", definition.Validate("C=720 90G", texas));
+        Assert.Null(definition.Validate("B=720,C=90G", texas));
+
+        // One placed lower elsewhere is raised, and one the agency has not placed stays in no band, so in A.
+        var raised = RetentionOffenseBands.FromSetting(definition.Resolve("E=720 90G", StateProfile.Texas));
+        Assert.Equal((RetentionBand.B, RetentionBand.C), (raised["720"], raised["90G"]));
+        var unplaced = RetentionOffenseBands.FromSetting(definition.Resolve(null, StateProfile.Texas));
+        Assert.Equal((RetentionBand.A, RetentionBand.A), (RetentionOffenseBands.Of(unplaced, "720"), RetentionOffenseBands.Of(unplaced, "90G")));
+    }
+
+    /// <summary>
+    /// Within the 30 days after a move the state left has no band for a code but the agency's own, so what is stored meanwhile leaves such a
+    /// code in A. An offense the agency raises then is no lower than it asked once the state left is gone, though its change still waits.
+    /// </summary>
+    [Fact]
+    public void An_offense_raised_soon_after_a_move_stays_raised_when_the_state_left_is_gone()
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.RetentionOffenseBands);
+        (string, string)[] moved = [(ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.RetentionFormerStates, "OK 2027-01-21T15:04:05Z")];
+        var raised = definition.Canonical("B=39A");
+
+        var move = SettingWaits.Plan(definition, Stored(Later.AddDays(-1), moved), raised, StateProfile.Texas);
+
+        Assert.Equal(raised, move.Waiting?.Value);
+        Assert.NotNull(move.Own);
+        var after = Stored(Later, [.. moved, (definition.Key, move.Own!)]);
+        Assert.InRange(RetentionOffenseBands.Of(RetentionOffenseBands.FromSetting(after.EffectiveIn(StateProfile.Texas, definition.Key)), "39A"),
+            RetentionBand.A, RetentionBand.B);
     }
 
     [Fact]

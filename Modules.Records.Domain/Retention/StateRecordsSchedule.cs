@@ -86,6 +86,26 @@ public sealed class StateRecordsSchedule
     public IReadOnlyDictionary<string, RetentionBand> OffenseBands { get; }
 
     /// <summary>
+    /// For a code <see cref="OffenseBands"/> leaves out because the schedule's table does not settle it: the least band an agency may place it
+    /// in, which is that of the gravest offense the table does give it. Unplaced, the code is in no band, so in the gravest.
+    /// </summary>
+    public IReadOnlyDictionary<string, RetentionBand> LeastPlacedBands { get; init; } = new Dictionary<string, RetentionBand>();
+
+    /// <summary>
+    /// The agency's table of offense bands as it stands under this schedule: each code no lesser than <see cref="OffenseBands"/> has it, and
+    /// one the agency places no lesser than <see cref="LeastPlacedBands"/> does.
+    /// </summary>
+    public IReadOnlyDictionary<string, RetentionBand> Graded(IReadOnlyDictionary<string, RetentionBand> agency) =>
+        RetentionOffenseBands.AtLeast(agency, OffenseBands).ToDictionary(
+            b => b.Key,
+            b => LeastPlacedBands.TryGetValue(b.Key, out var least) && b.Value > least ? least : b.Value,
+            StringComparer.Ordinal);
+
+    /// <summary>The codes <paramref name="agency"/> has in a lesser band than the schedule allows, for a refusal.</summary>
+    public IReadOnlyList<string> PlacedUnder(IReadOnlyDictionary<string, RetentionBand> agency) =>
+        RetentionOffenseBands.Under(agency, OffenseBands.Concat(LeastPlacedBands).ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal));
+
+    /// <summary>
     /// The item that has a report kept, in every band, while no arrest or citation has cleared an offense or a charge on it, an exceptional
     /// clearance being none; null where the schedule on file says nothing of it, and each rule decides.
     /// </summary>

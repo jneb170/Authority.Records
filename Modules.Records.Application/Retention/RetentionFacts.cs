@@ -157,7 +157,7 @@ internal sealed class RetentionFacts
                 RetentionClock.OfReport(RetentionClockRecord.Citation, c.Status, c.IsDeleted, c.ClosedAtUtc, null, c.ModifiedAt, schedule.Zone),
                 BandOfOne(bands[c.Id], isInUse: !c.IsDeleted && c.Status != RecordStatus.Voided),
                 HasGroupAOffense: false, IsClearedExceptionally: false,
-                ClearsIncidents: !c.IsDeleted && c.IsIssued);
+                ClearsIncidents: !c.IsDeleted && c.IsIssued && c.Status != RecordStatus.Voided);
         Member MemberOf(RetentionClockRecord of, Guid member) =>
             found.GetValueOrDefault(member) ?? new Member(of, member, null, RetentionBand.A, HasGroupAOffense: false, IsClearedExceptionally: false, ClearsIncidents: false);
         List<Member> members =

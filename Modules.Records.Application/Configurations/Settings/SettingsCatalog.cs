@@ -2429,23 +2429,31 @@ public static class SettingsCatalog
             ToCanonical = v => RetentionOffenseBands.TryParse(v, out var bands, out _) ? RetentionOffenseBands.Write(bands) : v,
             Check = v => RetentionOffenseBands.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.RetentionOffenseBands}: {error}",
             CheckForAgency = (v, context) =>
-                RetentionOffenseBands.Under(RetentionOffenseBands.FromSetting(v), context.State.RecordsSchedule.OffenseBands) is { Count: > 0 } under
+                context.State.RecordsSchedule.PlacedUnder(RetentionOffenseBands.FromSetting(v)) is { Count: > 0 } under
                     ? $"{ConfigurationKeys.RetentionOffenseBands}: {string.Join(", ", under)} can't be in a lesser band than the state's records schedule puts it."
                     : null,
             LegalBasisFor = state => state.RecordsSchedule.OffenseBands.Count > 0
                 ? $"{state.Name}'s records schedule goes by the class of the offense, which a NIBRS code does not say. Each code is in the band of " +
                   "the gravest offense the state's own code table puts under it, and can't be in a lesser one; a code the table does not settle is " +
-                  "the agency's to place."
+                  "the agency's to place, no lower than the gravest offense the table does show under it."
                 : null,
             ResolveWith = (stored, state) => RetentionOffenseBands.Write(
-                RetentionOffenseBands.AtLeast(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None), state.RecordsSchedule.OffenseBands)),
+                state.RecordsSchedule.Graded(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None))),
             // A state the agency left still bands offenses by the agency's own table alone, so what this state's table hides from a comparison
             // here, as an offense it has in D anyway, is a loosening there (D6).
-            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, settings) => RetentionOffenseBands.Write(
-                settings.RetentionStates
+            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, settings) =>
+            {
+                var (before, after) = (RetentionOffenseBands.FromSetting(from), RetentionOffenseBands.FromSetting(to));
+                var kept = new Dictionary<string, RetentionBand>(settings.RetentionStates
                     .Select(s => RetentionOffenseBands.FromSetting(settings.EffectiveIn(s, ConfigurationKeys.RetentionOffenseBands)))
-                    .Prepend(RetentionOffenseBands.FromSetting(from))
-                    .Aggregate(RetentionOffenseBands.FromSetting(to), (kept, inUse) => RetentionOffenseBands.WhileLooseningWaits(inUse, kept)))),
+                    .Prepend(before)
+                    .Aggregate(after, (mix, inUse) => RetentionOffenseBands.WhileLooseningWaits(inUse, mix)), StringComparer.Ordinal);
+                // A code the save raises that a state left has in no band stays in the gravest there, and is written as such: left out, this
+                // state's table would have it in its own band again once the other is gone, under what was asked, while the change still waits.
+                foreach (var code in after.Keys.Where(c => RetentionOffenseBands.Of(after, c) < RetentionOffenseBands.Of(before, c)))
+                    kept.TryAdd(code, RetentionBand.A);
+                return RetentionOffenseBands.Write(kept);
+            }),
             Permission = Abstractions.Permissions.RetentionApprove,
         },
         new()
@@ -3559,10 +3567,11 @@ public static class SettingsCatalog
         var arrest = set == RetentionRuleSet.Incidents ? schedule.Floor(RetentionSeries.ArrestAlone, RetentionBand.D) : RetentionFloor.NotOnFile;
         return $" The least it allows is {set.Write(least)}." +
                (arrest.Kind == RetentionFloorKind.Years
-                   ? $" Whatever the rules say, a report with an arrest in bands A to D is kept {arrest.Years} years ({arrest.Citation})" +
+                   ? $" Whatever the rules say, a report with an arrest in bands A to D is kept {arrest.Years} years ({arrest.Citation})." +
                      (schedule.KeepsUncleared is { } uncleared
-                         ? $", one with an offense or a charge no arrest or citation has cleared is kept ({uncleared}), and so is one with neither of its own."
-                         : ".")
+                         ? $" A report with an offense or a charge no arrest or citation has cleared is kept for good ({uncleared}), and so is a " +
+                           "report with no offense or charge of its own, even where its arrest or citation has one (driving while intoxicated, for example)."
+                         : string.Empty)
                    : string.Empty);
     }
 

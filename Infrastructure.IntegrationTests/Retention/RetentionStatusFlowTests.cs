@@ -611,6 +611,9 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         await SetAsync<Citation>(citation, s => s.SetProperty(c => c.IsIssued, true));
         var told = await OfIncidentAsync(charged);
         Assert.Equal(("PeriodEnded", "E", "Item E"), (told.Standing, told.Band, told.ScheduleItem));
+        // A citation that was voided cited nobody, though it was issued.
+        await SetAsync<Citation>(citation, s => s.SetProperty(c => c.Status, RecordStatus.Voided));
+        AssertKept(await OfIncidentAsync(charged));
     }
 
     /// <summary>
