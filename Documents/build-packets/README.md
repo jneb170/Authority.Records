@@ -475,6 +475,15 @@ all closed as recommended on 24 December (three answered by the owner, three def
 |---|---|---|---|---|---|
 | [4.11-pr2](4.11-pr2.md) | answers on incidents | 2a L, 2b M, 2c M | Opus `xhigh` (2c `high`) | answers, then court orders, then the section | 1.20's PR 7b (every part), 7c, 4d and 10; not its PR 11 and 12 (the owner, 24 December) |
 
+### 3.2 Legacy import
+
+Spec `Documents/specs/3.2-legacy-import.md` (tier 3, not a core item). One packet, for PR 2, with made-up data only. It starts again from `master` and ports the files of draft #411, which is closed
+when the last part merges.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [3.2-pr2](3.2-pr2.md) | the staging foundation: an old system's files read and kept as they are, without the excluded rows | 2a M, 2b S, 2c L | Opus `xhigh` | access and projects, the reader, staging | nothing unmerged |
+
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 (built) and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
@@ -662,7 +671,8 @@ None at present: both notes were deleted by the specifications they served (1G.1
   `Documents/rulings/3.11.md`). PRs 1 to 13b are built; the citation close rule waits until citations can be closed
   ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
   `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
-- **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
+- **3.2 Legacy import** (tier 3), PR 3 onward: PR 2 has [its packet](#32-legacy-import). PR 3 is packeted once PR 2's last part is built, and after an attack on the
+  specification's PRs 3 to 5.
 - **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the
   "Item finished" lines of `web-arrests`, `web-cases` and `web-incidents`: small documentation and
   report lines, done by whoever next touches the folder.
