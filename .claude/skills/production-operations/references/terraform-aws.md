@@ -130,7 +130,7 @@ The two roles (D8), both created by the foundation:
 | Role | Trusted subject | May |
 |---|---|---|
 | `authority-dev-deploy` | `...:environment:aws-dev` | Manage the stack's resource types in the one region; read and write the environment's state key; push to the repository; run and update the ECS service; pass only roles under `/authority/dev/` |
-| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | An allow-list: `Describe*`, `List*` and the `Get*` a destroy needs, written out (`s3:GetObject` on the state key only), on the stack's resource types, the `Delete*`, `Deregister*` and `Detach*` actions a destroy needs, scaling the service to zero, and the environment's state key. Nothing that creates, modifies, registers, runs or passes a role |
+| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | An allow-list: `Describe*`, `List*` and the `Get*` a destroy needs, written out (`s3:GetObject` on the state key and its `.tflock` object only), on the stack's resource types, the `Delete*`, `Deregister*` and `Detach*` actions a destroy needs and the few removals named otherwise (`kms:ScheduleKeyDeletion`, record changes limited to `DELETE`), scaling the service to zero, and the environment's state key. Nothing that creates, modifies, registers, runs or passes a role |
 
 Both carry an explicit deny on `lightsail:*`. Both are denied every region but the environment's, **written with
 `NotAction` so that the global services are exempt**: IAM, Route 53, STS and the other services whose calls carry
@@ -147,7 +147,7 @@ denied**, by resource: any change to the two foundation roles (`iam:UpdateAssume
 `iam:SetDefaultPolicyVersion`, `iam:DeletePolicy`), `iam:DeleteRolePermissionsBoundary` on any role and
 `iam:PutRolePermissionsBoundary` with any other boundary, `s3:PutBucketPolicy` and `s3:DeleteBucketPolicy` on the
 state bucket, `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail` and `cloudtrail:UpdateTrail`, `budgets:Modify*` and
-`budgets:Delete*`, any change to the OIDC provider, and any change to the trail's bucket, the image repository's policy or the zone itself. `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
+`budgets:Delete*`, any change to the OIDC provider, and any change to the trail's bucket, the image repository's policy or the zone itself (not its records). `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
 asserts each of these.
 
 **The required reviewer exists only while the repository is public** on GitHub's Free, Pro and Team plans **[docs:
@@ -185,8 +185,10 @@ Once, after 1.6I PR 5a merges. Nothing here is done by a session.
    owns the Organization runs nothing. An Organization and member accounts cost nothing **[unverified]**.
 2. **The stack.** CloudFormation, region `us-east-2`, "Create stack", upload `infra/bootstrap/foundation.yml`, fill
    the parameters. The email address is a parameter: it is never in a tracked file. AWS then mails that address a
-   link for the budget's alerts: open it signed in to the development account, or no alert is sent **[docs:
-   docs.aws.amazon.com, "budgets email recipients", read 2 January 2027]**.
+   link for the budget's alerts: open it signed in to the development account, or no alert is sent. The link works for
+   12 hours; after that, or if no mail came, open the budget (Billing and Cost Management, Budgets) and choose
+   "Resend verification" beside the address **[docs: docs.aws.amazon.com, "budgets email recipients", read 2 January
+   2027]**.
 3. **GitHub.** Settings, Environments: create `aws-dev` with yourself as required reviewer and `aws-dev-teardown`
    without one, both restricted to `master`. In each, add the variables `AWS_ROLE_ARN`, `AWS_ACCOUNT_ID`, `AWS_REGION`,
    `TF_STATE_BUCKET`, `ECR_REPOSITORY` and `DNS_ZONE_ID` from the stack's outputs (`AWS_ROLE_ARN` is the deploy role's in `aws-dev` and the teardown role's in
