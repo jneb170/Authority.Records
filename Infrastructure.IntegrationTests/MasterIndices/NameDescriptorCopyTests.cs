@@ -493,14 +493,101 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
 
         Assert.Equal(undone ? 7 : 5, ours.Count);
         Assert.Equal(ours.Select(Whole), (await FactsAsync(survivor)).Select(Whole));
-        // The height of a record that has said the same since it was made takes no fact; the old list had it, as the first row.
-        Assert.Equal([.. of.Select(Whole), "height 72 First"], (await FactsAsync(retired)).Select(f => f.Field == "height" ? $"{f.Field} {f.Value} {f.Kind}" : Whole(f)));
+        // The height too, which has been the same since the record was made: the old list had it as the first row, which the report's save copied before it wrote its own.
+        Assert.Equal(of.Select(Whole), (await FactsAsync(retired)).Select(Whole));
         Assert.Equal(0, await CopyOldDescriptionsAsync());
 
         // The color is the report's on the record it was merged into as well, and goes with it.
         Assert.All((await FactsAsync(survivor)).Where(f => f.Value == _red.ToString("D")), f => Assert.Equal((gave, merged.MergeId, undone), (f.Source, f.MergeId, f.UndoneAtUtc is not null)));
 
         string Whole(IndexFact f) => $"{Say(f, (gave, "gave"), (later, "later"))} {f.Origin} {f.MergeId} {f.RefersToNameId} {f.UndoneAtUtc:O} {f.LatestOn} {f.Label}";
+    }
+
+    /// <summary>
+    /// The start could not copy the list, and somebody changes the name before the next one: what it shows is not written as its own first value, which would stay, and be
+    /// shown, after the arrest that gave it is expunged.
+    /// </summary>
+    [Theory]
+    [InlineData("typed")]
+    [InlineData("a report")]
+    public async Task What_changes_a_name_before_the_next_start_copies_its_list_first(string by)
+    {
+        await ColorsAsync();
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var stays = Incident(await CreateIncidentAsync());
+        var (name, list) = await OldNameAsync(name: r.NameId, first: Says(70));
+        await list.ReportAsync(On(20), On(20), Says(hair: _red), Arrest(r.ArrestId));
+        await ShowAsync(name, list.Shown);
+
+        if (by == "typed")
+            await EditNameAsync(name, c => c with { HairColorId = _brown });
+        else
+            await Send(new RecordNameDescriptorsCommand(name, On(5), null, null, _brown, null, null, stays.OwnerType, stays.OwnerId));
+
+        // The report's day is before the arrest's, so the name goes on showing red.
+        Assert.Equal(by == "typed" ? _brown : _red, (await NameAsync(name)).HairColorId);
+        var (reports, others) = (new[] { (Arrest(r.ArrestId), "the arrest"), (stays, "the other one") },
+            new[] { by == "typed" ? $"hair brown Changed nobody Recorded {(AgencyToday - Made.Date).Days}" : "hair brown Filled the other one Seen 5 never shown", "height 70 First nobody Recorded 0" });
+        Assert.Equal(["hair red Filled the arrest Seen 20", .. others], await SaidAsync(name, reports));
+        Assert.Equal(0, await CopyOldDescriptionsAsync());
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        Assert.Equal(others, await SaidAsync(name, reports));
+    }
+
+    /// <summary>The same where the name is merged into another: the color keeps the arrest it came from, and is closed or goes with it there as well.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_before_the_next_start_copies_the_lists_first(bool isExpunged)
+    {
+        await ColorsAsync();
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (retired, theirs) = await OldNameAsync("Harbingr", first: Says(72));
+        await theirs.ReportAsync(On(20), On(20), Says(hair: _red), Arrest(r.ArrestId));
+        await ShowAsync(retired, theirs.Shown);
+        var (survivor, list) = await OldNameAsync(first: Says(70, hair: _brown));
+        await ShowAsync(survivor, list.Shown);
+
+        await Send(new MergeNamesCommand(survivor, retired, [NameMergeFields.HairColorId], "Same person: fingerprints match"));
+        await DeliverOutboxAsync();
+
+        string[] own = ["hair brown First nobody Recorded 0", "height 70 First nobody Recorded 0"];
+        Assert.Equal([own[0], "hair red Merged the arrest Seen 20", own[1]], await SaidAsync(survivor, (Arrest(r.ArrestId), "the arrest")));
+        Assert.Equal(0, await CopyOldDescriptionsAsync());
+
+        if (isExpunged)
+        {
+            var order = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+            await ReadTextsAsync(order);
+            await CarryOutAsync(order);
+            Assert.Equal(own, await SaidAsync(survivor));
+        }
+        else
+        {
+            await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+            Assert.Equal(_brown, (await NameAsync(survivor)).HairColorId);
+        }
+    }
+
+    /// <summary>The merge was made by the release before, and its row was not copied when it is undone: the color is not left open on the record that loses it.</summary>
+    [Fact]
+    public async Task Undoing_a_merge_before_the_next_start_copies_the_lists_first()
+    {
+        var r = await ArrestAsync();
+        var (survivor, _) = await MergedAndNotCopiedAsync(r);
+        Guid merge;
+        await using (var db = CreateDb())
+            merge = (await db.NameMerges.SingleAsync(m => m.SurvivorNameId == survivor)).Id;
+
+        await Send(new UnmergeNameCommand(merge, "Two people"));
+
+        Assert.Equal(_brown, (await NameAsync(survivor)).HairColorId);
+        var red = (await FactsAsync(survivor)).Single(f => f.Value == _red.ToString("D"));
+        Assert.Equal((Arrest(r.ArrestId), true), (red.Source, red.UndoneAtUtc is not null));
+        Assert.Equal(0, await CopyOldDescriptionsAsync());
     }
 
     [Fact]

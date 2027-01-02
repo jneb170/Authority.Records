@@ -45,6 +45,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, survivorId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, retiredId, cancellationToken);
+        await _db.CopyOldDescriptionsAsync(jurisdictionId, [survivorId, retiredId], cancellationToken); // 1.29: a value keeps the report it had on the retired name
 
         var reviewerAgencyId = _tenantProvider.GetAgencyId();
         var locks = new MergeLocks(_db, reviewerAgencyId);

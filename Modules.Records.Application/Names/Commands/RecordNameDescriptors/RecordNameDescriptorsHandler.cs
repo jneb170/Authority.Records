@@ -38,6 +38,7 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.SkinTone,
             request.SkinToneId, name.SkinToneId, "skin tone", cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
+        await _dbContext.CopyOldDescriptionsAsync(name.JurisdictionId, [name.Id], cancellationToken);
 
         var given = name.RecordDescriptors(
             request.EffectiveDate,

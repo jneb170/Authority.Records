@@ -9,6 +9,7 @@ using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
@@ -67,6 +68,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             ? null
             : await NameProfileRules.ActiveItemIdAsync(
                 _dbContext, _tenantProvider, PicklistTypes.AliasType, AliasTypes.PriorName, cancellationToken);
+
+        if (name.CurrentDescriptors != new NameDescriptors(request.HeightInches, request.WeightLbs, request.HairColorId, request.EyeColorId, request.SkinToneId))
+            await _dbContext.CopyOldDescriptionsAsync(jurisdictionId, [name.Id], cancellationToken);
 
         // The name as it is before this edit, for when the match index has no entry for it yet.
         var unedited = NameEditDuplicateCheck.PrimaryProfileOf(name);

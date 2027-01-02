@@ -16,7 +16,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <para>
 /// After the restrictions of older records are known, as what a sealed report gave is closed, and before anything else reads the facts. Deleted and retired names
 /// too, as a merge can be undone. It changes no record and leaves no audit entry (D19). What fails is logged and the start goes on: until the next one the page
-/// lacks those older descriptions, and an order that would take the list of such a name waits (<see cref="NotCopiedAsync"/>).
+/// lacks those older descriptions, an order that would take the list of such a name waits (<see cref="NotCopiedAsync"/>), and whoever changes its description or
+/// merges it copies it first (<see cref="CopyBeforeAChangeAsync"/>).
 /// </para>
 /// </summary>
 public static class NameDescriptorCopy
@@ -90,6 +91,30 @@ public static class NameDescriptorCopy
                 .Select(m => m.RetiredNameId).Distinct().ToListAsync(cancellationToken)).Except(all)];
         }
         return all.Count == 0 ? [] : await NameDescriptorReplay.ReadAsync(db, jurisdictionId, all, cancellationToken);
+    }
+
+    /// <summary>
+    /// The same for names that somebody is about to change, where the last start could not copy them. By itself, in the caller's context and before its own changes:
+    /// what follows then reads the history whole, and a change that is refused takes nothing back.
+    /// </summary>
+    internal static async Task CopyBeforeAChangeAsync(AppDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid> names, CancellationToken cancellationToken)
+    {
+        var facts = await MissingAsync(db, jurisdictionId, names, cancellationToken);
+        if (facts.Count == 0)
+            return;
+        if (db.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("The older descriptions of a name are copied before anything of it is changed (roadmap 1.29, PR 2b-1).");
+        var keeps = db.KeepsNoValues;
+        db.KeepsNoValues = true; // what is saved are the facts themselves
+        try
+        {
+            db.AddRange(facts);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            db.KeepsNoValues = keeps;
+        }
     }
 
     /// <summary>The rows of the old list of which the facts say nothing. Among them any that gave nothing new: those are looked at again at each start.</summary>
