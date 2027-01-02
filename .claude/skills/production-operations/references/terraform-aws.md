@@ -116,10 +116,13 @@ files set explicitly, so a reader sees the difference in the values files and no
   `sts.amazonaws.com` **[docs: same page]**. A job that names a GitHub environment gets the subject
   `repo:<owner>/<repo>:environment:<name>`; one that does not gets `repo:<owner>/<repo>:ref:refs/heads/<branch>`
   **[docs: same page and "OpenID Connect reference"]**.
-- AWS cannot match GitHub's custom claims, only `sub` and `aud` **[docs: same page]**. So the environment name is
-  the whole gate: one role per GitHub environment, `StringEquals` on the full subject, never `StringLike` with `*`.
-- GitHub's pages say repositories created after 15 July 2026 get a subject built from immutable owner and repository
-  ids **[docs: same pages]**. This repository is older. PR 7's first run
+- AWS matches `sub`, `aud` and, since some time in 2026, more of GitHub's claims: `repository_id`, `repository_owner_id`,
+  `environment`, `ref`, `workflow`, `job_workflow_ref`, `actor_id` **[docs: docs.aws.amazon.com, "IAM and AWS STS condition context keys", read 1 January 2027]**.
+  The gate stays the environment name: one role per GitHub environment, `StringEquals` on the full subject, never
+  `StringLike` with `*`; `repository_id` is checked beside it.
+- Repositories created after 15 July 2026, **and older ones renamed or transferred after it**, get a subject built from
+  immutable ids, `repo:<owner>@<owner id>/<repo>@<repository id>:...` **[docs: docs.github.com, "OpenID Connect reference", read 2 January 2027]**. This repository is older and keeps the plain form
+  until then; the trust policy names both. PR 7's first run
   prints the token's `sub` (never the token) and the trust policy is corrected to match before anything is applied.
 
 The two roles (D8), both created by the foundation:
@@ -147,7 +150,11 @@ state bucket, `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail` and `cloudtrail
 `budgets:Delete*`, and any change to the OIDC provider. `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
 asserts each of these.
 
-**The environment name is the whole gate.** An environment-scoped subject does not say which event started the run:
+**The required reviewer exists only while the repository is public** on GitHub's Free, Pro and Team plans **[docs:
+docs.github.com, "Deployments and environments", read 2 January 2027]**. So the deploy role also carries a date after which it
+cannot be assumed (`DeployOpenUntil`, a parameter of the stack, in the past until the owner moves it; D8).
+
+**On GitHub's side the environment name is the whole gate.** An environment-scoped subject does not say which event started the run:
 any workflow on an allowed branch that names the environment gets the role. What keeps a role from unreviewed code
 is the required reviewer on `aws-dev`, the branch limit on both environments, and a step of `Infrastructure checks`
 that fails when any workflow file but `aws-dev.yml` names either environment or asks for `id-token: write`.
@@ -155,7 +162,8 @@ that fails when any workflow file but `aws-dev.yml` names either environment or 
 ## The foundation
 
 `infra/bootstrap/foundation.yml`, one stack per account, in the environment's region (D7). Parameters: the GitHub
-`owner/repo`, the environment name, the alert email address, the monthly budget, the DNS name to host.
+`owner/repo` and their two ids, the environment name, the alert email address, the monthly budget, the DNS name to host, and
+`DeployOpenUntil`.
 
 It creates: the state bucket; the GitHub OIDC provider; the two roles and the boundary; the ECR repository
 (immutable tags, scan on push, keep the last ten); a public DNS zone for the delegated hostname; one CloudTrail trail

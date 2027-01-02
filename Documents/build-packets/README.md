@@ -201,7 +201,7 @@ No unbuilt dependency at `b3c335b`:
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
 - **1.6I last of all core items** (owner, 22 December: `Documents/rulings/1.6I.md`); it is in tier 1G since then. Changed on
-  2 January 2027: **PR 2, PR 5, PR 4a and PR 4b are built now**, in that order, and the rest keeps its place. **PR 2 merges before
+  2 January 2027: **PR 5a (the owner waits for its file), PR 2a, PR 4a, PR 5b, PR 4b and PR 2b are built now**, in that order, and the rest keeps its place. **PR 2a merges before
   1.20R PR 4, 1.5 PR 8 and 1.3R PR 8a**, which each add a start-up step to `Program.cs`: theirs then go in the prepare list.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
   PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
@@ -589,7 +589,7 @@ Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/productio
 | [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` | 2a, 2b | nothing unmerged |
 | [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6I-pr4](1.6I-pr4.md) | the AWS stores | L | Opus `xhigh` | proposed | 4a: nothing. 4b: 1.8 PR 2 and 1.6I PR 2 |
-| [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` |  | nothing unmerged |
+| [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` | 5a, 5b | nothing unmerged |
 | [1.6I-pr6](1.6I-pr6.md) | the environment stack | L | Opus `xhigh` | proposed | 1.6I PR 5 |
 | [1.6I-pr7](1.6I-pr7.md) | the development workflow and the first build | L | Opus `xhigh` |  | 1.6I PR 2, 4, 5, 6 and the owner's setup step |
 | [1.6I-pr8](1.6I-pr8.md) | two tasks at once | L | Opus `xhigh` | proposed | 1.6I PR 3 and 7; question 7 answered |
