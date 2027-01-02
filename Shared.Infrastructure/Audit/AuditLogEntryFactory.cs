@@ -309,7 +309,7 @@ internal static partial class AuditLogEntryFactory
         var left = key switch
         {
             ConfigurationKeys.EvidenceFormerStates => "The agency left a state while it held evidence. Evidence rules still applied, until (UTC): ",
-            ConfigurationKeys.RetentionFormerStates => "The agency left a state while its records schedule let records go. States' records schedules still applied, until (UTC): ",
+            ConfigurationKeys.RetentionFormerStates => "The agency left a state while its records schedule let records go. The rules of each state, and how grave it has each offense, still applied, until (UTC): ",
             _ => null,
         };
         return left is null ? null : $"{left}{string.Join(", ", FormerState.Read(value).Select(s => $"{UsStates.NameOf(s.Code)} {s.UntilUtc:yyyy-MM-dd HH:mm}"))}.{by}";

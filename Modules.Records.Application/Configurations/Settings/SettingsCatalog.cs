@@ -2419,24 +2419,42 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.RetentionOffenseBands,
             Area = SettingAreas.RecordsRetention,
             Title = "Retention band of each offense",
-            Description = "Which band an incident's offenses put it in, by NIBRS Group A code, as Band=codes pairs separated by commas, for " +
-                          "example D=13B 13C,E=23C, or None. A is the gravest and E the least. An offense in no band is in A, and so is every " +
-                          "Group B offense, which can't be listed. A charge's " +
-                          "band comes from its level instead, and a report has the gravest of them all. An offense moved to a graver band " +
-                          "counts there at once; one moved to a lesser band, 30 days after the change. Needs retention.approve as well.",
+            Description = "Which band an incident's offenses put it in, by NIBRS code, as Band=codes pairs separated by commas, for " +
+                          "example A=90D,C=90G, or None. A is the gravest and E the least. An offense left out is in the band the state's " +
+                          "table has it in, or in A where there is none. A charge's band comes from its level instead, and a report has the " +
+                          "gravest of them all. An offense moved to a graver band counts there at once; one moved to a lesser band, 30 days " +
+                          "after the change. Needs retention.approve as well.",
             Kind = SettingKind.Structured,
             AllowedValues = RetentionBands.OfOffenses.Select(b => new SettingChoice(b.ToString(), $"Band {b}")).ToList(),
             DefaultFor = state => RetentionOffenseBands.Write(state.RecordsSchedule.OffenseBands),
             ToCanonical = v => RetentionOffenseBands.TryParse(v, out var bands, out _) ? RetentionOffenseBands.Write(bands) : v,
             Check = v => RetentionOffenseBands.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.RetentionOffenseBands}: {error}",
             CheckForAgency = (v, context) =>
-                RetentionOffenseBands.Under(RetentionOffenseBands.FromSetting(v), context.State.RecordsSchedule.OffenseBands) is { Count: > 0 } under
+                context.State.RecordsSchedule.PlacedUnder(RetentionOffenseBands.FromSetting(v)) is { Count: > 0 } under
                     ? $"{ConfigurationKeys.RetentionOffenseBands}: {string.Join(", ", under)} can't be in a lesser band than the state's records schedule puts it."
                     : null,
+            LegalBasisFor = state => state.RecordsSchedule.OffenseBands.Count > 0
+                ? $"{state.Name}'s records schedule goes by the class of the offense, which a NIBRS code does not say. Each code is in the band of " +
+                  "the gravest offense the state's own code table puts under it, and can't be in a lesser one; a code the table does not settle is " +
+                  "the agency's to place, no lower than the gravest offense the table does show under it, or under the codes the state reports in its place."
+                : null,
             ResolveWith = (stored, state) => RetentionOffenseBands.Write(
-                RetentionOffenseBands.AtLeast(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None), state.RecordsSchedule.OffenseBands)),
-            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, _settings) => RetentionOffenseBands.Write(
-                RetentionOffenseBands.WhileLooseningWaits(RetentionOffenseBands.FromSetting(from), RetentionOffenseBands.FromSetting(to)))),
+                state.RecordsSchedule.Graded(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None))),
+            // A state the agency left still bands offenses by the agency's own table alone, so what this state's table hides from a comparison
+            // here, as an offense it has in D anyway, is a loosening there (D6).
+            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, settings) =>
+            {
+                var (before, after) = (RetentionOffenseBands.FromSetting(from), RetentionOffenseBands.FromSetting(to));
+                var kept = new Dictionary<string, RetentionBand>(settings.RetentionStates
+                    .Select(s => RetentionOffenseBands.FromSetting(settings.EffectiveIn(s, ConfigurationKeys.RetentionOffenseBands)))
+                    .Prepend(before)
+                    .Aggregate(after, (mix, inUse) => RetentionOffenseBands.WhileLooseningWaits(inUse, mix)), StringComparer.Ordinal);
+                // A code the save raises that a state left has in no band stays in the gravest there, and is written as such: left out, this
+                // state's table would have it in its own band again once the other is gone, under what was asked, while the change still waits.
+                foreach (var code in after.Keys.Where(c => RetentionOffenseBands.Of(after, c) < RetentionOffenseBands.Of(before, c)))
+                    kept.TryAdd(code, RetentionBand.A);
+                return RetentionOffenseBands.Write(kept);
+            }),
             Permission = Abstractions.Permissions.RetentionApprove,
         },
         new()
@@ -3472,8 +3490,8 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.RetentionFormerStates,
             Area = SettingAreas.System,
             Title = "Former states whose records schedule still applies",
-            Description = "Each state the agency left while its own schedule let records go, with the time that state's records schedule stops " +
-                          "applying, 30 days after the change. Written when the agency's state changes.",
+            Description = "Each state the agency left while its own schedule let records go, with the time that state's records schedule, and how " +
+                          "grave it has each offense, stop applying, 30 days after the change. Written when the agency's state changes.",
             Kind = SettingKind.Text,
             Scope = SettingScope.System,
             DefaultFor = _ => null,
@@ -3530,13 +3548,33 @@ public static class SettingsCatalog
             : null,
         CheckForAgency = (v, context) => context.State.RecordsSchedule.Problem(set, set.FromSetting(v)) is { } problem ? $"{set.Key}: {problem}" : null,
         LegalBasisFor = state => state.RecordsSchedule.IsIssued
-            ? $"{state.Name} issues a records schedule for local governments, and nothing may be kept for less than it says. Where its period is not on file here, a rule can only be Keep."
+            ? $"{state.Name} issues a records schedule for local governments, and nothing may be kept for less than it says. Where no period of it can be applied here, a rule can only be Keep.{LeastOf(set, state.RecordsSchedule)}"
             : null,
         // A value stored in another state never goes under this one's schedule (D7).
-        ResolveWith = (stored, state) => set.Write(set.AtLeast(set.FromSetting(stored), [state.RecordsSchedule])),
+        ResolveWith = (stored, state) => set.Write(set.InState(set.FromSetting(stored), state.RecordsSchedule)),
         Loosening = new(waitingKey, (from, to, _settings) => set.Write(set.WhileLooseningWaits(set.FromSetting(from), set.FromSetting(to)))),
         Permission = Abstractions.Permissions.RetentionApprove,
     };
+
+    /// <summary>
+    /// What the schedule allows at the least, in the form the setting takes, and what it keeps whatever the rules say (D7): offered beside the
+    /// setting, applied by nothing. Empty where it has no period for any of them.
+    /// </summary>
+    private static string LeastOf(RetentionRuleSet set, StateRecordsSchedule schedule)
+    {
+        var least = set.Slots.ToDictionary(s => s.Name, schedule.Least, StringComparer.Ordinal);
+        if (RetentionRuleSet.KeepsEverything(least))
+            return string.Empty;
+        var arrest = set == RetentionRuleSet.Incidents ? schedule.Floor(RetentionSeries.ArrestAlone, RetentionBand.D) : RetentionFloor.NotOnFile;
+        return $" The least it allows is {set.Write(least)}." +
+               (arrest.Kind == RetentionFloorKind.Years
+                   ? $" Whatever the rules say, a report with an arrest in bands A to D is kept at least {arrest.Years} years ({arrest.Citation})." +
+                     (schedule.KeepsUncleared is { } uncleared
+                         ? $" A report with an offense or a charge no arrest or citation has cleared is kept for good ({uncleared}), and so is a " +
+                           "report with no offense or charge of its own, even where its arrest or citation has one (driving while intoxicated, for example)."
+                         : string.Empty)
+                   : string.Empty);
+    }
 
     /// <summary>Holds a loosening until it takes effect (<see cref="SettingWaits"/>): when, then the value.</summary>
     private static SettingDefinition WaitingSetting(string key, string title) => new()

@@ -1133,7 +1133,7 @@ public sealed class SettingsCatalogTests
             {
                 // Its reader (AgencyRetention) raises it to the schedule of every state that binds the agency.
                 var set = RetentionRuleSet.All.Single(s => s.Key == key);
-                Assert.Equal(set.Write(set.AtLeast(set.FromSetting(stored), [StateProfile.Texas.RecordsSchedule])), resolved);
+                Assert.Equal(set.Write(set.InState(set.FromSetting(stored), StateProfile.Texas.RecordsSchedule)), resolved);
                 break;
             }
             case ConfigurationKeys.RetentionOffenseBands:

@@ -28,7 +28,8 @@ namespace Infrastructure.IntegrationTests.Retention;
 /// <summary>
 /// Roadmap 1.20R, D1, D4, D9 and D25 through the real pipeline: which records count as one with a report, what keeps them, from which day
 /// the period counts, and that nobody learns from the answer of a record they may not see. The agency is in Oklahoma, where no state
-/// schedule is on file, and lets everything in bands B to N go: B to D after 8 years, E and N after 3. Each test has a database of its own.
+/// schedule is on file, and lets everything in bands B to N go: B to D after 8 years, E and N after 3. What the Texas schedule adds is asked
+/// of an agency there (PR 3). Each test has a database of its own.
 /// </summary>
 public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
 {
@@ -117,7 +118,8 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
 
     private Guid Charge(AppDbContext db, OffenseLevel level)
     {
-        var charge = new Charge(JurisdictionId, AgencyA, "OK", $"Offense {++_serials}", "Test", "B", "Society", "90Z", level, isCitationEligible: true);
+        var state = new StateProfile("OK").AllowsOffenseLevel(level) ? "OK" : "TX";
+        var charge = new Charge(JurisdictionId, AgencyA, state, $"Offense {++_serials}", "Test", "B", "Society", "90Z", level, isCitationEligible: true);
         db.Charges.Add(charge);
         return charge.Id;
     }
@@ -219,13 +221,6 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
         // Open again, it has no end.
         await EndedAsync<Incident>(id, ThreeYears + 1, RecordStatus.Open);
         AssertKept(await OfIncidentAsync(id));
-    }
-
-    [Fact]
-    public async Task In_Texas_every_record_is_kept_whatever_was_stored_before_the_agency_came_there()
-    {
-        await ScheduleAsync(state: "TX");
-        AssertKept(await OfIncidentAsync(await IncidentAsync(20 * 366)));
     }
 
     // ---- The family ----
@@ -548,6 +543,162 @@ public sealed class RetentionStatusFlowTests : MasterIndexHarness, IDisposable
             AssertKept(await OfIncidentAsync(lists));
             Assert.Equal("PeriodEnded", (await OfIncidentAsync(none)).Standing);
         }
+    }
+
+    // ---- The Texas schedule (PR 3) ----
+
+    /// <summary>
+    /// A Texas agency with the shortest periods that could be written, some of them only elsewhere: as short as the schedule allows, and
+    /// shorter for a report of no offense, for an uncleared one and while a prosecution goes on. Betting (39A) is in band D there.
+    /// </summary>
+    private Task TexasAsync() => ScheduleAsync(
+        string.Join(",", RetentionBands.All.Select(b => $"{b}=0y|Item {b}|WithoutConclusion{(b <= RetentionBand.B ? "|UnclearedToo" : "")}")), bands: "None", state: "TX");
+
+    private static readonly int TwoYears = 2 * 366;
+
+    private async Task SetAsync<T>(Guid id, Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<T>> change) where T : StatefulAggregateRoot<T>
+    {
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.Set<T>().Where(r => r.Id == id).ExecuteUpdateAsync(change));
+    }
+
+    [Theory]
+    [InlineData(OffenseLevel.ClassCMisdemeanor, "D", 2, "Item D", "PeriodEnded")] // the offense on the report is a Class A misdemeanor's
+    [InlineData(OffenseLevel.ClassBMisdemeanor, "D", 75, "PS4125-02", "NotYet")]
+    [InlineData(OffenseLevel.MisdemeanorUnspecified, "D", 75, "PS4125-02", "NotYet")]
+    [InlineData(OffenseLevel.StateJailFelony, "C", 75, "PS4125-02", "NotYet")]
+    public async Task In_Texas_a_report_is_kept_as_long_as_the_arrest_on_it(OffenseLevel level, string band, int years, string item, string standing)
+    {
+        await TexasAsync();
+        var incident = await IncidentAsync(TwoYears + 10, "39A");
+        var arrest = await ArrestAsync(TwoYears + 10, level, incident, concluded: TwoYears + 10);
+
+        var told = await OfIncidentAsync(incident);
+        var counts = Today().AddDays(-(TwoYears + 10));
+        Assert.Equal((standing, band, counts, counts.AddYears(years).AddDays(1), item), (told.Standing, told.Band, told.CountsFrom, told.PeriodEndsOn, told.ScheduleItem));
+        Assert.Equal(told with { RecordType = InvolvementOwnerTypes.Arrest, RecordId = arrest }, await AskAsync(InvolvementOwnerTypes.Arrest, arrest));
+
+        // By itself the arrest has its own period, and the report it was made on nothing that cleared it.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.IncidentArrestLinks.Where(l => l.ArrestId == arrest).ExecuteUpdateAsync(s => s.SetProperty(l => l.IsDeleted, true)));
+        var alone = await AskAsync(InvolvementOwnerTypes.Arrest, arrest);
+        Assert.Equal((RetentionSeries.ArrestAlone, counts.AddYears(years == 2 ? 1 : 75).AddDays(1)), (alone!.Series, alone.PeriodEndsOn));
+        AssertKept(await OfIncidentAsync(incident));
+    }
+
+    /// <summary>PS4125-05a, and the owner's ruling of 1 January 2027: in every band, an exceptional clearance included.</summary>
+    [Fact]
+    public async Task In_Texas_every_report_with_an_offense_no_arrest_or_citation_cleared_is_kept()
+    {
+        await TexasAsync();
+        const int ended = 60 * 366;
+        foreach (var code in new[] { "13A", "36A", "39D", "39A" })
+            AssertKept(await OfIncidentAsync(await IncidentAsync(ended, code)));
+        var exceptional = await IncidentAsync(ended, "39A");
+        await SetAsync<Incident>(exceptional, s => s.SetProperty(i => i.ExceptionalClearance, "A"));
+        AssertKept(await OfIncidentAsync(exceptional));
+
+        // So is one whose offense is only a charge on it, until a citation that was issued clears it; an arrest for something else clears nothing.
+        var charged = await IncidentAsync(ended);
+        await using (var db = CreateDb())
+        {
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, charged, Charge(db, OffenseLevel.ClassCMisdemeanor), UserA));
+            await db.SaveChangesAsync();
+        }
+        await ArrestAsync(ended, OffenseLevel.ClassCMisdemeanor, charged, asArrestee: false, concluded: ended);
+        var citation = await CitationAsync(ended, OffenseLevel.ClassCMisdemeanor, charged);
+        AssertKept(await OfIncidentAsync(charged));
+        await SetAsync<Citation>(citation, s => s.SetProperty(c => c.IsIssued, true));
+        var told = await OfIncidentAsync(charged);
+        Assert.Equal(("PeriodEnded", "E", "Item E"), (told.Standing, told.Band, told.ScheduleItem));
+        // A citation that was voided cited nobody, though it was issued.
+        await SetAsync<Citation>(citation, s => s.SetProperty(c => c.Status, RecordStatus.Voided));
+        AssertKept(await OfIncidentAsync(charged));
+    }
+
+    /// <summary>
+    /// A missing person's report names no offense, and its period counts from a day the system does not record. Nothing tells it from a report
+    /// whose offense is only on its arrest or citation (a Group B one always is), so that is kept as well.
+    /// </summary>
+    [Fact]
+    public async Task In_Texas_a_report_of_no_offense_is_kept_with_everything_linked_to_it()
+    {
+        await TexasAsync();
+        const int ended = 76 * 366;
+        var missing = await IncidentAsync(ended);
+        AssertKept(await OfIncidentAsync(missing));
+        var citation = await CitationAsync(ended, OffenseLevel.ClassCMisdemeanor, missing);
+        await SetAsync<Citation>(citation, s => s.SetProperty(c => c.IsIssued, true));
+        AssertKept(await OfIncidentAsync(missing));
+        AssertKept(await AskAsync(InvolvementOwnerTypes.Citation, citation));
+        var intoxicated = await IncidentAsync(ended);
+        await ArrestAsync(ended, OffenseLevel.ClassBMisdemeanor, intoxicated, concluded: ended);
+        AssertKept(await OfIncidentAsync(intoxicated));
+
+        var betting = await IncidentAsync(ended, "39A");
+        var arrest = await ArrestAsync(ended, OffenseLevel.ClassAMisdemeanor, betting, concluded: ended);
+        Assert.Equal("PeriodEnded", (await OfIncidentAsync(betting)).Standing);
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, missing, arrest, UserA));
+            await db.SaveChangesAsync();
+        }
+        AssertKept(await OfIncidentAsync(betting));
+    }
+
+    [Fact]
+    public async Task In_Texas_a_report_waits_for_the_end_of_its_prosecution_whatever_the_rule_says()
+    {
+        await TexasAsync();
+        var incident = await IncidentAsync(TwoYears + 10, "39A");
+        var arrest = await ArrestAsync(TwoYears + 10, OffenseLevel.ClassCMisdemeanor, incident);
+        AssertKept(await OfIncidentAsync(incident));
+        AssertKept(await AskAsync(InvolvementOwnerTypes.Arrest, await ArrestAsync(TwoYears + 10, OffenseLevel.ClassCMisdemeanor)));
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, arrest, TwoYears + 10);
+        Assert.Equal("PeriodEnded", (await OfIncidentAsync(incident)).Standing);
+    }
+
+    /// <summary>A mistaken arrest that was voided charged nobody, unless it still names a charge; one that stands and names none is the gravest.</summary>
+    [Fact]
+    public async Task In_Texas_a_voided_arrest_keeps_its_report_only_by_a_charge_on_it()
+    {
+        await TexasAsync();
+        var incident = await IncidentAsync(TwoYears + 10, "39A");
+        await ArrestAsync(TwoYears + 10, OffenseLevel.ClassCMisdemeanor, incident, concluded: TwoYears + 10);
+        var mistaken = await ArrestAsync(TwoYears + 10, null, incident, concluded: TwoYears + 10);
+        var told = await OfIncidentAsync(incident);
+        Assert.Equal(("NotYet", "A", "PS4125-02"), (told.Standing, told.Band, told.ScheduleItem));
+
+        await EndedAsync<Arrest>(mistaken, TwoYears + 10, RecordStatus.Voided);
+        told = await OfIncidentAsync(incident);
+        Assert.Equal(("PeriodEnded", "D"), (told.Standing, told.Band));
+        await using (var db = CreateDb())
+        {
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, mistaken, Charge(db, OffenseLevel.ClassAMisdemeanor), UserA));
+            await db.SaveChangesAsync();
+        }
+        told = await OfIncidentAsync(incident);
+        Assert.Equal(("NotYet", "PS4125-02"), (told.Standing, told.ScheduleItem));
+    }
+
+    /// <summary>Seventy-five years where the offense has two would tell of an arrest the reader may not see; so would a report that only it cleared.</summary>
+    [Fact]
+    public async Task In_Texas_a_sealed_arrest_that_keeps_or_clears_a_report_is_told_to_its_custodian_alone()
+    {
+        await TexasAsync();
+        var incident = await IncidentAsync(TwoYears + 10, "39A");
+        await ArrestAsync(TwoYears + 10, OffenseLevel.ClassCMisdemeanor, incident, concluded: TwoYears + 10);
+        Assert.Equal("PeriodEnded", (await OfIncidentAsync(incident)).Standing);
+        await SealAsync(RestrictableRecordTypes.Arrest, await ArrestAsync(TwoYears + 10, OffenseLevel.ClassAMisdemeanor, incident, concluded: TwoYears + 10));
+        var cleared = await IncidentAsync(TwoYears + 10, "39A");
+        await SealAsync(RestrictableRecordTypes.Arrest, await ArrestAsync(TwoYears + 10, OffenseLevel.ClassCMisdemeanor, cleared, concluded: TwoYears + 10));
+
+        AssertKept(await OfIncidentAsync(incident));
+        AssertKept(await OfIncidentAsync(cleared));
+        ActWith(Custodian);
+        var told = await OfIncidentAsync(incident);
+        Assert.Equal(("NotYet", "PS4125-02"), (told.Standing, told.ScheduleItem));
+        Assert.Equal("PeriodEnded", (await OfIncidentAsync(cleared)).Standing);
     }
 
     // ---- What the answer tells of others ----

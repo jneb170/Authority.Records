@@ -72,6 +72,10 @@ Separators and case vary (`64A,64B/40A`, `90z`, a trailing comma).
   A row with several keeps them as candidates (`NibrsCandidateCodes`) and an empty `UcrCode`. The DPS
   literal, statute and level are not touched.
 - The mapping is not versioned: re-importing a revised table overwrites it.
+- The records schedule reads it too, once and by hand: the retention band of each NIBRS code in Texas
+  (`Modules.Records.Domain/Retention/TexasRetentionSchedule.cs`, 1.20R) is the gravest level this table has under it.
+  `TexasOffenseBandTests` works it out again from the file, so a revised table that moves a code fails the build: correct
+  the bands with it.
 - Rows are matched on the DPS code and must agree on statute and level. The two DPS files are maintained
   separately and disagree on five Version 20 rows. Each of these is mapped and reported as a note:
   - 22990014 and 64110043: subsections (A) and (B) of PC 30.04(d)(3) are swapped.

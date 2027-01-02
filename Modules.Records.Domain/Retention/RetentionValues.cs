@@ -119,7 +119,10 @@ public sealed record RetentionRule
     /// <summary>An arrest, a citation or a filing whose prosecution isn't recorded as concluded keeps the report (D12).</summary>
     public bool ConclusionRequired { get; }
 
-    /// <summary>A Group A offense that isn't cleared keeps the report.</summary>
+    /// <summary>
+    /// An offense that isn't cleared keeps the report: a Group A one, and where the state's schedule keeps every uncleared report, any
+    /// (<see cref="StateRecordsSchedule.KeepsUncleared"/>).
+    /// </summary>
     public bool UnclearedKeeps { get; }
 
     /// <summary>The rule for one band of a report series.</summary>
@@ -175,9 +178,18 @@ public sealed record RetentionRule
             ConclusionRequired || other.ConclusionRequired, UnclearedKeeps || other.UnclearedKeeps);
     }
 
-    /// <summary>The rule counting at least <paramref name="years"/>, everything else as it is.</summary>
-    internal RetentionRule WithAtLeast(int years) =>
-        IsKeep || Years >= years ? this : new RetentionRule(years, ScheduleItem, NotOnStateSchedule, ConclusionRequired, UnclearedKeeps);
+    /// <summary>
+    /// The rule counting at least <paramref name="years"/>, and waiting for what is asked here as well. The item stays, or is
+    /// <paramref name="scheduleItem"/> where that is given and the years are raised.
+    /// </summary>
+    internal RetentionRule WithAtLeast(int years, bool conclusionRequired = false, bool unclearedKeeps = false, string? scheduleItem = null) =>
+        IsKeep
+            ? this
+            : new RetentionRule(Math.Max(Years!.Value, years), Years < years ? scheduleItem ?? ScheduleItem : ScheduleItem, NotOnStateSchedule,
+                ConclusionRequired || conclusionRequired, UnclearedKeeps || unclearedKeeps);
+
+    /// <summary>The same rule of records the state's schedule lists (<see cref="NotOnStateSchedule"/>).</summary>
+    internal RetentionRule OnStateSchedule() => new(Years, ScheduleItem, notOnStateSchedule: false, ConclusionRequired, UnclearedKeeps);
 
     /// <summary>The written form, for <paramref name="band"/> of a report series, or for another series where it is null.</summary>
     public string Write(RetentionBand? band)
@@ -404,6 +416,14 @@ public sealed class RetentionRuleSet
         }
         return raised;
     }
+
+    /// <summary>
+    /// <paramref name="rules"/> as they stand in the agency's own state, whose schedule is <paramref name="own"/>: raised to what it asks
+    /// (<see cref="AtLeast"/>), and no longer saying that it doesn't list what it does, which a rule written in another state may. A state the agency
+    /// has left takes that word out of nothing: its schedule is not the one the word is about.
+    /// </summary>
+    public IReadOnlyDictionary<string, RetentionRule> InState(IReadOnlyDictionary<string, RetentionRule> rules, StateRecordsSchedule own) =>
+        AtLeast(Slots.ToDictionary(s => s.Name, s => own.AsListed(rules[s.Name], s), StringComparer.Ordinal), [own]);
 
     /// <summary>
     /// The rules that hold while a change <paramref name="from"/> one set <paramref name="to"/> another waits (D6): each at least as strict

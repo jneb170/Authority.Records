@@ -102,7 +102,7 @@ Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
 Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
-Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split. PR 2 is built, which deleted its packet.
+Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split. PRs 2 and 3 are built, which deleted their packets.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Seven more, the classic administration pages (`classic-admin-ports`, the steps they share, and `classic-B15a` to `classic-B7`), were written at `bc82faf` (2 January 2027).
@@ -323,9 +323,7 @@ builder takes the recommendation and notes it in the PR. These should be answere
   custody, the recovery targets, protecting the SSN only), 6 (the audit tables' database rights, PR 13) and 7 (the
   daily re-scan) have recommendations a builder takes.
 
-- **1.20R PR 3:** the current Local Schedule PS and Local Schedule GR, supplied as files (the State Library's site
-  could not be reached from a cloud session; `Documents/specs/1.20R-records-retention.md`, owner question 2). Without
-  them PR 3 is not built and a Texas agency can save no rule but "keep". **1.20R PR 6:** question 3 (audit rows are
+- **1.20R PR 6:** question 3 (audit rows are
   tombstoned; recommended yes) and question 4 (evidence rows; unanswered means such a family stays held). **1.20R PR 8
   (8a):** question 7, the adviser's answers, and question 8 (a visitor cannot carry a batch out on the public demo;
   recommended), before the first route that reaches a destruction merges.
@@ -399,7 +397,6 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20R-pr3](1.20R-pr3.md) | the Texas schedule's floors and defaults | S to M | Opus `xhigh` |  | 1.20R PR 2 (built); owner question 2 |
 | [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2 and 1.11 PR 4b (both built) |
 | [1.20R-pr5](1.20R-pr5.md) | the destruction batch and its log | L | Opus `xhigh` |  | 1.20R PR 4 |
 | [1.20R-pr6](1.20R-pr6.md) | carrying a batch out | XL | Opus `xhigh` | 6a, 6b, 6c | 1.20R PR 5; 1.20 PR 4 (4b, 4c), 9 and 10; question 3 |
