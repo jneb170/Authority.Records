@@ -106,6 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
 Seven more, the classic administration pages (`classic-admin-ports`, the steps they share, and `classic-B15a` to `classic-B7`), were written at `bc82faf` (2 January 2027).
+Six more, `1.5-one-sign-in` and the audit log, custodian and legacy import packets beside it in the tables below, were written at `a6116fe` (2 January 2027).
 Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 6 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4, `4.13-pr6` with PR 5). Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026), the first part of that PR replaced it with `4.13-pr10a2`, and the last part (30 December 2026) deleted that and wrote `4.13-pr10b`, which PR 10b deleted when it wrote `4.13-pr11`. Six more, `4.13-pr13a1` to `4.13-pr14`, were written at `d1ad853` (1 January 2027), which also rewrote `1.23-pr7` in two halves.
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); each item's first PR wrote its specification from its packet. Items 11, 14 and 17 are built, which deleted their packets and wrote `Documents/specs/charge-search.md`, `Documents/specs/records-review.md` and `Documents/specs/3.4-letters-and-fees.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
@@ -236,7 +237,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
   24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
   Since 31 December 2026 that deploy also holds 1.29 PRs 2a, 2b, 3 and 4 (`Documents/rulings/1.29.md`): the past values of a name are
-  one more place a sealed record can show through. And 1.20 PR 10f, after 1.29 PR 2a: its packet is written then.
+  one more place a sealed record can show through. And 1.20 PR 10f, after 1.29 PR 2a (`1.20-pr10f`).
 
 ### Shared files: what cannot run blind in parallel
 
@@ -361,6 +362,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
+| [1.5-one-sign-in](1.5-one-sign-in.md) | one sign-in when a password is too old or leaked; no unlocking yourself | S to M | Opus `xhigh` |  | nothing unmerged; before PR 8 |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
@@ -386,6 +388,7 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | every part built | Kept for 1.20 PR 11, which reads what each part hands on to it, and deleted with that packet |
+| [1.20-pr10f](1.20-pr10f.md) | a person's own numbers before an order removes a report | M | Opus `xhigh` |  | nothing unmerged; before the deploy that opens PR 11 |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | XL | Opus `xhigh` (11a), `high` | 11a, 11c, 11b-1, 11b-2 | 1.20 PR 4 to 10e, 7b-4 and 7c-2 **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
@@ -471,6 +474,15 @@ all closed as recommended on 24 December (three answered by the owner, three def
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [4.11-pr2](4.11-pr2.md) | answers on incidents | 2a L, 2b M, 2c M | Opus `xhigh` (2c `high`) | answers, then court orders, then the section | 1.20's PR 7b (every part), 7c, 4d and 10; not its PR 11 and 12 (the owner, 24 December) |
+
+### 3.2 Legacy import
+
+Spec `Documents/specs/3.2-legacy-import.md` (tier 3, not a core item). One packet, for PR 2, with made-up data only. It starts again from `master` and ports the files of draft #411, which is closed
+when the last part merges.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [3.2-pr2](3.2-pr2.md) | the staging foundation: an old system's files read and kept as they are, without the excluded rows | 2a M, 2b S, 2c L | Opus `xhigh` | access and projects, the reader, staging | nothing unmerged |
 
 ### 1.12 Location index upgrade
 
@@ -621,6 +633,9 @@ One lane, in this order; only B14b waits for another (B14a), and B15a before B14
 | [classic-B14b](classic-B14b.md) | the print logo, the configuration file, the classic page's end | M | Opus `high` | B14a |
 | [classic-B16](classic-B16.md) | the read model rebuild | S | Opus `high` | nothing unmerged |
 | [classic-B7](classic-B7.md) | agencies | M | Opus `xhigh` | nothing unmerged; not beside 1.3R PR 8a |
+| [1.4-audit-log-fixes](1.4-audit-log-fixes.md) | the audit log: numbers inside ids, and words typed on records the reader can't open | M | Opus `xhigh` | nothing unmerged |
+| [classic-B12a](classic-B12a.md) | the agency's audit log, with old and new values | M to L | Opus `xhigh` | 1.4-audit-log-fixes and the lookup log (#1170) |
+| [classic-B12b](classic-B12b.md) | the audit trail's protection; the older page removed | M | Opus `xhigh` | B12a |
 
 None needs an attack before its build. B14 keeps every rule on the server, where it is already tested, and adds one route over an existing command.
 B7 is a list and a change of name; the one rule it alters, who may rename, becomes stricter, as the owner ruled for users on 13 December.
@@ -656,7 +671,8 @@ None at present: both notes were deleted by the specifications they served (1G.1
   `Documents/rulings/3.11.md`). PRs 1 to 13b are built; the citation close rule waits until citations can be closed
   ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
   `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
-- **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
+- **3.2 Legacy import** (tier 3), PR 3 onward: PR 2 has [its packet](#32-legacy-import). PR 3 is packeted once PR 2's last part is built, and after an attack on the
+  specification's PRs 3 to 5.
 - **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the
   "Item finished" lines of `web-arrests`, `web-cases` and `web-incidents`: small documentation and
   report lines, done by whoever next touches the folder.

@@ -1,7 +1,7 @@
 # Classic admin pages: the steps every port shares
 
-Read with the packet of the port you were given (`classic-B15a` to `classic-B7`). The port that lands last (B7, unless the
-order changes) deletes this file. **Base:** `bc82faf` (2 January 2027).
+Read with the packet of the port you were given (`classic-B15a` to `classic-B7`, and the audit log's `classic-B12a` and
+`classic-B12b`). The port that lands last of them (B7 or B12b, whichever is later) deletes this file. **Base:** `bc82faf` (2 January 2027).
 
 **Plan:** [Retiring the classic Blazor pages](../classic-retirement-plan.md#administration-and-super) (the page's row in the
 inventory) and [Group B](../classic-retirement-plan.md#group-b-ports-each-removes-its-page-ordered-by-queued-packets-unblocked)
