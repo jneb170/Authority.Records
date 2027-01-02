@@ -633,4 +633,29 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
         Assert.Equal(gaveBoth ? "L-5" : null, (await NameAsync(r.NameId)).LocalNumber);
         Assert.Empty(await TracesAsync([Number]));
     }
+
+    /// <summary>A mistaken merge brought the same number once and its undoing took it back: that does not make it the record's own beside what the arrest said.</summary>
+    [Fact]
+    public async Task A_number_that_an_undone_merge_had_brought_is_not_kept_for_a_lift_once_the_arrest_that_gave_it_is_removed()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var witness = await WitnessedAsync(r.NameId);
+        var other = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await EditNameAsync(other, c => c with { LocalNumber = Number });
+        var merge = (await Send(new MergeNamesCommand(r.NameId, other, [NameMergeFields.LocalNumber], "Same person: fingerprints match"))).MergeId;
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        await GiveNumberAsync(r.NameId);
+        var seal = await SealingAsync((CourtOrders.IncidentRecord, witness));
+        await ClearEveryNameFieldAsync(seal);
+        await CarryOutAsync(seal);
+        var removal = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(removal);
+
+        await CarryOutAsync(removal);
+        await LiftSealAsync(seal);
+
+        Assert.Null((await NameAsync(r.NameId)).LocalNumber);
+        Assert.Equal(Number, (await NameAsync(other)).LocalNumber);
+    }
 }

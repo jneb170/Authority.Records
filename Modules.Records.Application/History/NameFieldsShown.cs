@@ -114,7 +114,9 @@ public static class NameFieldsShown
             if (IndexFactCatalog.Find(MasterIndexTypes.Name, of.Key) is { } field)
                 foreach (var property in field.Parts.Select(p => p.Property))
                 {
-                    var byGoing = of.ToLookup(f => goes(f, property), f => field.PartsOf(f.Value, f.Text).GetValueOrDefault(property));
+                    // What a merge brought and its undoing took back was never the record's own, so it does not say the value beside what goes.
+                    var byGoing = of.Where(f => f.UndoneAtUtc is null || goes(f, property))
+                        .ToLookup(f => goes(f, property), f => field.PartsOf(f.Value, f.Text).GetValueOrDefault(property));
                     var only = byGoing[true].OfType<string>().ToHashSet(StringComparer.Ordinal);
                     only.ExceptWith(byGoing[false].OfType<string>());
                     if (only.Count > 0)

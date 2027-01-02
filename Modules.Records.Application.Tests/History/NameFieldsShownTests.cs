@@ -182,6 +182,10 @@ public sealed class NameFieldsShownTests
         Assert.Equal([("LastOrBusinessName", "Harbour"), ("WeightLbs", "180")],
             NameFieldsShown.OnlyOfWhatGoes(facts, (f, _) => f.SourceOwnerId == Arrest.OwnerId).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, Assert.Single(g.Value))));
         Assert.Empty(NameFieldsShown.OnlyOfWhatGoes(facts, (f, property) => f.SourceOwnerId == Arrest.OwnerId && property == nameof(Name.FirstName)));
+        // What an undone merge had brought was never the record's own, so it says nothing beside what goes.
+        var undone = Given("180", 2023, null);
+        undone.MarkUndone(new DateTime(2023, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Contains("WeightLbs", NameFieldsShown.OnlyOfWhatGoes([.. facts, undone], (f, _) => f.SourceOwnerId == Arrest.OwnerId).Keys);
     }
 
     [Fact]
