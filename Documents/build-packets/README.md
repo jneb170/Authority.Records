@@ -364,7 +364,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
 | [1.5-one-sign-in](1.5-one-sign-in.md) | one sign-in when a password is too old or leaked; no unlocking yourself | S to M | Opus `xhigh` |  | nothing unmerged; before PR 8 |
-| [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
+| [1.5-pr8](1.5-pr8.md) | accounts | 8a S to M, 8b M | Opus `xhigh` | 8a, 8b | 1.6I PR 2a and the one sign-in change |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
 ### 1.3R Role editor and unit setup
@@ -373,7 +373,7 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
+| [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | L | Opus `xhigh` |  | 1.5 PR 8b, 1.6I PR 2a and the one sign-in change |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 
 Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
@@ -492,7 +492,7 @@ Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 (built) **deployed** in an earlier release |
+| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 (built and deployed) |
 
 Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.
 
@@ -587,7 +587,7 @@ Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/productio
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` | 2a, 2b | nothing unmerged |
-| [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | M | Opus `xhigh` |  | nothing unmerged |
+| [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | L | Opus `xhigh` |  | 1.6 PR 4b and 4a |
 | [1.6I-pr4a](1.6I-pr4a.md) | Data Protection keys and mugshots in S3 | M | Opus `xhigh` |  | 1.6I PR 2 (2a), and an attack first |
 | [1.6I-pr4b](1.6I-pr4b.md) | attachments and the court order journal in S3 | M | Opus `xhigh` | 4b-1, 4b-2 | 1.6I PR 2 (2a) and PR 4a, and an attack first |
 | [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` | 5a, 5b | nothing unmerged |
