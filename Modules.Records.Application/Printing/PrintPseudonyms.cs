@@ -616,8 +616,8 @@ internal sealed class PrintPseudonyms
                     IsPhone: false, Replacement: null, IsDate: true));
                 foreach (var birth in births)
                     Birth(birth);
-                // The former phones, addresses and dates come after the present ones, so one that is both is looked for as present (PseudonymText looks for each once).
-                // They can be of whoever was typed on the victim's record, as the former names can, so a holder's correction leaves them too.
+                // The former phones, addresses and dates can be of whoever was typed on the victim's record, as the former names can, so a holder's correction leaves them too. One that
+                // the victim has now as well is among the present ones above and is replaced as that.
                 var present = terms.Count;
                 foreach (var phone in before.Phones)
                     Phone(phone);
@@ -1398,10 +1398,18 @@ internal sealed class PseudonymSubstitution
     /// must not delete another person's details. So does a vehicle's plate or VIN: it is a fact of the case, which the screens go on
     /// withholding from a user who may not see the victim's name.
     /// </summary>
-    public string? Corrected(string? text) =>
-        text is null || _terms.Count == 0
-            ? text
-            : PseudonymText.Substitute(text, _terms.Where(t => t is { CanBeAnothers: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept);
+    public string? Corrected(string? text)
+    {
+        if (text is null || _terms.Count == 0)
+            return text;
+        // Within a former name, a part that the victim has now too stays with the rest of it: "[A.B.] Formerlast" would put the pseudonym beside a name of theirs, and
+        // "Dale [A.B.] struck [A.B.]" say that the victim did it where the suspect was once typed on their record by mistake.
+        var search = ReleaseSpanFinder.FoldApostrophes(text);
+        var former = _terms.Where(t => t is { IsFormer: true, IsExact: true }).DistinctBy(t => t.Text, StringComparer.OrdinalIgnoreCase).SelectMany(ReleaseSpanFinder.TermPatterns)
+            .SelectMany(pattern => pattern.Matches(search)).Select(m => (Start: m.Index, End: m.Index + m.Length)).ToList();
+        return PseudonymText.Substitute(text, _terms.Where(t => t is { CanBeAnothers: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept,
+            (term, start, end) => term.IsExact && former.Any(f => f.Start <= start && end <= f.End && end - start < f.End - f.Start));
+    }
 
     /// <summary>
     /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so

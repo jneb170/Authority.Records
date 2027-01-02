@@ -84,7 +84,7 @@ public static class PseudonymText
                 .ToList();
 
         var found = new List<(int Start, int End, string? Replacement, bool Shared)>();
-        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.IsVehicleNumber, t.Replacement)))
+        foreach (var term in terms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.IsDate, t.IsVehicleNumber, t.Replacement, t.CanBeAnothers)))
             foreach (var pattern in ReleaseSpanFinder.TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
                 {

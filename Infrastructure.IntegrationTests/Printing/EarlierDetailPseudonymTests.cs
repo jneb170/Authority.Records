@@ -315,6 +315,19 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
         Assert.Equal("Berta Formerlast was followed; [A.B.] calls.", (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
     }
 
+    /// <summary>Nor the part of a former name that the victim has now too, where the whole of it stands: "[A.B.] Formerlast" would put the pseudonym beside a name of theirs.</summary>
+    [Theory]
+    [InlineData("Formerlast", "Alma", "Alma Formerlast was followed; Alma Pseudovictim calls. Alma ran.", "Alma Formerlast was followed; [A.B.] calls. [A.B.] ran.")]
+    [InlineData("Formerlast", "Alma", "Seen: Formerlast, Alma. Ms. Pseudovictim calls.", "Seen: Formerlast, Alma. Ms. [A.B.] calls.")]
+    [InlineData("Pseudovictim", "Dale", "Dale Pseudovictim struck Alma Pseudovictim.", "Dale Pseudovictim struck [A.B.].")]
+    [InlineData("Pseudovictim-Former", "Alma", "Ms. Pseudovictim-Former, or Alma Pseudovictim-Former, is Alma Pseudovictim.", "Ms. Pseudovictim-Former, or Alma Pseudovictim-Former, is [A.B.].")]
+    public async Task The_correction_of_a_text_leaves_a_former_name_that_shares_a_part_with_the_one_of_now(string last, string first, string text, string corrected)
+    {
+        var (incident, _) = await ReportAsync(await RenamedAsync(last, first), text);
+
+        Assert.Equal(corrected, (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
+    }
+
     /// <summary>Nor a former phone, date of birth or address: they can be of whoever was typed on the victim's record, or say where it happened.</summary>
     [Fact]
     public async Task The_correction_of_a_text_leaves_a_former_phone_birth_date_and_address()
