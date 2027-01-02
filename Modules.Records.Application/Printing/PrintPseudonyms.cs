@@ -585,7 +585,9 @@ internal sealed class PrintPseudonyms
                 var formerTerms = new List<ProtectedTerm>();
                 foreach (var former in before.Names)
                 {
-                    formerTerms.AddRange(FullForms(former.Last, former.First, former.Middle).Select(value => new ProtectedTerm(value, IsPhone: false, Replacement: null, IsExact: true)));
+                    var isOfNowButMiddle = Full(former.First, null, former.Last) is { } bare && fullNames.Contains(NameKey(bare));
+                    formerTerms.AddRange(FullForms(former.Last, former.First, former.Middle)
+                        .Select(value => new ProtectedTerm(value, IsPhone: false, Replacement: null, IsExact: true, IsOfNowButMiddle: isOfNowButMiddle)));
                     AddParts(formerTerms, former.Parts, replacement: null, shared);
                 }
                 terms.AddRange(formerTerms.Select(term => term with { IsFormer = true }));
@@ -905,7 +907,8 @@ internal sealed class PrintPseudonyms
             return [.. terms];
         var ofNow = terms.Where(t => t is { IsExact: true, IsFormer: false, IsVehicleNumber: false }).GroupBy(t => NameKey(t.Text), StringComparer.Ordinal)
             .ToDictionary(same => same.Key, same => same.First(), StringComparer.Ordinal);
-        return terms.Select(t => t.IsFormer && ofNow.TryGetValue(NameKey(t.Text), out var now) ? now with { Text = t.Text } : t).ToList();
+        // A name of now that is somebody else's too, as one of whoever only can be the victim is, says nothing of whether the victim has it: a correction still leaves the former one.
+        return terms.Select(t => t is { IsFormer: true, IsShared: false } && ofNow.TryGetValue(NameKey(t.Text), out var now) ? now with { Text = t.Text, IsFormer = now.IsShared } : t).ToList();
     }
 
     /// <summary>A whole name as a text writes it: first name first and surname first, with the middle name and without.</summary>
@@ -1405,7 +1408,7 @@ internal sealed class PseudonymSubstitution
         // Within a former name, a part that the victim has now too stays with the rest of it: "[A.B.] Formerlast" would put the pseudonym beside a name of theirs, and
         // "Dale [A.B.] struck [A.B.]" say that the victim did it where the suspect was once typed on their record by mistake.
         var search = ReleaseSpanFinder.FoldApostrophes(text);
-        var former = _terms.Where(t => t is { IsFormer: true, IsExact: true }).DistinctBy(t => t.Text, StringComparer.OrdinalIgnoreCase).SelectMany(ReleaseSpanFinder.TermPatterns)
+        var former = _terms.Where(t => t is { IsFormer: true, IsExact: true, IsOfNowButMiddle: false }).DistinctBy(t => t.Text, StringComparer.OrdinalIgnoreCase).SelectMany(ReleaseSpanFinder.TermPatterns)
             .SelectMany(pattern => pattern.Matches(search)).Select(m => (Start: m.Index, End: m.Index + m.Length)).ToList();
         return PseudonymText.Substitute(text, _terms.Where(t => t is { CanBeAnothers: false, IsVehicleNumber: false }).ToList(), (IReadOnlyCollection<string>)_kept,
             (term, start, end) => term.IsExact && former.Any(f => f.Start <= start && end <= f.End && end - start < f.End - f.Start));

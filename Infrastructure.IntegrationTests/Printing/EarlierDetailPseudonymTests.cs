@@ -6,6 +6,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.Involvements.ReportProperty;
@@ -73,6 +74,37 @@ public sealed class EarlierDetailPseudonymTests : MasterIndexHarness
     }
 
     /// <summary>The report's own text for whoever may not see the victim's name.</summary>
+    /// <summary>
+    /// A former name with the first and last name of now is theirs: a middle name does not tell them apart, so the correction replaces the parts of now in it, as it does
+    /// where the record never had that middle name.
+    /// </summary>
+    [Theory]
+    [InlineData("Elena", null, "Alma Elena Pseudovictim was followed.", "[A.B.] Elena [A.B.] was followed.")]
+    [InlineData("E", "Elena", "Alma E Pseudovictim was followed.", "[A.B.] E [A.B.] was followed.")]
+    [InlineData("Elana", "Elena", "Pseudovictim, Alma Elana was followed.", "[A.B.] Elana was followed.")]
+    public async Task The_correction_of_a_text_replaces_the_victims_name_with_a_middle_name_they_had_before(string before, string? now, string text, string corrected)
+    {
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", Born);
+        await EditNameAsync(victim, c => c with { MiddleName = before });
+        await EditNameAsync(victim, c => c with { MiddleName = now });
+        var (incident, _) = await ReportAsync(victim, text);
+
+        Assert.Equal(corrected, (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
+    }
+
+    /// <summary>A former name stays whole in a correction also where another record writes it with a middle name, and so can be the victim by it.</summary>
+    [Fact]
+    public async Task The_correction_of_a_text_leaves_a_former_name_that_another_record_writes_with_a_middle_name()
+    {
+        var victim = await RenamedAsync("Formerlast", "Alma");
+        var (incident, _) = await ReportAsync(victim, "Alma Formerlast was followed; Alma Pseudovictim calls.");
+        var second = await CreateNameAsync("Formerlast", "Alma");
+        await EditNameAsync(second, c => c with { MiddleName = "Jane" });
+        await Send(new UnlinkInvolvementCommand("Name", await LinkAsync(incident, second, "Witness")));
+
+        Assert.Equal("Alma Formerlast was followed; [A.B.] calls.", (await Send(new GetIncidentByIdQuery(incident)))!.DescriptionWithPseudonym);
+    }
+
     private async Task<string> ShownAsync(Guid incident)
     {
         ActWith(NonHolder);
