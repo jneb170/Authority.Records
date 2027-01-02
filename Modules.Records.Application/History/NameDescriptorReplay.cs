@@ -169,9 +169,11 @@ public static class NameDescriptorReplay
 
             var of = Standing(name.Id, field.Key, at).Where(x => !(x.Day > day)).ToList();
             var said = of.Where(x => !IsFromSealedAt(x.Fact, at)).Select(x => x.Fact).LastOrDefault();
-            // The facts say so already, which the row does not know of: the release before keeps no facts of these, and what it shows can be from one.
+            // The facts say so already, which the row does not know of: the release before keeps no facts of these, and what it shows can be from one, sealed or
+            // not. Where the list itself had the value from a report that was sealed by then, that release took it off, and what it shows after is typed.
+            var wasTakenOff = before.Exists(e => seals.IsSealed(e.SourceOwnerId, at) && e.Descriptors.Find(property) == value);
             if (merge is null && (source is null
-                    ? said?.Value == value || of.LastOrDefault().Fact?.Value == value
+                    ? said?.Value == value || !wasTakenOff && of.LastOrDefault().Fact?.Value == value
                     : of.Exists(x => x.Fact.Value == value && x.Day == day && x.Fact.Source == source)))
                 return null;
 

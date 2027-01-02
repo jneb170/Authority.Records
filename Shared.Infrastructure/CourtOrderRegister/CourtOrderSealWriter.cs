@@ -73,8 +73,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
 
     /// <summary>
     /// What a name shows of each of the five descriptors, chosen again where seals were put on or came off (roadmap 1.29, D12): the newest value of that field that
-    /// no sealed record gave, or nothing where none is left. Where the same fact is the newest as before, the name keeps what it shows: a value that somebody
-    /// typed stands, also where it is what the sealed record had said. The facts stay, each closed with the record it came from, and nothing is written of the
+    /// no sealed record gave, or nothing where none is left. Where the same fact is the newest as before, the name keeps what it shows, unless only sealed records
+    /// say it: a value that somebody typed stands, also where it is what the sealed record had said. The facts stay, each closed with the record it came from, and nothing is written of the
     /// change, which is none of the person (D15).
     /// </summary>
     /// <param name="names">The names on those records, and those the records described that are not on them any more.</param>
@@ -108,8 +108,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             var again = NameDescriptors.Of(property =>
             {
                 var said = of.Where(f => f.Field == NameDescriptorFacts.FieldOf(property).Key).ToList();
-                var newest = Newest(said, after);
-                return Newest(said, before)?.Id == newest?.Id ? shows.Find(property) : newest?.Value;
+                var (newest, kept) = (Newest(said, after), shows.Find(property));
+                return Newest(said, before)?.Id == newest?.Id && !IsOnlyOfSealed(said, kept, after) ? kept : newest?.Value;
             });
             if (again == shows)
                 continue;
@@ -128,6 +128,14 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
 
         IndexFact? Newest(IEnumerable<IndexFact> said, IReadOnlySet<Guid> closed) =>
             IndexFactOrder.ByWhatTheRecordShows(said.Where(f => IndexFactOrder.IsOpen(f, closed)), days).LastOrDefault();
+
+        // The name can show a value of an older day than its newest fact, which it never showed (a late report, or one that a clerk moved here): a seal of the
+        // report that gave it takes it off all the same.
+        static bool IsOnlyOfSealed(List<IndexFact> said, string? value, IReadOnlySet<Guid> closed) =>
+            value is not null && said.Any(f => f.Value == value && (IsOf(f.SourceOwnerId, closed) || IsOf(f.AlsoSourceOwnerId, closed)))
+            && !said.Any(f => f.Value == value && IndexFactOrder.IsOpen(f, closed));
+
+        static bool IsOf(Guid? report, IReadOnlySet<Guid> reports) => report is { } id && reports.Contains(id);
     }
 
     /// <summary>

@@ -271,6 +271,46 @@ public class NameDescriptorCopyTests : CourtOrderSealHarness
         Assert.Equal(0, await CopyOldDescriptionsAsync());
     }
 
+    /// <summary>The arrest's color is what the record shows, though the history has a newer one: of a late report, which the record never showed.</summary>
+    [Fact]
+    public async Task A_seal_takes_off_what_the_record_shows_of_a_sealed_report_also_where_a_value_it_never_showed_is_newer()
+    {
+        await ColorsAsync();
+        var r = await ArrestAsync();
+        var (name, list) = await OldNameAsync(name: r.NameId, first: Says(70));
+        await list.ReportAsync(On(5), On(5), Says(hair: _red), Arrest(r.ArrestId));
+        await list.ReportAsync(On(20), On(21), Says(weight: 170), Incident(await CreateIncidentAsync()));
+        await list.ReportAsync(On(10), On(40), Says(hair: _brown), Incident(await CreateIncidentAsync()));
+        await ShowAsync(name, list.Shown);
+        Assert.Equal((Guid?)_red, list.Shown.HairColorId);
+        await CopyOldDescriptionsAsync();
+
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var shown = await ShownAsync(name);
+        Assert.Equal((70, 170, (Guid?)_brown), (shown.HeightInches!.Value, shown.WeightLbs!.Value, shown.HairColorId));
+    }
+
+    /// <summary>Somebody types the color again once the arrest is sealed and the record shows none: that is theirs, as a save would write it.</summary>
+    [Fact]
+    public async Task What_somebody_typed_after_a_seal_is_copied_though_the_sealed_report_had_said_the_same()
+    {
+        await ColorsAsync();
+        var r = await ArrestAsync();
+        var arrest = Arrest(r.ArrestId);
+        await SealedOnAsync(On(10), CourtOrders.ArrestRecord, r.ArrestId);
+        var (name, list) = await OldNameAsync(name: r.NameId, first: Says(70));
+        await list.ReportAsync(On(5), On(5), Says(hair: _red), arrest);
+        list.Sealed.Add(r.ArrestId);
+        list.ShowAgain();
+        await list.EditAsync(On(20), d => d with { HairColorId = _red });
+        await ShowAsync(name, list.Shown);
+
+        await CopyOldDescriptionsAsync();
+
+        Assert.Equal(["hair red Filled the arrest Seen 5", "hair red Filled nobody Recorded 20", "height 70 First nobody Recorded 0"], await SaidAsync(name, (arrest, "the arrest")));
+    }
+
     /// <summary>The person was linked to another name since: this one is not on the arrest any more, and only its old list says that the arrest described it.</summary>
     [Fact]
     public async Task A_seal_finds_a_name_that_only_its_old_list_says_the_record_described()
