@@ -12,7 +12,7 @@ Two more places in the area list of `/app/admin/configurations` (both `admin.con
 
 ## Read first
 - `Modules.Records.UI/Components/PrintLogoSettings.razor` whole (91 lines) and `Modules.Records.UI/Components/ConfigurationTransferPanel.razor` whole (310 lines): the words, the row rules and the order of events.
-- `Modules.Records.UI/Api/ConfigurationApiEndpoints.cs:59-115` (`/export`, `/print-logo`: the last six routes), and `Modules.Records.UI/Api/ApiContracts.cs:1842-1863` (`PreviewConfigurationImportRequest`, `ImportConfigurationRequest`).
+- `Modules.Records.UI/Api/ConfigurationApiEndpoints.cs:57-115` (`/export`, `/print-logo`: the last six routes), and `Modules.Records.UI/Api/ApiContracts.cs:1842-1863` (`PreviewConfigurationImportRequest`, `ImportConfigurationRequest`).
 - `Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs:61-95` (`ImportRow`, `ConfigurationImportPreview`): what a row says.
 - `web/src/api/download.ts:23-62` (`fetchFile`, `saveFile`): saving the file. `web/src/components/fields.tsx:540-640` (`FileField`): choosing one. `web/src/features/nibrs/api.ts:235-260` (`bodySerializer`): a file as the whole body.
 - `web/src/components/AttachmentsSection.tsx:798-811` (`createObjectURL`): an image read with `fetch` and shown from a blob address.
