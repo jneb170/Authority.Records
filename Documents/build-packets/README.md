@@ -237,7 +237,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
   not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
   24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
   Since 31 December 2026 that deploy also holds 1.29 PRs 2a, 2b, 3 and 4 (`Documents/rulings/1.29.md`): the past values of a name are
-  one more place a sealed record can show through. And 1.20 PR 10f, after 1.29 PR 2a: its packet is written then.
+  one more place a sealed record can show through. And 1.20 PR 10f, after 1.29 PR 2a (`1.20-pr10f`).
 
 ### Shared files: what cannot run blind in parallel
 
@@ -388,6 +388,7 @@ Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore che
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | every part built | Kept for 1.20 PR 11, which reads what each part hands on to it, and deleted with that packet |
+| [1.20-pr10f](1.20-pr10f.md) | a person's own numbers before an order removes a report | M | Opus `xhigh` |  | nothing unmerged; before the deploy that opens PR 11 |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | XL | Opus `xhigh` (11a), `high` | 11a, 11c, 11b-1, 11b-2 | 1.20 PR 4 to 10e, 7b-4 and 7c-2 **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
