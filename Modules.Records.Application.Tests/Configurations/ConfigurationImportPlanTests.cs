@@ -744,10 +744,11 @@ public sealed class ConfigurationImportPlanTests
         var document = Document((key, rules));
         Assert.Equal(ImportRowKind.Skipped, Row(Plan(document, Stored(oklahoma), user: without), key).Kind);
         Assert.Equal(ImportRowKind.Add, Row(Plan(document, Stored(oklahoma), user: holder), key).Kind);
-        // Texas's schedules are not on file, so only Keep can be stored there.
+        // In Texas a rule goes by the state's schedule, which keeps every uncleared report.
         var texas = Row(Plan(document, Stored(), user: holder), key);
         Assert.Equal(ImportRowKind.Refused, texas.Kind);
-        Assert.Contains("is not on file", texas.Reason);
+        Assert.Contains("must say KeepUncleared", texas.Reason);
+        Assert.Equal(ImportRowKind.Add, Row(Plan(Document((key, $"{rules}|KeepUncleared")), Stored(), user: holder), key).Kind);
 
         var toKansas = Document((ConfigurationKeys.AgencyState, "KS"));
         ImportRow State(Holding user, params (string, string)[] stored) =>

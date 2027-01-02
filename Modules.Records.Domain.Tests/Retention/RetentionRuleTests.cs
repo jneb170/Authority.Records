@@ -143,14 +143,14 @@ public sealed class RetentionRuleTests
     [Fact]
     public void A_state_that_issues_a_schedule_allows_only_Keep_where_its_period_is_not_on_file()
     {
-        var texas = StateProfile.Texas.RecordsSchedule;
-        Assert.True(texas.IsIssued);
+        Assert.True(StateProfile.Texas.RecordsSchedule.IsIssued);
+        var unread = new StateRecordsSchedule(isIssued: true);
         foreach (var set in RetentionRuleSet.All)
         {
             var let = set.Slots.ToDictionary(s => s.Name, s => s.Band is { } b ? RetentionRule.ForReports(100, "1", b) : RetentionRule.ForOthers(100, "1"));
-            Assert.All(set.Slots, s => Assert.Contains("is not on file", texas.Problem(let[s.Name], s), StringComparison.Ordinal));
-            Assert.Null(texas.Problem(set, set.FromSetting(null)));
-            Assert.True(RetentionRuleSet.KeepsEverything(set.AtLeast(let, [texas])));
+            Assert.All(set.Slots, s => Assert.Contains("is not on file", unread.Problem(let[s.Name], s), StringComparison.Ordinal));
+            Assert.Null(unread.Problem(set, set.FromSetting(null)));
+            Assert.True(RetentionRuleSet.KeepsEverything(set.AtLeast(let, [unread])));
         }
     }
 
@@ -237,6 +237,7 @@ public sealed class RetentionRuleTests
     [Theory]
     [InlineData("none", "None")]
     [InlineData("e=23c,D=13C  13b", "D=13B 13C,E=23C")]
+    [InlineData("C=90d,D=90J", "C=90D,D=90J")] // Group B codes as well
     public void The_offense_bands_are_stored_in_order(string typed, string stored)
     {
         Assert.True(RetentionOffenseBands.TryParse(typed, out var bands, out _));
@@ -249,7 +250,7 @@ public sealed class RetentionRuleTests
     [InlineData("13B=D", "does not name a band")]
     [InlineData("D=", "no offense code")]
     [InlineData("D=13B,E=13B", "in two bands")]
-    [InlineData("E=90Z", "'90Z' is not a NIBRS Group A offense code")] // Group B offenses are on arrests, whose charges have levels
+    [InlineData("E=90E", "'90E' is not a NIBRS offense code")] // retired
     public void What_is_no_table_of_bands_puts_every_offense_in_the_gravest(string typed, string why)
     {
         Assert.False(RetentionOffenseBands.TryParse(typed, out _, out var error));

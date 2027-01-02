@@ -192,37 +192,56 @@ public sealed class RetentionSettingFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
-    public async Task In_Texas_only_keep_is_stored_and_a_schedule_stored_elsewhere_lets_nothing_go_there()
+    public async Task In_Texas_no_rule_goes_under_the_states_schedule_whether_saved_there_or_elsewhere()
     {
         // The state the agency is in unless it says otherwise.
-        Assert.Contains("is not on file", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Reports, FiveYears))).Message);
-        Assert.Contains("is not on file", (await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Reports, "E=5y|PS-1|NotOnStateSchedule"))).Message);
+        async Task<string> RefusedAsync(string key, string value) => (await Assert.ThrowsAsync<ValidationException>(() => SetAsync(key, value))).Message;
+        Assert.Contains("D can't be less than 2y", await RefusedAsync(Reports, "C=10y|PS4125-05b|KeepUncleared,D=1y|PS4125-05b|KeepUncleared,E=1y|PS4125-05b|KeepUncleared"));
+        Assert.Contains("N can only be Keep", await RefusedAsync(Reports, "N=3y|PS4150-07"));
+        Assert.Contains("E can't say NotOnStateSchedule", await RefusedAsync(Reports, $"{FiveYears}|KeepUncleared|NotOnStateSchedule"));
+        Assert.Contains("E must say KeepUncleared", await RefusedAsync(Reports, FiveYears));
+        Assert.Contains("E can't say WithoutConclusion", await RefusedAsync(Arrests, $"{FiveYears}|WithoutConclusion"));
+        Assert.Contains("90D can't be in a lesser band", await RefusedAsync(ConfigurationKeys.RetentionOffenseBands, "D=90D"));
+
+        // What the settings page offers is the schedule's least, and is saved as it is, to start in 30 days.
+        const string least = "A=50y|PS4125-05b,B=10y|PS4125-05b,C=10y|PS4125-05b|KeepUncleared,D=2y|PS4125-05b|KeepUncleared,E=1y|PS4125-05b|KeepUncleared,N=Keep";
+        Assert.Contains(least, (await ShownAsync(Reports)).LegalBasis);
+        Assert.Equal(RetentionRuleSet.Incidents.DefaultValue, (await ShownAsync(Reports)).EffectiveValue);
+        await SetAsync(Reports, least);
+        Assert.Equal(least, WaitingChange.Find(await StoredAsync(ReportsPending))!.Value);
         await SetAsync(Reports, RetentionRuleSet.Incidents.DefaultValue);
 
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
-        await SetAsync(Reports, FiveYears);
+        await SetAsync(Reports, "E=0y|PS-1,N=1y|PS-1");
         await DueAsync(ReportsPending);
-        Assert.False(AgencyRetention.Of(await SettingsAsync()).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).IsKeep);
+        Assert.Equal(0, AgencyRetention.Of(await SettingsAsync()).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).Years);
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
-        Assert.True(AgencyRetention.Of(await SettingsAsync()).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).IsKeep);
-        Assert.Equal(RetentionRuleSet.Incidents.DefaultValue, (await ShownAsync(Reports)).EffectiveValue);
+        var rules = AgencyRetention.Of(await SettingsAsync());
+        Assert.Equal((1, true), (rules.Rule(RetentionSeries.IncidentFamily, RetentionBand.E).Years, rules.Rule(RetentionSeries.IncidentFamily, RetentionBand.E).UnclearedKeeps));
+        Assert.True(rules.Rule(RetentionSeries.IncidentFamily, RetentionBand.N).IsKeep);
+        Assert.Equal(Written("E=1y|PS-1|KeepUncleared"), (await ShownAsync(Reports)).EffectiveValue);
         // What the settings page then shows can be saved.
         await SetAsync(Reports, (await ShownAsync(Reports)).EffectiveValue!);
+        Assert.Null(await StoredAsync(ReportsPending));
     }
 
     [Fact]
     public async Task An_agency_whose_schedule_lets_records_go_leaves_its_state_with_retention_approve_and_keeps_the_states_schedule_thirty_days()
     {
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
-        await SetAsync(Reports, FiveYears);
+        await SetAsync(Reports, $"{FiveYears},N=1y|PS-1");
         Assert.Null(await StoredAsync(FormerStates)); // it kept everything when it left Texas, so nothing was let go
         await DueAsync(ReportsPending);
+        Assert.Equal(RetentionBand.A, AgencyRetention.Of(await SettingsAsync()).BandOfCharge(OffenseLevel.ClassCMisdemeanor));
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        // Texas tells offenses apart more finely than the state it came from, which counts for the thirty days as well.
+        Assert.Equal("OK", Assert.Single(FormerState.Read(await StoredAsync(FormerStates))).Code);
+        Assert.Equal(RetentionBand.A, AgencyRetention.Of(await SettingsAsync()).BandOfCharge(OffenseLevel.ClassCMisdemeanor));
 
         As(WithoutApprove);
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetAsync(ConfigurationKeys.AgencyState, "OK"));
         Assert.Equal(RetentionStateChange.Refusal, refused.Message);
-        Assert.Null(await StoredAsync(FormerStates));
+        Assert.Equal("OK", Assert.Single(FormerState.Read(await StoredAsync(FormerStates))).Code);
         await SetAsync(ConfigurationKeys.AgencyState, "TX"); // the state it has is no change
 
         As(Everything);
@@ -230,14 +249,14 @@ public sealed class RetentionSettingFlowTests : MasterIndexHarness, IDisposable
         var former = Assert.Single(FormerState.Read(await StoredAsync(FormerStates)));
         Assert.Equal("TX", former.Code);
         Assert.InRange(former.UntilUtc, DateTime.UtcNow.AddDays(30).AddMinutes(-5), DateTime.UtcNow.AddDays(30));
-        Assert.True(AgencyRetention.Of(await SettingsAsync()).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).IsKeep);
+        Assert.True(AgencyRetention.Of(await SettingsAsync()).Rule(RetentionSeries.IncidentFamily, RetentionBand.N).IsKeep);
         Assert.Contains(await AuditAsync(), m => m.StartsWith("The agency left a state while its records schedule let records go.", StringComparison.Ordinal) && m.Contains("Texas "));
 
         // On to another state: Texas's time is neither shortened nor started again. And back: it is the state again.
         await SetAsync(ConfigurationKeys.AgencyState, "NM");
-        Assert.Equal([former], FormerState.Read(await StoredAsync(FormerStates)));
+        Assert.Equal([former], FormerState.Read(await StoredAsync(FormerStates)).Where(s => s.Code == "TX"));
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
-        Assert.Null(await StoredAsync(FormerStates));
+        Assert.Equal(["OK", "NM"], FormerState.Read(await StoredAsync(FormerStates)).Select(s => s.Code));
     }
 
     [Fact]

@@ -86,11 +86,14 @@ public sealed class AgencySettings
         FormerState.Read(StoredValue(ConfigurationKeys.EvidenceFormerStates)).Where(s => s.UntilUtc > ReadAtUtc).ToList();
 
     /// <summary>
-    /// The records schedules that bind the agency (roadmap 1.20R, D6 and D7): its state's, and for 30 days that of each state it left while
-    /// its own schedule let anything go.
+    /// The states whose records schedule, and whose way of telling how grave an offense is, bind the agency (roadmap 1.20R, D6 and D7): its own
+    /// first, and for 30 days each state it left while its own schedule let anything go.
     /// </summary>
-    internal IReadOnlyList<StateRecordsSchedule> RecordsSchedules =>
-        [State.RecordsSchedule, .. RetentionFormerStates.Where(s => s.Code != State.Code).Select(s => new StateProfile(s.Code).RecordsSchedule)];
+    internal IReadOnlyList<StateProfile> RetentionStates =>
+        [State, .. RetentionFormerStates.Where(s => s.Code != State.Code).Select(s => new StateProfile(s.Code))];
+
+    /// <summary>The records schedule of each of <see cref="RetentionStates"/>.</summary>
+    internal IReadOnlyList<StateRecordsSchedule> RecordsSchedules => [.. RetentionStates.Select(s => s.RecordsSchedule)];
 
     /// <summary>The states the agency left whose records schedule still applies.</summary>
     internal IReadOnlyList<FormerState> RetentionFormerStates =>
@@ -307,6 +310,14 @@ public sealed class AgencySettings
         Region(Rule(definition)) is { } region
             ? definition.InUse(Row(definition)?.Value, region, StateOnly.Of(State)).Value
             : definition.Resolve(Row(definition)?.Value, State);
+
+    /// <summary>
+    /// What the agency's own value of a setting no region holds comes to in <paramref name="state"/>: for a state it left whose rules still
+    /// apply.
+    /// </summary>
+    internal string? EffectiveIn(StateProfile state, string key) => SettingsCatalog.Get(key) is var definition && SettingLayerRules.HeldByRegion(definition)
+        ? throw new InvalidOperationException($"A region may hold {key}, so the agency's own value alone does not say what is used.")
+        : definition.Resolve(Row(definition)?.Value, state);
 
     /// <summary>
     /// <see cref="Effective"/> and the layer it came from (roadmap 3.11, D6 and D29), judged with the agency's own rules

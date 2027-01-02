@@ -339,35 +339,109 @@ public sealed class SettingWaitsTests
     }
 
     [Fact]
-    public void In_Texas_only_keep_can_be_stored_until_its_schedules_are_on_file_and_a_rule_stored_elsewhere_reads_as_keep()
+    public void In_Texas_a_rule_under_the_states_schedule_is_refused_and_one_stored_elsewhere_is_raised_to_it()
     {
         var definition = SettingsCatalog.Get(Reports);
         var texas = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new NoRoles());
-        Assert.Contains("is not on file", definition.Validate("E=5y|PS-1", texas));
-        Assert.Contains("is not on file", definition.Validate("E=100y|PS-1|NotOnStateSchedule", texas));
+        var oklahoma = texas with { State = new StateProfile("OK") };
+        Assert.Contains("PS4125-05b(1)", definition.Validate("E=0y|PS-1|KeepUncleared", texas));
+        Assert.Null(definition.Validate("E=1y|PS-1|KeepUncleared", texas));
+        Assert.Contains("is not on file", definition.Validate("N=100y|PS-1", texas));
         Assert.Null(definition.Validate(RetentionRuleSet.Incidents.DefaultValue, texas));
-        Assert.Null(definition.Validate("E=5y|PS-1", texas with { State = new StateProfile("OK") }));
+        Assert.Null(definition.Validate("E=0y|PS-1,N=1y|PS-1", oklahoma));
 
-        Assert.Equal(RetentionRuleSet.Incidents.DefaultValue, definition.Resolve(ReportRules("E=5y|PS-1"), StateProfile.Texas));
-        Assert.Equal(ReportRules("E=5y|PS-1"), definition.Resolve(ReportRules("E=5y|PS-1"), new StateProfile("OK")));
-        Assert.Contains("Texas", definition.LegalBasisFor!(StateProfile.Texas));
-        Assert.Null(definition.LegalBasisFor(new StateProfile("OK")));
+        Assert.Equal(ReportRules("E=1y|PS-1|KeepUncleared"), definition.Resolve(ReportRules("E=0y|PS-1,N=1y|PS-1"), StateProfile.Texas));
+        Assert.Equal(ReportRules("E=0y|PS-1,N=1y|PS-1"), definition.Resolve(ReportRules("E=0y|PS-1,N=1y|PS-1"), oklahoma.State));
         foreach (var setting in SettingsCatalog.All.Where(d => d.Area == SettingAreas.RecordsRetention))
         {
             Assert.DoesNotContain("Texas", setting.Description);
             Assert.Equal(Permissions.RetentionApprove, setting.Permission);
+            Assert.Null(setting.LegalBasis(oklahoma.State));
         }
+    }
+
+    /// <summary>What the page offers beside each rule setting in Texas is a value that setting takes, and the setting stays at Keep until somebody saves it.</summary>
+    [Fact]
+    public void In_Texas_the_settings_say_the_least_the_schedule_allows_and_nothing_applies_it()
+    {
+        var texas = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new NoRoles());
+        foreach (var set in RetentionRuleSet.All)
+        {
+            var definition = SettingsCatalog.Get(set.Key);
+            var basis = definition.LegalBasis(StateProfile.Texas)!;
+            Assert.Contains("Texas", basis);
+            Assert.True(RetentionRuleSet.KeepsEverything(set.FromSetting(definition.Resolve(null, StateProfile.Texas))));
+            if (set == RetentionRuleSet.Others)
+            {
+                Assert.DoesNotContain("The least it allows", basis);
+                continue;
+            }
+            const string says = "The least it allows is ";
+            var start = basis.IndexOf(says, StringComparison.Ordinal) + says.Length;
+            var offered = basis[start..basis.IndexOf("N=Keep", start, StringComparison.Ordinal)] + "N=Keep";
+            Assert.Null(definition.Validate(offered, texas));
+            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("a report with an arrest in bands A to D is kept 75 years (PS4125-02(2), ", StringComparison.Ordinal));
+            Assert.Equal(set == RetentionRuleSet.Incidents, basis.Contains("no arrest or citation has cleared is kept (PS4125-05a, ", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void In_Texas_an_offense_has_the_states_band_until_the_agency_raises_it()
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.RetentionOffenseBands);
+        var texas = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new NoRoles());
+        Assert.Equal("None", definition.Resolve(null, new StateProfile("OK")));
+        Assert.Contains(",B=35B 36A 90F 90J,C=39D 90D,D=39A 39B 39C 90B", definition.Resolve(null, StateProfile.Texas));
+        Assert.Contains("gravest offense the state's own code table", definition.LegalBasis(StateProfile.Texas));
+
+        Assert.Contains("39A, 90D can't be in a lesser band", definition.Validate("E=39A 90D 90G", texas));
+        Assert.Null(definition.Validate("A=90D,C=90G", texas)); // one raised, and one the state's table does not settle
+        var bands = RetentionOffenseBands.FromSetting(definition.Resolve("A=90D,C=90G", StateProfile.Texas));
+        Assert.Equal((RetentionBand.A, RetentionBand.C, RetentionBand.D), (bands["90D"], bands["90G"], bands["39A"]));
     }
 
     [Fact]
     public void A_state_the_agency_left_keeps_its_records_schedule_until_its_time()
     {
-        (string, string)[] rows = [Oklahoma, (ConfigurationKeys.RetentionFormerStates, "TX 2027-01-21T15:04:05Z"), (Reports, ReportRules("E=5y|PS-1"))];
+        (string, string)[] rows = [Oklahoma, (ConfigurationKeys.RetentionFormerStates, "TX 2027-01-21T15:04:05Z"), (Reports, ReportRules("D=1y|PS-1,E=1y|PS-1,N=5y|PS-1"))];
         var before = Stored(Later.AddSeconds(-1), rows);
         Assert.Equal([StateProfile.Texas.RecordsSchedule, new StateProfile("OK").RecordsSchedule], before.RecordsSchedules.OrderByDescending(s => s.IsIssued));
-        Assert.True(AgencyRetention.Of(before).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).IsKeep);
-        var after = Stored(Later, rows);
-        Assert.Equal(5, AgencyRetention.Of(after).Rule(RetentionSeries.IncidentFamily, RetentionBand.E).Years);
+        var left = AgencyRetention.Of(before);
+        Assert.True(left.Rule(RetentionSeries.IncidentFamily, RetentionBand.N).IsKeep);
+        Assert.Equal((2, true), (left.Rule(RetentionSeries.IncidentFamily, RetentionBand.D).Years, left.Rule(RetentionSeries.IncidentFamily, RetentionBand.D).UnclearedKeeps));
+        Assert.True(left.CountsEveryUnclearedReport);
+        // An arrest still keeps its report 75 years, and Texas's item is not cited for it.
+        RetentionRuleSlot[] arrest = [new(RetentionSeries.ArrestAlone, RetentionBand.D)];
+        var withArrest = left.Rule(RetentionSeries.IncidentFamily, RetentionBand.D, arrest);
+        Assert.Equal((75, "PS-1"), (withArrest.Years, withArrest.ScheduleItem));
+
+        var after = AgencyRetention.Of(Stored(Later, rows));
+        Assert.Equal(5, after.Rule(RetentionSeries.IncidentFamily, RetentionBand.N).Years);
+        Assert.Equal((1, false), (after.Rule(RetentionSeries.IncidentFamily, RetentionBand.D, arrest).Years, after.Rule(RetentionSeries.IncidentFamily, RetentionBand.D).UnclearedKeeps));
+        Assert.False(after.CountsEveryUnclearedReport);
+    }
+
+    /// <summary>
+    /// D6: Oklahoma's charges are a felony or a misdemeanor, and no offense there has a band but the agency's. Coming to Texas, where a third
+    /// degree felony and a driving while intoxicated are in lesser bands, would otherwise let their reports go the same day.
+    /// </summary>
+    [Fact]
+    public void A_move_to_a_state_that_tells_offenses_apart_more_finely_puts_none_in_a_lesser_band_for_thirty_days()
+    {
+        (string, string)[] rows =
+        [
+            (ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.RetentionFormerStates, "OK 2027-01-21T15:04:05Z"),
+            (ConfigurationKeys.RetentionOffenseBands, "C=90B 90G,D=13B"),
+        ];
+        var moved = AgencyRetention.Of(Stored(Later.AddSeconds(-1), rows));
+        Assert.Equal((RetentionBand.A, RetentionBand.D), (moved.BandOfCharge(OffenseLevel.ThirdDegreeFelony), moved.BandOfCharge(OffenseLevel.MisdemeanorUnspecified)));
+        Assert.Equal(RetentionBand.A, moved.BandOfCharge(OffenseLevel.ClassCMisdemeanor)); // a level Oklahoma does not have
+        // Its own table's in the one, Texas's in the other, and the graver of the two.
+        Assert.Equal([RetentionBand.A, RetentionBand.C, RetentionBand.C, RetentionBand.A], new[] { "90D", "90B", "90G", "13B" }.Select(moved.BandOfOffense));
+
+        var settled = AgencyRetention.Of(Stored(Later, rows));
+        Assert.Equal((RetentionBand.C, RetentionBand.E), (settled.BandOfCharge(OffenseLevel.ThirdDegreeFelony), settled.BandOfCharge(OffenseLevel.ClassCMisdemeanor)));
+        Assert.Equal([RetentionBand.C, RetentionBand.C, RetentionBand.C, RetentionBand.A], new[] { "90D", "90B", "90G", "13B" }.Select(settled.BandOfOffense));
     }
 
     private sealed class NoRoles : IAgencyRolePermissions
