@@ -136,7 +136,7 @@ No unbuilt dependency at `b3c335b`:
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
-- **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
+- **1.6I**: PR 2, PR 5, PR 4 (4a) and, after PR 2, 4b (built now, see "Order between items"); PR 3. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 3 (3a, field protection) and PR 4 (PRs 2 and 5 are built). None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
@@ -200,8 +200,9 @@ No unbuilt dependency at `b3c335b`:
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
-- **1.6I last of all core items** (owner, 22 December: `Documents/rulings/1.6I.md`); it is in tier 1G since then. Its PRs 2 to 4 could start
-  today and wait all the same. 1.20R PR 4 does not wait for it: its data step goes beside the others in `Program.cs`.
+- **1.6I last of all core items** (owner, 22 December: `Documents/rulings/1.6I.md`); it is in tier 1G since then. Changed on
+  2 January 2027: **PR 5a (the owner waits for its file), PR 2a, PR 4a, PR 5b, PR 4b and PR 2b are built now**, in that order, and the rest keeps its place. **PR 2a merges before
+  1.20R PR 4, 1.5 PR 8 and 1.3R PR 8a**, which each add a start-up step to `Program.cs`: theirs then go in the prepare list.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
   PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
   and PR 6 and is best merged before PR 9 builds staging. **1.6 PR 8 (8b) after the court-order journal has its S3
@@ -311,14 +312,14 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
-- **1.6I PR 5:** whether the account foundation is a CloudFormation template the owner uploads in the console, the
-  one piece that is not Terraform (`Documents/specs/1.6I-aws-platform.md`, question 1). Recommended: yes.
-- **1.6I PR 7 (the owner's setup before it):** a separate AWS account for development (question 2; recommended:
-  yes) and the development hostname (question 3; recommended: `aws-dev.authorityrecords.dev`).
+- **1.6I PR 5:** answered 2 January 2027 ([rulings/1.6I.md](../rulings/1.6I.md)): one CloudFormation file, uploaded in the
+  console. Nothing holds it.
+- **1.6I PR 7 (the owner's setup before it):** the development hostname (question 3; recommended:
+  `aws-dev.authorityrecords.dev`). The accounts are answered (question 2, 2 January 2027).
 - **1.6I PR 8:** whether two tasks are built in this item (question 7; recommended: yes, last). Question 5 (the
   malware scanner waits for 1.6) was taken as recommended when 1.6 was specified: the packet is `1.6-pr6`.
 - **1.6 PR 7:** where staging and production run (`Documents/specs/1.6-production-readiness.md`, question 1;
-  recommended: AWS GovCloud, and the owner asks Texas DPS). It holds PR 7 and so PR 8 to 12. Questions 2 to 4 (key
+  its recommendation, AWS GovCloud, lost its reason on 1 January 2027 and needs a fresh look first). It holds PR 7 and so PR 8 to 12. Questions 2 to 4 (key
   custody, the recovery targets, protecting the SSN only), 6 (the audit tables' database rights, PR 13) and 7 (the
   daily re-scan) have recommendations a builder takes.
 
@@ -361,7 +362,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 |---|---|---|---|---|---|
 | [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
 | [1.5-one-sign-in](1.5-one-sign-in.md) | one sign-in when a password is too old or leaked; no unlocking yourself | S to M | Opus `xhigh` |  | nothing unmerged; before PR 8 |
-| [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
+| [1.5-pr8](1.5-pr8.md) | accounts | 8a S to M, 8b M | Opus `xhigh` | 8a, 8b | 1.6I PR 2a and the one sign-in change |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
 ### 1.3R Role editor and unit setup
@@ -370,7 +371,7 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
+| [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | L | Opus `xhigh` |  | 1.5 PR 8b, 1.6I PR 2a and the one sign-in change |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 
 Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
@@ -488,7 +489,7 @@ Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 (built) **deployed** in an earlier release |
+| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 (built and deployed) |
 
 Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.
 
@@ -582,10 +583,11 @@ Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/productio
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` |  | nothing unmerged |
-| [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | M | Opus `xhigh` |  | nothing unmerged |
-| [1.6I-pr4](1.6I-pr4.md) | the AWS stores | L | Opus `xhigh` | proposed | 4a: nothing. 4b: 1.8 PR 2 and 1.6I PR 2 |
-| [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` |  | question 1 answered |
+| [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` | 2a, 2b | nothing unmerged |
+| [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | L | Opus `xhigh` |  | 1.6 PR 4b and 4a |
+| [1.6I-pr4a](1.6I-pr4a.md) | Data Protection keys and mugshots in S3 | M | Opus `xhigh` |  | 1.6I PR 2 (2a), and an attack first |
+| [1.6I-pr4b](1.6I-pr4b.md) | attachments and the court order journal in S3 | M | Opus `xhigh` | 4b-1, 4b-2 | 1.6I PR 2 (2a) and PR 4a, and an attack first |
+| [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` | 5a, 5b | nothing unmerged |
 | [1.6I-pr6](1.6I-pr6.md) | the environment stack | L | Opus `xhigh` | proposed | 1.6I PR 5 |
 | [1.6I-pr7](1.6I-pr7.md) | the development workflow and the first build | L | Opus `xhigh` |  | 1.6I PR 2, 4, 5, 6 and the owner's setup step |
 | [1.6I-pr8](1.6I-pr8.md) | two tasks at once | L | Opus `xhigh` | proposed | 1.6I PR 3 and 7; question 7 answered |

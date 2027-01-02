@@ -116,10 +116,13 @@ files set explicitly, so a reader sees the difference in the values files and no
   `sts.amazonaws.com` **[docs: same page]**. A job that names a GitHub environment gets the subject
   `repo:<owner>/<repo>:environment:<name>`; one that does not gets `repo:<owner>/<repo>:ref:refs/heads/<branch>`
   **[docs: same page and "OpenID Connect reference"]**.
-- AWS cannot match GitHub's custom claims, only `sub` and `aud` **[docs: same page]**. So the environment name is
-  the whole gate: one role per GitHub environment, `StringEquals` on the full subject, never `StringLike` with `*`.
-- GitHub's pages say repositories created after 15 July 2026 get a subject built from immutable owner and repository
-  ids **[docs: same pages]**. This repository is older. PR 7's first run
+- AWS matches `sub`, `aud` and, since some time in 2026, more of GitHub's claims: `repository_id`, `repository_owner_id`,
+  `environment`, `ref`, `workflow`, `job_workflow_ref`, `actor_id` **[docs: docs.aws.amazon.com, "IAM and AWS STS condition context keys", read 1 January 2027]**.
+  The gate stays the environment name: one role per GitHub environment, `StringEquals` on the full subject, never
+  `StringLike` with `*`; `repository_id` is checked beside it.
+- Repositories created after 15 July 2026, **and older ones renamed or transferred after it**, get a subject built from
+  immutable ids, `repo:<owner>@<owner id>/<repo>@<repository id>:...` **[docs: docs.github.com, "OpenID Connect reference", read 2 January 2027]**. This repository is older and keeps the plain form
+  until then; the trust policy names both. PR 7's first run
   prints the token's `sub` (never the token) and the trust policy is corrected to match before anything is applied.
 
 The two roles (D8), both created by the foundation:
@@ -127,7 +130,7 @@ The two roles (D8), both created by the foundation:
 | Role | Trusted subject | May |
 |---|---|---|
 | `authority-dev-deploy` | `...:environment:aws-dev` | Manage the stack's resource types in the one region; read and write the environment's state key; push to the repository; run and update the ECS service; pass only roles under `/authority/dev/` |
-| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | An allow-list: `Describe*`, `List*` and `Get*` on the stack's resource types, the `Delete*`, `Deregister*` and `Detach*` actions a destroy needs, scaling the service to zero, and the environment's state key. Nothing that creates, modifies, registers, runs or passes a role |
+| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | An allow-list: `Describe*`, `List*` and the `Get*` a destroy needs, written out (`s3:GetObject` on the state key and its `.tflock` object only), on the stack's resource types, the `Delete*`, `Deregister*` and `Detach*` actions a destroy needs and the few removals named otherwise (`kms:ScheduleKeyDeletion`, record changes limited to `DELETE`), scaling the service to zero, and the environment's state key. Nothing that creates, modifies, registers, runs or passes a role |
 
 Both carry an explicit deny on `lightsail:*`. Both are denied every region but the environment's, **written with
 `NotAction` so that the global services are exempt**: IAM, Route 53, STS and the other services whose calls carry
@@ -136,7 +139,7 @@ Both carry an explicit deny on `lightsail:*`. Both are denied every region but t
 
 The deploy role may create or change an IAM role only under the path `/authority/dev/` and only with the permissions
 boundary `authority-dev-boundary` attached (a condition on `iam:PermissionsBoundary`). The boundary allows what a
-*task* needs (its two buckets, its log groups, reading its secret) and nothing that administers IAM.
+*task* needs (its three buckets, its log groups, reading its secret) and nothing that administers IAM.
 
 Being outside the stack is not protection: a role could still call the APIs directly. So both roles are **explicitly
 denied**, by resource: any change to the two foundation roles (`iam:UpdateAssumeRolePolicy`, `iam:PutRolePolicy`,
@@ -144,10 +147,14 @@ denied**, by resource: any change to the two foundation roles (`iam:UpdateAssume
 `iam:SetDefaultPolicyVersion`, `iam:DeletePolicy`), `iam:DeleteRolePermissionsBoundary` on any role and
 `iam:PutRolePermissionsBoundary` with any other boundary, `s3:PutBucketPolicy` and `s3:DeleteBucketPolicy` on the
 state bucket, `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail` and `cloudtrail:UpdateTrail`, `budgets:Modify*` and
-`budgets:Delete*`, and any change to the OIDC provider. `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
+`budgets:Delete*`, any change to the OIDC provider, and any change to the trail's bucket, the image repository's policy or the zone itself (not its records). `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
 asserts each of these.
 
-**The environment name is the whole gate.** An environment-scoped subject does not say which event started the run:
+**The required reviewer exists only while the repository is public** on GitHub's Free, Pro and Team plans **[docs:
+docs.github.com, "Deployments and environments", read 2 January 2027]**. So the deploy role also carries a date after which it
+cannot be assumed (`DeployOpenUntil`, a parameter of the stack, in the past until the owner moves it; D8).
+
+**On GitHub's side the environment name is the whole gate.** An environment-scoped subject does not say which event started the run:
 any workflow on an allowed branch that names the environment gets the role. What keeps a role from unreviewed code
 is the required reviewer on `aws-dev`, the branch limit on both environments, and a step of `Infrastructure checks`
 that fails when any workflow file but `aws-dev.yml` names either environment or asks for `id-token: write`.
@@ -155,7 +162,8 @@ that fails when any workflow file but `aws-dev.yml` names either environment or 
 ## The foundation
 
 `infra/bootstrap/foundation.yml`, one stack per account, in the environment's region (D7). Parameters: the GitHub
-`owner/repo`, the environment name, the alert email address, the monthly budget, the DNS name to host.
+`owner/repo` and their two ids, the environment name, the alert email address, the monthly budget, the DNS name to host, and
+`DeployOpenUntil`.
 
 It creates: the state bucket; the GitHub OIDC provider; the two roles and the boundary; the ECR repository
 (immutable tags, scan on push, keep the last ten); a public DNS zone for the delegated hostname; one CloudTrail trail
@@ -170,16 +178,21 @@ answers the specification's question 1 the other way, the same resources are a T
 
 ## Owner setup
 
-Once, after 1.6I PR 5 merges. Nothing here is done by a session.
+Once, after 1.6I PR 5a merges. Nothing here is done by a session.
 
-1. **The account.** In the account that holds the demo, create an AWS Organization and a member account for
-   development; sign in to the new account (D2). An Organization and member accounts cost nothing **[unverified]**.
+1. **The accounts.** In a new, empty account (not the one that holds the demo), create an AWS Organization, and in it a
+   member account for development; sign in to the development account (D2; owner, 2 January 2027). The account that
+   owns the Organization runs nothing. An Organization and member accounts cost nothing **[unverified]**.
 2. **The stack.** CloudFormation, region `us-east-2`, "Create stack", upload `infra/bootstrap/foundation.yml`, fill
-   the parameters. The email address is a parameter: it is never in a tracked file. Confirm the budget's
-   subscription email when it arrives.
+   the parameters. The email address is a parameter: it is never in a tracked file. AWS then mails that address a
+   link for the budget's alerts: open it signed in to the development account, or no alert is sent. The link works for
+   12 hours; after that, or if no mail came, open the budget (Billing and Cost Management, Budgets) and choose
+   "Resend verification" beside the address **[docs: docs.aws.amazon.com, "budgets email recipients", read 2 January
+   2027]**.
 3. **GitHub.** Settings, Environments: create `aws-dev` with yourself as required reviewer and `aws-dev-teardown`
-   without one, restricted to `master`. In each, add the variables `AWS_ROLE_ARN`, `AWS_ACCOUNT_ID`, `AWS_REGION`,
-   `TF_STATE_BUCKET`, `ECR_REPOSITORY` and `DNS_ZONE_ID` from the stack's outputs. They are identifiers, not secrets;
+   without one, both restricted to `master`. In each, add the variables `AWS_ROLE_ARN`, `AWS_ACCOUNT_ID`, `AWS_REGION`,
+   `TF_STATE_BUCKET`, `ECR_REPOSITORY` and `DNS_ZONE_ID` from the stack's outputs (`AWS_ROLE_ARN` is the deploy role's in `aws-dev` and the teardown role's in
+   `aws-dev-teardown`). They are identifiers, not secrets;
    no GitHub secret is created for AWS at all.
 4. **DNS.** Where the domain's DNS is managed today, add the four `NS` records the stack output for the development
    hostname. The certificate is issued by the first `up`, which waits for this delegation.
@@ -209,7 +222,7 @@ fails the check, so a new kind of resource in development is a reviewed change t
 | A roll | Stop, then start: minimum healthy 0%, maximum 100% `(guard)` | The same until PR 8a; then rolling | D13 |
 | Database | `db.t4g.micro`, single zone, 20 GB, 1 day of backups, no final snapshot `(guard)` | Multi-AZ, point-in-time recovery, deletion protection, final snapshot | D15 |
 | KMS keys | One customer key for everything `(guard)` | One per store (database, files, key store, logs, secrets) | D15, D22, D23 |
-| Buckets | `force_destroy`, noncurrent versions expire in 7 days | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
+| Buckets | `force_destroy`, noncurrent versions expire in 7 days; nothing in the court order journal's expires | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
 | Secrets | `generated` and RDS's own; no `operator` secret; deleted at once on destroy (recovery window 0) | `generated`, `operator` and RDS's own; 30-day recovery window | D25 |
 | Logs | 7 days `(guard)` | 365 days | D26 |
 | Security services | None `(guard)`; the foundation's trail only | GuardDuty, Config, Security Hub | D26 |
@@ -251,6 +264,7 @@ backups while stopped **[docs: same page]**.
   authorities, which a public trust store does not hold **[unverified]**, hence the bundle in the image.
 - **Non-secret settings** are a map in the values file, rendered as plain environment entries: `Startup__Mode`,
   `DataProtection__Store`, `DataProtection__S3__Bucket`, `Files__Store`, `Files__S3__Bucket`,
+  `CourtOrders__JournalStore`, `CourtOrders__S3__Bucket`,
   `Database__ExpectedIcuLocale`, `Demo__Enabled`, `AWS_REGION`.
 - **Rotating the application role's password**: write a new secret version, run `prepare` (which sets the role's
   password, D19), roll the service. Tasks still on the old value cannot open new connections in between; a rotation
@@ -268,7 +282,7 @@ backups while stopped **[docs: same page]**.
   `ManagedBy = "terraform"` through the provider's `default_tags`. The destroy check lists by these tags.
 - **IAM roles the stack creates** sit under the path `/authority/<env>/` with the boundary attached, or the deploy
   role is refused (above). Two task roles: the execution role (pull the image, write logs, read the secrets the task
-  definition names) and the task role (its two buckets, nothing else). The `prepare` task has its own execution role,
+  definition names) and the task role (its three buckets, nothing else). The `prepare` task has its own execution role,
   the only one that can read the master secret.
 - **The service is created at zero tasks** with `lifecycle { ignore_changes = [task_definition, desired_count] }`
   (D13). Only `infra/scripts/deploy-app.sh` moves them. Its minimum healthy percent is 0 and its maximum 100 until
