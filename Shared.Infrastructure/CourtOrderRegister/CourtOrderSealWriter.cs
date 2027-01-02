@@ -59,7 +59,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             }
             if (set.Count == 0)
                 continue;
-            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            foreach (var (column, value) in tables.AnotherVersion(table.Name))
+                set[column] = value;
             await tables.UpdateAsync(table, id, set, cancellationToken);
         }
 
@@ -107,7 +108,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
             if (again.Count == 0)
                 continue;
             var set = tables.ColumnsSaying(again);
-            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            foreach (var (column, value) in tables.AnotherVersion(table.Name))
+                set[column] = value;
             await tables.UpdateAsync(table, of.Key, set, cancellationToken);
             changed.Add((of.Key, again.Keys.Any(NameFieldsShown.MatchedOn.Contains)));
         }
@@ -137,7 +139,8 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
                     set[table.Column(fields[i])] = was.Value;
             if (set.Count == 0)
                 continue;
-            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            foreach (var (column, value) in tables.AnotherVersion(table.Name))
+                set[column] = value;
             await tables.UpdateAsync(table, id, set, cancellationToken);
             changed.Add(id);
         }

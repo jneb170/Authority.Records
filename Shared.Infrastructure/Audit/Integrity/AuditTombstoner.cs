@@ -51,7 +51,8 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             throw new InvalidOperationException("Content is replaced in the transaction that removes what it names.");
         if (context.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Save what was changed first: replacing content saves the context.");
-        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0 && request.Read.Count == 0 && request.Asked.Count == 0)
+        if (request.Removed.Count == 0 && request.Changed.Count == 0 && request.Numbers.Count == 0 && request.Read.Count == 0 && request.Asked.Count == 0
+            && request.PastValues.Count == 0)
             return [];
 
         var judge = new Judge(request, await NumbersAsync(context, request, cancellationToken));
@@ -245,7 +246,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
         {
             (_request, Numbers) = (request, numbers);
             _peopleOf = request.People.ToLookup(p => p.RecordId);
-            _ids = request.Removed.Keys.Concat(request.Changed.Keys).Concat(request.Read.Keys).Concat(request.People.Select(p => p.RecordId)).ToHashSet();
+            _ids = request.Removed.Keys.Concat(request.Changed.Keys).Concat(request.Read.Keys).Concat(request.PastValues.Keys.Select(f => f.Row)).Concat(request.People.Select(p => p.RecordId)).ToHashSet();
             Ids = _ids.ToList();
         }
 
@@ -284,7 +285,7 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
             var stamped = row.RestrictedRecordId is { } record ? Gone(record) : null;
             var text = inText.Select(Gone).FirstOrDefault(key => key is not null);
             var ofChanged = isBefore ? named.Select(id => _request.Changed.TryGetValue(id, out var key) ? key : (Guid?)null).FirstOrDefault(key => key is not null) : null;
-            var changed = row.Category == AuditCategories.Change ? ofChanged ?? (isBefore && !IsOfAChain(row.Payload) ? ValuesOfARead(row.Payload) ?? TextOfAnAsked(row.Payload) : null) : null;
+            var changed = row.Category == AuditCategories.Change ? ofChanged ?? (isBefore && !IsOfAChain(row.Payload) ? ValuesOfARead(row.Payload) ?? TextOfAnAsked(row.Payload) ?? PastValueIn(row) : null) : null;
             // Their name can have been typed into a search that found no more of them than the record they were on.
             var foundIt = Finds.Contains(row.ActionType) && _request.WithWhatWasAsked && row.Payload != NothingAsked ? ofChanged : null;
 
@@ -361,10 +362,43 @@ public sealed partial class AuditTombstoner(TimeProvider clock) : IAuditTombston
                         return line;
                 return null;
             }
-
-            static string? TextOf(JsonElement from, string name) =>
-                from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         }
+
+        /// <summary>
+        /// The line of a field of <see cref="AuditTombstoneRequest.PastValues"/> of which the payload holds a value, or null: the old or the new one of a change, or what the
+        /// record held when it was made, which an event says of all its fields by their names, also of those that it did not change.
+        /// </summary>
+        private Guid? PastValueIn(AuditLogReadModel entry)
+        {
+            if (_request.PastValues.Count == 0)
+                return null;
+            try
+            {
+                using var read = JsonDocument.Parse(entry.Payload);
+                if (read.RootElement.ValueKind != JsonValueKind.Object)
+                    return null;
+                foreach (var held in read.RootElement.EnumerateObject())
+                    if (held.Value.ValueKind != JsonValueKind.Null && _request.PastValues.TryGetValue((entry.AggregateId, held.Name), out var line))
+                        return line;
+                if (!read.RootElement.TryGetProperty(AuditLogReadModel.ValuesProperty, out var values) || values.ValueKind != JsonValueKind.Array)
+                    return null;
+                foreach (var row in values.EnumerateArray())
+                    if (Guid.TryParse(TextOf(row, "Id"), out var id) && row.TryGetProperty("Fields", out var fields) && fields.ValueKind == JsonValueKind.Array)
+                        foreach (var field in fields.EnumerateArray())
+                            if (TextOf(field, "Field") is { } name && _request.PastValues.TryGetValue((id, name), out var line) && (Says(field, "Old") || Says(field, "New")))
+                                return line;
+                return null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+
+            static bool Says(JsonElement field, string side) => field.TryGetProperty(side, out var value) && value.ValueKind != JsonValueKind.Null;
+        }
+
+        private static string? TextOf(JsonElement from, string name) =>
+            from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
         /// <summary>
         /// Whether the entry is what an act of a chain of custody is checked by. It is emptied for a text that was redacted and not for one that was only read:

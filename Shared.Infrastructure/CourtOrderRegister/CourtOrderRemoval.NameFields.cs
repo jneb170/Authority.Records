@@ -10,11 +10,19 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// <summary>What the own fields of a name record that stays show, once an order has taken what some of its history says (roadmap 1.29, D12; PR 2b-2a).</summary>
 internal sealed partial class CourtOrderRemoval
 {
-    /// <summary>The names that show something else when this is done, each with the line of a fact that it lost.</summary>
-    private readonly Dictionary<Guid, Guid> _namesShownAgain = [];
+    private const string Proposals = "NameProposedUpdates";
 
-    /// <summary>Of those, the ones where it is something that the duplicate scan matches on.</summary>
+    /// <summary>The names that show something else when this is done, where it is something that the duplicate scan matches on.</summary>
     private readonly HashSet<Guid> _namesMatchedOtherwise = [];
+
+    /// <summary>Those that show another birth date: whether somebody was a child on any other record they are on rests on it.</summary>
+    private readonly HashSet<Guid> _namesOfAnotherAge = [];
+
+    /// <summary>Each name that stays and loses a past value of its own, with its line, also where it goes on showing what it did.</summary>
+    private readonly Dictionary<Guid, Guid> _namesOfPastValues = [];
+
+    /// <summary>The properties those values are of, each with the line: the entries of the edits that wrote them, or wrote over them, hold them too (D19).</summary>
+    private readonly Dictionary<(Guid Name, string Property), Guid> _pastValues = [];
 
     /// <summary>
     /// Plans what each name that stays and loses a fact of its own fields shows from then on (<see cref="NameFieldsShown.AfterRemoval"/>), once all that goes is known.
@@ -38,26 +46,41 @@ internal sealed partial class CourtOrderRemoval
         await _tables.SelectAsync(table, table.KeyColumns[0], lines.Keys, [], cancellationToken, forUpdate: true);
         var (names, said, sealedReports, days) = await ReadNamesAsync(lines.Keys.ToList(), cancellationToken);
         var taken = _taken.Ids(facts.Name).ToHashSet();
-        var onlyForItsMerge = said.SelectMany(f => f).Where(f => taken.Contains(f.Id) && f.Kind == IndexFactKinds.Unmerged && !GoesForMoreThanItsMerge(f)).Select(f => f.Id).ToHashSet();
+        var going = said.SelectMany(f => f).Where(f => taken.Contains(f.Id)).ToList();
+        var onlyForItsMerge = going.Where(f => f.Kind == IndexFactKinds.Unmerged && !IsOfReportOrPerson(f) && !IsOfProposal(f)).Select(f => f.Id).ToHashSet();
+        var proposed = _taken.Ids(Proposals).ToList();
+        var proposals = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking().Where(p => proposed.Contains(p.Id)).Select(p => p.Values).ToListAsync(cancellationToken);
+        var onlyForItsProposal = going
+            .Where(f => IsOfProposal(f) && !IsOfReportOrPerson(f) && (f.Kind == IndexFactKinds.Unmerged || f.MergeId is not { } merge || !_taken.Has("NameMerges", merge)))
+            .ToDictionary(f => f.Id, f => NameFieldsShown.ProposedParts(f, proposals));
+        foreach (var fact in going.Where(f => !onlyForItsMerge.Contains(f.Id)))
+        {
+            _namesOfPastValues.TryAdd(fact.SubjectId, lines[fact.SubjectId]);
+            foreach (var property in onlyForItsProposal.GetValueOrDefault(fact.Id) ?? IndexFactCatalog.Find(fact.SubjectType, fact.Field)!.Parts.Select(p => p.Property))
+                _pastValues.TryAdd((fact.SubjectId, property), lines[fact.SubjectId]);
+        }
         foreach (var name in names)
         {
-            var again = NameFieldsShown.AfterRemoval(property => IndexFactField.Read(name, property), said[name.Id], taken, onlyForItsMerge, sealedReports, days);
+            var again = NameFieldsShown.AfterRemoval(
+                property => IndexFactField.Read(name, property), said[name.Id], taken, onlyForItsMerge, onlyForItsProposal, sealedReports, days);
             if (again.Count == 0)
                 continue;
             _edits.Add(new CourtOrderEdit(table.Name, name.Id, lines[name.Id], [], Showing(again)));
-            _namesShownAgain.Add(name.Id, lines[name.Id]);
             if (again.Keys.Any(NameFieldsShown.MatchedOn.Contains))
                 _namesMatchedOtherwise.Add(name.Id);
+            if (again.ContainsKey(nameof(Name.DateOfBirth)))
+                _namesOfAnotherAge.Add(name.Id);
         }
     }
 
     /// <summary>
-    /// Whether the order takes the fact for something else than the merge it names: a row keeps only the first reason it was taken for. One that a report gave of which the
-    /// person is taken out counts as that report's, also on the record of somebody else, where what the report gave them says the same.
+    /// Whether the order takes the fact for a report or a person, and not only for the merge or the proposal it names: a row keeps only the first reason it was taken for.
+    /// One that a report gave of which the person is taken out counts as that report's, also on the record of somebody else, where what the report gave them says the same.
     /// </summary>
-    private bool GoesForMoreThanItsMerge(IndexFact fact) =>
-        IsOfReport(fact.SourceOwnerId) || IsOfReport(fact.AlsoSourceOwnerId)
-        || (fact.ProposalId is { } proposal && _taken.Has("NameProposedUpdates", proposal)) || (fact.RefersToNameId is { } person && _taken.Has("Names", person));
+    private bool IsOfReportOrPerson(IndexFact fact) =>
+        IsOfReport(fact.SourceOwnerId) || IsOfReport(fact.AlsoSourceOwnerId) || (fact.RefersToNameId is { } person && _taken.Has("Names", person));
+
+    private bool IsOfProposal(IndexFact fact) => fact.ProposalId is { } proposal && _taken.Has(Proposals, proposal);
 
     private bool IsOfReport(Guid? report) => report is { } id
         && (_reportsCleared.ContainsKey(id) || _identities.ContainsKey(id) || CourtOrderStoreCatalog.ReportTables.Any(table => _taken.Has(table, id)));
@@ -93,7 +116,7 @@ internal sealed partial class CourtOrderRemoval
     {
         var table = _tables["Names"];
         var set = _tables.ColumnsSaying(again);
-        foreach (var (column, value) in AnotherVersion(table.Name))
+        foreach (var (column, value) in _tables.AnotherVersion(table.Name))
             set[column] = value;
         foreach (var column in new[] { nameof(Name.LockedByUserId), nameof(Name.LockedAtUtc) })
             set[table.Column(column)] = null;

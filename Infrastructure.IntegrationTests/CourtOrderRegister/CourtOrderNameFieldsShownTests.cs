@@ -357,4 +357,97 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
         Assert.Equal((OwnPhone, was.ContentVersion), (await PhoneOfAsync(third), (await NameAsync(third)).ContentVersion));
         Assert.DoesNotContain(await FactsOfAsync(third), f => f.SourceOwnerId == r.ArrestId);
     }
+
+    /// <summary>What an entry by an agency proposed for a name it found, which says of no report that it is from it.</summary>
+    private async Task ProposeAsync(Guid nameId, Guid agencyId, NameProposedValues values, params string[] fields)
+    {
+        await using var db = CreateDb();
+        db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, nameId, agencyId, UserA, fields, values, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// A value the order takes off the name is in the entries of the edits that wrote it and that wrote over it, and in the messages of both (D19): also where somebody
+    /// typed another since, so that the name shows nothing else than before. The entry of an edit says all that the name held then, so one of another field goes too; one
+    /// from before the value came is the record's own.
+    /// </summary>
+    [Fact]
+    public async Task What_the_edits_said_of_a_value_that_goes_is_gone_from_the_trail_and_the_messages()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await EditNameAsync(r.NameId, c => c with { PlaceOfBirth = "Amarillo" });
+        await ProposeAsync(r.NameId, AgencyA, new NameProposedValues { MiddleName = "Wexcombe", PrimaryPhone = GivenPhone }, nameof(Name.MiddleName), nameof(Name.PrimaryPhone));
+        await EditNameAsync(r.NameId, c => c with { MiddleName = "Wexcombe", PrimaryPhone = GivenPhone });
+        await EditNameAsync(r.NameId, c => c with { PrimaryPhone = OwnPhone });
+        await EditNameAsync(r.NameId, c => c with { PlaceOfBirth = "Lubbock" });
+        Assert.Superset(new HashSet<string> { "AuditTrailEntries.Payload", "OutboxMessages.Content", "Names.MiddleName" }, (await TracesAsync(["Wexcombe"])).ToHashSet());
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        var name = await NameAsync(r.NameId);
+        Assert.Equal((null, OwnPhone), (name.MiddleName, name.PrimaryPhone));
+        Assert.Empty(await TracesAsync(["Wexcombe"]));
+        Assert.Empty(await TracesAsync([GivenPhone]));
+        await using var db = CreateDb();
+        var edits = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == r.NameId && a.EventType == "NameDetailsUpdated").OrderBy(a => a.OccurredOnUtc).ToListAsync();
+        Assert.Equal([true, false, false, false], edits.Select(e => e.Payload.Contains("Changes", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Whether somebody was a child on another report rests on the birth date of their name: what a removed arrest gave made them one there, or hid that they were.</summary>
+    [Theory]
+    [InlineData(-15, -36, RecordRestrictions.Juvenile)]
+    [InlineData(-36, -15, RecordRestrictions.None)]
+    public async Task Another_report_is_a_childs_or_not_by_the_birth_date_that_the_name_shows_since(int own, int given, RecordRestrictions marked)
+    {
+        var (r, third) = await ToldOfAsync();
+        var other = await CreateIncidentAsync();
+        await PutOnReportAsync(other, third, "Suspect");
+        await EditNameAsync(third, c => c with { DateOfBirth = Born(own) });
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.DateOfBirth), Born(given)));
+        Assert.NotEqual(marked, await MarksOfAsync(other));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Equal((Born(own), marked), ((await NameAsync(third)).DateOfBirth, await MarksOfAsync(other)));
+
+        static DateTime Born(int years) => DateTime.UtcNow.Date.AddYears(years).AddDays(-10);
+    }
+
+    /// <summary>
+    /// Another agency's people put the number, and the surname, right by hand beside a part that this agency's entry had proposed: what goes with the proposal is what it said.
+    /// </summary>
+    [Fact]
+    public async Task What_somebody_typed_beside_a_part_that_goes_with_a_proposal_stays()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var state = Guid.NewGuid();
+        await ProposeAsync(r.NameId, AgencyA, new NameProposedValues { MiddleName = "Wexcombe", DriversLicenseNumber = "87654321", DriversLicenseStateId = state },
+            nameof(Name.MiddleName), nameof(Name.DriversLicenseNumber), nameof(Name.DriversLicenseStateId));
+        await GiveAsync(r.NameId, null, (nameof(Name.MiddleName), "Wexcombe"), (nameof(Name.DriversLicenseNumber), "87654321"), (nameof(Name.DriversLicenseStateId), state));
+        await GiveAsync(r.NameId, null, (nameof(Name.LastOrBusinessName), "Harbour"), (nameof(Name.DriversLicenseNumber), "12345678"));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        var name = await NameAsync(r.NameId);
+        Assert.Equal(("Harbour", "Marlowe", null, "12345678", state), (name.LastOrBusinessName, name.FirstName, name.MiddleName, name.DriversLicenseNumber, name.DriversLicenseStateId));
+    }
+
+    /// <summary>A merge or an edit that read the name before the seal and is saved after it would hand on what the seal took off.</summary>
+    [Fact]
+    public async Task A_save_that_read_the_name_before_the_seal_is_refused_after_it()
+    {
+        var (r, third) = await ToldOfAsync();
+        await GiveAsync(third, null, (nameof(Name.WeightLbs), 160));
+        await GiveAsync(third, Arrest(r.ArrestId), (nameof(Name.WeightLbs), 185));
+        await using var db = CreateDb();
+        var read = await db.Names.SingleAsync(n => n.Id == third);
+
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal(160, (await NameAsync(third)).WeightLbs);
+        db.Entry(read).Property(n => n.PlaceOfBirth).CurrentValue = "Amarillo";
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+    }
 }

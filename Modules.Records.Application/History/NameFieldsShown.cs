@@ -19,14 +19,37 @@ public static class NameFieldsShown
     /// <summary>The properties that the duplicate scan compares two records by (<see cref="Modules.Records.Domain.Matching.NameMatchProfile"/>).</summary>
     public static readonly IReadOnlySet<string> MatchedOn = new HashSet<string>(
         [
-            nameof(Name.NameType), nameof(Name.LastOrBusinessName), nameof(Name.FirstName), nameof(Name.DateOfBirth), nameof(Name.DriversLicenseNumber),
+            nameof(Name.NameType), nameof(Name.LastOrBusinessName), nameof(Name.FirstName), nameof(Name.DateOfBirth), nameof(Name.SexId), nameof(Name.DriversLicenseNumber),
             nameof(Name.DriversLicenseStateId), nameof(Name.FbiNumber), nameof(Name.SocialSecurityNumber), nameof(Name.PrimaryPhone), nameof(Name.WorkPhone),
             nameof(Name.OtherPhone), nameof(Name.PrimaryLocationId), nameof(Name.SecondaryLocationId), nameof(Name.IsUnidentified),
         ], StringComparer.Ordinal);
 
+    /// <summary>What says something only beside a number, by its property: it goes with the number, and stays with one that stays.</summary>
+    private static readonly IReadOnlyDictionary<string, string> Beside = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [nameof(Name.DriversLicenseStateId)] = nameof(Name.DriversLicenseNumber), [nameof(Name.PrimaryPhoneExtension)] = nameof(Name.PrimaryPhone),
+        [nameof(Name.WorkPhoneExtension)] = nameof(Name.WorkPhone), [nameof(Name.OtherPhoneExtension)] = nameof(Name.OtherPhone),
+    };
+
     /// <summary>The field that a property of a name is in.</summary>
     public static IndexFactField FieldOf(string property) =>
         NameValueOrigins.FieldOf(property) ?? throw new ArgumentException($"{property} is no field of a name that keeps a history.", nameof(property));
+
+    /// <summary>
+    /// The parts of what a fact says that one of the proposals said, by their property. A fact that took one part from a proposal names it, whoever typed the others, and says
+    /// nothing of which: the rest is not the proposal's.
+    /// </summary>
+    public static IReadOnlySet<string> ProposedParts(IndexFact fact, IReadOnlyCollection<NameProposedValues> proposals)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        ArgumentNullException.ThrowIfNull(proposals);
+
+        var field = IndexFactCatalog.Find(MasterIndexTypes.Name, fact.Field)!;
+        var said = field.PartsOf(fact.Value, fact.Text);
+        var proposed = field.Parts.Where(p => said.TryGetValue(p.Property, out var value)
+            && proposals.Any(values => IndexFactCatalog.Write(p.Kind, NameProposalOrigins.ProposedFor(values, p.Property)) == value)).Select(p => p.Property).ToHashSet(StringComparer.Ordinal);
+        return said.Keys.Where(p => proposed.Contains(Beside.TryGetValue(p, out var number) && said.ContainsKey(number) ? number : p)).ToHashSet(StringComparer.Ordinal);
+    }
 
     /// <summary>What changes of the record, by property, as a fact writes it; null where the property is emptied.</summary>
     /// <param name="shows">What the record holds in a property.</param>
@@ -36,14 +59,19 @@ public static class NameFieldsShown
     /// Those of them that go with their merge and for no other reason. What a record went back to when a merge was undone names that merge, and is the record's own:
     /// it stays on the record though the fact goes.
     /// </param>
+    /// <param name="onlyForItsProposal">
+    /// Those of them that go with what an entry had proposed and for no other reason, each with the parts that are the proposal's (<see cref="ProposedParts"/>): what somebody
+    /// typed beside them stays on the record.
+    /// </param>
     /// <param name="sealedReports">See <see cref="IndexFactOrder.SealedReportsAsync(Abstractions.IApplicationDbContext, IEnumerable{IndexFact}, CancellationToken)"/>.</param>
     public static IReadOnlyDictionary<string, string?> AfterRemoval(
         Func<string, object?> shows, IEnumerable<IndexFact> facts, IReadOnlySet<Guid> taken, IReadOnlySet<Guid> onlyForItsMerge,
-        IReadOnlySet<Guid> sealedReports, IndexFactDays days)
+        IReadOnlyDictionary<Guid, IReadOnlySet<string>> onlyForItsProposal, IReadOnlySet<Guid> sealedReports, IndexFactDays days)
     {
         ArgumentNullException.ThrowIfNull(shows);
         ArgumentNullException.ThrowIfNull(taken);
         ArgumentNullException.ThrowIfNull(onlyForItsMerge);
+        ArgumentNullException.ThrowIfNull(onlyForItsProposal);
 
         var again = new Dictionary<string, string?>(StringComparer.Ordinal);
         var byField = OfTheRecord(facts);
@@ -60,8 +88,11 @@ public static class NameFieldsShown
             var isOfTaken = (shown is not null && Goes(shown) && Says(shown, now))
                 || (!now.IsBlank && said.Exists(f => Goes(f) && IndexFactOrder.IsOpen(f, NoReports) && Says(f, now))
                     && !left.Exists(f => IndexFactOrder.IsOpen(f, sealedReports) && Says(f, now)));
-            if (isOfTaken)
-                Show(Newest(left, sealedReports, days), field, now, again);
+            if (!isOfTaken)
+                continue;
+            var saying = said.Where(f => Goes(f) && Says(f, now)).ToList();
+            Show(Newest(left, sealedReports, days), field, now, again,
+                saying.TrueForAll(f => onlyForItsProposal.ContainsKey(f.Id)) ? saying.SelectMany(f => onlyForItsProposal[f.Id]).ToHashSet(StringComparer.Ordinal) : null);
         }
         return again;
 
@@ -141,13 +172,15 @@ public static class NameFieldsShown
         IndexFactOrder.ByWhatTheRecordShows(said.Where(f => IndexFactOrder.IsOpen(f, sealedReports)), days).LastOrDefault();
 
     /// <summary>Adds what differs between what <paramref name="newest"/> says and what the record holds now.</summary>
-    private static void Show(IndexFact? newest, IndexFactField field, IndexFactValue now, Dictionary<string, string?> again)
+    /// <param name="only">The properties that are chosen again, where the others stay as they are. Null for all of them.</param>
+    private static void Show(IndexFact? newest, IndexFactField field, IndexFactValue now, Dictionary<string, string?> again, IReadOnlySet<string>? only = null)
     {
         var parts = field.PartsOf(newest?.Value, newest?.Text);
-        if (field.Parts.Any(p => NeverBlank.Contains(p.Property) && !parts.ContainsKey(p.Property)))
+        var chosen = field.Parts.Select(p => p.Property).Where(p => only is null || only.Contains(p)).ToList();
+        if (chosen.Exists(p => NeverBlank.Contains(p) && !parts.ContainsKey(p)))
             return;
         var held = field.PartsOf(now);
-        foreach (var property in field.Parts.Select(p => p.Property))
+        foreach (var property in chosen)
             if (parts.GetValueOrDefault(property) is var value && value != held.GetValueOrDefault(property))
                 again[property] = value;
     }

@@ -314,6 +314,23 @@ internal sealed class CourtOrderTables
         return values;
     }
 
+    /// <summary>
+    /// What makes a row another version of itself, by column: whoever read it before, to edit it or to merge it into another, is refused when they save.
+    /// </summary>
+    public Dictionary<string, object?> AnotherVersion(string of)
+    {
+        var (table, set) = (this[of], new Dictionary<string, object?>(StringComparer.Ordinal));
+        if (table.Columns("ContentVersion").Count > 0)
+            set[table.Column("ContentVersion")] = Guid.NewGuid();
+        if (table.Columns("SectionVersion").Count > 0)
+            set[table.Column("SectionVersion")] = Guid.NewGuid();
+        if (table.Columns("RowVersion").Count > 0)
+            set[table.Column("RowVersion")] = Guid.NewGuid().ToByteArray();
+        if (table.VersionColumn is { } version)
+            set[version] = OneMore;
+        return set;
+    }
+
     /// <summary>The columns of a name that say <paramref name="values"/>, each by its property and as a fact writes it (<see cref="NameFieldsShown"/>).</summary>
     public Dictionary<string, object?> ColumnsSaying(IReadOnlyDictionary<string, string?> values)
     {

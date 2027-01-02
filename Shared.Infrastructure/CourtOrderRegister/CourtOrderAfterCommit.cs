@@ -393,7 +393,7 @@ public sealed class CourtOrderAfterCommit(
                     theirs.Add(log, row.Id, Guid.Empty);
                     leftTo.Add(row);
                 }
-        await CourtOrderGather.TakeMessagesAsync(tables, rows, new Dictionary<Guid, Guid>(), cancellationToken);
+        await CourtOrderGather.TakeMessagesAsync(tables, rows, new Dictionary<Guid, Guid>(), new Dictionary<Guid, Guid>(), cancellationToken);
         foreach (var (_, store, key) in await CourtOrderGather.FilesAsync(tables, rows, cancellationToken))
             db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
         await db.SaveChangesAsync(cancellationToken);

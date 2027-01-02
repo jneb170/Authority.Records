@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
@@ -180,13 +181,19 @@ internal static class CourtOrderGather
         await walk.FollowAsync(taken, going, null, Follows, cancellationToken);
     }
 
+    private static readonly string EditOfAName = typeof(NameDetailsUpdatedDomainEvent).FullName + ",";
+
     /// <summary>
     /// The outbox and the dead letters: an event of a removed row, or of another that names one, would bring it back; and one of a
     /// record whose text was redacted carries the text as it was (D23).
     /// </summary>
     /// <param name="changed">The rows that stay whose text changed, and the records they belong to, each with its line.</param>
+    /// <param name="ofPastValues">
+    /// The names that stay and lose a past value, each with its line: the event of an edit says all that the name held then (roadmap 1.29, D19). What one that was not delivered
+    /// yet had to do for the index is done again after.
+    /// </param>
     public static async Task TakeMessagesAsync(
-        CourtOrderTables tables, CourtOrderRows taken, IReadOnlyDictionary<Guid, Guid> changed, CancellationToken cancellationToken)
+        CourtOrderTables tables, CourtOrderRows taken, IReadOnlyDictionary<Guid, Guid> changed, IReadOnlyDictionary<Guid, Guid> ofPastValues, CancellationToken cancellationToken)
     {
         var lines = new Dictionary<Guid, Guid>(changed);
         foreach (var row in taken.Tables.SelectMany(t => taken.In(t).Values))
@@ -198,6 +205,11 @@ internal static class CourtOrderGather
             foreach (var (id, names) in await tables.SearchAsync(table, table.Column("Content"),
                          table.Columns("AggregateId").FirstOrDefault(), lines.Keys, cancellationToken))
                 taken.Add(store.Table, id, lines[names]);
+            var ofNames = (await tables.SearchAsync(table, table.Column("Content"), table.Columns("AggregateId").FirstOrDefault(), ofPastValues.Keys.ToList(), cancellationToken))
+                .ToDictionary(m => m.Id, m => m.Names);
+            foreach (var row in await tables.SelectAsync(table, table.KeyColumns[0], ofNames.Keys, [table.Column("Type")], cancellationToken))
+                if (((string)row[^1]!).StartsWith(EditOfAName, StringComparison.Ordinal) && CourtOrderTables.ToGuid(row[0]) is var id)
+                    taken.Add(store.Table, id, ofPastValues[ofNames[id]]);
         }
     }
 

@@ -198,23 +198,8 @@ internal sealed partial class CourtOrderRemoval
     {
         if (!_changedByText.TryAdd(record, line) || EvidenceCourtOrderRedaction.IsWatched(record.Table))
             return;
-        if (AnotherVersion(record.Table) is { Count: > 0 } set)
+        if (_tables.AnotherVersion(record.Table) is { Count: > 0 } set)
             _edits.Add(new CourtOrderEdit(record.Table, record.Id, line, [], set));
-    }
-
-    /// <summary>What makes a row another version of itself, by column.</summary>
-    private Dictionary<string, object?> AnotherVersion(string of)
-    {
-        var (table, set) = (_tables[of], new Dictionary<string, object?>(StringComparer.Ordinal));
-        if (table.Columns("ContentVersion").Count > 0)
-            set[table.Column("ContentVersion")] = Guid.NewGuid();
-        if (table.Columns("SectionVersion").Count > 0)
-            set[table.Column("SectionVersion")] = Guid.NewGuid();
-        if (table.Columns("RowVersion").Count > 0)
-            set[table.Column("RowVersion")] = Guid.NewGuid().ToByteArray();
-        if (table.VersionColumn is { } version)
-            set[version] = CourtOrderTables.OneMore;
-        return set;
     }
 
     /// <param name="hold">Keeps other writers from the rows until the end: a text changed while the order is carried out is not the one that was read.</param>

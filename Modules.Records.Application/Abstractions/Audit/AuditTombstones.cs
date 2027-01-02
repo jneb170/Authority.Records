@@ -73,6 +73,13 @@ public sealed record AuditTombstoneRequest(Guid JurisdictionId)
     /// <summary>The fields that hold such a text, as the old and new values name them: the kind of row, and the field.</summary>
     public IReadOnlySet<(string Entity, string Field)> Texts { get; init; } = new HashSet<(string, string)>();
 
+    /// <summary>
+    /// The fields of rows that stay whose past values went, by the row and the field as the entity names it, with the line of each: an entry from before
+    /// <see cref="ChangedBeforeUtc"/> that holds any value of one, old, new or as it stood, is emptied as one of <see cref="Read"/> is (roadmap 1.29, D19). Which value it is
+    /// is not asked: a phone or a birth date is there as a code. One that holds none of them says nothing of what went, and is kept.
+    /// </summary>
+    public IReadOnlyDictionary<(Guid Row, string Field), Guid> PastValues { get; init; } = new Dictionary<(Guid, string), Guid>();
+
     /// <summary>When it changed. Later changes to it are kept whole.</summary>
     public DateTime ChangedBeforeUtc { get; init; } = DateTime.MaxValue;
 

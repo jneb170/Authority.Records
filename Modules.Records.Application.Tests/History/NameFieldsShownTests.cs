@@ -75,10 +75,45 @@ public sealed class NameFieldsShownTests
 
         var again = NameFieldsShown.AfterRemoval(
             p => p switch { nameof(Name.PrimaryPhone) => "555-0100", nameof(Name.PrimaryPhoneExtension) => "12", _ => null },
-            [Own(Phone("555-0100", null), field.Key), of], new HashSet<Guid> { of.Id }, new HashSet<Guid>(), new HashSet<Guid>(), IndexFactDays.OfNobody);
+            [Own(Phone("555-0100", null), field.Key), of], new HashSet<Guid> { of.Id }, new HashSet<Guid>(), NoProposals, new HashSet<Guid>(), IndexFactDays.OfNobody);
 
         Assert.Equal([KeyValuePair.Create(nameof(Name.PrimaryPhoneExtension), (string?)null)], again);
     }
+
+    /// <summary>A fact names the proposal that said one part of it. The state goes and stays with its number, and the parts of a name each by itself.</summary>
+    [Theory]
+    [InlineData("N1", true, null, null)] // the number that was proposed
+    [InlineData("N2", true, "N2", true)] // another, typed since beside the same state
+    [InlineData(null, true, null, null)] // the state alone
+    public void Of_a_license_that_goes_with_a_proposal_the_number_says_whose_it_is(string? number, bool state, string? kept, bool? keepsState)
+    {
+        var (field, texas) = (IndexFactCatalog.Find(MasterIndexTypes.Name, "drivers-license")!, Guid.NewGuid());
+        object? Shows(string property) => property == nameof(Name.DriversLicenseNumber) ? number : property == nameof(Name.DriversLicenseStateId) && state ? texas : null;
+        var of = Given(field.ValueOf(Shows).Value!, 2026, null, field: field.Key);
+
+        var again = Proposed(Shows, [of], of, new NameProposedValues { DriversLicenseNumber = "N1", DriversLicenseStateId = texas });
+
+        Assert.Equal((kept, keepsState is true ? texas.ToString() : null),
+            (again.TryGetValue(nameof(Name.DriversLicenseNumber), out var n) ? n : number, again.TryGetValue(nameof(Name.DriversLicenseStateId), out var s) ? s : texas.ToString()));
+    }
+
+    [Fact]
+    public void Of_a_name_that_goes_with_a_proposal_what_somebody_typed_beside_it_stays()
+    {
+        var field = IndexFactCatalog.Find(MasterIndexTypes.Name, "name")!;
+        static Func<string, object?> Called(string last, string? middle) =>
+            p => p switch { nameof(Name.LastOrBusinessName) => last, nameof(Name.FirstName) => "Dale", nameof(Name.MiddleName) => middle, _ => null };
+        IndexFact Said(Func<string, object?> name, int year) => Given(field.ValueOf(name).Value!, year, null, field: field.Key);
+        var (proposed, typed) = (Said(Called("Vance", "Lee"), 2025), Said(Called("Harbour", "Lee"), 2026));
+        var own = Said(Called("Vance", null), 2024);
+
+        Assert.Equal([KeyValuePair.Create(nameof(Name.MiddleName), (string?)null)],
+            Proposed(Called("Harbour", "Lee"), [own, proposed, typed], typed, new NameProposedValues { MiddleName = "Lee" }, proposed));
+    }
+
+    /// <summary>Every property that an edit is checked for duplicates by is one that they are matched again for.</summary>
+    [Fact]
+    public void Whatever_an_edit_is_matched_on_an_order_is_too() => Assert.Contains(nameof(Name.SexId), NameFieldsShown.MatchedOn);
 
     [Fact]
     public void A_record_keeps_a_last_name_where_nothing_else_is_left()
@@ -88,7 +123,7 @@ public sealed class NameFieldsShownTests
         var of = Given(field.ValueOf(Shows).Value!, 2026, Arrest, field: field.Key);
 
         Assert.Empty(NameFieldsShown.AfterRemoval(
-            Shows, [of], new HashSet<Guid> { of.Id }, new HashSet<Guid>(), new HashSet<Guid>(), IndexFactDays.OfNobody));
+            Shows, [of], new HashSet<Guid> { of.Id }, new HashSet<Guid>(), NoProposals, new HashSet<Guid>(), IndexFactDays.OfNobody));
     }
 
     [Fact]
@@ -145,11 +180,18 @@ public sealed class NameFieldsShownTests
     private static Func<string, object?> Weighing(string? weight) =>
         p => p == nameof(Name.WeightLbs) && weight is not null ? int.Parse(weight, System.Globalization.CultureInfo.InvariantCulture) : null;
 
+    private static readonly IReadOnlyDictionary<Guid, IReadOnlySet<string>> NoProposals = new Dictionary<Guid, IReadOnlySet<string>>();
+
+    private static IReadOnlyDictionary<string, string?> Proposed(
+        Func<string, object?> shows, IndexFact[] facts, IndexFact shown, NameProposedValues values, params IndexFact[] also) =>
+        NameFieldsShown.AfterRemoval(shows, facts, also.Append(shown).Select(f => f.Id).ToHashSet(), new HashSet<Guid>(),
+            also.Append(shown).ToDictionary(f => f.Id, f => NameFieldsShown.ProposedParts(f, [values])), new HashSet<Guid>(), IndexFactDays.OfNobody);
+
     private static List<(string, string?)> After(string? weight, IndexFact[] facts, IndexFact taken, bool onlyForItsMerge = false, Guid? sealedReport = null)
     {
         var gone = new HashSet<Guid> { taken.Id };
         return [.. NameFieldsShown.AfterRemoval(
-            Weighing(weight), facts, gone, onlyForItsMerge ? gone : new HashSet<Guid>(), sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
+            Weighing(weight), facts, gone, onlyForItsMerge ? gone : new HashSet<Guid>(), NoProposals, sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
             .Select(x => (x.Key, x.Value))];
     }
 
