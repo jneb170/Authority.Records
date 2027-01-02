@@ -623,6 +623,9 @@ One lane, in this order; only B14b waits for another (B14a), and B15a before B14
 | [classic-B14b](classic-B14b.md) | the print logo, the configuration file, the classic page's end | M | Opus `high` | B14a |
 | [classic-B16](classic-B16.md) | the read model rebuild | S | Opus `high` | nothing unmerged |
 | [classic-B7](classic-B7.md) | agencies | M | Opus `xhigh` | nothing unmerged; not beside 1.3R PR 8a |
+| [1.4-audit-log-fixes](1.4-audit-log-fixes.md) | the audit log: numbers inside ids, and words typed on records the reader can't open | M | Opus `xhigh` | nothing unmerged |
+| [classic-B12a](classic-B12a.md) | the agency's audit log, with old and new values | M to L | Opus `xhigh` | 1.4-audit-log-fixes and the lookup log (#1170) |
+| [classic-B12b](classic-B12b.md) | the audit trail's protection; the older page removed | M | Opus `xhigh` | B12a |
 
 None needs an attack before its build. B14 keeps every rule on the server, where it is already tested, and adds one route over an existing command.
 B7 is a list and a change of name; the one rule it alters, who may rename, becomes stricter, as the owner ruled for users on 13 December.
