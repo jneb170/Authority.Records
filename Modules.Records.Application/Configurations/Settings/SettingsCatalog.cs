@@ -2439,8 +2439,13 @@ public static class SettingsCatalog
                 : null,
             ResolveWith = (stored, state) => RetentionOffenseBands.Write(
                 RetentionOffenseBands.AtLeast(RetentionOffenseBands.FromSetting(stored ?? RetentionOffenseBands.None), state.RecordsSchedule.OffenseBands)),
-            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, _settings) => RetentionOffenseBands.Write(
-                RetentionOffenseBands.WhileLooseningWaits(RetentionOffenseBands.FromSetting(from), RetentionOffenseBands.FromSetting(to)))),
+            // A state the agency left still bands offenses by the agency's own table alone, so what this state's table hides from a comparison
+            // here, as an offense it has in D anyway, is a loosening there (D6).
+            Loosening = new(ConfigurationKeys.RetentionOffenseBandsPending, (from, to, settings) => RetentionOffenseBands.Write(
+                settings.RetentionStates
+                    .Select(s => RetentionOffenseBands.FromSetting(settings.EffectiveIn(s, ConfigurationKeys.RetentionOffenseBands)))
+                    .Prepend(RetentionOffenseBands.FromSetting(from))
+                    .Aggregate(RetentionOffenseBands.FromSetting(to), (kept, inUse) => RetentionOffenseBands.WhileLooseningWaits(inUse, kept)))),
             Permission = Abstractions.Permissions.RetentionApprove,
         },
         new()

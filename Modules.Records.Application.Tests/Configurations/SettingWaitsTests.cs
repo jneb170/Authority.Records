@@ -1,3 +1,4 @@
+using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Retention;
@@ -442,6 +443,42 @@ public sealed class SettingWaitsTests
         var settled = AgencyRetention.Of(Stored(Later, rows));
         Assert.Equal((RetentionBand.C, RetentionBand.E), (settled.BandOfCharge(OffenseLevel.ThirdDegreeFelony), settled.BandOfCharge(OffenseLevel.ClassCMisdemeanor)));
         Assert.Equal([RetentionBand.C, RetentionBand.C, RetentionBand.C, RetentionBand.A], new[] { "90D", "90B", "90G", "13B" }.Select(settled.BandOfOffense));
+    }
+
+    /// <summary>The settings page shows the new state's table, so saving it as shown must not store for the old state what only the new one says.</summary>
+    [Theory]
+    [InlineData(null, "TX", "OK 2027-01-21T15:04:05Z")] // in Texas, within the 30 days
+    [InlineData("D=39A", "TX", "OK 2027-01-21T15:04:05Z")]
+    [InlineData(null, "OK", null)] // one import that moves the agency and brings the table
+    public void An_offense_table_saved_after_a_move_waits_for_what_the_state_left_has_in_a_graver_band(string? own, string state, string? former)
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.RetentionOffenseBands);
+        var shown = definition.Resolve(null, StateProfile.Texas)!;
+        var rows = new List<(string, string)> { (ConfigurationKeys.AgencyState, state) };
+        if (former is not null)
+            rows.Add((ConfigurationKeys.RetentionFormerStates, former));
+        if (own is not null)
+            rows.Add((ConfigurationKeys.RetentionOffenseBands, own));
+        var settings = Stored(Later.AddDays(-20), [.. rows]);
+
+        var move = SettingWaits.Plan(definition, settings, shown, StateProfile.Texas);
+
+        Assert.Equal(shown, move.Waiting?.Value);
+        var saved = settings.With(definition, move);
+        foreach (var code in new[] { "36A", "39D", "39B", "39A" })
+            Assert.Equal(own == "D=39A" && code == "39A" ? RetentionBand.D : RetentionBand.A,
+                RetentionOffenseBands.Of(RetentionOffenseBands.FromSetting(saved.EffectiveIn(new StateProfile("OK"), definition.Key)), code));
+        Assert.Equal(RetentionBand.D, RetentionOffenseBands.Of(RetentionOffenseBands.FromSetting(saved.EffectiveIn(StateProfile.Texas, definition.Key)), "39B"));
+    }
+
+    [Fact]
+    public void A_state_left_is_recorded_until_no_more_fit_and_the_next_change_is_refused()
+    {
+        var left = UsStates.All.Select(s => s.Code).Where(c => c is not "TX" and not "OK").Take(21)
+            .Select(c => new FormerState(c, Later.AddDays(1))).ToList();
+        var settings = Stored(Later, (ConfigurationKeys.AgencyState, "OK"));
+        Assert.Equal(20, FormerState.Read(FormerState.After(left.Take(19), settings, leftHasRules: true, StateProfile.Texas)).Count);
+        Assert.Throws<ValidationException>(() => FormerState.After(left, settings, leftHasRules: true, StateProfile.Texas));
     }
 
     private sealed class NoRoles : IAgencyRolePermissions
