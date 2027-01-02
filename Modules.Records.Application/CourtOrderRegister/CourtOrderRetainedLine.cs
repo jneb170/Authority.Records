@@ -345,8 +345,7 @@ public sealed class ConfirmCourtOrderRetainedLineEndHandler(
 
         var now = DateTime.UtcNow;
         var done = await marking.LiftSealAsync(new CourtOrderUnsealWork(names, kept.PutBack, request.LineId), cancellationToken);
-        foreach (var (other, lineId, field) in kept.TakenOver)
-            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        await kept.HandOnAsync(db, putsBack: true, cancellationToken);
         order.ConfirmRetainedLineEnd(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser, done.JournalEntryId, now);
         // B12: an order that lets somebody see this record has nothing sealed left to show, and closes with the end of the line.
         await CourtOrderInspections.CloseWhereSealLiftedAsync(db, order, tenant.GetUserId(), now, cancellationToken, request.LineId);

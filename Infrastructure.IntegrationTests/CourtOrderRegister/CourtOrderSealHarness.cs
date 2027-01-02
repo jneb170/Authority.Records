@@ -146,6 +146,17 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
             .SetProperty(n => n.FbiNumber, fbi).SetProperty(n => n.LocalNumber, local).SetProperty(n => n.ModusOperandi, method));
     }
 
+    /// <summary>As somebody types it on the name's page: the save keeps what was there before (roadmap 1.29).</summary>
+    protected async Task TypeAsync(Guid nameId, string field, params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            await using var db = CreateDb();
+            db.Entry(await db.Names.IgnoreQueryFilters().SingleAsync(n => n.Id == nameId)).Property(field).CurrentValue = value;
+            await db.SaveChangesAsync();
+        }
+    }
+
     protected async Task<DomainException> RefusedWithAsync(string code, Guid orderId)
     {
         var refused = await RefusedAsync(orderId);

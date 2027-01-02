@@ -18,6 +18,8 @@ public sealed partial class IndexFactArchitectureTests
     {
         ["Modules.Records.Application/Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] =
             "It writes a code's new id where the old one was, on the names and in the facts alike: the same value, so no change of any record.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderPastValues.cs"] =
+            "What a court order does to a record leaves no trail of it: the seal closes the past values of a field that a custodian cleared, and its lift opens them.",
     };
 
     /// <summary>The tables and sets of the records whose past values are kept, and of the store.</summary>

@@ -180,6 +180,29 @@ public class CourtOrderLiftTests
         Assert.Throws<InvalidOperationException>(() => lifted.KeepNameField(lifted.ScopeLines[0].Id, name, CourtOrders.NameFbiNumber, "1"));
     }
 
+    /// <summary>Of a field whose past values alone are closed, the line says that there are some, and nothing of them (roadmap 1.29, D16).</summary>
+    [Fact]
+    public void An_order_in_force_takes_over_past_values_by_naming_the_field_once_and_loses_nothing_that_it_keeps()
+    {
+        var (order, name) = Sealed(kept: null);
+        var line = order.ScopeLines[0].Id;
+
+        order.TakeOverPastValues(line, name, CourtOrders.NameFbiNumber);
+        Assert.Equal((name, CourtOrders.NameFbiNumber, null, true), Assert.Single(order.ScopeLines[0].NameFields.Select(f => (f.NameId, f.Field, f.Kept, f.Clear))));
+        Assert.Single(order.DomainEvents);
+        order.TakeOverPastValues(line, name, CourtOrders.NameFbiNumber);
+        Assert.Single(order.DomainEvents); // it said so already
+
+        // The value that the field held goes to the row that is there, and stays when more past values come.
+        order.KeepNameField(line, name, CourtOrders.NameFbiNumber, "730114KB6");
+        order.TakeOverPastValues(line, name, CourtOrders.NameFbiNumber);
+        Assert.Equal("730114KB6", Assert.Single(order.ScopeLines[0].NameFields).Kept);
+
+        Assert.Throws<InvalidOperationException>(() => order.TakeOverPastValues(Guid.NewGuid(), name, CourtOrders.NameFbiNumber));
+        Assert.Throws<InvalidOperationException>(() => order.TakeOverPastValues(line, name, "DateOfBirth"));
+        Assert.Throws<InvalidOperationException>(() => CarriedOut().TakeOverPastValues(line, name, CourtOrders.NameFbiNumber));
+    }
+
     /// <summary>The check after a restore never lifts a seal by the journal's word (B6): a custodian of records does, again.</summary>
     [Fact]
     public void An_order_that_sealed_is_never_lifted_or_carried_out_again_as_an_order_of_nondisclosure_is()

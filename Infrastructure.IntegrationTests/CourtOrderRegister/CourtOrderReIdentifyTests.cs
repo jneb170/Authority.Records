@@ -200,8 +200,10 @@ public sealed class CourtOrderReIdentifyTests : CourtOrderSharedReportHarness
         var details = await RowsAsync(orderId, lineId);
 
         Assert.Equal((1, 0, 0), (details.GoWithThePerson, details.Hidden, details.HiddenUndecided));
-        Assert.Equal(CourtOrderLineRowKinds.All.Order(StringComparer.Ordinal), details.Rows.Select(d => d.Kind).Order(StringComparer.Ordinal));
-        Assert.Equal(CourtOrderLineRowKinds.All.Count, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
+        // What a detail said before is in CourtOrderPastDetailTests.
+        var kinds = CourtOrderLineRowKinds.All.Where(k => k != CourtOrderLineRowKinds.PastValue).ToList();
+        Assert.Equal(kinds.Order(StringComparer.Ordinal), details.Rows.Select(d => d.Kind).Order(StringComparer.Ordinal));
+        Assert.Equal(kinds.Count, Assert.Single((await GetAsync(orderId)).ScopeLines).UndecidedRows);
         string TextOf(string kind) => details.Rows.Single(d => d.Kind == kind).Text;
         Assert.Contains("Vexen", TextOf(NameProfileItemKinds.Alias), StringComparison.Ordinal);
         Assert.Equal("1979-01-09", TextOf(NameProfileItemKinds.AdditionalDateOfBirth));

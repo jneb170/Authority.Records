@@ -106,7 +106,9 @@ internal sealed class CourtOrderMarking(
         var cleared = await sealing.ClearNameFieldsAsync(work.Clear, cancellationToken);
         var described = await sealing.SetDescriptionsAsync(work.Names, marked.Marked, cancellationToken);
         var unlocked = await sealing.EndLocksAsync(_lines.Select(l => (l.RecordType, l.RecordId)).ToList(), work.Custodians, cancellationToken);
-        var names = cleared.Select(c => c.NameId).Concat(described).Distinct().ToList();
+        // Where only past values were closed, the name itself is as it was.
+        var emptied = cleared.Where(c => c.Value is not null).Select(c => c.NameId).Distinct().ToList();
+        var names = emptied.Concat(described).Distinct().ToList();
         // Somebody with one of those names open would save over what was emptied: they read it again first.
         await sealing.EndNameLocksAsync(names, cancellationToken);
 
@@ -133,7 +135,7 @@ internal sealed class CourtOrderMarking(
         return new CourtOrderSealResult(counts, lines, CourtOrderSurvivors.None with
         {
             Names = names,
-            NamesThatLostADetail = cleared.Select(c => c.NameId).Distinct().ToList(),
+            NamesThatLostADetail = emptied,
             Incidents = unlocked.Where(r => r.RecordType == CourtOrders.IncidentRecord).Select(r => r.RecordId).ToList(),
             Arrests = unlocked.Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId).ToList(),
             Citations = unlocked.Where(r => r.RecordType == CourtOrders.CitationRecord).Select(r => r.RecordId).ToList(),
