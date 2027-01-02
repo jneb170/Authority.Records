@@ -100,6 +100,71 @@ public static class NameFieldsShown
     }
 
     /// <summary>
+    /// The values of a record that only what goes said, by property: whatever else keeps one of them for the record, to put it back one day, would bring back what an
+    /// order took.
+    /// </summary>
+    /// <param name="facts">All of the record itself, those that go among them.</param>
+    /// <param name="goes">Whether a fact goes and its value with it, in this property.</param>
+    public static IReadOnlyDictionary<string, IReadOnlySet<string>> OnlyOfWhatGoes(IEnumerable<IndexFact> facts, Func<IndexFact, string, bool> goes)
+    {
+        ArgumentNullException.ThrowIfNull(goes);
+
+        var gone = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        foreach (var of in OfTheRecord(facts))
+            if (IndexFactCatalog.Find(MasterIndexTypes.Name, of.Key) is { } field)
+                foreach (var property in field.Parts.Select(p => p.Property))
+                {
+                    var byGoing = of.ToLookup(f => goes(f, property), f => field.PartsOf(f.Value, f.Text).GetValueOrDefault(property));
+                    var only = byGoing[true].OfType<string>().ToHashSet(StringComparer.Ordinal);
+                    only.ExceptWith(byGoing[false].OfType<string>());
+                    if (only.Count > 0)
+                        gone.Add(property, only);
+                }
+        return gone;
+    }
+
+    /// <summary>
+    /// What a line of an order that seals keeps of a property, for its lift, instead of a value that only what goes said: what the record would have shown by then
+    /// without that value, the newest that was recorded before it and that nothing but this line closes. Null for nothing.
+    /// </summary>
+    /// <param name="kept">What the line keeps now, as a fact writes it.</param>
+    /// <param name="goes">As of <see cref="OnlyOfWhatGoes"/>.</param>
+    /// <param name="line">The line: what the field held before is closed with it (<see cref="IndexFact.ClosedByOrderLineId"/>), and opens with the lift.</param>
+    public static string? KeptInstead(
+        string property, string kept, IEnumerable<IndexFact> facts, Func<IndexFact, string, bool> goes, Guid line, IReadOnlySet<Guid> sealedReports, IndexFactDays days)
+    {
+        ArgumentNullException.ThrowIfNull(goes);
+
+        var field = FieldOf(property);
+        var said = OfTheRecord(facts)[field.Key].ToList();
+        var until = said.Where(f => goes(f, property) && Part(f) == kept).Select(f => (DateTime?)f.RecordedAtUtc).Max();
+        return IndexFactOrder.ByWhatTheRecordShows(
+            said.Where(f => !goes(f, property) && f.RecordedAtUtc <= until && IndexFactOrder.IsOpen(f, sealedReports, line)), days).LastOrDefault() is { } newest ? Part(newest) : null;
+
+        string? Part(IndexFact fact) => field.PartsOf(fact.Value, fact.Text).GetValueOrDefault(property);
+    }
+
+    /// <summary>
+    /// What a merge noted down of a field of the surviving record, once an order took some of what its history says: undoing the merge goes by it, and would put back what
+    /// went. A last name that the record had before gives way to the one it was given, as there is no record without one.
+    /// </summary>
+    /// <param name="gone">As of <see cref="OnlyOfWhatGoes"/>, of the survivor.</param>
+    /// <returns>What it notes from then on; null where it stays as it is.</returns>
+    public static (string? Previous, string? Merged)? NotedByMerge(
+        string? property, string? previous, string? merged, IReadOnlyDictionary<string, IReadOnlySet<string>> gone)
+    {
+        ArgumentNullException.ThrowIfNull(gone);
+        if (property is null || !gone.TryGetValue(property, out var only))
+            return null;
+        // What it gave is on the record no longer, so there is nothing to undo.
+        if (IsGone(merged))
+            return (null, null);
+        return IsGone(previous) ? (NeverBlank.Contains(property) ? merged : null, merged) : null;
+
+        bool IsGone(string? noted) => NameValueOrigins.AsFact(property, noted) is { } value && only.Contains(value);
+    }
+
+    /// <summary>
     /// What changes of the record once it was given facts that were another's, in a mistaken identity: one that is the newest is shown, where the record showed the one
     /// that was the newest before, or nothing. Where it shows less than that, it goes on doing so.
     /// </summary>

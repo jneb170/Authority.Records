@@ -26,8 +26,8 @@ internal sealed partial class CourtOrderRemoval
 
     private const string LineNameFields = "CourtOrderLineNameFields";
 
-    /// <summary>The key of each row of an order's line that keeps, for the lift of its seal, a value that only what goes said.</summary>
-    private readonly List<object[]> _keptThatGoes = [];
+    /// <summary>Each row of an order's line that keeps, for the lift of its seal, a value that only what goes said: its key, and what it keeps from then on.</summary>
+    private readonly List<(object[] Key, string? Kept)> _keptOtherwise = [];
 
     /// <summary>
     /// Plans what each name that stays and loses a fact of its own fields shows from then on (<see cref="NameFieldsShown.AfterRemoval"/>), once all that goes is known.
@@ -64,8 +64,12 @@ internal sealed partial class CourtOrderRemoval
             foreach (var property in onlyForItsProposal.GetValueOrDefault(fact.Id) ?? IndexFactCatalog.Find(fact.SubjectType, fact.Field)!.Parts.Select(p => p.Property))
                 _pastValues.TryAdd((fact.SubjectId, property), lines[fact.SubjectId]);
         }
-        await PlanKeptThatGoesAsync(
-            said, fact => taken.Contains(fact.Id) && !onlyForItsMerge.Contains(fact.Id), onlyForItsProposal, cancellationToken);
+        // One that took another part from a proposal, and not this one, leaves this one on the record.
+        bool Goes(IndexFact fact, string property) =>
+            taken.Contains(fact.Id) && !onlyForItsMerge.Contains(fact.Id) && onlyForItsProposal.GetValueOrDefault(fact.Id)?.Contains(property) != false;
+        var gone = said.Select(of => (Name: of.Key, Only: NameFieldsShown.OnlyOfWhatGoes(of, Goes))).Where(of => of.Only.Count > 0).ToDictionary(of => of.Name, of => of.Only);
+        await PlanKeptOtherwiseAsync(gone, (name, property, kept, line) => NameFieldsShown.KeptInstead(property, kept, said[name], Goes, line, sealedReports, days), cancellationToken);
+        await PlanMergesNotedAsync(gone, lines, cancellationToken);
         foreach (var name in names)
         {
             var again = NameFieldsShown.AfterRemoval(
@@ -82,44 +86,70 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// A seal keeps what a custodian had it take off a name, and its lift puts that back where the field holds nothing (roadmap 1.20 B7). The field is blank then, so
-    /// nothing of it is chosen again here: where only what goes said a kept value, the line that keeps it forgets it, of whichever agency's order, or the lift would
-    /// show it again.
+    /// nothing of it is chosen again here: where only what goes said a kept value, the line that keeps it, of whichever agency's order, keeps instead what the name would
+    /// have shown without it, or nothing. Else the lift would show what went again.
     /// </summary>
-    private async Task PlanKeptThatGoesAsync(
-        ILookup<Guid, IndexFact> said, Func<IndexFact, bool> goes, IReadOnlyDictionary<Guid, IReadOnlySet<string>> onlyForItsProposal, CancellationToken cancellationToken)
+    /// <param name="gone">What only goes said, by name and property (<see cref="NameFieldsShown.OnlyOfWhatGoes"/>).</param>
+    /// <param name="instead">What a line keeps of a name's property instead of a value.</param>
+    private async Task PlanKeptOtherwiseAsync(
+        IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> gone, Func<Guid, string, string, Guid, string?> instead, CancellationToken cancellationToken)
     {
-        var gone = new Dictionary<(Guid Name, string Property), HashSet<string>>();
-        foreach (var of in said)
-            foreach (var property in CourtOrders.NameFields)
-            {
-                var field = NameFieldsShown.FieldOf(property);
-                // One that took another part from a proposal, and not this one, leaves this one on the record.
-                var byGoing = of.Where(f => f.Field == field.Key)
-                    .ToLookup(f => goes(f) && onlyForItsProposal.GetValueOrDefault(f.Id)?.Contains(property) != false, f => field.PartsOf(f.Value, f.Text).GetValueOrDefault(property));
-                var only = byGoing[true].OfType<string>().ToHashSet(StringComparer.Ordinal);
-                only.ExceptWith(byGoing[false].OfType<string>());
-                if (only.Count > 0)
-                    gone.Add((of.Key, property), only);
-            }
-        if (gone.Count == 0)
+        var names = gone.Where(of => CourtOrders.NameFields.Any(of.Value.ContainsKey)).Select(of => of.Key).ToList();
+        if (names.Count == 0)
             return;
-
         var table = _tables[LineNameFields];
-        var (name, which, kept) = (table.Column(nameof(CourtOrderLineNameField.NameId)), table.Column(nameof(CourtOrderLineNameField.Field)),
-            table.Column(nameof(CourtOrderLineNameField.Kept)));
-        var names = gone.Keys.Select(k => k.Name).Distinct().ToList();
-        foreach (var row in await _tables.SelectAsync(table, name, names, [name, which, kept], cancellationToken, forUpdate: true))
-            if (row[^1] is string value && gone.TryGetValue((CourtOrderTables.ToGuid(row[^3]), (string)row[^2]!), out var only) && only.Contains(value.Trim()))
-                _keptThatGoes.Add(table.KeyColumns.Select((_, i) => row[i]!).ToArray());
+        var (line, name, which, kept) = (table.Column(nameof(CourtOrderLineNameField.LineId)), table.Column(nameof(CourtOrderLineNameField.NameId)),
+            table.Column(nameof(CourtOrderLineNameField.Field)), table.Column(nameof(CourtOrderLineNameField.Kept)));
+        foreach (var row in await _tables.SelectAsync(table, name, names, [line, name, which, kept], cancellationToken, forUpdate: true))
+            if (row[^1] is string held && (CourtOrderTables.ToGuid(row[^3]), (string)row[^2]!, held.Trim()) is var (of, property, value)
+                && gone[of].GetValueOrDefault(property)?.Contains(value) == true)
+                _keptOtherwise.Add((table.KeyColumns.Select((_, i) => row[i]!).ToArray(), instead(of, property, value, CourtOrderTables.ToGuid(row[^4]))));
     }
 
-    private async Task ForgetKeptAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// The order that keeps it, which can be another agency's, is another version of its row: a lift that read it at the same moment would put back what it kept then. Its
+    /// content version stays, as nobody is told of this.
+    /// </summary>
+    private async Task WriteKeptOtherwiseAsync(CancellationToken cancellationToken)
     {
-        if (_keptThatGoes.Count == 0)
+        if (_keptOtherwise.Count == 0)
             return;
-        var table = _tables[LineNameFields];
-        foreach (var key in _keptThatGoes)
-            await _tables.EmptyByKeyAsync(table, table.Column(nameof(CourtOrderLineNameField.Kept)), key, cancellationToken);
+        var (table, lines, orders) = (_tables[LineNameFields], _tables["CourtOrderScopeLines"], _tables["CourtOrders"]);
+        var line = table.KeyColumns.ToList().IndexOf(table.Column(nameof(CourtOrderLineNameField.LineId)));
+        foreach (var (key, kept) in _keptOtherwise)
+            await _tables.UpdateByKeyAsync(table, key, table.Column(nameof(CourtOrderLineNameField.Kept)), kept, cancellationToken);
+        var keeping = _keptOtherwise.Select(k => CourtOrderTables.ToGuid(k.Key[line])).Distinct().ToList();
+        foreach (var id in (await _tables.SelectAsync(lines, lines.KeyColumns[0], keeping, [lines.Column("OrderId")], cancellationToken))
+                     .Select(row => CourtOrderTables.ToGuid(row[^1])).Distinct().Order())
+            await _tables.UpdateAsync(orders, id, new Dictionary<string, object?> { [orders.Column("RowVersion")] = Guid.NewGuid().ToByteArray() }, cancellationToken);
+    }
+
+    /// <summary>
+    /// A merge notes what each field of the surviving record held before it and what it gave, for its undoing, and keeps both once it is undone. What only goes said leaves
+    /// those notes too (<see cref="NameFieldsShown.NotedByMerge"/>). The merge is another version: whoever undoes it at the same moment read the notes as they were.
+    /// </summary>
+    private async Task PlanMergesNotedAsync(
+        IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> gone, IReadOnlyDictionary<Guid, Guid> lines, CancellationToken cancellationToken)
+    {
+        if (gone.Count == 0)
+            return;
+        var names = gone.Keys.ToList();
+        var table = _tables["NameMergeEntries"];
+        var merges = new Dictionary<Guid, Guid>();
+        foreach (var note in await db.NameMerges.IgnoreQueryFilters().AsNoTracking().Where(m => names.Contains(m.SurvivorNameId))
+                     .SelectMany(m => m.Entries.Where(e => e.Kind == NameMergeEntryKinds.Field),
+                         (m, e) => new { m.SurvivorNameId, e.MergeId, e.Id, e.FieldKey, e.PreviousValue, e.MergedValue }).ToListAsync(cancellationToken))
+            if (!_taken.Has(table.Name, note.Id)
+                && NameFieldsShown.NotedByMerge(note.FieldKey, note.PreviousValue, note.MergedValue, gone[note.SurvivorNameId]) is var (previous, merged))
+            {
+                _edits.Add(new CourtOrderEdit(table.Name, note.Id, lines[note.SurvivorNameId], [], new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    [table.Column(nameof(NameMergeEntry.PreviousValue))] = previous, [table.Column(nameof(NameMergeEntry.MergedValue))] = merged,
+                }));
+                merges.TryAdd(note.MergeId, lines[note.SurvivorNameId]);
+            }
+        foreach (var (merge, line) in merges)
+            _edits.Add(new CourtOrderEdit("NameMerges", merge, line, [], _tables.AnotherVersion("NameMerges")));
     }
 
     /// <summary>

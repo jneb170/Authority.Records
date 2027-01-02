@@ -46,18 +46,20 @@ public static class IndexFactOrder
 
     /// <summary>A record can show it: not in error, undone, closed, ended, kept beside a record of somebody else, or from a sealed report.</summary>
     /// <param name="sealedReports">See <see cref="SealedReportsAsync"/>.</param>
-    public static bool IsOpen(IndexFact fact, IReadOnlySet<Guid> sealedReports)
+    /// <param name="butForLine">A line of an order that seals: what it closed counts as open, as once its seal is lifted. Null for none.</param>
+    public static bool IsOpen(IndexFact fact, IReadOnlySet<Guid> sealedReports, Guid? butForLine = null)
     {
         ArgumentNullException.ThrowIfNull(fact);
-        return fact.InErrorAtUtc is null && IsOpenIfRight(fact, sealedReports);
+        return fact.InErrorAtUtc is null && IsOpenIfRight(fact, sealedReports, butForLine);
     }
 
     /// <summary>The same but for whether it is in error: a mark holds only while the correction that set it is there and may be read (D8).</summary>
-    public static bool IsOpenIfRight(IndexFact fact, IReadOnlySet<Guid> sealedReports)
+    public static bool IsOpenIfRight(IndexFact fact, IReadOnlySet<Guid> sealedReports, Guid? butForLine = null)
     {
         ArgumentNullException.ThrowIfNull(fact);
         ArgumentNullException.ThrowIfNull(sealedReports);
-        return fact is { UndoneAtUtc: null, ClosedByOrderLineId: null, EndEarliestOn: null, EndLatestOn: null, BesideOnly: false }
+        return fact is { UndoneAtUtc: null, EndEarliestOn: null, EndLatestOn: null, BesideOnly: false }
+            && (fact.ClosedByOrderLineId is null || fact.ClosedByOrderLineId == butForLine)
             && !IsFrom(fact.SourceOwnerId) && !IsFrom(fact.AlsoSourceOwnerId);
 
         bool IsFrom(Guid? report) => report is { } id && sealedReports.Contains(id);

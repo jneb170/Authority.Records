@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.History;
@@ -453,20 +454,24 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
 
     /// <summary>
     /// A seal keeps what a custodian had it take off a name, and its lift puts that back. Where an order removes what gave such a value since, the seal's line
-    /// forgets it: the lift would show it again, and nothing in the history would say it. A number that somebody typed stays kept.
+    /// keeps what the name would have shown without it: the lift would show the removed one again, and nothing in the history would say it. What somebody typed stays kept.
     /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("after the seal")]
-    [InlineData("before the seal")]
-    public async Task A_number_that_the_removed_arrest_gave_does_not_come_back_when_the_seal_that_kept_it_is_lifted(string? restoredFrom)
+    [InlineData(null, null)]
+    [InlineData(null, "after the seal")]
+    [InlineData(null, "before the seal")]
+    [InlineData("L-5", null)]
+    [InlineData("L-5", "after the seal")]
+    [InlineData("L-5", "before the seal")]
+    public async Task A_number_that_the_removed_arrest_gave_does_not_come_back_when_the_seal_that_kept_it_is_lifted(string? earlier, string? restoredFrom)
     {
         var r = await ArrestAsync();
         await WithoutTextAsync(r.IncidentId);
-        var other = await CreateIncidentAsync();
-        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
-        await ProposeAsync(r.NameId, AgencyA, new NameProposedValues { LocalNumber = "L-9931" }, nameof(Name.LocalNumber));
-        await EditNameAsync(r.NameId, c => c with { LocalNumber = "L-9931", ModusOperandi = "Pries the rear door." });
+        var other = await WitnessedAsync(r.NameId);
+        if (earlier is not null)
+            await EditNameAsync(r.NameId, c => c with { LocalNumber = earlier });
+        await GiveNumberAsync(r.NameId);
+        await EditNameAsync(r.NameId, c => c with { ModusOperandi = "Pries the rear door." });
         if (restoredFrom == "before the seal")
             BackUp();
         var seal = await SealingAsync((CourtOrders.IncidentRecord, other));
@@ -482,10 +487,150 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
             await RestoreAsync();
             await CheckAsync();
         }
+        Assert.Null((await NameAsync(r.NameId)).LocalNumber);
         await LiftSealAsync(seal);
 
         var name = await NameAsync(r.NameId);
-        Assert.Equal((null, "Pries the rear door."), (name.LocalNumber, name.ModusOperandi));
-        Assert.Empty(await TracesAsync(["L-9931"]));
+        Assert.Equal((earlier, "Pries the rear door."), (name.LocalNumber, name.ModusOperandi));
+        Assert.Empty(await TracesAsync([Number]));
+    }
+
+    private const string Number = "L-9931";
+
+    /// <summary>A number that an entry of agency A proposed for the name, and somebody took over.</summary>
+    private async Task GiveNumberAsync(Guid nameId)
+    {
+        await ProposeAsync(nameId, AgencyA, new NameProposedValues { LocalNumber = Number }, nameof(Name.LocalNumber));
+        await EditNameAsync(nameId, c => c with { LocalNumber = Number });
+    }
+
+    /// <summary>A report that names the person beside the arrest.</summary>
+    private async Task<Guid> WitnessedAsync(Guid nameId)
+    {
+        var other = await CreateIncidentAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        return other;
+    }
+
+    /// <summary>Of two orders that seal, the one whose own record is removed hands what it kept to the other: not what the removal takes.</summary>
+    [Fact]
+    public async Task What_a_removal_takes_is_not_handed_from_one_seal_to_another()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var (first, second) = (await WitnessedAsync(r.NameId), await WitnessedAsync(r.NameId));
+        await GiveNumberAsync(r.NameId);
+        var seals = new List<Guid>();
+        foreach (var report in new[] { first, second })
+        {
+            seals.Add(await SealingAsync((CourtOrders.IncidentRecord, report)));
+            await ClearEveryNameFieldAsync(seals[^1]);
+            await CarryOutAsync(seals[^1]);
+        }
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, first)));
+
+        Assert.Empty(await TracesAsync([Number]));
+        await LiftSealAsync(seals[^1]);
+        Assert.Null((await NameAsync(r.NameId)).LocalNumber);
+    }
+
+    /// <summary>One order that removes the arrest and keeps another report closed: what the name shows once the arrest is gone is what the closed one is asked of.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_that_keeps_another_report_closed_takes_off_the_name_what_is_left_without_the_arrest(bool clear)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var closed = await WitnessedAsync(r.NameId);
+        await EditNameAsync(r.NameId, c => c with { LocalNumber = "L-5" });
+        await GiveNumberAsync(r.NameId);
+        AsCustodian();
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        var order = new Retaining(orderId, r, r, await Send(new AddCourtOrderScopeLineCommand(
+            orderId, null, CourtOrders.IncidentRecord, closed, CourtOrders.Retain, Note: Clause, RetainClosed: true, Instruction: "Adviser: as the order says.")));
+        await SayTermsAsync(order);
+        await DecideKeptNameFieldsAsync(order, clear);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId);
+        await LeaveEveryTextAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal(clear ? null : "L-5", (await NameAsync(r.NameId)).LocalNumber);
+        Assert.Equal(clear ? "L-5" : null, (await OrderInDbAsync(orderId)).ScopeLines.SelectMany(l => l.NameFields).SingleOrDefault(f => f.Field == CourtOrders.NameLocalNumber)?.Kept);
+        Assert.Empty(await TracesAsync([Number]));
+    }
+
+    /// <summary>
+    /// The agencies of a jurisdiction share the name records, so another one's order can keep what an order here takes. A lift there that read the order before would put back
+    /// what it kept then, so its save is refused.
+    /// </summary>
+    [Fact]
+    public async Task A_lift_in_another_agency_that_read_what_its_order_kept_before_the_removal_is_refused_after_it()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await GiveNumberAsync(r.NameId);
+        var place = await CreateLocationAsync("Oak St");
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyB, place, UserB, TestFieldContacts.Named(await NameAsync(r.NameId), UserB));
+        await using (var db = CreateDb())
+        {
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+        ActAs(UserB, AgencyB);
+        var seal = await SealingAsync((CourtOrders.FieldContactRecord, contact.Id));
+        await ClearEveryNameFieldAsync(seal);
+        await CarryOutAsync(seal);
+        AsCustodian();
+        await using var lifting = CreateDb();
+        var read = await lifting.CourtOrders.IgnoreQueryFilters().SingleAsync(o => o.Id == seal);
+        Assert.Equal(Number, Assert.Single(read.ScopeLines.SelectMany(l => l.NameFields), f => f.Field == CourtOrders.NameLocalNumber).Kept);
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        Assert.Empty(await TracesAsync([Number]));
+        Assert.Equal(read.ContentVersion, (await OrderInDbAsync(seal)).ContentVersion);
+        lifting.Entry(read).Property(o => o.ContentVersion).CurrentValue = Guid.NewGuid();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => lifting.SaveChangesAsync());
+    }
+
+    /// <summary>
+    /// A merge notes what it wrote over and what it gave, and its undoing goes by that: a number that an order took in between would be back on the name, in its history and
+    /// in the messages.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undoing_a_merge_does_not_bring_back_a_number_that_the_removed_arrest_gave(bool gaveBoth)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var other = await CreateNameAsync("Harbinger", "Odalys", new DateTime(1971, 2, 3));
+        await GiveNumberAsync(r.NameId);
+        if (gaveBoth)
+            await ProposeAsync(other, AgencyA, new NameProposedValues { LocalNumber = "L-5" }, nameof(Name.LocalNumber));
+        await EditNameAsync(other, c => c with { LocalNumber = "L-5" });
+        var merge = (await Send(new MergeNamesCommand(r.NameId, other, [NameMergeFields.LocalNumber], "Same person: fingerprints match"))).MergeId;
+        await using var undoing = CreateDb();
+        var read = await undoing.NameMerges.SingleAsync(m => m.Id == merge);
+
+        var removal = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(removal);
+        await CarryOutAsync(removal);
+
+        Assert.Equal(gaveBoth ? null : "L-5", (await NameAsync(r.NameId)).LocalNumber);
+        Assert.Empty(await TracesAsync([Number]));
+        // Whoever was undoing it just then had read what it noted.
+        undoing.Entry(read).Property(m => m.UnmergeReason).CurrentValue = "Different people after all";
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => undoing.SaveChangesAsync());
+        if (gaveBoth)
+            await EditNameAsync(r.NameId, c => c with { LocalNumber = "L-5" });
+        await Send(new UnmergeNameCommand(merge, "Different people after all"));
+        Assert.Equal(gaveBoth ? "L-5" : null, (await NameAsync(r.NameId)).LocalNumber);
+        Assert.Empty(await TracesAsync([Number]));
     }
 }

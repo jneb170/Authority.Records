@@ -170,6 +170,52 @@ public sealed class NameFieldsShownTests
         Assert.Empty(new[] { of }.AsQueryable().OfSeals());
     }
 
+    /// <summary>A value that something else says as well is nobody's to forget.</summary>
+    [Fact]
+    public void What_only_goes_said_is_found_by_property()
+    {
+        IndexFact[] facts =
+        [
+            Given("180", 2024, Arrest), Given("170", 2025, Arrest), Given("170", 2026, null), Given("""{"last":"Harbour","first":"Odette"}""", 2025, Arrest, field: "name"),
+            Own("""{"last":"Harbinger","first":"Odette"}""", "name"),
+        ];
+        Assert.Equal([("LastOrBusinessName", "Harbour"), ("WeightLbs", "180")],
+            NameFieldsShown.OnlyOfWhatGoes(facts, (f, _) => f.SourceOwnerId == Arrest.OwnerId).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, Assert.Single(g.Value))));
+        Assert.Empty(NameFieldsShown.OnlyOfWhatGoes(facts, (f, property) => f.SourceOwnerId == Arrest.OwnerId && property == nameof(Name.FirstName)));
+    }
+
+    [Fact]
+    public void A_seals_line_keeps_what_the_name_would_have_shown_without_the_value_that_goes()
+    {
+        var of = Number("L-9", 2025, Arrest);
+        Assert.Equal("L-5", Kept(Own("L-4", "local-number"), Number("L-5", 2024, null), of, Number("L-7", 2026, null))); // the last was typed since the seal
+        Assert.Null(Kept(Number("L-5", 2023, null), Emptied(2024), of));
+        Assert.Equal("L-4", Kept(Own("L-4", "local-number"), Number("L-5", 2024, Citation), of));
+        Assert.Null(Kept(of));
+
+        static string? Kept(params IndexFact[] facts) => NameFieldsShown.KeptInstead(nameof(Name.LocalNumber), "L-9", facts, (f, _) => f.SourceOwnerId == Arrest.OwnerId, Guid.NewGuid(),
+            new HashSet<Guid> { Citation.OwnerId }, IndexFactDays.OfNobody);
+        static IndexFact Number(string value, int year, SourceReport? source) => Given(value, year, source, field: "local-number");
+        static IndexFact Emptied(int year) => Fact("local-number", null, IndexFactKinds.Emptied, IndexFactDate.RecordedOn(new DateOnly(year, 5, 1)), year, null, IndexFactOrigin.Edit);
+    }
+
+    /// <summary>Undoing a merge puts back what it noted, where the record still shows what the merge gave.</summary>
+    [Theory]
+    [InlineData(nameof(Name.WeightLbs), "180", "160", null, "160")]
+    [InlineData(nameof(Name.WeightLbs), "160", "180", null, null)]
+    [InlineData(nameof(Name.WeightLbs), "160", "170", "160", "170")]
+    [InlineData(nameof(Name.LastOrBusinessName), "Harbour", "Harbinger", "Harbinger", "Harbinger")]
+    [InlineData(nameof(Name.IsCitizen), "true", "false", null, "false")]
+    [InlineData(nameof(Name.PrimaryPhone), "180", "160", "180", "160")]
+    public void A_merge_no_longer_notes_what_goes(string property, string previous, string merged, string? thenPrevious, string? thenMerged)
+    {
+        var gone = new Dictionary<string, IReadOnlySet<string>>
+        {
+            [nameof(Name.WeightLbs)] = new HashSet<string> { "180" }, [nameof(Name.LastOrBusinessName)] = new HashSet<string> { "Harbour" }, [nameof(Name.IsCitizen)] = new HashSet<string> { "true" },
+        };
+        Assert.Equal((thenPrevious, thenMerged), NameFieldsShown.NotedByMerge(property, previous, merged, gone) ?? (previous, merged));
+    }
+
     private static List<(string, string?)> Given(string? weight, IndexFact[] facts, IndexFact given, Guid? sealedReport = null) =>
         [.. NameFieldsShown.AfterGiven(Weighing(weight), facts, new HashSet<Guid> { given.Id }, sealedReport is { } id ? new HashSet<Guid> { id } : new HashSet<Guid>(), IndexFactDays.OfNobody)
             .Select(x => (x.Key, x.Value))];
@@ -202,7 +248,7 @@ public sealed class NameFieldsShownTests
         Fact(field, value, IndexFactKinds.Changed, IndexFactDate.SeenOn(new DateOnly(year, 5, 1)), year, source, source is null ? IndexFactOrigin.Edit : IndexFactOrigin.Report, shown);
 
     private static IndexFact Fact(
-        string field, string value, string kind, IndexFactDate date, int recorded, SourceReport? source, IndexFactOrigin origin, bool shown = true)
+        string field, string? value, string kind, IndexFactDate date, int recorded, SourceReport? source, IndexFactOrigin origin, bool shown = true)
     {
         var at = new DateTime(recorded, 5, 1, 18, 0, 0, DateTimeKind.Utc);
         return new IndexFact(new IndexFactSubject(Jurisdiction, MasterIndexTypes.Name, Record), field, new IndexFactValue(value), date, kind, IndexFactSaidBy.Default,
