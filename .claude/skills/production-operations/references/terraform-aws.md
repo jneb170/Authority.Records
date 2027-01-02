@@ -139,7 +139,7 @@ Both carry an explicit deny on `lightsail:*`. Both are denied every region but t
 
 The deploy role may create or change an IAM role only under the path `/authority/dev/` and only with the permissions
 boundary `authority-dev-boundary` attached (a condition on `iam:PermissionsBoundary`). The boundary allows what a
-*task* needs (its two buckets, its log groups, reading its secret) and nothing that administers IAM.
+*task* needs (its three buckets, its log groups, reading its secret) and nothing that administers IAM.
 
 Being outside the stack is not protection: a role could still call the APIs directly. So both roles are **explicitly
 denied**, by resource: any change to the two foundation roles (`iam:UpdateAssumeRolePolicy`, `iam:PutRolePolicy`,
@@ -218,7 +218,7 @@ fails the check, so a new kind of resource in development is a reviewed change t
 | A roll | Stop, then start: minimum healthy 0%, maximum 100% `(guard)` | The same until PR 8a; then rolling | D13 |
 | Database | `db.t4g.micro`, single zone, 20 GB, 1 day of backups, no final snapshot `(guard)` | Multi-AZ, point-in-time recovery, deletion protection, final snapshot | D15 |
 | KMS keys | One customer key for everything `(guard)` | One per store (database, files, key store, logs, secrets) | D15, D22, D23 |
-| Buckets | `force_destroy`, noncurrent versions expire in 7 days | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
+| Buckets | `force_destroy`, noncurrent versions expire in 7 days; nothing in the court order journal's expires | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
 | Secrets | `generated` and RDS's own; no `operator` secret; deleted at once on destroy (recovery window 0) | `generated`, `operator` and RDS's own; 30-day recovery window | D25 |
 | Logs | 7 days `(guard)` | 365 days | D26 |
 | Security services | None `(guard)`; the foundation's trail only | GuardDuty, Config, Security Hub | D26 |
@@ -277,7 +277,7 @@ backups while stopped **[docs: same page]**.
   `ManagedBy = "terraform"` through the provider's `default_tags`. The destroy check lists by these tags.
 - **IAM roles the stack creates** sit under the path `/authority/<env>/` with the boundary attached, or the deploy
   role is refused (above). Two task roles: the execution role (pull the image, write logs, read the secrets the task
-  definition names) and the task role (its two buckets, nothing else). The `prepare` task has its own execution role,
+  definition names) and the task role (its three buckets, nothing else). The `prepare` task has its own execution role,
   the only one that can read the master secret.
 - **The service is created at zero tasks** with `lifecycle { ignore_changes = [task_definition, desired_count] }`
   (D13). Only `infra/scripts/deploy-app.sh` moves them. Its minimum healthy percent is 0 and its maximum 100 until
