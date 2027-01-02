@@ -274,7 +274,7 @@ public sealed class CourtOrderNameFieldsShownTests : CourtOrderPersonForgottenHa
             await using var db = CreateDb();
             Assert.Equal(185, (await db.NameReadModels.IgnoreQueryFilters().SingleAsync(n => n.Id == real)).WeightLbs);
             Assert.Equal([(real, 185)], (await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == r.ArrestId).Select(s => new { s.SourceNameId, s.WeightLbs }).ToListAsync()).Select(s => (s.SourceNameId!.Value, s.WeightLbs!.Value)));
-            Assert.Equal([(real, 185)], await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == r.ArrestId).Select(i => ValueTuple.Create(i.NameId, i.Snapshot!.WeightLbs!.Value)).ToListAsync());
+            Assert.Equal([(real, 185)], (await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == r.ArrestId).Select(i => new { i.NameId, i.Snapshot!.WeightLbs }).ToListAsync()).Select(i => (i.NameId, i.WeightLbs!.Value)));
         }
     }
 
