@@ -34,6 +34,7 @@ setup, which already does all the page's own form did. Two new requests and thei
 
 **Delete**
 - `Modules.Records.UI/Pages/Admin/Agencies.razor`, `Modules.Records.UI/Services/AgencySetupService.cs` with its line in `Modules.Records.UI/Program.cs:253` (`IAgencySetupService`)
+- `Modules.Records.UI.Tests/Account/AdminServiceAuditProxyTests.cs:181-203` (`An_out_of_agency_agency_rename_is_recorded_as_denied`): it calls `UpdateAsync`; its case moves to `AgencyApiTests`, and the row there names the new request
 - `Modules.Records.UI.Tests/Admin/PasswordNeededTests.cs:153-188` (`/admin/agencies`) and `Modules.Records.UI.Tests/Admin/RegionValuePagesTests.cs:279-330` (`The_setup_form_lists_what_the_region_gives_a_new_agency`), with what only they used. The second's words have their test in `web/src/features/agencies/AgencySetupScreen.test.tsx`: check, and add what is missing
 
 ## Defaults, for the PR text

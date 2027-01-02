@@ -12,7 +12,7 @@ delete a stored value that is no setting. The print logo and the configuration f
 which also removes it: until then the menu opens the new screen, and the new screen links to the classic one for those two.
 
 ## Read first
-- `Modules.Records.UI/Pages/Admin/Configurations.razor:57-211` (`FixedWords`, `StoredValueLockedOut`): all a setting shows; `:338-497` (`StartEdit`, `Display`): editing, saving and the words; `:557-622` (`EditorFor`): one editor for each kind. The rest of the page is B14b's.
+- `Modules.Records.UI/Pages/Admin/Configurations.razor:57-211` (`FixedWords`, `StoredValueLockedOut`): all a setting shows; `:338-497` (`StartEdit`, `Display`): editing, saving and the words; `:557-622` (`EditorFor`): one editor for each kind. Of the rest, only the logo and the file panel (`:213` (`PrintLogoSettings`) and `:246` (`ConfigurationTransferPanel`)) are B14b's: the Region settings link in the header, the stored keys that are no setting and the number format tokens are this PR's.
 - `web/src/features/region/RegionSettingsScreen.tsx:131-206` (`SettingCard`) and `web/src/features/region/RegionSettingDialog.tsx:72-135` (`RegionSettingDialog`), `:274-325` (`ValueField`): the card, the dialog and its focus rules. Copy them; there is no review step here.
 - `web/src/features/admin/ConfirmRestrictedAccessDialog.tsx:25-60` (`useConfirmedChange`): the question before restricted access; `web/src/features/admin/UnitDialog.tsx` uses it inside a dialog.
 - `Modules.Records.UI/Api/ConfigurationApiEndpoints.cs:22-60` (`MapConfigurationApi`): the three routes used here.
@@ -57,13 +57,13 @@ which also removes it: until then the menu opens the new screen, and the new scr
 - A time zone change warns that existing records keep theirs (the page's sentence, word for word). Times are shown in the agency's zone as it is after the save.
 - The fee rates: an agency with none confirmed is offered the state's amounts and told they count only once saved; dollars on the screen, cents in the value; a box with no amount leaves its rate out, so the server refuses it. Outside Texas nothing is offered and no limit is named.
 - No agency chosen: the screen says to choose one. No Texas name or citation reaches an agency of another state: all of it comes from the server.
-- A key in the delete route is encoded, and a name that is a setting is refused as the page's command refuses it. A key that holds a slash cannot be a path part: test one, and say so on the row if it cannot be deleted.
+- A key in the delete route is encoded. The command refuses required, system, audit and other layers' keys (and, with the new rule, retired ones). Any other setting's key it treats as a reset, no wider than `DELETE /configuration/settings/{key}`: it needs the setting's own permission, an evidence change still waits, and one that needs a confirmation is refused. Say so in the route's description, and do not add a rule in the endpoint. A key that holds a slash cannot be a path part: test one, and say so on the row if it cannot be deleted.
 
 ## Tests
 - `agencySettings.ts` and the screen's Vitest, by name, the cases of `Modules.Records.UI.Tests/Admin/ConfigurationsSetByTests.cs:57-166` (`The_set_by_column_replaces_the_status_column`), `Modules.Records.UI.Tests/Admin/ConfigurationsConfirmationTests.cs:88-122` (`Cancelling_the_question_changes_nothing`),
   `Modules.Records.UI.Tests/Admin/ConfigurationsReleaseFeeRatesTests.cs:43-93` (`An_amount_left_out_is_no_full_list_so_the_server_refuses_it`) and the first six of `Modules.Records.UI.Tests/Admin/ConfigurationsPrintSectionsTests.cs:56-131` (`Unset_it_shows_and_ticks_every_section`). The C# ones stay until B14b deletes the page.
 - One case for each `kind`, from one fixture that holds them all. Each `aria` rule of the dialog as `RegionSettingsScreen.test.tsx` tests it.
-- `Modules.Records.UI.Tests/Api/ConfigurationApiTests.cs`: the three new members; an unrecognised key deleted, a required, a retired and an audit key refused, an officer's 403, no antiforgery token.
+- `Modules.Records.UI.Tests/Api/ConfigurationApiTests.cs`: the three new members; an unrecognised key deleted, a required, a retired and an audit key refused, `OrganizationScope` refused where its reset would ask, an officer's 403, no antiforgery token.
 - `web/e2e/agency-settings.spec.ts`: open from the menu, search, change a setting and reset it; `#area-maps` opens Maps.
 
 ## Migration

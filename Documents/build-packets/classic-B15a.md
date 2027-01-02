@@ -10,7 +10,7 @@
 Two React screens over requests that exist, and the two pages removed.
 
 1. **Keyboard shortcuts** at `/app/admin/hotkeys` (`admin.config`): New, Modify, Save and Release; for each the keys in use, whose they are (this agency,
-   the region, the product), the agency's own, "Same for everyone", and one Save for all four.
+   the region, the product), the agency's own, "Same for everyone", a way back to what it inherits (on each row that has its own, and "Remove all of our own"), and one Save for all four.
 2. **Location settings** at `/app/admin/location-settings` (`admin.config`): whether the region has a Google Maps key; for a region administrator, a field
    to set a new one and a button to remove it. Below it, where the map starts, which is an agency setting (a link).
 

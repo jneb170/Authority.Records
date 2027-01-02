@@ -28,6 +28,7 @@ Two more places in the area list of `/app/admin/configurations` (both `admin.con
 - `Modules.Records.UI/Endpoints/ClassicRedirects.cs`, both baselines, the crawl, the smoke list and the plan: the shared steps, 2, 3, 6 and 8
 - `Modules.Records.UI.Tests/Api/ApiTenancyTests.cs:20` (`/admin/configurations`), `:66` (`/admin/configurations`) and `Modules.Records.UI.Tests/Api/IncidentApiTests.cs:334` (`/admin/configurations`): another classic page, `/admin/logs`
 - `Modules.Records.UI.Tests/Architecture/SettingsTableAccessTests.cs:191` (`Configurations.razor`): the row goes
+- `Modules.Records.UI.Tests/Accessibility/FormMarkupAccessibilityTests.cs:23-28` (`TheScanFindsTheFormPages`): it asserts this page is found; name another classic form page that stays, `Jurisdictions.razor`
 - `Modules.Records.UI/Services/IAgencyConfigurationService.cs:7-33` (`IAgencyConfigurationService`): only `GetAsync` stays, for `AgencyClock`; its fake at `Modules.Records.UI.Tests/Printing/Fakes.cs:52` (`FakeAgencyConfigurationService`) shrinks with it
 - `Modules.Records.UI/Api/ConfigurationApiEndpoints.cs:12-20` (`ConfigurationApiEndpoints`) and `:98` (`config.read`): words that name the Configurations page
 
@@ -37,7 +38,7 @@ Two more places in the area list of `/app/admin/configurations` (both `admin.con
   The fakes at `Modules.Records.UI.Tests/Admin/ConfigurationsPrintSectionsTests.cs:251-316` (`SettingsService`) that `PasswordNeededTests.cs` and `RegionValuePagesTests.cs` (unless B15a deleted it) still use move to a file of their own first. `PasswordNeeded.razor` stays: Agencies, the Super pages and the integrity panel use it.
 
 ## Defaults, for the PR text
-1. The comparison shows only what would change, what is refused and what is skipped for a reason, grouped by section, refused first. The page had one flat table.
+1. The comparison shows what would change, what is refused, what is skipped, and any unchanged row that has a reason (a value the region's lock keeps out of use), grouped by section, refused first. The page had one flat table of the same rows.
 2. On a phone each row is a card: what, the result, now, from the file, why.
 3. The section `chargeSearch`, which the page printed as its code, reads "Charge search".
 4. The logo is shown at the size the page shows it, on white in both themes, as it prints.

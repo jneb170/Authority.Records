@@ -32,7 +32,7 @@ done. The classic page goes.
 ## Defaults, for the PR text
 1. The screen and its menu entry are called **"Refresh lists"**, with what it does in one line: "Checks every list and search against its records and corrects what differs."
    "Read model" means nothing to a records clerk. The address stays.
-2. The counts are in one short list, all of them: the page left out cases, files, property, vehicles and field contacts. A count of none is left out.
+2. The counts are in one short list, all fourteen of `RebuildReadModelsResult`: the page showed six (names, arrests, citations, incidents and the two kinds of links) and left out photos and their links, cases, people on reports (`InvolvementsRebuilt`), name search keys, property, vehicles and field contacts. A count of none is left out.
    They are headed **"Checked"**, not "rebuilt": each is how many rows the records make (`RebuildRowsAsync`), not how many were wrong. The page's heading misled.
 3. When a rebuild runs by itself is behind the (i), not in a card of its own.
 

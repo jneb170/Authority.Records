@@ -34,7 +34,7 @@
 - The two pages, `Modules.Records.UI/Services/INameIndexReviewService.cs`, `Modules.Records.UI/Services/NameIndexReviewService.cs` and their registration in `Modules.Records.UI/Program.cs`, and `Modules.Records.UI.Tests/Admin/RegionValuePagesTests.cs:225-250` (`An_agencys_admin_reads_the_regions_name_linking_and_cannot_change_it`)
 
 ## Rulings and defaults
-Ruled: the agencies of a region share one name index, so the region decides (roadmap 3.11, D15). Defaults, for the PR text:
+Ruled: the agencies of a region share one name index, so the region decides (roadmap 3.11, D15). Ruled, 15 December ([rulings/1.25.md](../rulings/1.25.md), Q1): `LoadStandardNicknamesCommand` stays out of the API, because it needs only `name.read`; the new request is the administrator's own, under `admin.name-index`, so the ruling holds. Bring the comment on `NicknameApiEndpoints` up to date. Defaults, for the PR text:
 1. The setting keeps its own screen, though it is also a card on Region settings: most who open it are an agency's administrators, who cannot see that screen. Its words come from the settings catalog, in one place.
 2. It is saved with the region's own `PUT /region/settings/{key}`, unlocked (the region alone holds it, so there is nothing to lock).
 3. A page shows 50 pairs with Previous and Next; the search waits for a pause in typing.
