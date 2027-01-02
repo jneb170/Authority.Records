@@ -283,7 +283,8 @@ rows only when their description next changes.
   report, filling values not given from the description in effect then, and only replaces the
   name's fields when it becomes the newest. The first change to a name entered before this
   writes the old description as a baseline dated the day the record was created, attributed to
-  its creator.
+  its creator. Since roadmap 1.29 PR 2b-1 each value is a dated fact of its own instead, and nothing
+  writes this table (`Documents/specs/1.29-index-history.md`, "As built: PR 2b-1").
 - **Events**: `NameProfileItemAdded/Changed/RemovedDomainEvent` and
   `NameDescriptorsRecordedDomainEvent` carry ids, the kind and dates only, so identifier
   numbers, emails and other values never reach the outbox or audit payload.
