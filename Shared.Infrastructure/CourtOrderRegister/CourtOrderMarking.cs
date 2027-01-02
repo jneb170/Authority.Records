@@ -104,11 +104,11 @@ internal sealed class CourtOrderMarking(
 
         var sealing = new CourtOrderSealWriter(db, _tables);
         var cleared = await sealing.ClearNameFieldsAsync(work.Clear, cancellationToken);
-        var described = await sealing.ShowDescriptionsAgainAsync(work.Names, sealedNow: marked.Marked, unsealedNow: new HashSet<Guid>(), cancellationToken);
+        var shownAgain = await sealing.ShowFieldsAgainAsync(work.Names, sealedNow: marked.Marked, unsealedNow: new HashSet<Guid>(), cancellationToken);
         var unlocked = await sealing.EndLocksAsync(_lines.Select(l => (l.RecordType, l.RecordId)).ToList(), work.Custodians, cancellationToken);
         // Where only past values were closed, the name itself is as it was.
         var emptied = cleared.Where(c => c.Value is not null).Select(c => c.NameId).Distinct().ToList();
-        var names = emptied.Concat(described).Distinct().ToList();
+        var names = emptied.Concat(shownAgain.Select(n => n.NameId)).Distinct().ToList();
         // Somebody with one of those names open would save over what was emptied: they read it again first.
         await sealing.EndNameLocksAsync(names, cancellationToken);
 
@@ -135,7 +135,7 @@ internal sealed class CourtOrderMarking(
         return new CourtOrderSealResult(counts, lines, CourtOrderSurvivors.None with
         {
             Names = names,
-            NamesThatLostADetail = emptied,
+            NamesThatLostADetail = emptied.Concat(shownAgain.Where(n => n.IsMatchedOn).Select(n => n.NameId)).Distinct().ToList(),
             Incidents = unlocked.Where(r => r.RecordType == CourtOrders.IncidentRecord).Select(r => r.RecordId).ToList(),
             Arrests = unlocked.Where(r => r.RecordType == CourtOrders.ArrestRecord).Select(r => r.RecordId).ToList(),
             Citations = unlocked.Where(r => r.RecordType == CourtOrders.CitationRecord).Select(r => r.RecordId).ToList(),
@@ -168,8 +168,8 @@ internal sealed class CourtOrderMarking(
 
         var sealing = new CourtOrderSealWriter(db, _tables);
         var back = await sealing.PutBackNameFieldsAsync(work.PutBack, cancellationToken);
-        var described = await sealing.ShowDescriptionsAgainAsync(work.Names, sealedNow: new HashSet<Guid>(), unsealedNow: unsealed, cancellationToken);
-        var names = back.Concat(described).Distinct().ToList();
+        var shownAgain = await sealing.ShowFieldsAgainAsync(work.Names, sealedNow: new HashSet<Guid>(), unsealedNow: unsealed, cancellationToken);
+        var names = back.Concat(shownAgain.Select(n => n.NameId)).Distinct().ToList();
         // Somebody with one of those names open has a form from before: they read it again first, as when the seal emptied it.
         await sealing.EndNameLocksAsync(names, cancellationToken);
 

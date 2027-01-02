@@ -76,13 +76,14 @@ public sealed class CourtOrderDescriptionTests : CourtOrderRestoreHarness
         {
             Assert.Empty(await FactsOfAsync(third));
             var theirs = await FactsOfAsync(real);
-            // Their record never showed what the arrest said; what it does show is older, and is said before another value stands beside it.
+            // Their record never showed what the arrest said until now. What it does show of a height is said before another value stands beside it, and as newer: it was made
+            // since. Of a weight it says nothing else, so it shows that one.
             Assert.Equal([("height", "70", null, IndexFactKinds.First, true), ("height", "71", r.ArrestId, IndexFactKinds.Filled, false), ("weight", "180", r.ArrestId, IndexFactKinds.Filled, false)],
                 theirs.Select(f => (f.Field, f.Value!, f.SourceOwnerId, f.Kind, f.ShownFromUtc is not null)));
             Assert.DoesNotContain(theirs, f => rows.Any(d => d.RowId == f.Id));
             await using var db = CreateDb();
             var name = await db.Names.SingleAsync(n => n.Id == real);
-            Assert.Equal((70, null, name.CreatedAt), (name.HeightInches, name.WeightLbs, theirs[0].RecordedAtUtc));
+            Assert.Equal((70, 180, name.CreatedAt), (name.HeightInches, name.WeightLbs, theirs[0].RecordedAtUtc));
         }
     }
 

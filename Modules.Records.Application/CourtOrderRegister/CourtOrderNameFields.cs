@@ -340,7 +340,7 @@ internal static class CourtOrderNameFieldReading
     }
 
     /// <summary>
-    /// Every name the seal can change: each on a record the order seals, whose fields a custodian decided, and each that such a record gave a description,
+    /// Every name the seal can change: each on a record the order seals, whose fields a custodian decided, and each that such a record gave a value of its own fields,
     /// also one that is not on it any more (its person was linked to another name since). Held against other writers before <see cref="ToClearAsync"/> is asked.
     /// </summary>
     public static Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
@@ -351,9 +351,9 @@ internal static class CourtOrderNameFieldReading
     {
         var names = (await NamesOnAsync(db, records, cancellationToken)).Values.SelectMany(n => n).ToHashSet();
         // Each by its own index.
-        names.UnionWith(await db.IndexFacts.AsNoTracking().OfDescriptions()
+        names.UnionWith(await db.IndexFacts.AsNoTracking().OfSeals()
             .Where(f => f.SourceOwnerId != null && records.Contains(f.SourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
-        names.UnionWith(await db.IndexFacts.AsNoTracking().OfDescriptions()
+        names.UnionWith(await db.IndexFacts.AsNoTracking().OfSeals()
             .Where(f => f.AlsoSourceOwnerId != null && records.Contains(f.AlsoSourceOwnerId.Value)).Select(f => f.SubjectId).Distinct().ToListAsync(cancellationToken));
         names.UnionWith(await NameDescriptorReplay.DescribedByAsync(db, records, cancellationToken)); // its old list can be all that says so, where the last start could not copy it
         return names;

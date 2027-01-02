@@ -198,16 +198,7 @@ internal sealed partial class CourtOrderRemoval
     {
         if (!_changedByText.TryAdd(record, line) || EvidenceCourtOrderRedaction.IsWatched(record.Table))
             return;
-        var set = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (_tables[record.Table].Columns("ContentVersion").Count > 0)
-            set[_tables[record.Table].Column("ContentVersion")] = Guid.NewGuid();
-        if (_tables[record.Table].Columns("SectionVersion").Count > 0)
-            set[_tables[record.Table].Column("SectionVersion")] = Guid.NewGuid();
-        if (_tables[record.Table].Columns("RowVersion").Count > 0)
-            set[_tables[record.Table].Column("RowVersion")] = Guid.NewGuid().ToByteArray();
-        if (_tables[record.Table].VersionColumn is { } version)
-            set[version] = CourtOrderTables.OneMore;
-        if (set.Count > 0)
+        if (_tables.AnotherVersion(record.Table) is { Count: > 0 } set)
             _edits.Add(new CourtOrderEdit(record.Table, record.Id, line, [], set));
     }
 

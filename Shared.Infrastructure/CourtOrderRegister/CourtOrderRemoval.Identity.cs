@@ -492,7 +492,7 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// The rows that go to somebody else as they stand now, before they are deleted. A detail is written the same under the other person; an entry and a
-    /// line of the crime data lose what they say of how the first one looked and how old they were, and an entry copies the other as the report would now.
+    /// line of the crime data lose what they say of how the first one looked and how old they were. An entry copies the other when it is written.
     /// </summary>
     private async Task<List<(CourtOrderTable Table, Move Move, Dictionary<string, object?> Row)>> ReadMovedAsync(CancellationToken cancellationToken)
     {
@@ -504,9 +504,6 @@ internal sealed partial class CourtOrderRemoval
             foreach (var (id, row) in (await _tables.WholeAsync(table, table.KeyColumns[0], moves.Keys, cancellationToken)).OrderBy(r => r.Key))
             {
                 var move = moves[id];
-                if (table.Name == "NameInvolvements" && row[table.Column(nameof(ReportPersonSnapshot.CapturedAtUtc))] is not null)
-                    foreach (var (column, value) in await CopyOfAsync(table, move.To, cancellationToken))
-                        row[column] = value;
                 foreach (var column in Lost(table.Name))
                     row[table.Column(column)] = null;
                 foreach (var (column, value) in move.Set)
@@ -571,20 +568,29 @@ internal sealed partial class CourtOrderRemoval
         "SourceOwnerType", "SourceOwnerId", "RowVersion", "Version", "CreatedAt", "CreatedBy", "ModifiedAt", "ModifiedBy", "IsDeleted",
     };
 
-    /// <summary>Writes what goes to somebody else, now that the rows it was are gone, and the copies the records make of whoever they are of.</summary>
+    /// <summary>
+    /// Writes what goes to somebody else, now that the rows it was are gone, and the copies the records make of whoever they are of. What their history is given comes
+    /// first: their entry on a report and the record's own copy say what their name record shows with it.
+    /// </summary>
     private async Task WriteMovedAsync(List<(CourtOrderTable Table, Move Move, Dictionary<string, object?> Row)> rows, CancellationToken cancellationToken)
     {
-        foreach (var (table, move, row) in rows)
-        {
-            var store = CourtOrderStoreCatalog.Find(table.Name)!;
-            if (store.Class == CourtOrderStoreClass.SourcedDetail && await HasSameAsync(table, move.To, row, cancellationToken))
-                continue; // their name record says it already, and one row says it
-            if (table.Name == Facts)
+        var given = new HashSet<Guid>();
+        foreach (var (table, move, row) in rows.Where(r => r.Table.Name == Facts))
+            if (!await HasSameAsync(table, move.To, row, cancellationToken))
+            {
                 await WriteFirstAsync(move.To, (string)row[table.Column(nameof(IndexFact.Field))]!, cancellationToken);
-            await _tables.InsertAsync(table, row, cancellationToken);
-            foreach (var column in store.FreeText.SelectMany(table.Columns))
-                if (await PlainAsync(table.Name, move.Id, move.Line, row[column], cancellationToken) is { } text && !string.IsNullOrWhiteSpace(text))
-                    _textsAfter[(table.Name, move.Id, column)] = await _kept.DigestAsync(table.Name, move.Id, text, cancellationToken); // read when it was decided
+                await WriteRowAsync(table, move, row, cancellationToken);
+                given.Add(move.Id);
+            }
+        await ShowGivenAsync(given, cancellationToken);
+        foreach (var (table, move, row) in rows.Where(r => r.Table.Name != Facts))
+        {
+            if (CourtOrderStoreCatalog.Find(table.Name)!.Class == CourtOrderStoreClass.SourcedDetail && await HasSameAsync(table, move.To, row, cancellationToken))
+                continue; // their name record says it already, and one row says it
+            if (table.Name == "NameInvolvements" && row[table.Column(nameof(ReportPersonSnapshot.CapturedAtUtc))] is not null)
+                foreach (var (column, value) in await CopyOfAsync(table, move.To, cancellationToken))
+                    row[column] = value;
+            await WriteRowAsync(table, move, row, cancellationToken);
         }
         foreach (var (identity, nameId) in _copied)
         {
@@ -597,6 +603,14 @@ internal sealed partial class CourtOrderRemoval
             var table = _tables[identity.SnapshotTable];
             await _tables.InsertAsync(table, _tables.ColumnsOf(table, copy), cancellationToken);
         }
+    }
+
+    private async Task WriteRowAsync(CourtOrderTable table, Move move, Dictionary<string, object?> row, CancellationToken cancellationToken)
+    {
+        await _tables.InsertAsync(table, row, cancellationToken);
+        foreach (var column in CourtOrderStoreCatalog.Find(table.Name)!.FreeText.SelectMany(table.Columns))
+            if (await PlainAsync(table.Name, move.Id, move.Line, row[column], cancellationToken) is { } text && !string.IsNullOrWhiteSpace(text))
+                _textsAfter[(table.Name, move.Id, column)] = await _kept.DigestAsync(table.Name, move.Id, text, cancellationToken); // read when it was decided
     }
 
     /// <summary>Whether a detail is on the person's name record in the same words, or is a role on a vehicle that they have there now (<see cref="Vehicle.HasCurrentPersonLink"/>).</summary>
