@@ -105,7 +105,8 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split. PR 2 is built, which deleted its packet.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
-Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 6 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4, `4.13-pr6` with PR 5). Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026), the first part of that PR replaced it with `4.13-pr10a2`, and the last part (30 December 2026) deleted that and wrote `4.13-pr10b`, which PR 10b deleted when it wrote `4.13-pr11`.
+Seven more, the classic administration pages (`classic-admin-ports`, the steps they share, and `classic-B15a` to `classic-B7`), were written at `bc82faf` (2 January 2027).
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 6 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4, `4.13-pr6` with PR 5). Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026), the first part of that PR replaced it with `4.13-pr10a2`, and the last part (30 December 2026) deleted that and wrote `4.13-pr10b`, which PR 10b deleted when it wrote `4.13-pr11`. Six more, `4.13-pr13a1` to `4.13-pr14`, were written at `d1ad853` (1 January 2027), which also rewrote `1.23-pr7` in two halves.
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); each item's first PR wrote its specification from its packet. Items 11, 14 and 17 are built, which deleted their packets and wrote `Documents/specs/charge-search.md`, `Documents/specs/records-review.md` and `Documents/specs/3.4-letters-and-fees.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
@@ -139,7 +140,7 @@ No unbuilt dependency at `b3c335b`:
 - **1.6:** PR 3 (3a, field protection) and PR 4 (PRs 2 and 5 are built). None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
 - **Classic retirement:** classic B0 (B0a #652, #660; B0b #665, the agency in the React shell), classic
-  A0, the deploy check, classic A1 (A1a #671, A1b #676) and classic A2 (#679) and classic B1 (B1a #702, B1b #703, the Users screen) are built; the plan's other rows are not packeted.
+  A0, the deploy check, classic A1 (A1a #671, A1b #676) and classic A2 (#679) and classic B1 (B1a #702, B1b #703, the Users screen) are built. B15a, B15b, B14a, B16 and B7 can start today, one at a time (their section below has the order); B12 and B13 are not packeted.
 
 ### Order between items
 
@@ -514,12 +515,21 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr7](1.23-pr7.md) | the reports written in the field, on a tablet and a phone (rewritten 24 December) | M and M | Opus `high` | 7a, 7b | 7a: —. 7b: 4.13 PR 13 |
+| [1.23-pr7](1.23-pr7.md) | the reports written in the field, on a tablet and a phone (rewritten 1 January) | S to M and M | Opus `high` | 7a, 7b | 7a: nothing unmerged. 7b: 4.13 PR 13c |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
 
 ### 4.13 Record screens built around common entries
 
-Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. PRs 1 to 12b are built and their packets are gone. The packet for each PR is written while the one before it is being built.
+Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. PRs 1 to 12b are built and their packets are gone. All web only, no migration. One lane, in this order; PR 14 shares no file with the others and may fill any gap.
+
+| Packet | PR | Size | Model, effort | After |
+|---|---|---|---|---|
+| [4.13-pr13a1](4.13-pr13a1.md) | an arrest's form, read as text and changed by its parts | M | Opus `high` | nothing unmerged |
+| [4.13-pr13a2](4.13-pr13a2.md) | an arrest's empty parts folded, the state report's line | M | Opus `high` | 13a1 |
+| [4.13-pr13b1](4.13-pr13b1.md) | a citation's form, changed by its parts | M | Opus `high` | 13a2 |
+| [4.13-pr13b2](4.13-pr13b2.md) | empty parts folded on a citation, a case and a field contact | M | Opus `high` | 13b1 |
+| [4.13-pr13c](4.13-pr13c.md) | the common arrests and citations | S | Opus `high` | 13b2 |
+| [4.13-pr14](4.13-pr14.md) | the header on a location | S | Opus `high` | nothing unmerged |
 
 ### Post-MVP items 11, 12, 14 and 17
 
@@ -595,9 +605,28 @@ Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control
 Plan `Documents/classic-retirement-plan.md` ("Proposed PR sequence", group A) and its "Attack notes". No specification:
 the plan is the authority, and each packet strikes its row in it. B0 has a short specification of its own
 (`Documents/specs/classic-B0-active-agency.md`) and two packets, of which classic B0a is built (#652, #660). The later rows
-(A3, A4, B2 to B17, C1 to C3) are not packeted. B1 (the Users screen) was, as two PRs (12 December 2026, at `73d9091`); both are built (B1a #702, B1b #703).
+(A3, A4, B2 to B6, B8 to B13, B17, C1 to C3) have no packet; most are built, and the plan says which. B1 (the Users screen) was, as two PRs (12 December 2026, at `73d9091`); both are built (B1a #702, B1b #703).
 
 Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which deleted their packets.
+
+The administration pages that are left, but for the audit log (B12) and the Super pages (B13), were packeted on 2 January 2027 (at `bc82faf`). Every
+builder reads [classic-admin-ports](classic-admin-ports.md) first: the steps the ports share, and the files they share with B12. No migration in any.
+One lane, in this order; only B14b waits for another (B14a), and B15a before B14a saves work. The last one deletes the shared file.
+
+| Packet | PR | Size | Model, effort | After |
+|---|---|---|---|---|
+| [classic-B15a](classic-B15a.md) | the agency's shortcuts and the region's maps key | M | Opus `high` | nothing unmerged |
+| [classic-B15b](classic-B15b.md) | nicknames and the name index setting | M | Opus `high` | nothing unmerged |
+| [classic-B14a](classic-B14a.md) | the agency's settings | L | Opus `high` | nothing unmerged |
+| [classic-B14b](classic-B14b.md) | the print logo, the configuration file, the classic page's end | M | Opus `high` | B14a |
+| [classic-B16](classic-B16.md) | the read model rebuild | S | Opus `high` | nothing unmerged |
+| [classic-B7](classic-B7.md) | agencies | M | Opus `xhigh` | nothing unmerged; not beside 1.3R PR 8a |
+
+None needs an attack before its build. B14 keeps every rule on the server, where it is already tested, and adds one route over an existing command.
+B7 is a list and a change of name; the one rule it alters, who may rename, becomes stricter, as the owner ruled for users on 13 December.
+
+If this lane is done early: [1.23 PR 9a](1.23-pr9.md) without the sign-in screen (warrants, protection orders, home and the pinned records: no folder the
+record screens' lane is in). Its packet is from 9 December: check its ranges first. The Super pages wait for B12, which changes the same services.
 
 ### Tier 0, #134: time handling, step 5
 
